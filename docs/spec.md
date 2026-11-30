@@ -10,7 +10,7 @@ Bezeichner im Code englisch (`snake_case`), Texte für Nutzer deutsch und wörtl
 - **Teil 3** beschreibt den **geplanten** Vertrag für die Releases *Zugang & Nutzer*, *Worker-Client & Steuerung*, *Datei- und Ordner-Dialog* und *Lokale Watchfolder & Rechnerwechsel* (Zugang & Nutzer: Migration `0010_users`, Worker-Protokoll unverändert; Worker-Client & Steuerung: Migration `0011_worker_client`, Worker-Protokoll 3, umgesetzt; übrige Releases: eigene Migrationen, noch nicht umgesetzt). Offene Punkte und Entscheidungen je Release stehen in `docs/mission_log.md` und gehen bis zur Klärung vor; nach der Klärung werden sie hier eingearbeitet. Der vorgelagerte Release *HTTPS* steht in Teil 2a. Migration und Protokollnummer je Release werden bei der Klärung festgelegt. Wo Teil 3 Punkte aus Teil 2 erweitert oder ablöst, ist das markiert und gilt ab Umsetzung von Teil 3.
 - **Teil 4** beschreibt den Vertrag für den ersten Wurf des Releases *Modul-Builder* (Migration `0012_macros`, Worker-Protokoll unverändert; umgesetzt, Abnahme offen).
 - **Teil 5** beschreibt den Vertrag für den Release *Freigaben & Besitz* (Migration `0013_access`, Worker-Protokoll unverändert; umgesetzt). Er löst alle früheren Rechte-Regeln für Workflows und Module ab.
-- **Teil 6** beschreibt den geplanten Vertrag für den Release *Presets – Gerüst* (Migration `0002_presets`, Worker-Protokoll unverändert).
+- **Teil 6** beschreibt den Vertrag für den Release *Presets – Gerüst* (Migration `0002_presets`, Worker-Protokoll unverändert; umgesetzt, Abnahme offen).
 - **Teil 7** beschreibt den geplanten Vertrag für den Release *Dev & Prod – Umgebungen und Updates* (Migration `0003_packages`, Worker-Protokoll 3 mit optionalen Feldern).
 - Die Migrationen `0001`–`0014` sind seit dem Housekeeping in der Basis `0001` zusammengefasst; neue Migrationen bauen darauf auf.
 
@@ -1181,7 +1181,7 @@ ttl_s = 120   # Bearbeitungssperre verfällt nach so vielen Sekunden ohne Lebens
 
 ---
 
-# Teil 6: Release Presets – Gerüst (geplant, Migration `0002_presets`, Worker-Protokoll unverändert)
+# Teil 6: Release Presets – Gerüst (umgesetzt, Migration `0002_presets`, Worker-Protokoll unverändert)
 
 Ein eigener Menüpunkt mit der Liste der Presets und dem Anlegen neuer Presets. Das Gerüst hat noch keinen Bezug zu Bausteinen; Bearbeiten, Löschen, Papierkorb und „Als Preset speichern“ in den Moduleinstellungen kommen mit dem Modul Transcode.
 
@@ -1204,7 +1204,7 @@ Ein eigener Menüpunkt mit der Liste der Presets und dem Anlegen neuer Presets. 
 ## 6.3 API
 
 - `GET /api/v1/presets` (angemeldet) → `{"presets": [{"id", "name", "description", "owner", "access", "updated_at"}]}` – nur Presets ab `view`, sortiert nach `name` (`casefold`). `owner` und `access` wie in `GET /macros`.
-- `POST /api/v1/presets` (angemeldet) mit `{"name": str, "description": str}` → `201` mit dem Eintrag wie in der Liste. `name` nach `strip()` 1–100 Zeichen („Name fehlt“, „Name ist zu lang (max. 100 Zeichen)“), `description` nach `strip()` höchstens 2000 Zeichen („Beschreibung ist zu lang (max. 2000 Zeichen)“) → sonst `422`. Namen müssen nicht eindeutig sein.
+- `POST /api/v1/presets` (angemeldet) mit `{"name": str, "description": str = ""}` → `201` mit dem Eintrag wie in der Liste. `name` nach `strip()` 1–100 Zeichen („Name fehlt“, „Name ist zu lang (max. 100 Zeichen)“), `description` nach `strip()` höchstens 2000 Zeichen („Beschreibung ist zu lang (max. 2000 Zeichen)“) → sonst `422`. Namen müssen nicht eindeutig sein.
 - Freigaben, Besitzer und Verlauf über `/api/v1/access/preset/{id}/…` wie in §5.5.
 
 ## 6.4 Oberfläche

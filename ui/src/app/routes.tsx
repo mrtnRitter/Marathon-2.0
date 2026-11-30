@@ -4,6 +4,7 @@ import { AssetDetailPage } from '../pages/AssetDetailPage'
 import { AssetsPage } from '../pages/AssetsPage'
 import { DashboardPage } from '../pages/DashboardPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
+import { PresetsPage } from '../pages/PresetsPage'
 import { ModulesPage } from '../pages/ModulesPage'
 import { ModuleBuilderPage } from '../pages/ModuleBuilderPage'
 import { ReportsPage } from '../pages/ReportsPage'
@@ -22,6 +23,7 @@ export const routes: { path: string; element: ReactNode }[] = [
   { path: '/modules/new', element: <ModuleBuilderPage /> },
   { path: '/modules/:macro_id', element: <ModuleBuilderPage /> },
   { path: '/modules', element: <ModulesPage /> },
+  { path: '/presets', element: <PresetsPage /> },
   { path: '/workflows/:workflow_id', element: <Navigate to="modules" replace /> },
   { path: '/workflows/:workflow_id/:tab', element: <WorkflowDetailPage /> },
   { path: '/assets', element: <AssetsPage /> },

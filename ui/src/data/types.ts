@@ -29,7 +29,7 @@ export interface WorkflowOwner {
   display_name: string
 }
 
-export type ObjectType = 'workflow' | 'macro'
+export type ObjectType = 'workflow' | 'macro' | 'preset'
 
 export interface TrashItem {
   type: 'workflow' | 'macro'
@@ -158,6 +158,15 @@ export interface MacroSummary extends MacroHull {
   owner: WorkflowOwner | null
   access: Access
   usage: number
+  updated_at: string
+}
+
+export interface Preset {
+  id: string
+  name: string
+  description: string
+  owner: WorkflowOwner | null
+  access: Access
   updated_at: string
 }
 

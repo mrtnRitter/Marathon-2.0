@@ -78,25 +78,28 @@ Quelle: `marathon-to-do.md`. Hinweise für Co-Agenten: `AGENTS.md`.
 - [ ] Gesamtsuite in einem Befehl unter 170 s (Vorlage-Datenbank, parallel)
   - Prüfung: `.venv\Scripts\python -m pytest -q -n auto` → alles grün, Laufzeit unter 170 s
 
+### Release Presets – Gerüst
+
+Vertrag: `docs/spec.md` Teil 6 (Migration `0002_presets`, Worker-Protokoll unverändert). Für die Nutzersicht: Test-Dummy-Konto (`test-dummy-code`).
+
+- [ ] Menüpunkt „Presets“ unter „Module“: Liste mit Name, Beschreibung, Besitzer, Zugriff und letzter Änderung (Martin)
+  - Prüfung: Seite öffnen → ohne Presets steht dort „Noch keine Presets“
+- [ ] „Neues Preset“ legt ein Preset mit Name und Beschreibung an; neue Presets sind privat
+  - Prüfung: ohne Namen „Anlegen“ → „Name fehlt“ am Feld; mit Namen → Preset steht sofort in der Liste, als Admin mit Besitzer „Admin“, als Test-Dummy mit dessen Namen
+- [ ] Presets im Freigabesystem: Besitz und Teilen-Dialog wie bei Workflows und Modulen; ohne Freigabe nirgends sichtbar
+  - Prüfung: Admin-Preset → Test-Dummy sieht es nicht; „Teilen“ → „Alle: Zur Ansicht“ → Test-Dummy sieht es ohne „Teilen“ im Menü
+
+Entschieden:
+- Gerüst ohne Bezug zum Baustein, ohne Bearbeiten und Löschen; das kommt mit dem Modul Transcode
+- Presets sind Objekte des Freigabesystems (Teil 5), keine Sonderregeln
+
 ---
 
 ## Geplant
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo `docs/spec.md` (Teil 3) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt.
 
-### Nächster Release: Presets – Gerüst
-
-Vertrag: `docs/spec.md` Teil 6 (Migration `0002_presets`, Worker-Protokoll unverändert). In Umsetzung.
-
-- [ ] Menüpunkt „Presets“ unter „Module“: Liste mit Name, Beschreibung, Besitzer, Zugriff und letzter Änderung (Martin)
-- [ ] „Neues Preset“ legt ein Preset mit Name und Beschreibung an; neue Presets sind privat
-- [ ] Presets im Freigabesystem: Besitz und Teilen-Dialog wie bei Workflows und Modulen; ohne Freigabe nirgends sichtbar
-
-Entschieden:
-- Gerüst ohne Bezug zum Baustein, ohne Bearbeiten und Löschen; das kommt mit dem Modul Transcode
-- Presets sind Objekte des Freigabesystems (Teil 5), keine Sonderregeln
-
-### Release Dev & Prod – Umgebungen und Updates
+### Nächster Release: Dev & Prod – Umgebungen und Updates
 
 Vertrag: `docs/spec.md` Teil 7 (Migration `0003_packages`, Worker-Protokoll 3 mit optionalen Feldern). Ersetzt die Backlog-Punkte „Rollout von Client-Versionen und Modulen“, „Ecosystem für Serverupdates“ und „Rollout von Code-Modulen“.
 
@@ -287,6 +290,7 @@ Vertrag: `docs/spec.md` §3.4 (Rechner-Erkennung im Browser), §3.5, §3.6 (Quel
 
 Rest aus dem Housekeeping (`marathon-to-do.md`).
 
+- [ ] Sporadischer Fehlschlag in `tests/test_client_app.py:352` bei parallelen Läufen (`-n auto`); einzeln grün
 - [ ] Tests aufräumen: Inventar je Datei (Vertragspunkt, Laufzeit, Duplikate), abgelöste Verträge und Duplikate entfernen, große Testdateien nach Themen teilen, gemeinsame Fixtures (z. B. Client mit Sperr-Token, Fabrik für Nutzer, Admin und Freigaben)
 - [ ] `docs/spec.md` aufteilen in `docs/spec/` (`index.md` mit Grundsätzen, Begriffen und Status je Bereich, je Bereich der geltende Vertrag; Abgelöstes streichen); dabei Status von Teil 4 und §3.2 (`auth_locks` ohne Live-Trigger) an den Code angleichen; Mission-Log und Briefings verweisen danach auf die Spec-Dateien
 

@@ -1,6 +1,6 @@
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
-import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, ClientInfo, DashboardData, DirListing, EditLock, EditLockStatus, GraphImpact, GraphInput, JobStatusReport, MacroDefinition, MacroDetail, MacroSaveResult, MacroSummary, MacroUpdateResult, ModuleActivity, ModuleType, ObjectEvent, ObjectType, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, Workflow, WorkflowGraph, WorkflowInput } from './types'
+import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, ClientInfo, DashboardData, DirListing, EditLock, EditLockStatus, GraphImpact, GraphInput, JobStatusReport, MacroDefinition, MacroDetail, MacroSaveResult, MacroSummary, MacroUpdateResult, ModuleActivity, ModuleType, ObjectEvent, ObjectType, Preset, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, Workflow, WorkflowGraph, WorkflowInput } from './types'
 
 export class ApiError extends Error {
   readonly status: number
@@ -158,6 +158,12 @@ export const get_workflow_graph = (id: string, options: { quiet?: boolean } = {}
 export const get_module_types = (): Promise<ModuleType[]> => request<ModuleType[]>('/module-types').then(data => data!)
 
 export const get_macros = (): Promise<MacroSummary[]> => request<MacroSummary[]>('/macros').then(data => data!)
+
+export const get_presets = (): Promise<Preset[]> =>
+  request<{ presets: Preset[] }>('/presets').then(data => data!.presets)
+
+export const create_preset = (name: string, description: string): Promise<Preset> =>
+  request<Preset>('/presets', { method: 'POST', body: { name, description }, quiet: true }).then(data => data!)
 
 export const get_macro = (id: string): Promise<MacroDetail | null> =>
   request<MacroDetail>(`/macros/${encodeURIComponent(id)}`, { allow_404: true })

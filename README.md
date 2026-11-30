@@ -451,6 +451,15 @@ Grenzen:
 - Ein Modul besteht nur aus Bausteinen, Module lassen sich nicht verschachteln.
 - Migration `0012_macros` stellt bestehende Workflows auf Standardmodule um. Ein Downgrade ist nur möglich, solange kein Workflow ein gebautes Modul verwendet.
 
+## Presets
+
+Seite „Presets“ in der Seitenleiste (unter „Module“):
+
+- Liste aller für Dich sichtbaren Presets mit Name, Beschreibung, Besitzer, Zugriff und letzter Änderung.
+- „Neues Preset“ legt ein Preset mit Name (bis 100 Zeichen) und Beschreibung (bis 2000 Zeichen) an. Neue Presets sind privat.
+- „Teilen“ im Drei-Punkte-Menü für Besitzer, wie bei Workflows und Modulen (siehe [Teilen und Besitz](#teilen-und-besitz)).
+- Noch ein Gerüst: Presets lassen sich weder bearbeiten noch löschen und gehören noch zu keinem Baustein.
+
 ## Tests (optional)
 
 Testumgebung einrichten (ohne Datenordner, UI-Build und Worker-Client); am Ende stehen die Testbefehle:

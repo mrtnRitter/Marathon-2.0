@@ -1,4 +1,4 @@
-"""Unified access checks and sharing helpers for workflows and macros."""
+"""Unified access checks and sharing helpers for supported objects."""
 
 # IMPORTS
 from typing import Any, Iterable, Mapping, Sequence
@@ -13,11 +13,16 @@ from marathon.server.auth.sessions import AuthUser
 # CONFIG
 app_name = "marathon-object-access"
 app_version = "1.0"
-object_types = ("workflow", "macro")
+object_types = ("workflow", "macro", "preset")
 access_levels = ("view", "use", "edit", "owner")
 share_levels = ("view", "use", "edit")
-_object_tables = {"workflow": "workflows", "macro": "macros"}
+_object_tables = {"workflow": "workflows", "macro": "macros", "preset": "presets"}
 _access_ranks = {level: rank for rank, level in enumerate(access_levels, start=1)}
+_access_error_messages = {
+    "workflow": ("Workflow nicht gefunden", "Keine Berechtigung für diesen Workflow"),
+    "macro": ("Modul nicht gefunden", "Keine Berechtigung für dieses Modul"),
+    "preset": ("Preset nicht gefunden", "Keine Berechtigung für dieses Preset"),
+}
 
 
 class ShareValidationError(ValueError):
@@ -98,12 +103,11 @@ def require_access(
     _object_table(object_type)
     minimum_rank = _validate_minimum(minimum)
     access = object_access(connection, user, object_type, object_id)
+    not_found, forbidden = _access_error_messages[object_type]
     if access is None:
-        detail = "Workflow nicht gefunden" if object_type == "workflow" else "Modul nicht gefunden"
-        raise HTTPException(status_code=404, detail=detail)
+        raise HTTPException(status_code=404, detail=not_found)
     if _access_ranks[access] < minimum_rank:
-        detail = "Keine Berechtigung für diesen Workflow" if object_type == "workflow" else "Keine Berechtigung für dieses Modul"
-        raise HTTPException(status_code=403, detail=detail)
+        raise HTTPException(status_code=403, detail=forbidden)
     return access
 
 
