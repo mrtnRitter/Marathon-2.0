@@ -45,51 +45,36 @@ Entschieden: Code-Module bleiben Python im Repo; ein freier Code-Block ist verwo
 - [ ] Bestehende Modultypen werden Standardmodule (gehören dem Admin), bestehende Workflows werden migriert
 - [ ] Versionen: Workflows behalten ihre Version; Update-Hinweis im Workflow; Ersteller oder Admin aktualisiert auf Wunsch alle eigenen Workflows
 
+### Release Freigaben & Besitz
+
+Vertrag: `docs/spec.md` Teil 5 (Migration `0013_access`, Worker-Protokoll unverändert) mit allen Entscheidungen, Rechten je Stufe und Texten. Ersetzt `workflow_shares`, `can_edit_macro`, „alle Module für alle“ und Standardmodul = ohne Eigentümer. Server-Interna (eine Prüfung für alle Objekte, Fehlercodes, Datenübernahme) sichern die automatischen Tests; hier steht nur, was in der Oberfläche sichtbar ist. Für die Nutzersicht: Test-Dummy-Konto (`test-dummy-code`), zweite Person im privaten Browserfenster.
+
+- [ ] Teilen: ein Dialog für Workflows und Module; neue Objekte sind privat; Freigabe an „Alle“ oder einzelne Nutzer zur Ansicht, Verwendung oder Bearbeitung
+  - Prüfung: als Admin einen Workflow anlegen → Test-Dummy sieht ihn nicht; „Alle: Zur Ansicht“ → sichtbar, Starten nicht möglich; „Zur Verwendung“ → Starten und Stoppen möglich; „Zur Bearbeitung“ → Bearbeiten möglich; Schalter „Teilen“ aus → wieder privat
+- [ ] Unsichtbare Workflows erscheinen nirgends, auch nicht in Zählern
+  - Prüfung: als Test-Dummy bei einem privaten Admin-Workflow mit Assets Workflows, Dashboard, Assets und Reports durchsehen → keine Spur
+- [ ] Module nach Stufe: Modulliste ab Ansicht, Palette ab Verwendung, „Im Builder öffnen“ ab Bearbeitung
+  - Prüfung: privates Admin-Modul für „Alle“ Stufe für Stufe freigeben und als Test-Dummy jeweils Modulliste, Palette und Builder ansehen
+- [ ] Blindmodul: Ein nicht freigegebenes Modul in einem sichtbaren Workflow zeigt weder Name, Icon, Einstellungen noch Logs; Zähler und Ausgänge mit Beschriftung bleiben sichtbar
+  - Prüfung: Admin-Workflow mit privatem Modul für den Test-Dummy freigeben → Knoten „Nicht freigegebenes Modul“; im Asset-Detail ebenso; Entfernen fragt „… kannst Du es nicht wieder einfügen. Entfernen?“
+- [ ] Besitz: Anlage durch einen Nutzer → er ist Besitzer, durch einen Admin → „Admin“; nur Admins ändern den Besitzer; gelöschter Nutzer → Besitz geht an „Admin“
+  - Prüfung: Spalte „Besitzer“ in Workflow- und Modulliste; als Admin im Teilen-Dialog den Besitzer wechseln; Nutzer mit eigenem Workflow löschen → Besitzer „Admin“
+- [ ] Bearbeitungssperre: Ein Objekt bearbeitet immer nur eine Person; nach „Sperre aufheben“ durch einen Admin kann der bisherige Bearbeiter nicht mehr speichern
+  - Prüfung: Test-Dummy bearbeitet einen Workflow, Admin öffnet ihn → „Wird gerade bearbeitet von …“, nur lesbar; Admin hebt die Sperre auf → Speichern beim Test-Dummy scheitert mit „Bitte neu laden“
+- [ ] Modul löschen archiviert: verwendende Workflows laufen in ihrer Version weiter; „Verwendet“ zählt nur Workflows, die der Nutzer sehen darf
+  - Prüfung: verwendetes Modul löschen → Workflow läuft weiter, Modul fehlt in Liste und Palette
+- [ ] Modul aktualisieren: Knopf an der Instanz; im Builder „Workflows aktualisieren“ (Besitzer: eigene, Admin: alle); gesperrte Workflows werden übersprungen und gemeldet, Admins können erzwingen
+  - Prüfung: neue Modulversion speichern, während ein verwendender Workflow im Bearbeiten ist → übersprungen und gemeldet; „Gesperrte trotzdem aktualisieren“ → aktualisiert
+- [ ] Verlauf: Eingriffe der Admins in fremde Objekte stehen im Verlauf
+  - Prüfung: als Admin einen Workflow des Test-Dummy ändern → im Teilen-Dialog unter „Verlauf“ „Bearbeitet“
+
 ---
 
 ## Geplant
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo `docs/spec.md` (Teil 3) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt.
 
-### Nächster Release: Freigaben & Besitz (Grundlage)
-
-Ein Freigabesystem für alle teilbaren Objekte; ersetzt alle bisherigen Teillösungen (`workflow_shares`, `can_edit_macro`, „alle Module für alle“, Standardmodul = ohne Eigentümer). Vertrag: `docs/spec.md` Teil 5 (Migration `0013_access`, Worker-Protokoll unverändert). In Umsetzung.
-
-- [ ] Formalisierung der freigabe und berechtigunegen (besitzer und admin dürfen ändern, andere nur nutzen) (Martin)
-- [ ] Ein Modell für alle Objekte: dieselbe Prüfung im Server, dieselben Fehlertexte, derselbe Teilen-Dialog
-- [ ] Freigabe beim Speichern: privat oder öffentlich; öffentliche Module können andere nur benutzen
-- [ ] Bearbeitungssperre für Workflows und Module
-- [ ] Logiklöcher aus dem Code-Abgleich:
-  - [ ] Nutzer löschen macht seine Module zu Standardmodulen: `owner_user_id NULL` bedeutet heute „Standard“ – danach nur noch für Admins änderbar und nicht mehr löschbar
-  - [ ] „Modul wird in Workflows verwendet: …“ und der Zähler „Verwendet“ nennen auch Workflows, die der Nutzer nicht sehen darf
-  - [ ] Ein fremder Workflow, der mein Modul verwendet, blockiert das Löschen meines Moduls dauerhaft
-  - [ ] „Alle aktualisieren“ erfasst nur eigene Workflows; eine neue Version eines Standardmoduls erreicht fremde Workflows nur über deren Editor
-  - [ ] Workflow-Graph, Aktivität, Asset-Detail und Reports liefern Name, Icon, Einstellungen und Logs jedes Moduls an jeden, der den Workflow sieht
-
-Entschieden:
-- Objekte mit Besitz und Freigaben: Workflows, Module, künftig Presets; Worker, Nutzer und Einstellungen bleiben reine Admin-Sache (Rolle, keine Freigabe)
-- Stufen: keine (privat) < `view` (Ansicht) < `use` (Verwendung) < `edit` (Bearbeitung) < Besitzer; „privat“ ist der Teilen-Hauptschalter, die übrigen bauen aufeinander auf; `run` wird `use`
-- Empfänger: einzelne Nutzer und „Alle“; keine Gruppen; wirksam ist die höhere von Nutzer- und Alle-Freigabe
-- Besitzer: alle Admins (inkl. Notfallzugang) immer, dazu höchstens ein Nutzer-Besitzer (`owner_user_id`); Anlage durch einen Nutzer → er ist Nutzer-Besitzer, Anlage durch einen Admin → nur „Admin“; Anzeige „Besitzer“ = Nutzer-Besitzer, sonst „Admin“
-- Besitzer dürfen alles (teilen, bearbeiten, löschen); nur Besitzer teilen; nur Admins setzen oder entfernen den Nutzer-Besitzer; Admins können nie entzogen werden
-- Nutzer gelöscht → `owner_user_id NULL` (nur Admin), seine Freigaben entfallen; neuen Nutzer-Besitzer setzt nur ein Admin
-- Standardmodul (Systemmodul) = Modul ohne Nutzer-Besitzer, für „Alle“ mindestens zur Verwendung freigegeben; abgeleitet, kein eigenes Merkmal
-- Module sind versioniert: Workflows behalten ihre Version, auch wenn das Modul geändert, gelöscht (archiviert) oder die Freigabe entzogen wird
-- Modul aktualisieren: im Workflow per Knopf an der Instanz (Workflow-Stufe `edit`); im Builder „in allen meinen Workflows“ (Besitzer; Admin = alle Workflows); im Bearbeiten gesperrte Workflows werden übersprungen und gemeldet
-- Bearbeitungssperre: Ein Objekt, das jemand bearbeitet, ist für alle anderen nur lesbar; Admins heben die Sperre auf, der bisherige Bearbeiter kann danach nicht mehr speichern
-- Unsichtbare Workflows erscheinen nirgends und fließen in keine Zahl ein; Worker zeigen nur die Anzahl ihrer Jobs, nicht woran sie arbeiten
-- Unsichtbare Module fehlen in Palette, Modulliste und Builder; im Workflow erscheinen sie als Blindmodul
-- Duplizieren verlangt, das Innenleben sehen zu dürfen: Workflow ab `view` (Blindmodule bleiben blind), Modul ab `edit`
-- Modulsperren je Nutzer entfallen; Lücken werden im Freigabesystem gelöst, keine Sonderregeln
-- Admins sehen und dürfen alles (auch Privates), damit nichts verloren geht und das System reparierbar bleibt
-- Modul verwenden = in Workflows einfügen und Name und Einstellungen der Instanz ändern; Modul bearbeiten = Innenleben im Builder ändern
-- Blindmodul (keine Modul-Freigabe): kein Name, kein Icon, Name nicht änderbar; Zähler, Ein- und Ausgänge mit Beschriftung sichtbar (Fehlerausgang erkennbar); Logs und Meldungen verborgen
-- Logs eines Moduls sieht, wer das Modul mindestens sehen darf – damit immer Admins und Modulbesitzer
-- Version eines Moduls aktualisieren reicht die Bearbeitung des Workflows; entfernte Blindmodule lassen sich nicht wieder einfügen (Rückfrage beim Entfernen)
-- Eingriffe der Admins in fremde Objekte stehen im Verlauf des Objekts
-- Matrix und Regeln: `docs/spec.md` §5.2–§5.3
-
-### Release Modul-Builder – Fixes & Verfeinerung
+### Nächster Release: Modul-Builder – Fixes & Verfeinerung
 
 Vertrag: `docs/spec.md` Teil 4; setzt Release Freigaben & Besitz voraus
 
