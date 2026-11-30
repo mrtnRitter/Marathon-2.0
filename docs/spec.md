@@ -10,6 +10,9 @@ Bezeichner im Code englisch (`snake_case`), Texte für Nutzer deutsch und wörtl
 - **Teil 3** beschreibt den **geplanten** Vertrag für die Releases *Zugang & Nutzer*, *Worker-Client & Steuerung*, *Datei- und Ordner-Dialog* und *Lokale Watchfolder & Rechnerwechsel* (Zugang & Nutzer: Migration `0010_users`, Worker-Protokoll unverändert; Worker-Client & Steuerung: Migration `0011_worker_client`, Worker-Protokoll 3, umgesetzt; übrige Releases: eigene Migrationen, noch nicht umgesetzt). Offene Punkte und Entscheidungen je Release stehen in `docs/mission_log.md` und gehen bis zur Klärung vor; nach der Klärung werden sie hier eingearbeitet. Der vorgelagerte Release *HTTPS* steht in Teil 2a. Migration und Protokollnummer je Release werden bei der Klärung festgelegt. Wo Teil 3 Punkte aus Teil 2 erweitert oder ablöst, ist das markiert und gilt ab Umsetzung von Teil 3.
 - **Teil 4** beschreibt den Vertrag für den ersten Wurf des Releases *Modul-Builder* (Migration `0012_macros`, Worker-Protokoll unverändert; umgesetzt, Abnahme offen).
 - **Teil 5** beschreibt den Vertrag für den Release *Freigaben & Besitz* (Migration `0013_access`, Worker-Protokoll unverändert; umgesetzt). Er löst alle früheren Rechte-Regeln für Workflows und Module ab.
+- **Teil 6** beschreibt den geplanten Vertrag für den Release *Presets – Gerüst* (Migration `0002_presets`, Worker-Protokoll unverändert).
+- **Teil 7** beschreibt den geplanten Vertrag für den Release *Dev & Prod – Umgebungen und Updates* (Migration `0003_packages`, Worker-Protokoll 3 mit optionalen Feldern).
+- Die Migrationen `0001`–`0014` sind seit dem Housekeeping in der Basis `0001` zusammengefasst; neue Migrationen bauen darauf auf.
 
 ---
 
@@ -1175,3 +1178,155 @@ ttl_s = 120   # Bearbeitungssperre verfällt nach so vielen Sekunden ohne Lebens
 - Ein Blindmodul verhält sich im Workflow wie jedes Modul (gleiche Wege, Zähler, Fehlerausgang), verrät aber weder Name, Icon, Einstellungen noch Logs.
 - Ein gelöschter Nutzer hinterlässt keine verwaisten Objekte; Admins sehen und ändern alles; jeder Eingriff in ein fremdes Objekt steht im Verlauf.
 - Zwei Personen können ein Objekt nie gleichzeitig bearbeiten; nach dem Aufheben einer Sperre kann der bisherige Bearbeiter nicht mehr speichern.
+
+---
+
+# Teil 6: Release Presets – Gerüst (geplant, Migration `0002_presets`, Worker-Protokoll unverändert)
+
+Ein eigener Menüpunkt mit der Liste der Presets und dem Anlegen neuer Presets. Das Gerüst hat noch keinen Bezug zu Bausteinen; Bearbeiten, Löschen, Papierkorb und „Als Preset speichern“ in den Moduleinstellungen kommen mit dem Modul Transcode.
+
+## 6.1 Modell
+
+- Presets sind Objekte im Freigabesystem nach Teil 5, ohne Sonderregeln: `object_types = ("workflow", "macro", "preset")`, Tabelle `presets`.
+- Besitz nach §5.1: Anlage durch einen Nutzer → `owner_user_id = user.id`, durch einen Admin → `NULL`; neue Presets sind privat. Nutzer gelöscht → `owner_user_id NULL`.
+- Stufen nach §5.2: `view` = in der Liste sehen; `owner` = zusätzlich teilen und Verlauf sehen. `use` und `edit` sind wählbar, haben im Gerüst aber noch keine eigene Wirkung.
+- Fehler: ohne Zugriff `404` „Preset nicht gefunden“; Stufe zu niedrig `403` „Keine Berechtigung für dieses Preset“. Die Texte für Workflow und Modul bleiben unverändert.
+
+## 6.2 Datenbank: Migration `0002_presets` (auf Basis `0001`)
+
+| Tabelle | Spalten & Constraints |
+|---|---|
+| `presets` | `id TEXT PK` (wie `macros.id`), `name TEXT NOT NULL`, `description TEXT NOT NULL DEFAULT ''`, `owner_user_id TEXT NULL` (FK `users.id` ON DELETE SET NULL), `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`, `updated_at TIMESTAMPTZ NOT NULL DEFAULT now()` |
+| `object_shares`, `edit_locks`, `object_events` | `CHECK object_type IN ('workflow','macro','preset')` |
+
+`presets` erhält die Live-Kanal-Trigger wie `macros` (`marathon_notify_change()`). `downgrade` entfernt `presets` samt aller Zeilen mit `object_type = 'preset'` und stellt die alten `CHECK`-Constraints wieder her.
+
+## 6.3 API
+
+- `GET /api/v1/presets` (angemeldet) → `{"presets": [{"id", "name", "description", "owner", "access", "updated_at"}]}` – nur Presets ab `view`, sortiert nach `name` (`casefold`). `owner` und `access` wie in `GET /macros`.
+- `POST /api/v1/presets` (angemeldet) mit `{"name": str, "description": str}` → `201` mit dem Eintrag wie in der Liste. `name` nach `strip()` 1–100 Zeichen („Name fehlt“, „Name ist zu lang (max. 100 Zeichen)“), `description` nach `strip()` höchstens 2000 Zeichen („Beschreibung ist zu lang (max. 2000 Zeichen)“) → sonst `422`. Namen müssen nicht eindeutig sein.
+- Freigaben, Besitzer und Verlauf über `/api/v1/access/preset/{id}/…` wie in §5.5.
+
+## 6.4 Oberfläche
+
+- Seitenleiste: Eintrag „Presets“ direkt unter „Module“, Route `/presets`, Icon `SlidersHorizontal` (`lucide-react`).
+- Seite „Presets“: Kopf mit „Neues Preset“; Tabelle mit „Name“, „Beschreibung“, „Besitzer“, „Zugriff“ (Stufen-Text nach §5.8) und „Geändert“; ohne Einträge „Noch keine Presets“. Drei-Punkte-Menü mit „Teilen“ für Besitzer (Teilen-Dialog aus §5.8). Die Liste aktualisiert sich über den Live-Kanal.
+- „Neues Preset“ öffnet ein Seitenpanel mit „Name“ und „Beschreibung“, Schaltflächen „Anlegen“ und „Abbrechen“; Fehler der API stehen am Feld, die Eingaben bleiben erhalten.
+
+## 6.5 Abnahme
+
+- Ein angelegtes Preset steht sofort in der Liste, Besitzer nach §5.1, privat.
+- Ein Nutzer ohne Freigabe findet ein Preset nirgends; mit „Zur Ansicht“ sieht er es in der Liste, „Teilen“ hat nur der Besitzer.
+- Workflows und Module verhalten sich unverändert.
+
+---
+
+# Teil 7: Release Dev & Prod – Umgebungen und Updates (geplant, Migration `0003_packages`, Worker-Protokoll 3 mit optionalen Feldern)
+
+Zwei getrennte Installationen: Dev zum Entwickeln und Testen mit dem eingebauten Worker, Prod für den Betrieb mit Worker-Clients. Prod läuft vorerst auf Windows; Linux und Pfadzuordnung folgen später. Neue oder geänderte Bausteine und der Worker-Client kommen als signierte Pakete aus Dev und wirken in Prod ohne Neustart; der Kern (Server, Oberfläche, Datenbank) kommt per Git-Stand und `python build.py` mit kurzem Neustart.
+
+## 7.1 Konfiguration
+
+- Neue optionale Datei `config/marathon.local.toml` (in `.gitignore`): Ihre Einträge überschreiben `config/marathon.toml` je Eintrag (Tabellen eine Ebene tief zusammengeführt). Fehlermeldungen nennen die Datei, aus der der Wert stammt. So bleibt `config/marathon.toml` bei `git pull` unverändert.
+- Neue Einträge:
+
+```toml
+[instance]
+role = "dev"          # "dev" = Entwicklung (nur eingebauter Worker), "prod" = Betrieb
+
+[packages]
+trusted_keys = []     # Öffentliche Schlüssel (Base64, Ed25519), deren Pakete dieser Server annimmt
+```
+
+- Prüffehler: „[instance] role in {datei} muss "dev" oder "prod" sein“, „[packages] trusted_keys in {datei}: ungültiger Schlüssel an Position {n}“.
+- Standard ist `dev`: Eine Prod-Installation, die `role = "prod"` vergisst, zeigt sofort „Dev“ und nimmt keine Clients an.
+
+## 7.2 Kennung und Anzeige
+
+- Jede Installation erzeugt beim ersten Start `.data/instance.id` (UUID4 als Hex). Die Kennung steht nie in der Datenbank, damit eine kopierte Datenbank keine fremde Kennung übernimmt.
+- `GET /api/v1/system` liefert zusätzlich `instance_role`.
+- Mit `role = "dev"` zeigt die Seitenleiste unter dem Logo das Abzeichen „Dev“ (Warnfarbe aus dem Theme), der Browser-Titel beginnt mit „[Dev] “. Prod zeigt nichts zusätzlich.
+
+## 7.3 Worker und Umgebung
+
+- `POST /worker/register` und `POST /worker/poll` liefern zusätzlich `instance_id`.
+- Der Worker-Client speichert bei der ersten erfolgreichen Anmeldung `server_instance_id` im lokalen Zustand. Meldet der Server später eine andere Kennung, nimmt der Client keine Jobs an, fragt nicht weiter ab, das Tray wird rot mit „Falscher Server – Client neu installieren“ und `client.log` erhält einen Eintrag. Ein Client ohne gespeicherte Kennung übernimmt die erste. Der Server-Worker prüft die Kennung nicht.
+- Mit `role = "dev"`: Jede Anmeldung eines Worker-Clients (Einschreibung und `register` mit einer anderen ID als `server-worker`) → `403` „Dev-Server nimmt keine Worker-Clients an“. `GET /api/v1/client/download` → `404` „Im Dev-Server nicht verfügbar“; die Oberfläche zeigt „Client herunterladen“ nicht. Bereits eingetragene Worker bleiben in der Liste.
+
+## 7.4 Pakete
+
+- Datei `<kind>-<id>-<version>.mpkg` (ZIP) mit `manifest.json`, `manifest.sig` (Ed25519-Signatur über die exakten Bytes von `manifest.json`, Base64) und den Nutzdaten unter `payload/`.
+- `manifest.json`: `{"format": 1, "kind": "module" | "client", "id", "version", "app_version", "created_at" (UTC, ISO 8601), "key_id" (erste 16 Hex-Zeichen von SHA-256 des öffentlichen Schlüssels), "files": [{"path", "size", "sha256"}]}`.
+- **Modulpaket:** `id` = Modultyp-ID (`^[a-z0-9_]{1,64}$`), Nutzdaten = Inhalt von `marathon/modules/<id>/` (nur Ordner-Bausteine, ohne `__pycache__`), `version` = erste 12 Hex-Zeichen von SHA-256 über die sortierte Liste `path:sha256`.
+- **Client-Paket:** `id = "worker-client"`, `version` = `app_version` (`X.Y.Z`), Nutzdaten = `MarathonWorker.exe`, gebaut für die öffentliche Adresse und das Stammzertifikat des Ziel-Servers.
+- Abhängigkeit: `cryptography` (gepinnt) in `requirements/server.txt`; der Client braucht sie nicht.
+
+### Pakete bauen (Dev)
+
+| Befehl | Wirkung |
+|---|---|
+| `python build.py --package-key` | Öffentlichen Schlüssel ausgeben; legt `.data/signing/package_ed25519.pem` beim ersten Aufruf an |
+| `python build.py --package-module <id>` | Modulpaket nach `.data/packages/out/` schreiben |
+| `python build.py --package-client --public-url <https://…> --root-cert <datei>` | Client für diesen Server bauen und als Paket nach `.data/packages/out/` schreiben (nur Windows) |
+
+Fehler: „Baustein nicht gefunden: {id}“, „Baustein {id} ist kein Ordner“, „Stammzertifikat nicht gefunden: {datei}“. Der private Schlüssel verlässt Dev nie.
+
+### Pakete einspielen (Prod)
+
+- Einstellungen → Abschnitt „Pakete“ (nur Admins): Liste mit „Art“ („Baustein“ / „Worker-Client“), „Name“, „Version“, „Aktiv“, „Eingespielt“ (Zeit, Wer); Schaltfläche „Paket einspielen“ (Datei-Auswahl); je inaktiver Version „Aktivieren“ mit Rückfrage.
+- `POST /api/v1/packages` (nur Admins, Datei bis 500 MB), Prüfung in dieser Reihenfolge, jede mit `422` und ohne Änderung:
+  1. ZIP und `manifest.json` lesbar und vollständig → sonst „Paket ist beschädigt“
+  2. Signatur mit einem Schlüssel aus `trusted_keys` → sonst „Paket ist nicht von einem vertrauenswürdigen Dev-Server signiert“
+  3. Jede Datei unter `payload/` mit Größe und SHA-256 laut Manifest, keine weiteren Dateien, keine absoluten Pfade, kein `..`, keine Verknüpfungen → sonst „Paket ist beschädigt: {path}“
+  4. `app_version` mit gleicher Haupt- und Nebenversion wie der Server → sonst „Paket braucht Marathon {app_version}“
+  5. Modul: `__init__.py` mit gültigem `MODULE` nach `build_catalog`, `MODULE["id"]` = `id`, lässt sich laden → sonst „Paket passt nicht zum Baustein: {id}“ bzw. „Paket lässt sich nicht laden: {fehler}“. Client: `version` neuer als die aktive → sonst „Version {version} ist nicht neuer als {aktiv}“
+- Ist dieselbe Version schon eingespielt: `200` mit `{"changed": false}` ohne Änderung; sonst `201`.
+- `POST /api/v1/packages/{kind}/{id}/{version}/activate` (nur Admins) macht eine eingespielte Version wieder aktiv (Rückfall); ohne diese Version `404` „Paket nicht gefunden“.
+- Ablage: `.data/packages/<kind>/<id>/<version>/` (erst in einen `.part`-Ordner, dann umbenennen); Datenbank wie in §7.5. Je `kind` und `id` ist genau eine Version aktiv.
+
+## 7.5 Datenbank: Migration `0003_packages` (auf Basis `0002`)
+
+| Tabelle | Spalten & Constraints |
+|---|---|
+| `packages` | `kind TEXT NOT NULL` (`CHECK kind IN ('module','client')`), `package_id TEXT NOT NULL`, `version TEXT NOT NULL`, `app_version TEXT NOT NULL`, `key_id TEXT NOT NULL`, `active BOOLEAN NOT NULL`, `installed_at TIMESTAMPTZ NOT NULL DEFAULT now()`, `installed_by TEXT NULL` (FK `users.id` ON DELETE SET NULL); PK `(kind, package_id, version)`; eindeutiger Teilindex auf `(kind, package_id) WHERE active` |
+| `workers` | neu `module_versions JSONB NOT NULL DEFAULT '{}'` |
+
+`packages` erhält die Live-Kanal-Trigger. `downgrade` entfernt beides.
+
+## 7.6 Bausteine aus Paketen
+
+- Ein aktives Modulpaket wirkt wie der Baustein im Repo nach einem Neustart: Es ergänzt den Katalog oder ersetzt den eingebauten Baustein gleicher ID.
+- Geladen wird über `importlib` unter dem eindeutigen Namen `marathon_packages.<id>_<version>`, sodass relative Importe im Paket funktionieren; `marathon.modules._job` und `marathon.modules._files` sind nutzbar. Ein Paket darf nur Python-Pakete verwenden, die Server und Client mitbringen.
+- Nach dem Einspielen oder Aktivieren lädt der laufende Server den Katalog neu und führt `sync_module_types` und `ensure_standard_macros` in einer Transaktion aus; die Palette aktualisiert sich über den Live-Kanal. Server-Teile, die Bausteine selbst ausführen (Engine, Watchfolder), nutzen danach die aktive Version. Kein Neustart.
+
+## 7.7 Worker und Pakete
+
+- `GET /api/v1/worker/modules` (Worker-Token) → `{"modules": [{"id", "version", "files": [{"path", "size", "sha256"}]}]}` mit allen aktiven Modulpaketen; `GET /api/v1/worker/modules/{id}/{version}/files/{path}` liefert eine Datei.
+- Worker-Client und Server-Worker gleichen beim Start und alle 60 s ab: Ablage `%LOCALAPPDATA%\MarathonWorker\modules\<id>\<version>\` bzw. `.data/server-worker/modules/<id>/<version>/`, SHA-256-Prüfung, `.part` und Umbenennen wie bei den Zusatzprogrammen. Eine nicht mehr aktive Version wird entfernt, sobald kein Job sie nutzt. Abgleich und Download laufen entkoppelt vom Job-Abruf, mit Zeitlimit und abbrechbar beim Stopp.
+- `POST /worker/poll` sendet zusätzlich (optional) `capabilities` und `module_versions` (`{id: version}` der geladenen Pakete), sobald sie sich ändern; der Server übernimmt beide ohne erneute Anmeldung (eine erneute Anmeldung würde laufende Jobs abbrechen).
+- Zuteilung: Für einen Modultyp mit aktivem Paket in Version V kommen nur Worker mit `module_versions[id] == V` in Frage; sonst wie bisher. Ein laufender Job endet in der Version, mit der er begonnen hat.
+- Fähigkeiten: Ein neuer Modultyp erscheint in den gemeldeten Fähigkeiten; ein Admin trägt ihn wie bisher in die Rangliste ein.
+
+## 7.8 Worker-Client aus Paketen
+
+- Ein aktives Client-Paket ist der Download unter `/api/v1/client/download` und das Update-Angebot an alle Clients (`version`, `url`, `sha256`; die Client-Seite besteht seit Release Worker-Client & Steuerung). Ohne Client-Paket gilt wie bisher der Bau aus `.data/client`.
+
+## 7.9 Kern-Update und Konsole
+
+- README-Abschnitt „Prod aktualisieren“: `git pull` auf den gewünschten Stand, `python build.py`, dann `restart` in der Konsole. Jobs auf den Workern laufen während des Neustarts weiter (Teil 2).
+- Konsole von `python run.py`: `help` oder `--help` gibt alle Befehle mit je einer Zeile Erklärung aus (`stop`, `restart`, `admin-code`, `test-dummy-code`, `help`). Eine unbekannte Eingabe gibt „Unbekannter Befehl: {eingabe} – „help“ zeigt alle Befehle“ aus.
+
+## 7.10 Grenzen
+
+- Kein automatischer Weg von Dev nach Prod; ein Admin spielt jedes Paket bewusst ein.
+- Pakete werden nicht gelöscht, nur durch eine andere Version abgelöst.
+- Braucht ein Baustein neue Python-Pakete, ist ein Kern-Update nötig; Fachprogramme kommen weiter als Zusatzprogramme.
+- Linux-Betrieb (Dienst) und Pfadzuordnung folgen später.
+
+## 7.11 Abnahme
+
+- Dev und Prod beeinflussen sich nicht: eigene Kennung, Dev nimmt keine Clients an, ein Prod-Client arbeitet nie für einen anderen Server.
+- Ein neuer oder geänderter Baustein aus Dev läuft in Prod ohne Neustart und ohne neuen Client; laufende Jobs bleiben ungestört.
+- Ein verändertes, unsigniertes oder fremd signiertes Paket wird abgelehnt, ohne etwas zu ändern.
+- Ein neuer Client aus Dev verteilt sich über das Auto-Update; ein Rückfall auf eine ältere Version ist möglich.
+- Ein Kern-Update unterbricht laufende Jobs nicht.

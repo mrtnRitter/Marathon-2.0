@@ -38,11 +38,7 @@ Vertrag: `docs/spec.md` Teil 4 (Migration `0012_macros`, Worker-Protokoll unver�
 
 Entschieden: Code-Module bleiben Python im Repo; ein freier Code-Block ist verworfen (Ausführung beliebigen Codes auf allen Workern)
 
-- [ ] Modul-Builder als eigene Seite „Module“: links Bausteine, Mitte Flow, rechts Einstellungen; Module nur im Builder erzeugen
-  - Befund: Das Seitenpanel liegt unter dem Editor statt rechts → Fix im Release Modul-Builder – Fixes & Verfeinerung
-- [ ] Module ohne Code: Bausteine (Modultypen aus `marathon/modules/`) mit Eingang, Ausgängen, einstellbaren Einstellungen und Zählern
 - [ ] Nutzer sehen nur Modul und Einstellungen; Innenleben nur Ersteller und Admin im Builder; Sprung „Im Builder öffnen“ aus dem Workflow
-- [ ] Bestehende Modultypen werden Standardmodule (gehören dem Admin), bestehende Workflows werden migriert
 - [ ] Versionen: Workflows behalten ihre Version; Update-Hinweis im Workflow; Ersteller oder Admin aktualisiert auf Wunsch alle eigenen Workflows
 
 ### Release Freigaben & Besitz
@@ -74,12 +70,51 @@ Vertrag: `docs/spec.md` Teil 5 (Migration `0013_access`, Worker-Protokoll unver�
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo `docs/spec.md` (Teil 3) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt.
 
-### Nächster Release: Modul-Builder – Fixes & Verfeinerung
+### Nächster Release: Presets – Gerüst
+
+Vertrag: `docs/spec.md` Teil 6 (Migration `0002_presets`, Worker-Protokoll unverändert)
+
+- [ ] Menüpunkt „Presets“ unter „Module“: Liste mit Name, Beschreibung, Besitzer, Zugriff und letzter Änderung (Martin)
+- [ ] „Neues Preset“ legt ein Preset mit Name und Beschreibung an; neue Presets sind privat
+- [ ] Presets im Freigabesystem: Besitz und Teilen-Dialog wie bei Workflows und Modulen; ohne Freigabe nirgends sichtbar
+
+Entschieden:
+- Gerüst ohne Bezug zum Baustein, ohne Bearbeiten und Löschen; das kommt mit dem Modul Transcode
+- Presets sind Objekte des Freigabesystems (Teil 5), keine Sonderregeln
+
+### Release Dev & Prod – Umgebungen und Updates
+
+Vertrag: `docs/spec.md` Teil 7 (Migration `0003_packages`, Worker-Protokoll 3 mit optionalen Feldern). Ersetzt die Backlog-Punkte „Rollout von Client-Versionen und Modulen“, „Ecosystem für Serverupdates“ und „Rollout von Code-Modulen“.
+
+- [ ] Getrennte Umgebungen: `[instance] role = "dev" | "prod"` in der neuen, nicht versionierten `config/marathon.local.toml`; eigene Kennung je Installation; Dev deutlich als „Dev“ gekennzeichnet (Martin)
+- [ ] Worker kennen ihren Server: Der Client merkt sich die Kennung seines Servers und arbeitet nie für einen anderen
+- [ ] Dev arbeitet nur mit dem eingebauten Worker: kein Client-Download, Worker-Clients werden abgewiesen
+- [ ] Bausteine als signierte Pakete aus Dev: in Prod unter Einstellungen → „Pakete“ einspielen, wirkt ohne Neustart und ohne neuen Client; Rückfall auf eine ältere Version
+- [ ] Worker-Client als Paket aus Dev: in Prod einspielen → Download und Auto-Update an alle Clients
+- [ ] Kern per Git-Stand, `python build.py` und `restart`; laufende Jobs bleiben ungestört
+- [ ] Konsole: `help` / `--help` zeigt alle Eingaben (Martin)
+
+Entschieden:
+- Module und Client per Paket-Upload, der Kern per Git-Stand und `build.py` (Martin)
+- Prod läuft vorerst auf Windows; Linux-Betrieb und Pfadzuordnung später (Martin)
+- Pakete sind mit dem Schlüssel des Dev-Servers signiert (Ed25519); Prod nimmt nur Pakete vertrauenswürdiger Schlüssel an; einspielen dürfen nur Admins
+- Bausteine aus Paketen dürfen nur Python-Pakete nutzen, die Server und Client mitbringen; neue Abhängigkeiten = Kern-Update
+- Standard ist `role = "dev"`; eine Prod-Installation setzt `role = "prod"` in `config/marathon.local.toml`
+
+Abnahmeplan:
+1. Getrennt: Beide Oberflächen zeigen ihre Rolle; ein Prod-Client, der per hosts-Eintrag auf Dev zeigt, meldet „Falscher Server – Client neu installieren“ und arbeitet nicht
+2. Dev: „Client herunterladen“ fehlt; Deine Test-Workflows laufen auf dem eingebauten Worker
+3. Baustein ausrollen: neuen Baustein in Dev testen, `python build.py --package-module <id>`, in Prod einspielen, während ein Workflow läuft → Modul in der Palette, laufender Workflow ungestört, kein Neustart; nach spätestens 1 Minute meldet ein Client den neuen Modultyp, nach dem Eintrag in seine Fähigkeiten läuft ein Job
+4. Rückfall: ältere Version unter „Pakete“ aktivieren → Workflows nutzen wieder die alte Version
+5. Schutz: veränderte oder unsignierte Paketdatei einspielen → Meldung, nichts geändert
+6. Client ausrollen: `python build.py --package-client …` in Dev, in Prod einspielen → die Clients aktualisieren sich nach dem Ende ihrer Jobs selbst
+7. Kern-Update: `git pull`, `python build.py`, `restart` während eines Kopierjobs → der Job läuft durch
+8. Konsole: `help` listet alle Befehle
+
+### Release Modul-Builder – Fixes & Verfeinerung
 
 Vertrag: `docs/spec.md` Teil 4; setzt Release Freigaben & Besitz voraus
 
-- [x] Modul-Builder settings liegen nichts rechts, sondern unter editor - UI kaputt (Martin)
-  - Ursache: Das Seitenpanel steht in `ModuleBuilderPage.tsx` neben `BuilderCanvas` im spaltenweise angeordneten `.workflow-editor` statt in der Zeile `.module-builder-body`
 - [ ] Befunde aus Martins Test des ersten Wurfs
   - Offen: Liste der Befunde (Bedienung, Darstellung, fehlende Funktionen)
 
@@ -162,14 +197,10 @@ Vertrag: `docs/spec.md` §3.4 (Rechner-Erkennung im Browser), §3.5, §3.6 (Quel
 
 ### Engine und Worker
 
-- [ ] Rollout von Client-Versionen und Modulen über den Server (Server gibt Versionen für alle oder ausgewählte Worker frei, Schaltfläche „Version ausrollen“); die Client-Seite (Prüfsumme, Auslaufen, Starter, Rückfall) ist seit Release Worker-Client & Steuerung eingebaut und wird mit dem Rollout abgenommen
-  - Offen: Rollout-Strategie und Versionsverträglichkeit zwischen Server und Client
-- [ ] Umstieg auf Linux & Pfadzuordnung je Worker (Server-Worker sieht `/mnt/...` statt `\\server\freigabe`)
+- [ ] Umstieg auf Linux & Pfadzuordnung je Worker (Server-Worker sieht `/mnt/...` statt `\\server\freigabe`); dazu Prod als Linux-Dienst – Prod läuft bis dahin auf Windows
 - [ ] Erreichbare Speicherorte je Worker: Jobs nur an Worker, die die Pfade erreichen – zusammen mit der Pfadzuordnung
 - [ ] Sammeljobs: Ein Modul sammelt mehrere Assets nach einer Regel (z. B. gleicher Schlüssel) und veröffentlicht einen Job; Teilergebnisse je Asset
 - [ ] Syntethisches Testprogramm für Server - ich kann parallel manuell den Worker killen, um dieses Verhalten zu prüfen (Martin)
-- [ ] Ecosystem für Serverupdates: es wird prod und dev umgebung geben. Beide Server dürfen sich nicht beeinflussen und worker müssen immer wissen, welchen server sie verwenden (prod!) - ich brauche ein system, um update für den server von dev auf prod auszurollen. Updates zu modulen (veränderungen, weitere module) sollten ohne server-downzeit erfolgen (Martin)
-  - Server-Update Kanal, Dev und Prod-Umgebung, push von Dev zu Prod (besondern Module) im laufenden Betrieb (Martin)
 
 ### Module
 
@@ -188,10 +219,9 @@ Vertrag: `docs/spec.md` §3.4 (Rechner-Erkennung im Browser), §3.5, §3.6 (Quel
   - [ ] Umbenennen: weitere Methoden
   - [ ] Prioliste: Metadaten je Eintrag bearbeiten, Verarbeitung nach Prio
   - [ ] Rechenintensive Module (Transcode, QC …) beim Einbau für den Server-Worker über die Fähigkeiten-Rangliste als letzte Wahl vorsehen
-- [ ] Menüpunkt "Presets" - kommt dann mit Transcode: eine gesammelte stelle über alle Presets mit Option, dort neue zu erstellen, bestehende zu verändern - ein modul, dass mit preset arbeitet, gibt in den Modulsettings gleich die option, aktuelle einstellungen als preset zu speichern (neues Preset, bestehendes Überschreiben). (Martin)
+- [ ] Presets ausbauen (mit Transcode): bestehende verändern, Bezug zum Baustein; ein Modul, das mit Preset arbeitet, bietet in den Moduleinstellungen „als Preset speichern“ (neues Preset, bestehendes überschreiben); Gerüst siehe Release Presets – Gerüst (Martin)
 - [ ] Modul-Builder: Verschachtelte Module (Modul aus Modulen)
 - [ ] Modul-Builder: Begrenzte Ausdruckssprache für kleine Logik (Bedingungen, Namensmuster, Metadaten) ohne Datei-, Netz- oder Importzugriff
-- [ ] Modul-Builder: Rollout von Code-Modulen über den Server (siehe „Engine und Worker“)
 
 ### Assets und Daten
 
