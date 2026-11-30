@@ -13,35 +13,34 @@ Laufendes Protokoll: Hier planen wir den nächsten Release und haken ab, was ein
 
 ### Release Engine
 
-Vertrag: `docs/spec.md` (Teil 2)
+Vertrag: `docs/spec.md` (Teil 2). Protokoll-Interna (Long-Poll, Abhol-Frist, versionierte Worker-Schnittstelle, Token, Zählregeln der Versuche) sichern die automatischen Tests; hier steht nur, was in der Oberfläche sichtbar ist.
 
-- [ ] Der Server teilt zu, der Worker holt ab: Seine Anfrage bleibt ca. 25 s offen; Verbindungen nur vom Worker zum Server
-- [ ] Nicht innerhalb der Abhol-Frist abgeholt: Der Job geht zurück und wird neu vergeben
-- [ ] Es gilt die Schnittmenge: Modultypen, die der Rechner meldet und die in seiner Fähigkeiten-Liste stehen
+- [ ] Fähigkeiten steuern die Verteilung: Ein Worker bekommt nur Jobs der Modultypen, die in seiner Fähigkeiten-Liste stehen
+  - Prüfung: Modultyp aus den Fähigkeiten eines Workers entfernen → Assets an diesem Modul gehen an einen anderen Worker oder warten
 - [ ] Zwischen Workflows reihum, keine Workflow-Priorität; im Workflow zuerst das Asset, das am weitesten oben steht
-- [ ] Worker-Schnittstelle, versioniert (`/api/v1/worker/…`): anmelden, Job holen (mit Lebenszeichen und Abbruch), Start, Fortschritt und Log, Ergebnis; Zugang per Token
-- [ ] Ein Worker gilt nach 30 s ohne Meldung als ausgefallen
-- [ ] Absturz oder Ende = Worker offline, Jobs werden neu vergeben, der Server läuft weiter
-- [ ] Unterbrochener Job (Absturz, Worker offline, Neustart): Das Asset geht zurück auf den Ausgang des vorherigen Moduls und wird von dort neu verteilt
+  - Prüfung: zwei laufende Workflows mit je mehreren Assets, ein Worker → die Verarbeitung wechselt zwischen den Workflows; je Workflow kommt das oberste Asset zuerst
+- [ ] Worker-Ausfall (Absturz oder Ende): Nach 30 s ohne Meldung ist der Worker offline; das Asset geht zurück auf den Ausgang des vorherigen Moduls und wird neu vergeben; der Server läuft weiter
+  - Prüfung: während eines laufenden Jobs (z. B. Kopieren einer großen Datei) den Worker-Client im Task-Manager beenden → nach ca. 30 s offline, Asset wieder vor dem Modul, ein anderer oder der neu gestartete Worker übernimmt
 - [ ] Nach 3 unterbrochenen Versuchen am selben Modul *Fehlgeschlagen*; der Log zeigt die Versuche
-- [ ] Als Versuch zählt nur ein Job, der schon lief; Pausieren und abgelaufene Abhol-Frist zählen nicht; der Zähler beginnt neu, wenn das Asset das Modul verlässt oder erneut verarbeitet wird
+  - Prüfung: wie oben dreimal am selben Asset → *Fehlgeschlagen*, Log mit drei Versuchen
 - [ ] Server-Neustart: Jobs auf anderen Workern laufen weiter; meldet sich der Worker innerhalb von 30 s, wird sein Ergebnis übernommen
+  - Prüfung: während eines langen Kopierjobs den Server neu starten → der Job läuft zu Ende, das Asset geht normal weiter
 
 ### Release Worker-Client & Steuerung
 
-- [ ] Zusatzprogramme (z. B. ffmpeg) vom Server: Ablage `.data/client-tools/<name>/`, im Client `%LOCALAPPDATA%\MarathonWorker\tools\<name>\<version>\`; Module finden sie über `job.tool("<name>")`
+- [ ] Zusatzprogramme (z. B. ffmpeg) vom Server: Ablage `.data/client-tools/<name>/`, im Client `%LOCALAPPDATA%\MarathonWorker\tools\<name>\<version>\`
   - Entschieden: Abgleich beim Start und alle 10 Minuten, jede Datei per SHA-256 geprüft; Version = Inhalts-Hash
-- [ ] Auto-Update im Client: Angebot laden, Prüfsumme prüfen, Jobs auslaufen lassen, Neustart über den Starter, Rückfall auf die vorherige Version, wenn die neue nicht sauber startet
-  - Entschieden: Der Server bietet noch keine Versionen an (Rollout im Backlog); bis dahin neue Version herunterladen und erneut installieren
+  - Prüfung: Ordner mit einer Datei unter `.data/client-tools/<name>/` ablegen, Client neu starten → die Datei liegt im Client-Ordner; Datei auf dem Server ändern → spätestens nach 10 Minuten neuer Versionsordner, der alte ist weg
 
 ### Release Modul-Builder – erster Wurf
 
 Vertrag: `docs/spec.md` Teil 4 (Migration `0012_macros`, Worker-Protokoll unverändert). Leitidee: die umfassende Abstraktion – aus atomaren Bausteinen entstehen Makro-Systeme. Ersetzt die Teilworkflows (Sub) aus dem Backlog.
 
+Entschieden: Code-Module bleiben Python im Repo; ein freier Code-Block ist verworfen (Ausführung beliebigen Codes auf allen Workern)
+
 - [ ] Modul-Builder als eigene Seite „Module“: links Bausteine, Mitte Flow, rechts Einstellungen; Module nur im Builder erzeugen
   - Befund: Das Seitenpanel liegt unter dem Editor statt rechts → Fix im Release Modul-Builder – Fixes & Verfeinerung
 - [ ] Module ohne Code: Bausteine (Modultypen aus `marathon/modules/`) mit Eingang, Ausgängen, einstellbaren Einstellungen und Zählern
-- [ ] Code-Module bleiben Python im Repo; ein freier Code-Block ist verworfen (Ausführung beliebigen Codes auf allen Workern)
 - [ ] Nutzer sehen nur Modul und Einstellungen; Innenleben nur Ersteller und Admin im Builder; Sprung „Im Builder öffnen“ aus dem Workflow
 - [ ] Bestehende Modultypen werden Standardmodule (gehören dem Admin), bestehende Workflows werden migriert
 - [ ] Versionen: Workflows behalten ihre Version; Update-Hinweis im Workflow; Ersteller oder Admin aktualisiert auf Wunsch alle eigenen Workflows
@@ -178,13 +177,14 @@ Vertrag: `docs/spec.md` §3.4 (Rechner-Erkennung im Browser), §3.5, §3.6 (Quel
 
 ### Engine und Worker
 
-- [ ] Rollout von Client-Versionen und Modulen über den Server (Server gibt Versionen für alle oder ausgewählte Worker frei, Schaltfläche „Version ausrollen“); die Client-Seite (Prüfsumme, Auslaufen, Starter, Rückfall) ist seit Release Worker-Client & Steuerung eingebaut
+- [ ] Rollout von Client-Versionen und Modulen über den Server (Server gibt Versionen für alle oder ausgewählte Worker frei, Schaltfläche „Version ausrollen“); die Client-Seite (Prüfsumme, Auslaufen, Starter, Rückfall) ist seit Release Worker-Client & Steuerung eingebaut und wird mit dem Rollout abgenommen
   - Offen: Rollout-Strategie und Versionsverträglichkeit zwischen Server und Client
 - [ ] Umstieg auf Linux & Pfadzuordnung je Worker (Server-Worker sieht `/mnt/...` statt `\\server\freigabe`)
 - [ ] Erreichbare Speicherorte je Worker: Jobs nur an Worker, die die Pfade erreichen – zusammen mit der Pfadzuordnung
 - [ ] Sammeljobs: Ein Modul sammelt mehrere Assets nach einer Regel (z. B. gleicher Schlüssel) und veröffentlicht einen Job; Teilergebnisse je Asset
 - [ ] Syntethisches Testprogramm für Server - ich kann parallel manuell den Worker killen, um dieses Verhalten zu prüfen (Martin)
 - [ ] Ecosystem für Serverupdates: es wird prod und dev umgebung geben. Beide Server dürfen sich nicht beeinflussen und worker müssen immer wissen, welchen server sie verwenden (prod!) - ich brauche ein system, um update für den server von dev auf prod auszurollen. Updates zu modulen (veränderungen, weitere module) sollten ohne server-downzeit erfolgen (Martin)
+  - Server-Update Kanal, Dev und Prod-Umgebung, push von Dev zu Prod (besondern Module) im laufenden Betrieb (Martin)
 
 ### Module
 
@@ -193,7 +193,7 @@ Vertrag: `docs/spec.md` §3.4 (Rechner-Erkennung im Browser), §3.5, §3.6 (Quel
   - Offen: Welcher Status ist „beendet“ – Erledigt oder Fehlgeschlagen?
 - [ ] Arbeitsordner je Job & Cleanup-Modul: Marschrichtung ein flacher Arbeitsordner je Job, den ein Cleanup-Modul am Ende löscht
 - Geplante Module:
-  - [ ] Transcode (`Transcoder`; Wahl von GPU oder CPU je Worker regelt das Modul)
+  - [ ] Transcode (`Transcoder`; Wahl von GPU oder CPU je Worker regelt das Modul; erstes Modul mit Zusatzprogramm, damit Abnahme von `job.tool("<name>")`)
   - [ ] QC (`AQC`)
   - [ ] Searcher (`ES-Search`)
   - [ ] Restore (`ES-ARK-API`)
@@ -210,6 +210,7 @@ Vertrag: `docs/spec.md` §3.4 (Rechner-Erkennung im Browser), §3.5, §3.6 (Quel
 
 ### Assets und Daten
 
+- [ ] Datenmodell Assets (ein Asset ist die Hülle für Dateien und Metadaten) -> großer Punkt: die greifen Module auf Dateien und Metadaten zu, insbesonder wie wird das im UI nachvollziehbar und verständlich? (Martin)
 - [ ] Assets hinzufügen: manuell und einfacher Listenimport
 - [ ] Asset mit mehreren Dateien (z. B. OP-Atom, Interview aus vielen Einzeldateien): Eine Kopie wird eine weitere Datei des Assets statt eines neuen Assets – vertagt
   - Offen: Welche Datei verarbeiten Folgemodule standardmäßig? Wie wird nur die neue Kopie weiterverarbeitet (`asset_x.copy_a`)?
@@ -251,14 +252,9 @@ Vertrag: `docs/spec.md` §3.4 (Rechner-Erkennung im Browser), §3.5, §3.6 (Quel
   - Erst nach Klärung des Mail-Wegs (SMTP, Graph API) und nach wichtigeren Releases
 - [ ] Öffentlicher Zugang aus dem Internet (HTTPS im LAN kommt mit Release HTTPS)
   - Offen: Übernimmt den Zugang von außen ein übergeordneter Server / Reverse-Proxy?
+- [ ] Papierkorb auch für User, aber nur mit deren Elementen - Papierkorb vom Admin sieht alles; setzt Release Freigaben & Besitz voraus (Martin)
 
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
 
-- [x] Papierkorb für Workflows und Module mit 30 Tagen Haltezeit, nur für Admins (Martin)
-- [x] Watchfolder-Standardmodul nach Löschen wiederhergestellt – Migration `0014_trash` (Martin)
-- [x] Test-Dummy-Konto mit Konsolencode `test-dummy-code` zum Testen aus Nutzersicht (Martin)
-- [x] Notfallzugang zählt beim Schutz „letzter Admin“ als Admin (Martin)
-- [ ] Datenmodell Assets (ein Asset ist die Hülle für Dateien und Metadaten) -> großer Punkt: die greifen Module auf Dateien und Metadaten zu, insbesonder wie wird das im UI nachvollziehbar und verständlich? 
-- [ ] 
