@@ -158,6 +158,7 @@ Oberfläche öffnen: http://127.0.0.1:5173
 | Befehl | Wirkung |
 |---|---|
 | `python build.py` | Alles installieren, Datenbank-Ordner anlegen, die Oberfläche und (unter Windows) den Worker-Client bauen |
+| `python build.py --test` | Nur die Testumgebung einrichten und die Testbefehle ausgeben |
 | `python build.py --client` | Nur den Worker-Client bauen (nur Windows); am besten bei laufendem Server, damit die aktuelle öffentliche Adresse eingebettet wird |
 | `python run.py` | Datenbank und Server starten |
 | `python run.py --dev` | Datenbank, Server und Live-Vorschau starten |
@@ -452,21 +453,21 @@ Grenzen:
 
 ## Tests (optional)
 
-```bash
-.venv\Scripts\python -m pip install pytest httpx    # Windows
-.venv\Scripts\python -m pytest -q
-.venv/bin/python -m pip install pytest httpx         # Linux
-.venv/bin/python -m pytest -q
-```
-
-Prüfregeln der Oberfläche:
+Testumgebung einrichten (ohne Datenordner, UI-Build und Worker-Client); am Ende stehen die Testbefehle:
 
 ```bash
-.tools\node\node.exe --test "ui/tests/*.test.mjs"   # Windows
-.tools/node/bin/node --test ui/tests/*.test.mjs       # Linux
+python build.py --test     # Windows
+python3 build.py --test    # Linux
 ```
 
-Die Datenbank-Tests starten eine eigene, temporäre PostgreSQL-Instanz mit den Programmen aus `.tools/postgres` und räumen sie danach wieder ab.
+```bash
+.venv\Scripts\python -m pytest -q -n auto                     # Windows, Gesamtsuite parallel
+.venv/bin/python -m pytest -q -n auto                          # Linux
+.tools\node\node.exe --test "ui/tests/*.test.mjs"              # Prüfregeln der Oberfläche (Windows)
+.tools/node/bin/node --test "ui/tests/*.test.mjs"              # Linux
+```
+
+Die Datenbank-Tests starten eigene, temporäre PostgreSQL-Server mit den Programmen aus `.tools/postgres` und räumen sie danach wieder ab. Hinweise für Co-Agenten stehen in `AGENTS.md`.
 
 ## Projektstruktur
 
@@ -492,6 +493,8 @@ ui/                    Quellcode der Oberfläche
   src/features/        Asset-Liste, Node-Editor
 tests/                 Automatische Tests
 docs/mission_log.md    Planung und Fortschritt der Releases
+docs/spec.md           Vertrag (Architektur und Schnittstellen)
+AGENTS.md              Hinweise für Co-Agenten (Setup, Tests, Konventionen)
 ```
 
 Lokal erzeugte Ordner (nicht im Repo): `.venv`, `.tools`, `.build`, `.data`, `.cert`, `ui/node_modules`, `marathon/server/static`.

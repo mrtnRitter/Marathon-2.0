@@ -1197,9 +1197,9 @@ Ein eigener Menüpunkt mit der Liste der Presets und dem Anlegen neuer Presets. 
 | Tabelle | Spalten & Constraints |
 |---|---|
 | `presets` | `id TEXT PK` (wie `macros.id`), `name TEXT NOT NULL`, `description TEXT NOT NULL DEFAULT ''`, `owner_user_id TEXT NULL` (FK `users.id` ON DELETE SET NULL), `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`, `updated_at TIMESTAMPTZ NOT NULL DEFAULT now()` |
-| `object_shares`, `edit_locks`, `object_events` | `CHECK object_type IN ('workflow','macro','preset')` |
+| `object_shares`, `edit_locks` | `ck_object_shares_object_type` und `ck_edit_locks_object_type` neu als `object_type = ANY (ARRAY['workflow','macro','preset'])` (`object_events` hat keinen solchen Constraint) |
 
-`presets` erhält die Live-Kanal-Trigger wie `macros` (`marathon_notify_change()`). `downgrade` entfernt `presets` samt aller Zeilen mit `object_type = 'preset'` und stellt die alten `CHECK`-Constraints wieder her.
+`presets` erhält die Live-Kanal-Trigger (`marathon_live_presets_write`, `marathon_live_presets_update` wie in `0001`). `downgrade` entfernt `presets` samt aller Zeilen mit `object_type = 'preset'` und stellt die alten `CHECK`-Constraints wieder her.
 
 ## 6.3 API
 
@@ -1209,8 +1209,8 @@ Ein eigener Menüpunkt mit der Liste der Presets und dem Anlegen neuer Presets. 
 
 ## 6.4 Oberfläche
 
-- Seitenleiste: Eintrag „Presets“ direkt unter „Module“, Route `/presets`, Icon `SlidersHorizontal` (`lucide-react`).
-- Seite „Presets“: Kopf mit „Neues Preset“; Tabelle mit „Name“, „Beschreibung“, „Besitzer“, „Zugriff“ (Stufen-Text nach §5.8) und „Geändert“; ohne Einträge „Noch keine Presets“. Drei-Punkte-Menü mit „Teilen“ für Besitzer (Teilen-Dialog aus §5.8). Die Liste aktualisiert sich über den Live-Kanal.
+- Seitenleiste: Eintrag „Presets“ direkt unter „Module“, Route `/presets`, Icon `presets` im Icon-Register (`SlidersHorizontal` aus `lucide-react`).
+- Seite „Presets“: Kopf mit „Neues Preset“; Tabelle mit „Name“, „Beschreibung“, „Besitzer“, „Zugriff“ (Stufen-Text nach §5.8) und „Geändert“; ohne Einträge „Noch keine Presets“. Drei-Punkte-Menü mit „Teilen“ für Besitzer (Teilen-Dialog aus §5.8). Die Liste aktualisiert sich über den Live-Kanal (Tabellen `presets` und `object_shares`).
 - „Neues Preset“ öffnet ein Seitenpanel mit „Name“ und „Beschreibung“, Schaltflächen „Anlegen“ und „Abbrechen“; Fehler der API stehen am Feld, die Eingaben bleiben erhalten.
 
 ## 6.5 Abnahme

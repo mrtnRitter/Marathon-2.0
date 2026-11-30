@@ -64,6 +64,20 @@ Vertrag: `docs/spec.md` Teil 5 (Migration `0013_access`, Worker-Protokoll unver�
 - [ ] Verlauf: Eingriffe der Admins in fremde Objekte stehen im Verlauf
   - Prüfung: als Admin einen Workflow des Test-Dummy ändern → im Teilen-Dialog unter „Verlauf“ „Bearbeitet“
 
+### Release Housekeeping
+
+Quelle: `marathon-to-do.md`. Hinweise für Co-Agenten: `AGENTS.md`.
+
+- [ ] Datenbank-Basis: Die Migrationen `0001`–`0014` sind in einer Basis `0001` zusammengefasst; eine neue Datenbank entsteht direkt im heutigen Stand
+  - Entschieden: kein Upgrade-Weg für ältere Stände; die Dev-Datenbank wird neu aufgebaut (Martin)
+  - Prüfung: Datenbank zurücksetzen (Server beenden, `.data` löschen, `python build.py`, `python run.py`) → Server startet, Standardmodule und Server-Worker sind da
+- [ ] `python build.py --test` richtet nur die Testumgebung ein und nennt am Ende die Testbefehle
+  - Prüfung: ausführen → kein UI-Build, kein Worker-Client, am Ende drei Testbefehle
+- [ ] Worker-Client wird nur neu gebaut, wenn sich seine Quellen geändert haben
+  - Prüfung: `python build.py` zweimal nacheinander → beim zweiten Lauf wird der Worker-Client übersprungen
+- [ ] Gesamtsuite in einem Befehl unter 170 s (Vorlage-Datenbank, parallel)
+  - Prüfung: `.venv\Scripts\python -m pytest -q -n auto` → alles grün, Laufzeit unter 170 s
+
 ---
 
 ## Geplant
@@ -72,7 +86,7 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 
 ### Nächster Release: Presets – Gerüst
 
-Vertrag: `docs/spec.md` Teil 6 (Migration `0002_presets`, Worker-Protokoll unverändert)
+Vertrag: `docs/spec.md` Teil 6 (Migration `0002_presets`, Worker-Protokoll unverändert). In Umsetzung.
 
 - [ ] Menüpunkt „Presets“ unter „Module“: Liste mit Name, Beschreibung, Besitzer, Zugriff und letzter Änderung (Martin)
 - [ ] „Neues Preset“ legt ein Preset mit Name und Beschreibung an; neue Presets sind privat
@@ -268,6 +282,13 @@ Vertrag: `docs/spec.md` §3.4 (Rechner-Erkennung im Browser), §3.5, §3.6 (Quel
 - [ ] Öffentlicher Zugang aus dem Internet (HTTPS im LAN kommt mit Release HTTPS)
   - Offen: Übernimmt den Zugang von außen ein übergeordneter Server / Reverse-Proxy?
 - [ ] Papierkorb auch für User, aber nur mit deren Elementen - Papierkorb vom Admin sieht alles; setzt Release Freigaben & Besitz voraus (Martin)
+
+### Repo & Entwicklung
+
+Rest aus dem Housekeeping (`marathon-to-do.md`).
+
+- [ ] Tests aufräumen: Inventar je Datei (Vertragspunkt, Laufzeit, Duplikate), abgelöste Verträge und Duplikate entfernen, große Testdateien nach Themen teilen, gemeinsame Fixtures (z. B. Client mit Sperr-Token, Fabrik für Nutzer, Admin und Freigaben)
+- [ ] `docs/spec.md` aufteilen in `docs/spec/` (`index.md` mit Grundsätzen, Begriffen und Status je Bereich, je Bereich der geltende Vertrag; Abgelöstes streichen); dabei Status von Teil 4 und §3.2 (`auth_locks` ohne Live-Trigger) an den Code angleichen; Mission-Log und Briefings verweisen danach auf die Spec-Dateien
 
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
