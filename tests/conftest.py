@@ -22,6 +22,28 @@ def _run(command: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
     return subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=True)
 
 
+def pytest_xdist_auto_num_workers(config: pytest.Config) -> int:
+    """Respect the container CPU quota when pytest-xdist uses auto workers."""
+    affinity = getattr(os, "sched_getaffinity", None)
+    available = len(affinity(0)) if affinity is not None else (os.cpu_count() or 1)
+    if config.option.numprocesses == "logical":
+        return os.cpu_count() or available
+
+    try:
+        quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()
+        if quota != "max" and int(period) > 0:
+            available = min(available, max(1, (int(quota) + int(period) - 1) // int(period)))
+    except (OSError, ValueError):
+        try:
+            quota = int(Path("/sys/fs/cgroup/cpu/cpu.cfs_quota_us").read_text())
+            period = int(Path("/sys/fs/cgroup/cpu/cpu.cfs_period_us").read_text())
+            if quota > 0 and period > 0:
+                available = min(available, max(1, (quota + period - 1) // period))
+        except (OSError, ValueError):
+            pass
+    return max(1, available)
+
+
 @pytest.fixture(scope="session")
 def pg_server(tmp_path_factory: pytest.TempPathFactory) -> tuple[DatabaseConfig, str]:
     """Start a temporary PostgreSQL server for the test session."""
@@ -68,6 +90,27 @@ def pg_server(tmp_path_factory: pytest.TempPathFactory) -> tuple[DatabaseConfig,
             shutil.rmtree(socket_dir, ignore_errors=True)
 
 
+@pytest.fixture(scope="session")
+def template_db(pg_server: tuple[DatabaseConfig, str]) -> str:
+    """Create and migrate the session template database."""
+    from marathon.server.db.engine import create_db_engine, ensure_database, upgrade_database
+
+    server_config, password = pg_server
+    config = DatabaseConfig(
+        host=server_config.host,
+        port=server_config.port,
+        name="marathon_template",
+        user=server_config.user,
+    )
+    ensure_database(config, password)
+    engine = create_db_engine(config, password)
+    try:
+        upgrade_database(engine)
+    finally:
+        engine.dispose()
+    return config.name
+
+
 @pytest.fixture
 def db_config(pg_server: tuple[DatabaseConfig, str]) -> tuple[DatabaseConfig, str]:
     """Provide a fresh database name and drop it after the test."""
@@ -93,16 +136,28 @@ def db_config(pg_server: tuple[DatabaseConfig, str]) -> tuple[DatabaseConfig, st
 
 
 @pytest.fixture
-
-def db_engine(db_config: tuple[DatabaseConfig, str]):
-    """Create and migrate a fresh test database."""
-    from marathon.server.db.engine import create_db_engine, ensure_database, upgrade_database
+def db_engine(db_config: tuple[DatabaseConfig, str], template_db: str):
+    """Create a fresh test database from the migrated session template."""
+    from marathon.server.db.engine import create_db_engine
 
     config, password = db_config
-    ensure_database(config, password)
+    admin_engine = create_db_engine(config, password, database="postgres").execution_options(
+        isolation_level="AUTOCOMMIT"
+    )
+    try:
+        preparer = admin_engine.dialect.identifier_preparer
+        with admin_engine.connect() as connection:
+            connection.execute(
+                text(
+                    f"CREATE DATABASE {preparer.quote(config.name)} "
+                    f"TEMPLATE {preparer.quote(template_db)}"
+                )
+            )
+    finally:
+        admin_engine.dispose()
+
     engine = create_db_engine(config, password)
     try:
-        upgrade_database(engine)
         yield engine
     finally:
         engine.dispose()

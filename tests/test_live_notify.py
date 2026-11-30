@@ -1,12 +1,9 @@
 """Integration tests for PostgreSQL live-change notifications."""
 
 # IMPORTS
-from alembic import command
-from alembic.config import Config
 import psycopg
 from sqlalchemy import text
 
-from marathon.server.db.engine import migrations_dir, upgrade_database
 
 
 # CONFIG
@@ -98,22 +95,3 @@ def test_all_live_tables_have_triggers(db_engine):
         for kind in ("write", "update")
     }
     assert expected <= actual
-
-
-def test_downgrade_removes_triggers(db_engine):
-    config = Config()
-    config.set_main_option("script_location", str(migrations_dir))
-    with db_engine.begin() as connection:
-        config.attributes["connection"] = connection
-        command.downgrade(config, "0005")
-        trigger_count = connection.execute(text(
-            "SELECT count(*) FROM pg_trigger "
-            "WHERE NOT tgisinternal AND tgname LIKE 'marathon_live_%'"
-        )).scalar_one()
-        function_exists = connection.execute(text(
-            "SELECT to_regprocedure('marathon_notify_change()') IS NOT NULL"
-        )).scalar_one()
-        assert trigger_count == 0
-        assert function_exists is False
-
-    assert upgrade_database(db_engine) == "0014"

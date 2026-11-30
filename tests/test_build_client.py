@@ -239,3 +239,103 @@ def test_proxy_info_reads_persisted_settings_without_migration_or_seed(tmp_path,
     assert result == 0
     assert captured.out == '{"public_url": "https://saved.example.test", "builtin": true}\n'
     assert captured.err == ""
+
+
+def _prepare_client_sources(paths):
+    for name in ("client", "worker", "common", "modules"):
+        source_dir = paths.root / "marathon" / name
+        source_dir.mkdir(parents=True, exist_ok=True)
+        (source_dir / "source.py").write_text(f"{name} source\n", encoding="utf-8")
+
+
+def test_client_skipped_when_unchanged(tmp_path, monkeypatch, capsys):
+    paths = _patch_paths(tmp_path, monkeypatch)
+    _prepare_client_sources(paths)
+    monkeypatch.setattr(build, "load_server_config", lambda: _config())
+    commands = _fake_client_run(paths, monkeypatch)
+
+    build.build_client()
+    pyinstaller_count = sum("PyInstaller" in command for command in commands)
+    build.build_client()
+
+    assert pyinstaller_count == 1
+    assert sum("PyInstaller" in command for command in commands) == pyinstaller_count
+    assert "Worker-Client aktuell, übersprungen" in capsys.readouterr().out
+
+
+def test_client_rebuilt_when_source_changes(tmp_path, monkeypatch):
+    paths = _patch_paths(tmp_path, monkeypatch)
+    _prepare_client_sources(paths)
+    monkeypatch.setattr(build, "load_server_config", lambda: _config())
+    commands = _fake_client_run(paths, monkeypatch)
+
+    build.build_client()
+    (paths.root / "marathon" / "worker" / "source.py").write_text("changed source\n", encoding="utf-8")
+    build.build_client()
+
+    assert sum("PyInstaller" in command for command in commands) == 2
+
+
+def test_client_rebuilt_when_exe_missing(tmp_path, monkeypatch):
+    paths = _patch_paths(tmp_path, monkeypatch)
+    _prepare_client_sources(paths)
+    monkeypatch.setattr(build, "load_server_config", lambda: _config())
+    commands = _fake_client_run(paths, monkeypatch)
+
+    build.build_client()
+    (paths.client_package_dir / "MarathonWorker.exe").unlink()
+    build.build_client()
+
+    assert sum("PyInstaller" in command for command in commands) == 2
+
+
+def test_client_only_always_builds(tmp_path, monkeypatch):
+    paths = _patch_paths(tmp_path, monkeypatch)
+    _prepare_client_sources(paths)
+    monkeypatch.setattr(build, "load_server_config", lambda: _config())
+    commands = _fake_client_run(paths, monkeypatch)
+
+    build.build_client()
+    build.build_client(strict=True)
+
+    assert sum("PyInstaller" in command for command in commands) == 2
+
+
+def test_client_stamp_is_not_written_when_publication_fails(tmp_path, monkeypatch):
+    _patch_paths(tmp_path, monkeypatch)
+    monkeypatch.setattr(build, "load_server_config", lambda: _config())
+    _fake_client_run(build, monkeypatch)
+
+    def fail_publish(*args, **kwargs):
+        raise build.BuildError("publication failed")
+
+    monkeypatch.setattr(build, "publish_client", fail_publish)
+    expected_hash = build.client_build_hash("https://db.example.test", "", [])
+
+    with pytest.raises(build.BuildError, match="publication failed"):
+        build.build_client()
+
+    assert not build.stamp_matches("client", expected_hash)
+
+
+def test_client_hash_ignores_source_enumeration_order(tmp_path, monkeypatch):
+    paths = _patch_paths(tmp_path, monkeypatch)
+    _prepare_client_sources(paths)
+    source_dirs = {paths.root / "marathon" / name for name in ("client", "worker", "common", "modules")}
+    for source_dir in source_dirs:
+        (source_dir / "second.py").write_text("second source\n", encoding="utf-8")
+
+    original_rglob = Path.rglob
+
+    def reverse_source_files(path, pattern):
+        files = list(original_rglob(path, pattern))
+        if path in source_dirs:
+            files.reverse()
+        return iter(files)
+
+    monkeypatch.setattr(Path, "rglob", reverse_source_files)
+    reversed_hash = build.client_build_hash("https://workers.example.test", "", [])
+    monkeypatch.setattr(Path, "rglob", original_rglob)
+    natural_hash = build.client_build_hash("https://workers.example.test", "", [])
+
+    assert reversed_hash == natural_hash

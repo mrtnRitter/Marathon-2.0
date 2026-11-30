@@ -58,6 +58,7 @@ node_dir = tools_dir / "node"
 build_dir = root_dir / ".build"
 download_dir = build_dir / "downloads"
 requirements_file = root_dir / "requirements" / "server.txt"
+test_requirements_file = root_dir / "requirements" / "test.txt"
 server_config_file = root_dir / "config" / "marathon.toml"
 ui_dir = root_dir / "ui"
 ui_package_file = ui_dir / "package.json"
@@ -173,6 +174,18 @@ def setup_venv() -> None:
         return
     run([str(venv_python()), "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", str(requirements_file)])
     write_stamp("requirements", requirements_hash)
+
+
+def setup_test_packages() -> None:
+    requirements_hash = file_hash(test_requirements_file)
+    if stamp_matches("test-requirements", requirements_hash):
+        print("  Testpakete aktuell, übersprungen")
+        return
+    run([
+        str(venv_python()), "-m", "pip", "install", "--disable-pip-version-check", "-q",
+        "-r", str(test_requirements_file),
+    ])
+    write_stamp("test-requirements", requirements_hash)
 
 
 # FUNC: node.js
@@ -461,6 +474,29 @@ def client_requirements_hash() -> str:
     return digest.hexdigest()
 
 
+def client_build_hash(server_url: str, root_ca_pem: str, sign_command: list[str]) -> str:
+    digest = hashlib.sha256()
+    source_dirs = tuple(root_dir / "marathon" / name for name in ("client", "worker", "common", "modules"))
+    source_files = sorted(
+        (
+            path for source_dir in source_dirs for path in source_dir.rglob("*")
+            if path.is_file()
+            and path.suffix != ".pyc"
+            and "__pycache__" not in path.relative_to(source_dir).parts
+        ),
+        key=lambda path: path.relative_to(root_dir).as_posix(),
+    )
+    for path in source_files:
+        digest.update(path.relative_to(root_dir).as_posix().encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    for value in (client_requirements_hash(), server_url, root_ca_pem, json.dumps(sign_command)):
+        digest.update(value.encode("utf-8"))
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
 def setup_client_venv() -> None:
     new_venv = not client_venv_python().is_file()
     if new_venv:
@@ -572,6 +608,16 @@ def build_client(*, strict: bool = False) -> None:
     else:
         root_ca_pem = ""
 
+    value = client_build_hash(server_url, root_ca_pem, config.client_build.sign_command)
+    if (
+        not strict
+        and stamp_matches("client", value)
+        and (client_package_dir / "MarathonWorker.exe").is_file()
+        and (client_package_dir / "client.json").is_file()
+    ):
+        print("  Worker-Client aktuell, übersprungen")
+        return
+
     setup_client_venv()
     client_build_dir.mkdir(parents=True, exist_ok=True)
     bootstrap_path = client_build_dir / "client_bootstrap.json"
@@ -602,6 +648,7 @@ def build_client(*, strict: bool = False) -> None:
         print("  Hinweis: Worker-Client ist nicht signiert ([client_build] sign_command leer); Windows zeigt beim Start eine Warnung.")
 
     publish_client(exe_path, server_url)
+    write_stamp("client", value)
     print("  Worker-Client bereit: .data/client/MarathonWorker.exe")
 
 
@@ -618,18 +665,56 @@ steps = (
 )
 
 
+test_steps = (
+    ("Python-Umgebung (.venv)", setup_venv),
+    ("Testpakete (requirements/test.txt)", setup_test_packages),
+    (f"Node.js {node_version} (.tools/node)", install_node),
+    (f"PostgreSQL {pg_version} (.tools/postgres)", install_postgres),
+    (f"Caddy {caddy_version} (.tools/caddy)", install_caddy),
+    ("UI-Bibliotheken (ui/node_modules)", install_ui_dependencies),
+)
+
+
+def test_commands() -> list[str]:
+    python_path = venv_python().relative_to(root_dir)
+    node_path = node_exe().relative_to(root_dir)
+    typescript_path = (ui_modules_dir / ui_cli_paths["typescript"]).relative_to(root_dir)
+    return [
+        f"{python_path} -m pytest -q -n auto",
+        f'{node_path} --test "ui/tests/*.test.mjs"',
+        f"{node_path} {typescript_path} -p ui/tsconfig.json",
+    ]
+
+
 def main() -> int:
     sys.stdout.reconfigure(line_buffering=True)
     parser = argparse.ArgumentParser(
         description="Installiert alles lokal im Projektordner, baut die Oberfläche und den Worker-Client.",
     )
-    parser.add_argument("--client", action="store_true", help="Nur den Worker-Client bauen (nur Windows)")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--client", action="store_true", help="Nur den Worker-Client bauen (nur Windows)")
+    modes.add_argument(
+        "--test", action="store_true",
+        help="Nur die Testumgebung einrichten: Python-Umgebung mit Testpaketen, Node.js, PostgreSQL, Caddy, UI-Bibliotheken",
+    )
     arguments = parser.parse_args()
     try:
         check_python()
         if arguments.client:
             print("[1/1] Worker-Client (.data/client)")
             build_client(strict=True)
+        elif arguments.test:
+            check_required_files()
+            if not test_requirements_file.is_file():
+                missing = test_requirements_file.relative_to(root_dir)
+                raise BuildError(f"Dateien fehlen im Repo: {missing}")
+            for number, (title, step) in enumerate(test_steps, 1):
+                print(f"[{number}/{len(test_steps)}] {title}")
+                step()
+            print("Fertig. Tests:")
+            for command in test_commands():
+                print(f"  {command}")
+            return 0
         else:
             check_required_files()
             for number, (title, step) in enumerate(steps, 1):
