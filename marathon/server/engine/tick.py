@@ -127,7 +127,8 @@ def advance_assets(
     """Enter assets, start engine waits, fail unsupported modules, and route expired waits."""
     config = config or EngineConfig()
     workflow_ids = connection.execute(
-        text("SELECT id FROM workflows WHERE active AND NOT pausing AND NOT schedule_waiting ORDER BY id")
+        text("SELECT id FROM workflows WHERE deleted_at IS NULL AND active "
+             "AND NOT pausing AND NOT schedule_waiting ORDER BY id")
     ).scalars().all()
     processed = 0
     for workflow_id in workflow_ids:
@@ -329,7 +330,8 @@ def assign_jobs(connection: Connection, now: datetime, config: EngineConfig) -> 
     while True:
         workflows = connection.execute(
             text(
-                "SELECT id FROM workflows WHERE active AND NOT pausing AND NOT schedule_waiting "
+                "SELECT id FROM workflows WHERE deleted_at IS NULL AND active "
+                "AND NOT pausing AND NOT schedule_waiting "
                 "ORDER BY last_assigned_at NULLS FIRST, id FOR UPDATE SKIP LOCKED"
             )
         ).scalars().all()

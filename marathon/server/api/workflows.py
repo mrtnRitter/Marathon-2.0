@@ -15,12 +15,12 @@ from marathon.server.db.detail_queries import get_graph
 from marathon.server.engine.jobs import graph_impact
 from marathon.server.db.edit_locks import LockMissing, lock_missing_text, require_lock
 from marathon.server.db.object_access import (
-    delete_object_access,
     log_intervention,
     object_access_map,
     require_access,
 )
 from marathon.server.db.queries import blind_module_name, get_workflow
+from marathon.server.db.trash_writes import trash_workflow
 from marathon.server.db.workflow_writes import (
     apply_module_rights,
     resolve_graph,
@@ -31,7 +31,6 @@ from marathon.server.db.workflow_writes import (
     WorkflowValidationError,
     create_workflow,
     duplicate_workflow,
-    delete_workflow,
     set_workflow_active,
     save_graph,
     update_workflow,
@@ -212,12 +211,12 @@ def delete_workflow_by_id(
     user: AuthUser = Depends(current_user),
     engine: Engine = Depends(get_engine),
 ) -> Response:
-    """Delete a workflow and its dependent data, returning an empty 204 response."""
+    """Move an owned workflow into trash and return an empty 204 response."""
+    now = datetime.now(timezone.utc)
     with engine.begin() as connection:
         require_access(connection, user, "workflow", workflow_id, "owner")
         log_intervention(connection, user, "workflow", workflow_id, "Gelöscht")
-        delete_object_access(connection, "workflow", workflow_id)
-        deleted = delete_workflow(connection, workflow_id)
+        deleted = trash_workflow(connection, workflow_id, now)
         if not deleted:
             raise HTTPException(status_code=404, detail="Workflow nicht gefunden")
     return Response(status_code=status.HTTP_204_NO_CONTENT)

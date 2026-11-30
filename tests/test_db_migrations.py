@@ -50,8 +50,8 @@ def test_initial_upgrade_creates_exact_tables(db_engine):
 
 
 def test_upgrade_is_idempotent(db_engine):
-    assert upgrade_database(db_engine) == "0013"
-    assert upgrade_database(db_engine) == "0013"
+    assert upgrade_database(db_engine) == "0014"
+    assert upgrade_database(db_engine) == "0014"
 
 
 def test_engine_columns_exist(db_engine):
@@ -107,7 +107,7 @@ def test_downgrade_0005(db_engine):
     with db_engine.connect() as connection:
         assert connection.execute(text("SELECT status FROM jobs WHERE id = 'job-downgrade'")).scalar_one() == "cancelled"
     assert "attempts" not in {column["name"] for column in inspect(db_engine).get_columns("assets")}
-    assert upgrade_database(db_engine) == "0013"
+    assert upgrade_database(db_engine) == "0014"
 
 
 def _migration_config(connection):
@@ -182,7 +182,7 @@ def test_worker_cleanup_migration_up_down_up(db_engine):
         assert defaults == {"priorities": {}, "max_parallel": 1, "client_slots": 1}
         command.upgrade(config, "head")
 
-    assert upgrade_database(db_engine) == "0013"
+    assert upgrade_database(db_engine) == "0014"
 
 
 def test_worker_release_migration_up_down_up(db_engine):
@@ -231,7 +231,7 @@ def test_worker_release_migration_up_down_up(db_engine):
                     {"job_id": job_id, "asset_id": extra_asset_id},
                 )
 
-    assert upgrade_database(db_engine) == "0013"
+    assert upgrade_database(db_engine) == "0014"
     with db_engine.begin() as connection:
         worker = connection.execute(
             text("SELECT skills, online FROM workers WHERE id = 'worker-offline'")
@@ -269,7 +269,7 @@ def test_worker_release_migration_up_down_up(db_engine):
     assert not {"skills", "online"} & {column["name"] for column in inspect(db_engine).get_columns("workers")}
     assert not {"outcome", "finished_at", "error"} & {column["name"] for column in inspect(db_engine).get_columns("job_assets")}
     assert "asset_id" not in {column["name"] for column in inspect(db_engine).get_columns("log_lines")}
-    assert upgrade_database(db_engine) == "0013"
+    assert upgrade_database(db_engine) == "0014"
     assert "settings" in inspect(db_engine).get_table_names()
 
 
@@ -390,7 +390,7 @@ def test_0011_worker_client_downgrade(db_engine):
         }
         command.upgrade(config, "head")
 
-    assert upgrade_database(db_engine) == "0013"
+    assert upgrade_database(db_engine) == "0014"
 
 
 
@@ -502,7 +502,7 @@ def test_0010_users_downgrade(db_engine):
         }
         command.upgrade(config, "head")
 
-    assert upgrade_database(db_engine) == "0013"
+    assert upgrade_database(db_engine) == "0014"
 
 
 
@@ -619,7 +619,7 @@ def test_0013_access_migration_downgrade_upgrade(db_engine):
             ("user-view", "view", updated_at),
         ]
         command.upgrade(config, "head")
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0013"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0014"
         assert "workflow_shares" not in inspect(connection).get_table_names()
         assert connection.execute(text(
             "SELECT count(*) FROM object_shares "
@@ -749,7 +749,7 @@ def test_cli_upgrades_test_database(tmp_path, pg_server, capsys):
     captured = capsys.readouterr()
 
     assert result == 0
-    assert "Revision 0013" in captured.out
+    assert "Revision 0014" in captured.out
     assert captured.err == ""
     assert password not in captured.out + captured.err
 
@@ -831,7 +831,7 @@ def test_schedule_waiting_migration_up_down_up_preserves_data_rules(db_engine):
             ("legacy-waiting", False, False),
         ]
         command.upgrade(config, "head")
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0013"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0014"
 
 
 def test_schedule_constraints(db_engine):

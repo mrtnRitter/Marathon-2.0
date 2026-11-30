@@ -27,6 +27,10 @@ request_window_minutes = 15
 emergency_user_id = "emergency"
 emergency_display_name = "Notfallzugang"
 emergency_key = ""
+test_dummy_user_id = "test-dummy"
+test_dummy_email = "test-dummy@marathon.local"
+test_dummy_display_name = "Test-Dummy"
+test_dummy_key = "test-dummy"
 _six_digit_code = re.compile(r"^\d{6}$")
 
 
@@ -78,8 +82,25 @@ def is_locked(connection: Connection, email: str) -> bool:
     ).scalar_one()
 
 
-def _new_code(connection: Connection, email: str, auth: AuthConfig) -> str:
-    code = f"{secrets.randbelow(10**6):06d}"
+def _new_code(
+    connection: Connection,
+    email: str,
+    auth: AuthConfig,
+    avoid_email: str | None = None,
+) -> str:
+    for _ in range(100):
+        code = f"{secrets.randbelow(10**6):06d}"
+        collision = avoid_email is not None and connection.execute(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM auth_codes WHERE email = :email "
+                "AND code_hash = :code_hash AND consumed_at IS NULL AND expires_at > now())"
+            ),
+            {"email": avoid_email, "code_hash": hash_code(avoid_email, code)},
+        ).scalar_one()
+        if not collision:
+            break
+    else:
+        raise RuntimeError("Could not generate a unique authentication code")
     connection.execute(
         text("UPDATE auth_codes SET consumed_at = now() WHERE email = :email AND consumed_at IS NULL"),
         {"email": email},
@@ -189,7 +210,7 @@ def confirm_code(connection: Connection, email: str, code: str, auth: AuthConfig
 
 
 def confirm_admin_code(connection: Connection, code: str, auth: AuthConfig) -> ConfirmOutcome:
-    """Consume a one-time emergency code and restore the fixed admin account."""
+    """Consume a one-time emergency or test-dummy authentication code."""
     if is_locked(connection, emergency_key):
         return ConfirmOutcome(None, 429, locked_text)
 
@@ -204,18 +225,42 @@ def confirm_admin_code(connection: Connection, code: str, auth: AuthConfig) -> C
             {"email": emergency_key, "code_hash": hash_code(emergency_key, code)},
         ).scalar_one_or_none()
 
-    if matched is None:
+    if matched is not None:
+        connection.execute(text("DELETE FROM auth_failures WHERE email = :email"), {"email": emergency_key})
+        user = connection.execute(
+            text(
+                "INSERT INTO users (id, email, display_name, role, last_login_at) "
+                "VALUES (:id, :email, :name, 'admin', now()) "
+                "ON CONFLICT (id) DO UPDATE SET role = 'admin', display_name = EXCLUDED.display_name, "
+                "last_login_at = now() RETURNING id, email, display_name, role"
+            ),
+            {"id": emergency_user_id, "email": emergency_key, "name": emergency_display_name},
+        ).mappings().one()
+        return ConfirmOutcome(dict(user), 200, "")
+
+    dummy_matched = None
+    if isinstance(code, str) and _six_digit_code.fullmatch(code):
+        dummy_matched = connection.execute(
+            text(
+                "UPDATE auth_codes SET consumed_at = now() WHERE email = :email "
+                "AND code_hash = :code_hash AND consumed_at IS NULL AND expires_at > now() "
+                "RETURNING id"
+            ),
+            {"email": test_dummy_key, "code_hash": hash_code(test_dummy_key, code)},
+        ).scalar_one_or_none()
+
+    if dummy_matched is None:
         return _record_failure(connection, emergency_key)
 
     connection.execute(text("DELETE FROM auth_failures WHERE email = :email"), {"email": emergency_key})
     user = connection.execute(
         text(
             "INSERT INTO users (id, email, display_name, role, last_login_at) "
-            "VALUES (:id, :email, :name, 'admin', now()) "
-            "ON CONFLICT (id) DO UPDATE SET role = 'admin', display_name = EXCLUDED.display_name, "
-            "last_login_at = now() RETURNING id, email, display_name, role"
+            "VALUES (:id, :email, :display_name, 'user', now()) "
+            "ON CONFLICT (email) DO UPDATE SET last_login_at = now() "
+            "RETURNING id, email, display_name, role"
         ),
-        {"id": emergency_user_id, "email": emergency_key, "name": emergency_display_name},
+        {"id": test_dummy_user_id, "email": test_dummy_email, "display_name": test_dummy_display_name},
     ).mappings().one()
     return ConfirmOutcome(dict(user), 200, "")
 
@@ -229,4 +274,22 @@ def unlock(connection: Connection, email: str) -> None:
 def create_admin_code(connection: Connection, auth: AuthConfig) -> str:
     """Create a fresh one-time code for the fixed emergency administrator."""
     unlock(connection, emergency_key)
-    return _new_code(connection, emergency_key, auth)
+    return _new_code(connection, emergency_key, auth, avoid_email=test_dummy_key)
+
+
+def ensure_test_dummy(connection: Connection) -> None:
+    """Create the fixed test-dummy user if its account does not already exist."""
+    connection.execute(
+        text(
+            "INSERT INTO users (id, email, display_name, role) "
+            "VALUES (:id, :email, :display_name, 'user') ON CONFLICT DO NOTHING"
+        ),
+        {"id": test_dummy_user_id, "email": test_dummy_email, "display_name": test_dummy_display_name},
+    )
+
+
+def create_test_dummy_code(connection: Connection, auth: AuthConfig) -> str:
+    """Create a fresh one-time code for the fixed test-dummy account."""
+    ensure_test_dummy(connection)
+    unlock(connection, emergency_key)
+    return _new_code(connection, test_dummy_key, auth, avoid_email=emergency_key)

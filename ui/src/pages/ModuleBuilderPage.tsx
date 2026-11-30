@@ -229,15 +229,17 @@ function BuilderEditor({ macro_id, initial_definition, initial_version, macro_ac
             on_remove_blocks={remove_blocks}
             on_connect={connect_blocks}
             on_remove_connections={remove_connections}
+            side_panel={(
+              <aside className="module-builder-panel">
+                <div className="module-builder-panel-header">
+                  {selected_block && selected_type ? <><span className="module-node-icon"><Icon name={selected_type.icon} size={14} /></span><span>{selected_block.name}</span></> : <span>Modul</span>}
+                </div>
+                {selected_block && selected_type
+                  ? <BlockPanel key={selected_block.id} block={selected_block} module_type={selected_type} module_types={module_types} definition={definition} disabled={saving || read_only} on_definition_change={commit_definition} />
+                  : <MacroPanel definition={definition} module_types={module_types} disabled={saving || read_only} on_definition_change={commit_definition} />}
+              </aside>
+            )}
           />
-          <aside className="module-builder-panel">
-            <div className="module-builder-panel-header">
-              {selected_block && selected_type ? <><span className="module-node-icon"><Icon name={selected_type.icon} size={14} /></span><span>{selected_block.name}</span></> : <span>Modul</span>}
-            </div>
-            {selected_block && selected_type
-              ? <BlockPanel key={selected_block.id} block={selected_block} module_type={selected_type} module_types={module_types} definition={definition} disabled={saving || read_only} on_definition_change={commit_definition} />
-              : <MacroPanel definition={definition} module_types={module_types} disabled={saving || read_only} on_definition_change={commit_definition} />}
-          </aside>
         </div>
       </div>
       <SlidePanel

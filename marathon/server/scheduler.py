@@ -9,6 +9,7 @@ from threading import Event, Lock, Thread, current_thread
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
+from marathon.server.db.trash_writes import purge_trash
 from marathon.server.db.workflow_checks import workflow_invalid_modules
 from marathon.server.schedule import ScheduleError, next_occurrence
 
@@ -31,7 +32,7 @@ def run_schedule_tick(connection: Connection, now: datetime, tz: tzinfo | None =
         text(
             "SELECT id, active, pausing, schedule_waiting, schedule_every, schedule_unit, schedule_start "
             "FROM workflows "
-            "WHERE next_run_at IS NOT NULL AND next_run_at <= :now "
+            "WHERE deleted_at IS NULL AND next_run_at IS NOT NULL AND next_run_at <= :now "
             "ORDER BY id FOR UPDATE SKIP LOCKED"
         ),
         {"now": now},
@@ -91,7 +92,8 @@ def run_schedule_tick(connection: Connection, now: datetime, tz: tzinfo | None =
     waiting_rows = connection.execute(
         text(
             "UPDATE workflows SET schedule_waiting = true, updated_at = now() "
-            "WHERE active AND NOT pausing AND NOT schedule_waiting AND schedule_every IS NOT NULL "
+            "WHERE deleted_at IS NULL AND active AND NOT pausing AND NOT schedule_waiting "
+            "AND schedule_every IS NOT NULL "
             "AND NOT EXISTS ("
             "SELECT 1 FROM assets AS asset WHERE asset.workflow_id = workflows.id "
             "AND asset.status IN ('pending', 'in_progress')) "
@@ -164,5 +166,10 @@ class ScheduleRunner:
                     run_schedule_tick(connection, self._clock())
             except Exception as error:
                 _logger.warning("Zeitplan-Prüfung fehlgeschlagen (%s)", type(error).__name__)
+            try:
+                with self._engine_provider().begin() as connection:
+                    purge_trash(connection, self._clock())
+            except Exception as error:
+                _logger.warning("Papierkorb-Bereinigung fehlgeschlagen (%s)", type(error).__name__)
             if self._stop_event.wait(self._interval_s):
                 return

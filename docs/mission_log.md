@@ -94,7 +94,7 @@ Entschieden:
 
 Vertrag: `docs/spec.md` Teil 4; setzt Release Freigaben & Besitz voraus
 
-- [ ] Modul-Builder settings liegen nichts rechts, sondern unter editor - UI kaputt (Martin)
+- [x] Modul-Builder settings liegen nichts rechts, sondern unter editor - UI kaputt (Martin)
   - Ursache: Das Seitenpanel steht in `ModuleBuilderPage.tsx` neben `BuilderCanvas` im spaltenweise angeordneten `.workflow-editor` statt in der Zeile `.module-builder-body`
 - [ ] Befunde aus Martins Test des ersten Wurfs
   - Offen: Liste der Befunde (Bedienung, Darstellung, fehlende Funktionen)
@@ -256,5 +256,9 @@ Vertrag: `docs/spec.md` §3.4 (Rechner-Erkennung im Browser), §3.5, §3.6 (Quel
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
 
+- [x] Papierkorb für Workflows und Module mit 30 Tagen Haltezeit, nur für Admins (Martin)
+- [x] Watchfolder-Standardmodul nach Löschen wiederhergestellt – Migration `0014_trash` (Martin)
+- [x] Test-Dummy-Konto mit Konsolencode `test-dummy-code` zum Testen aus Nutzersicht (Martin)
+- [x] Notfallzugang zählt beim Schutz „letzter Admin“ als Admin (Martin)
 - [ ] Datenmodell Assets (ein Asset ist die Hülle für Dateien und Metadaten) -> großer Punkt: die greifen Module auf Dateien und Metadaten zu, insbesonder wie wird das im UI nachvollziehbar und verständlich? 
 - [ ] 

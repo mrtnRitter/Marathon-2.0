@@ -1,4 +1,4 @@
-import { useMemo, useState, type DragEvent } from 'react'
+import { useMemo, useState, type DragEvent, type ReactNode } from 'react'
 import {
   Background, BackgroundVariant, Controls, ReactFlow, ReactFlowProvider, useReactFlow,
   type Connection, type Edge, type EdgeChange, type NodeChange,
@@ -18,6 +18,7 @@ const node_types = { module: ModuleNode }
 const empty_actions = { toggle_lock: (_module_id: string) => {} }
 
 interface Props {
+  side_panel?: ReactNode
   definition: MacroDefinition
   module_types: ModuleType[]
   selected_block_id: string | null
@@ -116,6 +117,7 @@ function BuilderFlow(props: Props) {
               <Controls />
             </ReactFlow>
           </div>
+          {props.side_panel}
         </div>
       </EditorActionsContext.Provider>
     </EditorModeContext.Provider>

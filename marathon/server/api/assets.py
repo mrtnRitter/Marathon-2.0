@@ -49,11 +49,12 @@ def post_assets_reprocess(
                     require_access(connection, user, "workflow", workflow_id, "use")
                 if payload.target_workflow_id is not None:
                     target_exists = connection.execute(
-                        text("SELECT 1 FROM workflows WHERE id = :workflow_id"),
+                        text("SELECT 1 FROM workflows WHERE id = :workflow_id AND deleted_at IS NULL"),
                         {"workflow_id": payload.target_workflow_id},
                     ).scalar_one_or_none()
-                    if target_exists is not None:
-                        require_access(connection, user, "workflow", payload.target_workflow_id, "use")
+                    if target_exists is None:
+                        raise AssetNotFound("Ziel-Workflow nicht gefunden")
+                    require_access(connection, user, "workflow", payload.target_workflow_id, "use")
             asset_ids = reprocess_assets(connection, payload.asset_ids, payload.target_workflow_id)
     except AssetValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

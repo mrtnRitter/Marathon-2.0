@@ -20,7 +20,8 @@ def get_graph(
 ) -> dict[str, Any] | None:
     """Return the current workflow graph at module-instance level, or None."""
     workflow = connection.execute(text(
-        "SELECT id, current_version AS version FROM workflows WHERE id = :workflow_id"
+        "SELECT id, current_version AS version FROM workflows "
+        "WHERE id = :workflow_id AND deleted_at IS NULL"
     ), {"workflow_id": workflow_id}).mappings().one_or_none()
     if workflow is None:
         return None
@@ -185,7 +186,8 @@ def get_module_activity(
         "FROM workflows AS workflow "
         "JOIN workflow_instances AS instance ON instance.workflow_id = workflow.id "
         "AND instance.version = workflow.current_version "
-        "WHERE workflow.id = :workflow_id AND instance.id = :module_id"
+        "WHERE workflow.id = :workflow_id AND workflow.deleted_at IS NULL "
+        "AND instance.id = :module_id"
     ), {"workflow_id": workflow_id, "module_id": module_id}).mappings().one_or_none()
     if instance is None:
         return None

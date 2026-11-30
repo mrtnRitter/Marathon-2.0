@@ -30,6 +30,15 @@ export interface WorkflowOwner {
 }
 
 export type ObjectType = 'workflow' | 'macro'
+
+export interface TrashItem {
+  type: 'workflow' | 'macro'
+  id: string
+  name: string
+  owner: string
+  deleted_at: string
+  purge_at: string
+}
 export type Access = 'view' | 'use' | 'edit' | 'owner'
 export type ShareAccess = 'view' | 'use' | 'edit'
 

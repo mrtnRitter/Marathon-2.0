@@ -64,7 +64,7 @@ def _validate_workflow_name(connection: Connection, name: str, workflow_id: str)
     duplicate = connection.execute(
         text(
             "SELECT 1 FROM workflows "
-            "WHERE lower(name) = lower(:name) AND id <> :id"
+            "WHERE lower(name) = lower(:name) AND id <> :id AND deleted_at IS NULL"
         ),
         {"name": normalized_name, "id": workflow_id},
     ).scalar_one_or_none()
@@ -290,7 +290,7 @@ def duplicate_workflow(
         suffix = " (Kopie)" if copy_number == 1 else f" (Kopie {copy_number})"
         candidate = f"{base_name[:200 - len(suffix)].rstrip()}{suffix}"
         name_taken = connection.execute(
-            text("SELECT 1 FROM workflows WHERE lower(name) = lower(:candidate)"),
+            text("SELECT 1 FROM workflows WHERE lower(name) = lower(:candidate) AND deleted_at IS NULL"),
             {"candidate": candidate},
         ).scalar_one_or_none()
         if name_taken is None:

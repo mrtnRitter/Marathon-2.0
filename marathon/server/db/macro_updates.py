@@ -100,7 +100,7 @@ def _update_one_workflow(
     try:
         with engine.begin() as connection:
             current_version = connection.execute(text(
-                "SELECT current_version FROM workflows WHERE id = :id FOR UPDATE"
+                "SELECT current_version FROM workflows WHERE id = :id AND deleted_at IS NULL FOR UPDATE"
             ), {"id": workflow["id"]}).scalar_one_or_none()
             if current_version is None:
                 raise _SkipWorkflow("Workflow nicht gefunden")

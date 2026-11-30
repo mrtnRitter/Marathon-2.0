@@ -21,6 +21,7 @@ export const nav_groups: { title: string; items: NavItem[] }[] = [
     title: 'System',
     items: [
       { path: '/workers', label: 'Worker', icon: 'server' },
+      { path: '/trash', label: 'Papierkorb', icon: 'trash', admin_only: true },
       { path: '/settings', label: 'Einstellungen', icon: 'settings', admin_only: true },
       { path: '/users', label: 'Nutzer', icon: 'users', admin_only: true },
     ],

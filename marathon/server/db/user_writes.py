@@ -86,8 +86,7 @@ def set_user_role(connection: Connection, user_id: str, role: str) -> dict:
         raise UserProtected
     if role == "user" and row["role"] == "admin":
         admin_count = connection.execute(
-            text("SELECT count(*) FROM users WHERE role = 'admin' AND id <> :emergency_id"),
-            {"emergency_id": emergency_user_id},
+            text("SELECT count(*) FROM users WHERE role = 'admin'"),
         ).scalar_one()
         if admin_count <= 1:
             raise LastAdmin
@@ -107,8 +106,7 @@ def delete_user(connection: Connection, user_id: str) -> None:
         raise UserProtected
     if row["role"] == "admin":
         admin_count = connection.execute(
-            text("SELECT count(*) FROM users WHERE role = 'admin' AND id <> :emergency_id"),
-            {"emergency_id": emergency_user_id},
+            text("SELECT count(*) FROM users WHERE role = 'admin'"),
         ).scalar_one()
         if admin_count <= 1:
             raise LastAdmin

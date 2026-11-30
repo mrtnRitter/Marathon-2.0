@@ -185,9 +185,9 @@ def test_request_code_uses_same_database_work_for_known_and_unknown(db_engine, a
     listener = lambda *args: statements.append(args[2])
     event.listen(db_engine, "after_cursor_execute", listener)
     app, _ = app_factory(smtp=SmtpConfig(host="smtp.test", from_address="auth@test.invalid"))
-    statements.clear()
     try:
         with TestClient(app, base_url="https://testserver") as client:
+            statements.clear()
             known = client.post("/api/v1/auth/request-code", json={"email": "known@other.test"})
             known_queries = len(statements)
             known_threads = len(thread_starts)

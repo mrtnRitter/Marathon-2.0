@@ -1,6 +1,6 @@
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
-import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, ClientInfo, DashboardData, DirListing, EditLock, EditLockStatus, GraphImpact, GraphInput, JobStatusReport, MacroDefinition, MacroDetail, MacroSaveResult, MacroSummary, MacroUpdateResult, ModuleActivity, ModuleType, ObjectEvent, ObjectType, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, Workflow, WorkflowGraph, WorkflowInput } from './types'
+import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, ClientInfo, DashboardData, DirListing, EditLock, EditLockStatus, GraphImpact, GraphInput, JobStatusReport, MacroDefinition, MacroDetail, MacroSaveResult, MacroSummary, MacroUpdateResult, ModuleActivity, ModuleType, ObjectEvent, ObjectType, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, Workflow, WorkflowGraph, WorkflowInput } from './types'
 
 export class ApiError extends Error {
   readonly status: number
@@ -75,6 +75,11 @@ export async function logout(): Promise<void> {
 }
 
 export const get_users = (): Promise<UserRecord[]> => request<UserRecord[]>('/users').then(data => data!)
+
+export const get_trash = (): Promise<TrashItem[]> => request<TrashItem[]>('/trash').then(data => data!)
+
+export const restore_trash_item = (type: TrashItem['type'], id: string): Promise<{ id: string; name: string }> =>
+  request<{ id: string; name: string }>(`/trash/${encodeURIComponent(type)}/${encodeURIComponent(id)}/restore`, { method: 'POST' }).then(data => data!)
 
 export const get_user_directory = (): Promise<UserDirectoryEntry[]> =>
   request<UserDirectoryEntry[]>('/users/directory').then(data => data!)

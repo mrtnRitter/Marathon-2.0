@@ -230,24 +230,32 @@ def test_emergency_account_is_protected(admin_client, db_engine):
     assert any(user["id"] == ordinary.id for user in users)
 
 
-def test_emergency_admin_does_not_count_as_last_admin(admin_client, db_engine):
+def test_emergency_admin_counts_as_admin(admin_client, db_engine):
     _, client, _ = admin_client
+    with db_engine.begin() as connection:
+        only_real_admin = create_test_user(connection, "real-admin@test.local", "admin")
+
+    rejected_demotion = client.put(f"/api/v1/users/{only_real_admin.id}", json={"role": "user"})
+    assert rejected_demotion.status_code == 409
+    assert rejected_demotion.json() == {"detail": "Der letzte Admin kann nicht herabgestuft oder gelöscht werden"}
+    rejected_delete = client.delete(f"/api/v1/users/{only_real_admin.id}")
+    assert rejected_delete.status_code == 409
+    assert rejected_delete.json() == {"detail": "Der letzte Admin kann nicht herabgestuft oder gelöscht werden"}
+
     with db_engine.begin() as connection:
         connection.execute(
             text("INSERT INTO users (id, email, display_name, role) VALUES ('emergency', '', 'Notfallzugang', 'admin')")
         )
-        only_real_admin = create_test_user(connection, "real-admin@test.local", "admin")
 
-    rejected = client.put(f"/api/v1/users/{only_real_admin.id}", json={"role": "user"})
-    assert rejected.status_code == 409
-    assert rejected.json() == {"detail": "Der letzte Admin kann nicht herabgestuft oder gelöscht werden"}
+    accepted_demotion = client.put(f"/api/v1/users/{only_real_admin.id}", json={"role": "user"})
+    assert accepted_demotion.status_code == 200
+    assert accepted_demotion.json()["role"] == "user"
 
     with db_engine.begin() as connection:
-        second_real_admin = create_test_user(connection, "second-admin@test.local", "admin")
-    accepted = client.put(f"/api/v1/users/{only_real_admin.id}", json={"role": "user"})
-    assert accepted.status_code == 200
-    assert accepted.json()["role"] == "user"
-    assert second_real_admin.id != only_real_admin.id
+        connection.execute(text("UPDATE users SET role = 'admin' WHERE id = :id"), {"id": only_real_admin.id})
+
+    accepted_delete = client.delete(f"/api/v1/users/{only_real_admin.id}")
+    assert accepted_delete.status_code == 204
 
 
 def test_directory_excludes_emergency_account(admin_client, db_engine):

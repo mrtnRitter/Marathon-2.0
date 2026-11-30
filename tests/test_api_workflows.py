@@ -17,6 +17,7 @@ from marathon.server.api.workflows import ModuleInput
 from marathon.server.app import create_app
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db import workflow_writes
+from marathon.server.db.trash_writes import purge_trash
 from marathon.server.db.workflow_writes import WorkflowValidationError, create_workflow, update_workflow
 
 
@@ -130,6 +131,9 @@ def test_create_update_and_delete_workflow(api_client):
     repeated_delete = api_client.delete(f"/api/v1/workflows/{workflow['id']}")
     assert repeated_delete.status_code == 404
     assert repeated_delete.json()["detail"] == "Workflow nicht gefunden"
+    trashed = api_client.get("/api/v1/trash")
+    assert trashed.status_code == 200
+    assert workflow["id"] in {item["id"] for item in trashed.json()}
 
 
 def test_workflow_name_validation(api_client):
@@ -361,6 +365,22 @@ def test_delete_cascades_assets_and_jobs(api_client, db_engine):
 
     deleted = api_client.delete(f"/api/v1/workflows/{workflow['id']}")
     assert deleted.status_code == 204
+    with db_engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT COUNT(*) FROM assets WHERE workflow_id = :id"), {"id": workflow["id"]}
+        ).scalar_one() == 1
+        assert connection.execute(
+            text("SELECT COUNT(*) FROM jobs WHERE workflow_id = :id"), {"id": workflow["id"]}
+        ).scalar_one() == 1
+        assert connection.execute(
+            text("SELECT COUNT(*) FROM job_assets WHERE job_id = 'job-1'")
+        ).scalar_one() == 1
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE workflows SET deleted_at = now() - interval '31 days' WHERE id = :id"),
+            {"id": workflow["id"]},
+        )
+        assert purge_trash(connection, datetime.now(timezone.utc)) == 1
     with db_engine.connect() as connection:
         assert connection.execute(
             text("SELECT COUNT(*) FROM assets WHERE workflow_id = :id"), {"id": workflow["id"]}
@@ -1052,7 +1072,7 @@ def test_admin_intervention_events_and_delete_cleanup(workflow_access_context):
     with db_engine.connect() as connection:
         assert connection.execute(text(
             "SELECT COUNT(*) FROM object_shares WHERE object_type = 'workflow' AND object_id = :id"
-        ), {"id": foreign["id"]}).scalar_one() == 0
+        ), {"id": foreign["id"]}).scalar_one() == 1
         assert connection.execute(text(
             "SELECT COUNT(*) FROM edit_locks WHERE object_type = 'workflow' AND object_id = :id"
         ), {"id": foreign["id"]}).scalar_one() == 0
@@ -1060,3 +1080,13 @@ def test_admin_intervention_events_and_delete_cleanup(workflow_access_context):
             "SELECT text FROM object_events WHERE object_type = 'workflow' AND object_id = :id ORDER BY id DESC LIMIT 1"
         ), {"id": foreign["id"]}).scalar_one()
     assert delete_event == "Gelöscht"
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE workflows SET deleted_at = now() - interval '31 days' WHERE id = :id"),
+            {"id": foreign["id"]},
+        )
+        assert purge_trash(connection, datetime.now(timezone.utc)) == 1
+    with db_engine.connect() as connection:
+        assert connection.execute(text(
+            "SELECT COUNT(*) FROM object_shares WHERE object_type = 'workflow' AND object_id = :id"
+        ), {"id": foreign["id"]}).scalar_one() == 0

@@ -2,7 +2,7 @@
 
 Workflow-Engine als Webanwendung (interner Name „m2“, im Code `marathon`, Version 2.0.0).
 
-**Aktueller Stand:** Die Oberfläche liest und speichert alle Inhalte in einer lokalen PostgreSQL-Datenbank. Workflows lassen sich anlegen, ändern, duplizieren, im Node-Editor bearbeiten, speichern und löschen. Workflows mit fehlerhaften Einstellungen lassen sich speichern, aber nicht starten (siehe [Workflows mit fehlerhaften Einstellungen](#workflows-mit-fehlerhaften-einstellungen)). Workflows lassen sich in der Workflow-Übersicht, auf dem Dashboard und auf ihrer Detailseite starten und stoppen und zeitgesteuert laufen lassen (alle X Minuten, Stunden, Tage, Wochen oder Monate); ein zeitgesteuerter Workflow bleibt aktiv und wartet zwischen den Läufen auf den nächsten Termin. Assets lassen sich erneut verarbeiten, auch in einem anderen Workflow. Reports lassen sich als CSV herunterladen. Über den Katzenkopf unten links lässt sich ein Bug-Report erfassen; er wird noch nicht versendet. Bausteine liegen im Repo unter `marathon/modules/`; beim Serverstart entsteht zu jedem Baustein ein gleichnamiges Standardmodul in der Modul-Palette: Watchfolder, Warten, Datei kopieren, Datei verschieben, Umbenennen und Prioliste (siehe [Module](#module)). Eigene Module aus mehreren Bausteinen entstehen im Modul-Builder (siehe [Module bauen](#module-bauen)). Gestartete Workflows verarbeiten ihre Assets: Die Engine teilt Jobs an Worker zu; der Server bringt dafür einen eigenen Server-Worker mit (siehe [Engine und Worker](#engine-und-worker)). Alle Ansichten aktualisieren sich über einen Live-Kanal in Echtzeit; ist der Server nicht erreichbar, sperrt der Hinweis „Keine Verbindung zum Marathon-Server“ die Oberfläche, bis die Verbindung zurück ist. Worker lassen sich starten, stoppen (laufende Jobs laufen zu Ende) und sofort stoppen; ihre Fähigkeiten stehen in einer Rangliste. Windows-Rechner arbeiten über den Worker-Client als weitere Worker mit; er wird auf der Worker-Seite heruntergeladen, installiert sich selbst und wird ohne Marathon-Anmeldung über das Tray-Symbol eingestellt (siehe [Worker-Client](#worker-client)). Die Einstellungsseite speichert in die Datenbank (siehe [Einstellungen](#einstellungen)). Schaltflächen ohne echte Funktion zeigen den Hinweis „Noch nicht verfügbar“.
+**Aktueller Stand:** Die Oberfläche liest und speichert alle Inhalte in einer lokalen PostgreSQL-Datenbank. Workflows lassen sich anlegen, ändern, duplizieren, im Node-Editor bearbeiten, speichern und in den Papierkorb verschieben (siehe [Papierkorb](#papierkorb)). Workflows mit fehlerhaften Einstellungen lassen sich speichern, aber nicht starten (siehe [Workflows mit fehlerhaften Einstellungen](#workflows-mit-fehlerhaften-einstellungen)). Workflows lassen sich in der Workflow-Übersicht, auf dem Dashboard und auf ihrer Detailseite starten und stoppen und zeitgesteuert laufen lassen (alle X Minuten, Stunden, Tage, Wochen oder Monate); ein zeitgesteuerter Workflow bleibt aktiv und wartet zwischen den Läufen auf den nächsten Termin. Assets lassen sich erneut verarbeiten, auch in einem anderen Workflow. Reports lassen sich als CSV herunterladen. Über den Katzenkopf unten links lässt sich ein Bug-Report erfassen; er wird noch nicht versendet. Bausteine liegen im Repo unter `marathon/modules/`; beim Serverstart entsteht zu jedem Baustein ein gleichnamiges Standardmodul in der Modul-Palette: Watchfolder, Warten, Datei kopieren, Datei verschieben, Umbenennen und Prioliste (siehe [Module](#module)). Eigene Module aus mehreren Bausteinen entstehen im Modul-Builder (siehe [Module bauen](#module-bauen)). Gestartete Workflows verarbeiten ihre Assets: Die Engine teilt Jobs an Worker zu; der Server bringt dafür einen eigenen Server-Worker mit (siehe [Engine und Worker](#engine-und-worker)). Alle Ansichten aktualisieren sich über einen Live-Kanal in Echtzeit; ist der Server nicht erreichbar, sperrt der Hinweis „Keine Verbindung zum Marathon-Server“ die Oberfläche, bis die Verbindung zurück ist. Worker lassen sich starten, stoppen (laufende Jobs laufen zu Ende) und sofort stoppen; ihre Fähigkeiten stehen in einer Rangliste. Windows-Rechner arbeiten über den Worker-Client als weitere Worker mit; er wird auf der Worker-Seite heruntergeladen, installiert sich selbst und wird ohne Marathon-Anmeldung über das Tray-Symbol eingestellt (siehe [Worker-Client](#worker-client)). Die Einstellungsseite speichert in die Datenbank (siehe [Einstellungen](#einstellungen)). Schaltflächen ohne echte Funktion zeigen den Hinweis „Noch nicht verfügbar“.
 
 ## Voraussetzungen
 
@@ -107,7 +107,7 @@ Ist der Mailversand nicht eingerichtet, meldet erst die Auswahl von „Code send
 
 Admins verwalten Marathon vollständig. Normale Nutzer sehen weder „Einstellungen“ noch die Seite „Nutzer“ und sehen nur eigene oder freigegebene Workflows und Module. Sie können Worker ansehen, aber nicht steuern oder bearbeiten.
 
-Auf der Seite „Nutzer“ kann ein Admin die Rolle „Nutzer“ oder „Admin“ ändern. Die Zahl unter „Sitzungen“ öffnet die angemeldeten Geräte; „Alle abmelden“ widerruft die Sitzungen. Bei einer gesperrten Adresse lässt sich „Sperre aufheben“ wählen. Das gilt auch für den Notfallzugang. Dieser ist nicht herabstufbar oder löschbar, trägt den Hinweis „Notfallzugang“ und erscheint nicht im Teilen-Dialog. Geschützt bleibt sonst nur der letzte Admin: „Der letzte Admin kann nicht herabgestuft oder gelöscht werden“. Workflows und Module eines gelöschten Nutzers gehen an „Admin“ über und sind nur für Admins sichtbar.
+Auf der Seite „Nutzer“ kann ein Admin die Rolle „Nutzer“ oder „Admin“ ändern. Die Zahl unter „Sitzungen“ öffnet die angemeldeten Geräte; „Alle abmelden“ widerruft die Sitzungen. Bei einer gesperrten Adresse lässt sich „Sperre aufheben“ wählen. Das gilt auch für den Notfallzugang. Dieser ist nicht herabstufbar oder löschbar, trägt den Hinweis „Notfallzugang“ und erscheint nicht im Teilen-Dialog. Geschützt bleibt sonst nur der letzte Admin: „Der letzte Admin kann nicht herabgestuft oder gelöscht werden“. Der Notfallzugang zählt dabei als Admin, sobald er sich einmal angemeldet hat; danach lässt sich auch der letzte reguläre Admin herabstufen oder löschen. Workflows und Module eines gelöschten Nutzers gehen an „Admin“ über und sind nur für Admins sichtbar.
 
 ### Teilen und Besitz
 
@@ -122,9 +122,26 @@ Besitzer und Admins öffnen „Teilen“ in der Workflow-Liste, in der Modul-Lis
 | Bearbeitung | zusätzlich Metadaten, Zeitplan und Graph speichern, Module aktualisieren | zusätzlich im Builder öffnen, neue Versionen speichern, duplizieren |
 | Besitzer | zusätzlich teilen, löschen, Verlauf sehen | zusätzlich teilen, löschen, Verlauf sehen, Workflows aktualisieren |
 
-- **Standardmodule** legt der Server beim Start an; sie gehören „Admin“ und sind für Alle zur Verwendung freigegeben. Migration `0013_access` gibt alle bestehenden Module für Alle zur Verwendung frei und übernimmt die bisherigen Workflow-Freigaben („Ausführung“ wird „Verwendung“).
+- **Standardmodule** legt der Server beim Start an; sie gehören „Admin“ und sind für Alle zur Verwendung freigegeben. Ein gelöschtes Standardmodul entsteht beim Start nicht neu, sondern wird über den [Papierkorb](#papierkorb) wiederhergestellt. Migration `0014_trash` stellt das Standardmodul Watchfolder einmalig wieder her. Migration `0013_access` gibt alle bestehenden Module für Alle zur Verwendung frei und übernimmt die bisherigen Workflow-Freigaben („Ausführung“ wird „Verwendung“).
 - **Nicht freigegebenes Modul:** Enthält ein freigegebener Workflow ein Modul ohne Freigabe für Dich, zeigt der Editor „Nicht freigegebenes Modul“ ohne Name, Icon, Einstellungen und Logs. Es läuft normal weiter. Nach dem Entfernen lässt es sich nicht wieder einfügen.
 - **Bearbeitungssperre:** „Bearbeiten“ im Editor, das Metadaten-Formular eines Workflows und der Builder sperren das Objekt für andere. Diese sehen es nur lesbar mit „Wird gerade bearbeitet von {name}“. Ohne Lebenszeichen (z. B. geschlossener Tab) verfällt die Sperre nach `[edit_lock] ttl_s`. Admins können sie mit „Sperre aufheben“ lösen; nicht gespeicherte Änderungen des Bearbeiters gehen dann verloren.
+
+### Papierkorb
+
+„Löschen“ verschiebt Workflows und Module in den Papierkorb. Admins öffnen ihn unter **System → Papierkorb**:
+
+- Spalten „Typ“, „Name“, „Besitzer“, „Gelöscht am“ und „Endgültig gelöscht am“; „Wiederherstellen“ holt den Eintrag zurück.
+- Haltezeit 30 Tage. Danach werden Workflows mit allen Assets, Jobs und Logs endgültig gelöscht (beim Serverstart und laufend im Hintergrund); Module verschwinden nur aus dem Papierkorb, Workflows, die sie verwenden, laufen in ihrer Version weiter.
+- Ein laufender Workflow wird beim Löschen gestoppt. Im Papierkorb ist er überall ausgeblendet, sein Name ist wieder frei, Freigaben bleiben erhalten.
+- Ein wiederhergestellter Workflow bleibt gestoppt. Ist sein Name inzwischen vergeben, heißt er „<Name> (wiederhergestellt)“, bei weiteren Konflikten „(wiederhergestellt 2)“ usw.
+
+### Test-Dummy (Nutzersicht testen)
+
+Während `python run.py` läuft, `test-dummy-code` und Enter eingeben oder `python run.py test-dummy-code` ausführen. Ausgegeben wird `Test-Dummy-Code: <code> (gültig 15 Minuten) – auf der Anmeldeseite unter „Mit Admin-Code anmelden“ eingeben`.
+
+- Der Code meldet nur das Konto „Test-Dummy“ (`test-dummy@marathon.local`, Rolle „Nutzer“) an, nie den Notfallzugang.
+- Fehlt das Konto, legen es der Befehl bzw. die Anmeldung neu an. Es lässt sich auf der Seite „Nutzer“ wie jedes andere Konto löschen und erscheint im Teilen-Dialog.
+- Zum Testen am besten ein privates Browserfenster verwenden, damit die Admin-Anmeldung erhalten bleibt.
 
 ### Entwicklungsmodus (Live-Vorschau)
 
@@ -148,6 +165,8 @@ Oberfläche öffnen: http://127.0.0.1:5173
 | `restart` + Enter (während `python run.py` läuft) | Server sauber neu starten; die Datenbank läuft weiter |
 | `admin-code` + Enter (während `python run.py` läuft) | Admin-Code für den festen Notfallzugang ausgeben; keine Adresse angeben |
 | `python run.py admin-code` | Admin-Code ausgeben; startet die Datenbank bei Bedarf und stoppt sie danach wieder, wenn dieser Befehl sie gestartet hat |
+| `test-dummy-code` + Enter (während `python run.py` läuft) | Anmeldecode für das Konto „Test-Dummy“ ausgeben, Konto bei Bedarf anlegen; keine Adresse angeben |
+| `python run.py test-dummy-code` | Test-Dummy-Code ausgeben; startet die Datenbank bei Bedarf und stoppt sie danach wieder, wenn dieser Befehl sie gestartet hat |
 | `python run.py mail-test <adresse>` | Testmail senden; startet die Datenbank bei Bedarf und stoppt sie danach wieder, wenn dieser Befehl sie gestartet hat |
 | `python build.py --help` / `python run.py --help` | Hilfe anzeigen |
 
@@ -409,7 +428,7 @@ Seite „Module“ in der Seitenleiste:
 
 - Liste aller für Dich sichtbaren Module mit Kategorie, Besitzer, Zugriff, Version, Anzahl verwendender Workflows und letzter Änderung.
 - „Neues Modul“ öffnet den Builder. Ein Klick auf eine Zeile öffnet das Modul im Builder, wenn Du es bearbeiten darfst (ab „Bearbeitung“).
-- „Teilen“ und „Löschen“ im Drei-Punkte-Menü für Besitzer. „Löschen“ archiviert das Modul; verwendende Workflows laufen in ihrer Version weiter.
+- „Teilen“ und „Löschen“ im Drei-Punkte-Menü für Besitzer. „Löschen“ verschiebt das Modul in den [Papierkorb](#papierkorb); verwendende Workflows laufen in ihrer Version weiter.
 
 Builder:
 

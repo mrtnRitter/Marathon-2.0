@@ -71,9 +71,10 @@ def object_access_map(
     if not ids:
         return {}
     level_sql, parameters = access_level_sql(user, object_type, "target")
+    deleted_filter = " AND target.deleted_at IS NULL" if object_type == "workflow" else ""
     query = text(
         f"SELECT target.id, {level_sql} AS access FROM {table} AS target "
-        "WHERE target.id IN :object_access_ids"
+        f"WHERE target.id IN :object_access_ids{deleted_filter}"
     ).bindparams(bindparam("object_access_ids", expanding=True))
     rows = connection.execute(query, {**parameters, "object_access_ids": ids}).mappings()
     result: dict[str, str | None] = {object_id: None for object_id in ids}
@@ -115,14 +116,15 @@ def access_filter_sql(
     """Return a SQL predicate for rows meeting the minimum access level."""
     _object_table(object_type)
     minimum_rank = _validate_minimum(minimum)
+    deleted_filter = f"{alias}.deleted_at IS NULL" if object_type == "workflow" else "TRUE"
     if user is None or user.is_admin:
-        return "TRUE", {}
+        return deleted_filter, {}
     level_sql, parameters = access_level_sql(user, object_type, alias)
     predicate = (
         f"(CASE ({level_sql}) WHEN 'view' THEN 1 WHEN 'use' THEN 2 "
         f"WHEN 'edit' THEN 3 WHEN 'owner' THEN 4 ELSE 0 END >= {minimum_rank})"
     )
-    return predicate, parameters
+    return f"({predicate}) AND {deleted_filter}", parameters
 
 
 def owner_record(connection: Connection, object_type: str, object_id: str) -> dict[str, str] | None:

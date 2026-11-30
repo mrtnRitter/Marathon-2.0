@@ -8,7 +8,7 @@ from pathlib import Path
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
 
-from marathon.server.auth.codes import create_admin_code
+from marathon.server.auth.codes import create_admin_code, create_test_dummy_code
 from marathon.server.config import (
     AuthConfig,
     ConfigError,
@@ -36,7 +36,8 @@ def main(
     """Create and print a one-time admin code; return the process exit code."""
     parser = argparse.ArgumentParser(prog="python -m marathon.server.auth")
     subparsers = parser.add_subparsers(dest="command", required=True)
-    admin_code_parser = subparsers.add_parser("admin-code", help="Admin-Code für den Notfallzugang ausgeben")
+    subparsers.add_parser("admin-code", help="Admin-Code für den Notfallzugang ausgeben")
+    subparsers.add_parser("test-dummy-code", help="Anmeldecode für das Test-Dummy-Konto ausgeben")
     arguments = parser.parse_args(argv)
 
     owned_engine = None
@@ -47,7 +48,12 @@ def main(
             active_engine = create_db_engine(server_config.database, read_password(pg_password_file))
             owned_engine = active_engine
         with active_engine.begin() as connection:
-            code = create_admin_code(connection, AuthConfig())
+            if arguments.command == "admin-code":
+                code = create_admin_code(connection, AuthConfig())
+                code_label = "Admin-Code"
+            else:
+                code = create_test_dummy_code(connection, AuthConfig())
+                code_label = "Test-Dummy-Code"
     except ConfigError as error:
         print(f"Fehler: {error}", file=sys.stderr)
         return 1
@@ -59,7 +65,7 @@ def main(
             owned_engine.dispose()
 
     print(
-        f"Admin-Code: {code} (gültig {AuthConfig().code_ttl_minutes} Minuten) "
+        f"{code_label}: {code} (gültig {AuthConfig().code_ttl_minutes} Minuten) "
         "– auf der Anmeldeseite unter „Mit Admin-Code anmelden“ eingeben"
     )
     return 0

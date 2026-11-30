@@ -166,8 +166,8 @@ export function WorkflowsPage() {
     const count = workflows.length
     if (!count || workflows.length !== selected.length || !workflows.every(can_manage_workflow)) return
     const text = count === 1
-      ? `Workflow „${workflows[0].name}“ endgültig löschen?\nAlle Assets, Jobs und Logs dieses Workflows werden mitgelöscht.`
-      : `${count} Workflows endgültig löschen?\nAlle Assets, Jobs und Logs dieser Workflows werden mitgelöscht.`
+      ? `Workflow „${workflows[0].name}“ in den Papierkorb verschieben?\nEin Admin kann ihn 30 Tage lang wiederherstellen. Danach werden alle Assets, Jobs und Logs endgültig gelöscht.`
+      : `${count} Workflows in den Papierkorb verschieben?\nEin Admin kann sie 30 Tage lang wiederherstellen. Danach werden alle Assets, Jobs und Logs endgültig gelöscht.`
     if (!window.confirm(text)) return
 
     let deleted = 0
@@ -183,7 +183,7 @@ export function WorkflowsPage() {
       set_selected([])
       reload()
     }
-    if (!failed && deleted > 0) notify(deleted === 1 ? 'Workflow gelöscht' : `${deleted} Workflows gelöscht`)
+    if (!failed && deleted > 0) notify(deleted === 1 ? 'Workflow in den Papierkorb verschoben' : `${deleted} Workflows in den Papierkorb verschoben`)
   }
 
   const run_column: Column<Workflow> = {

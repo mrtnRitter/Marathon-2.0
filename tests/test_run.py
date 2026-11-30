@@ -389,6 +389,156 @@ def watch_stream(stream):
     return stop_event
 
 
+class WaitingJobProcess:
+    def __init__(self):
+        self.args = []
+        self.returncode = None
+        self.waiting = threading.Event()
+        self.release = threading.Event()
+        self.terminated = threading.Event()
+        self.killed = False
+
+    def poll(self):
+        return self.returncode
+
+    def wait(self, timeout=None):
+        self.waiting.set()
+        if not self.release.wait(timeout):
+            raise subprocess.TimeoutExpired(self.args, timeout)
+        return self.returncode
+
+    def terminate(self):
+        self.returncode = -15
+        self.terminated.set()
+        self.release.set()
+
+    def kill(self):
+        self.killed = True
+        self.returncode = -9
+        self.release.set()
+
+
+class StopAfterStartStream:
+    def __init__(self, ready):
+        self.ready = ready
+        self.calls = 0
+
+    def readline(self):
+        self.calls += 1
+        if self.calls == 1:
+            return "test-dummy-code\n"
+        if self.calls == 2:
+            assert self.ready.wait(1)
+            return "stop\n"
+        return ""
+
+
+def test_test_dummy_code_console_job_is_asynchronous(monkeypatch):
+    process = WaitingJobProcess()
+    started = threading.Event()
+    commands = []
+
+    def fake_popen(command, **kwargs):
+        commands.append(command)
+        started.set()
+        return process
+
+    monkeypatch.setattr(run, "venv_python", lambda: Path("python"))
+    monkeypatch.setattr(run.subprocess, "Popen", fake_popen)
+    stop_event = threading.Event()
+    watcher = run._watch_console(stop_event, io.StringIO("TEST-DUMMY-CODE\n"))
+    try:
+        assert started.wait(1)
+        assert process.waiting.wait(1)
+        watcher.join(timeout=1)
+        assert not watcher.is_alive()
+        assert process.returncode is None
+        assert commands == [["python", "-m", "marathon.server.auth", "test-dummy-code"]]
+    finally:
+        process.returncode = 0
+        process.release.set()
+        watcher.join(timeout=1)
+        for job_thread in stop_event._admin_code_jobs._threads:
+            job_thread.join(timeout=1)
+            assert not job_thread.is_alive()
+
+
+def test_test_dummy_code_console_rejects_address_without_process(capsys, monkeypatch):
+    monkeypatch.setattr(run.subprocess, "Popen", lambda *args, **kwargs: pytest.fail("unexpected process"))
+
+    watch_stream(io.StringIO("test-dummy-code x\n"))
+
+    assert "Fehler: test-dummy-code erwartet keine Adresse" in capsys.readouterr().out
+
+
+def test_test_dummy_code_console_stop_terminates_running_job(monkeypatch):
+    process = WaitingJobProcess()
+    monkeypatch.setattr(run, "venv_python", lambda: Path("python"))
+    monkeypatch.setattr(run.subprocess, "Popen", lambda *args, **kwargs: process)
+    stop_event = threading.Event()
+    watcher = run._watch_console(stop_event, StopAfterStartStream(process.waiting))
+
+    try:
+        assert process.waiting.wait(1)
+        watcher.join(timeout=1)
+        assert not watcher.is_alive()
+        assert stop_event.is_set()
+        assert process.terminated.wait(1)
+        assert process.returncode == -15
+    finally:
+        process.release.set()
+        watcher.join(timeout=1)
+        for job_thread in stop_event._admin_code_jobs._threads:
+            job_thread.join(timeout=1)
+
+
+def test_test_dummy_code_console_job_has_timeout(capsys, monkeypatch):
+    process = FakeProcess()
+    monkeypatch.setattr(run, "venv_python", lambda: Path("python"))
+    monkeypatch.setattr(run.subprocess, "Popen", lambda *args, **kwargs: process)
+    monkeypatch.setattr(run, "console_admin_code_timeout_s", 0.01)
+    monkeypatch.setattr(run, "console_admin_code_poll_interval_s", 0.001)
+    stop_event = threading.Event()
+    run._watch_console(stop_event, io.StringIO("test-dummy-code\n")).join(timeout=1)
+    jobs = stop_event._admin_code_jobs
+    jobs._threads[0].join(timeout=1)
+
+    assert not jobs._threads[0].is_alive()
+    assert process.returncode == -15 or process.killed
+    assert "Fehler: test-dummy-code hat nicht rechtzeitig geantwortet" in capsys.readouterr().out
+
+
+def test_test_dummy_code_invokes_auth_subcommand(monkeypatch):
+    calls = []
+    monkeypatch.setattr(run, "venv_python", lambda: Path("python"))
+    monkeypatch.setattr(
+        run,
+        "_run_command",
+        lambda command, timeout: calls.append((command, timeout)) or SimpleNamespace(returncode=4),
+    )
+
+    assert run._test_dummy_code() == 4
+    assert calls == [(["python", "-m", "marathon.server.auth", "test-dummy-code"], 60)]
+
+
+def test_main_routes_test_dummy_code_through_database_command(monkeypatch):
+    calls = []
+    monkeypatch.setattr(run, "_test_dummy_code", lambda: 7)
+    monkeypatch.setattr(run, "_run_single_database_command", lambda runner: calls.append(runner) or runner())
+
+    assert run.main(["test-dummy-code"]) == 7
+    assert len(calls) == 1
+    assert calls[0]() == 7
+
+
+def test_main_test_dummy_code_rejects_address(capsys):
+    with pytest.raises(SystemExit) as error:
+        run.main(["test-dummy-code", "a@b.c"])
+
+    assert error.value.code == 2
+    assert "test-dummy-code erwartet keine Adresse" in capsys.readouterr().err
+
+
 def test_watch_console_restart():
     stop_event = threading.Event()
     restart_event = threading.Event()

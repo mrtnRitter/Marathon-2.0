@@ -41,7 +41,7 @@ def sync_watch_modules(connection: Connection, now: datetime) -> None:
             "FROM workflows AS workflow "
             "JOIN workflow_modules AS module "
             "ON module.workflow_id = workflow.id AND module.version = workflow.current_version "
-            "WHERE workflow.active AND module.type_id = :watch_type_id "
+            "WHERE workflow.deleted_at IS NULL AND workflow.active AND module.type_id = :watch_type_id "
             "ON CONFLICT (workflow_id, module_id) DO NOTHING"
         ),
         {"now": now, "watch_type_id": watch_type_id},
@@ -54,7 +54,7 @@ def sync_watch_modules(connection: Connection, now: datetime) -> None:
             "JOIN workflow_modules AS module "
             "ON module.workflow_id = workflow.id AND module.version = workflow.current_version "
             "WHERE workflow.id = watched.workflow_id AND module.id = watched.module_id "
-            "AND module.type_id = :watch_type_id)"
+            "AND workflow.deleted_at IS NULL AND module.type_id = :watch_type_id)"
         ),
         {"watch_type_id": watch_type_id},
     )
@@ -109,7 +109,8 @@ def claim_due_modules(connection: Connection, now: datetime) -> list[WatchClaim]
             "JOIN workflow_modules AS module "
             "ON module.workflow_id = workflow.id AND module.version = workflow.current_version "
             "AND module.id = watched.module_id "
-            "WHERE watched.next_scan_at <= :now AND workflow.active AND NOT workflow.schedule_waiting "
+            "WHERE watched.next_scan_at <= :now AND workflow.deleted_at IS NULL "
+            "AND workflow.active AND NOT workflow.schedule_waiting "
             "AND module.type_id = :watch_type_id "
             "ORDER BY watched.workflow_id, watched.module_id "
             "FOR UPDATE OF watched SKIP LOCKED"
@@ -191,7 +192,8 @@ def apply_scan(
             "FROM workflows AS workflow "
             "JOIN workflow_modules AS module "
             "ON module.workflow_id = workflow.id AND module.version = workflow.current_version "
-            "WHERE workflow.id = :workflow_id AND module.id = :module_id "
+            "WHERE workflow.id = :workflow_id AND workflow.deleted_at IS NULL "
+            "AND module.id = :module_id "
             "FOR SHARE OF workflow"
         ),
         {"workflow_id": claim.workflow_id, "module_id": claim.module_id},

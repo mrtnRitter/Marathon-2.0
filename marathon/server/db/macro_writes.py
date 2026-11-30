@@ -104,6 +104,7 @@ def _macro_query(
                    JOIN workflows AS usage_workflow
                      ON usage_workflow.id = instance.workflow_id
                     AND usage_workflow.current_version = instance.version
+                    AND usage_workflow.deleted_at IS NULL
                    WHERE instance.macro_id = macro.id
                      AND {workflow_filter}
                ) AS usage

@@ -1,6 +1,7 @@
 """FastAPI application factory."""
 
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from collections.abc import AsyncIterator
 import logging
@@ -35,6 +36,7 @@ from marathon.server.db.settings_writes import get_proxy_config
 from marathon.server.proxy import ProxyMiddleware, caddyfile, proxy_settings, upstream_address
 from marathon.server.db.catalog_writes import sync_module_types
 from marathon.server.db.macro_writes import ensure_standard_macros
+from marathon.server.db.trash_writes import purge_trash
 from marathon.modules import load_catalog
 from marathon.server.engine.tick import EngineRunner
 from marathon.server.live import LiveHub, NotifyListener, open_listen_connection
@@ -106,6 +108,11 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             with app_engine(app).begin() as connection:
                 sync_module_types(connection, load_catalog())
                 ensure_standard_macros(connection)
+        try:
+            with app_engine(app).begin() as connection:
+                purge_trash(connection, datetime.now(timezone.utc))
+        except Exception as error:
+            _logger.warning("Papierkorb-Bereinigung beim Start fehlgeschlagen (%s)", type(error).__name__)
         if app.state.run_live:
             listener = NotifyListener(
                 lambda: open_listen_connection(app_engine(app)),

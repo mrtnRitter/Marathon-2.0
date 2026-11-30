@@ -182,6 +182,16 @@ def _admin_code() -> int:
         return 1
 
 
+def _test_dummy_code() -> int:
+    """Run the test-dummy-code command."""
+    command = [str(venv_python()), "-m", "marathon.server.auth", "test-dummy-code"]
+    try:
+        return _run_command(command, timeout=60).returncode
+    except BuildError as error:
+        print(f"Fehler: {error}", file=sys.stderr)
+        return 1
+
+
 def _force_stop_database() -> None:
     command = [str(pg_tool("pg_ctl")), "stop", "-D", str(pg_data_dir), "-m", "immediate", "-w", "-t", "30"]
     result = _run_command(command, timeout=20)
@@ -275,8 +285,8 @@ class _ConsoleAdminCodeJobs:
         self._processes: set[subprocess.Popen] = set()
         self._threads: list[threading.Thread] = []
 
-    def start(self) -> None:
-        thread = threading.Thread(target=self._run, daemon=True)
+    def start(self, subcommand: str = "admin-code") -> None:
+        thread = threading.Thread(target=self._run, args=(subcommand,), daemon=True)
         with self._lock:
             self._threads.append(thread)
         thread.start()
@@ -317,14 +327,14 @@ class _ConsoleAdminCodeJobs:
         except subprocess.TimeoutExpired:
             return
 
-    def _run(self) -> None:
+    def _run(self, subcommand: str) -> None:
         if self._cancel_event.is_set():
             return
-        command = [str(venv_python()), "-m", "marathon.server.auth", "admin-code"]
+        command = [str(venv_python()), "-m", "marathon.server.auth", subcommand]
         try:
             process = subprocess.Popen(command, cwd=root_dir, stdin=subprocess.DEVNULL)
         except OSError as error:
-            print(f"Fehler: admin-code konnte nicht gestartet werden ({error})", file=sys.stderr)
+            print(f"Fehler: {subcommand} konnte nicht gestartet werden ({error})", file=sys.stderr)
             return
 
         with self._lock:
@@ -337,7 +347,7 @@ class _ConsoleAdminCodeJobs:
                     return
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    print("Fehler: admin-code hat nicht rechtzeitig geantwortet")
+                    print(f"Fehler: {subcommand} hat nicht rechtzeitig geantwortet")
                     self._stop_process(process)
                     return
                 try:
@@ -355,7 +365,7 @@ def _watch_console(
     stream: TextIO = sys.stdin,
     restart_event: threading.Event | None = None,
 ) -> threading.Thread:
-    """Watch console lines for stop, restart, and asynchronous admin-code commands."""
+    """Watch console lines for stop, restart, and asynchronous code commands."""
     admin_code_jobs = getattr(stop_event, "_admin_code_jobs", None)
     if admin_code_jobs is None:
         admin_code_jobs = _ConsoleAdminCodeJobs()
@@ -373,11 +383,12 @@ def _watch_console(
                     restart_event.set()
                     continue
                 parts = line.strip().split(maxsplit=1)
-                if parts and parts[0].casefold() == "admin-code":
+                if parts and parts[0].casefold() in ("admin-code", "test-dummy-code"):
+                    subcommand = parts[0].casefold()
                     if len(parts) == 1:
-                        admin_code_jobs.start()
+                        admin_code_jobs.start(subcommand)
                     else:
-                        print("Fehler: admin-code erwartet keine Adresse")
+                        print(f"Fehler: {subcommand} erwartet keine Adresse")
         except Exception:
             return
 
@@ -622,18 +633,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--dev", action="store_true", help="Live-Vorschau der Oberfläche starten")
     parser.add_argument("--trust", action="store_true", help="Stammzertifikat des mitgelieferten Proxys für diesen Benutzer importieren")
-    parser.add_argument("command", nargs="?", choices=["mail-test", "admin-code"])
+    parser.add_argument("command", nargs="?", choices=["mail-test", "admin-code", "test-dummy-code"])
     parser.add_argument("address", nargs="?")
     args = parser.parse_args(argv)
-    if args.command in ("mail-test", "admin-code"):
+    if args.command in ("mail-test", "admin-code", "test-dummy-code"):
         if args.command == "mail-test":
             if not args.address:
                 parser.error("mail-test braucht eine E-Mail-Adresse")
             command_runner = lambda: _mail_test(args.address)
-        else:
+        elif args.command == "admin-code":
             if args.address is not None:
                 parser.error("admin-code erwartet keine Adresse")
             command_runner = _admin_code
+        else:
+            if args.address is not None:
+                parser.error("test-dummy-code erwartet keine Adresse")
+            command_runner = _test_dummy_code
         try:
             return _run_single_database_command(command_runner)
         except KeyboardInterrupt:

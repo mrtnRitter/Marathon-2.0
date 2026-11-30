@@ -25,12 +25,12 @@ export function ModulesPage() {
 
   const delete_selected = async (macro: MacroSummary) => {
     if (!can_delete_macro(macro) || deleting_id !== null) return
-    if (!window.confirm(`Modul „${macro.name}“ löschen?`)) return
+    if (!window.confirm(`Modul „${macro.name}“ in den Papierkorb verschieben?\nEin Admin kann es 30 Tage lang wiederherstellen.`)) return
     set_open_menu(null)
     set_deleting_id(macro.id)
     try {
       await delete_macro(macro.id)
-      notify('Modul gelöscht')
+      notify('Modul in den Papierkorb verschoben')
       reload()
     } catch {
       // The request layer already reports deletion failures.
