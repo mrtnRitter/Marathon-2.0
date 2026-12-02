@@ -297,4 +297,10 @@ Rest aus dem Housekeeping (`marathon-to-do.md`).
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
-
+- wie laufen updates vom Server jetzt? Idee: im Dev wird update paket erstellt (dafür ein build) und im prod über einstellungen als update eingespielt - dafür ein update helper, der db und server stoppen kann, installation vornimmt und alles neu startet
+- update module: um builder kommt eine importfunktion, dort lassen sich neue bausteine hinzufügen - neue Bausteine aktiv ohne Serverneustart
+- modulbuilder: wir durchleuchten alle tools, die es jetzt schon gibt und suchen nach kleinsten gemeinsamen nennern, das werden unsere bausteine, dazu logik-verzweigung, wartelisten und zähler, ein- und ausgang -- wenn sich damit ein system aufbauen lässt, das universell ist, ist die ganze idee gestrichen
+- housekeeping ist noch nicht abgeschlossen - tests noch aufräumen, reduziehen, dazu bitte einen prüfplan für mich - ich bin erschlagen von den offenen punkten - was soll ich wo klicken und muss ich das wirklich machen, wir haben doc hdie Tests?
+- Datenmodell: verworfen - das ist zu verrückt. Aber: module, die neue assets erzeugen bekommen einen zweiten ausgang für die alten assets (zb. kopieren). Dann kann man klar entscheiden, ob das original oder die kopie weiterverarbeitet werden soll
+- workflow pause statt stopp: pause heißt, alle assets in den modulen werden abgeschlossen, neue asstes kommen nicht in die verarbeitung, assets in den wartelisen bleiben dort. WF stoppen: alle prozesse werden sofort abgebrochen, alle assets sind beendet, alle warte-process- und ergebnislisten werden geleert. Analog dazu das gleiche verhalten bei worker (stop wird pause, sofort stop wird stop mit gleicher funktion)
+- bei stopp: 2. bestätigung und meldung, das x assets sofort abgebrochen werden und dem workflow neu zugeführt werden müssen
