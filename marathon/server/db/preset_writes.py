@@ -8,12 +8,6 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
 from marathon.server.auth.sessions import AuthUser
-from marathon.server.db.object_access import (
-    access_filter_sql,
-    access_level_sql,
-    object_access_map,
-    owner_record,
-)
 
 
 # CONFIG
@@ -28,20 +22,19 @@ class PresetValidationError(ValueError):
 
 # FUNC
 def _preset_rows(connection: Connection, user: AuthUser) -> list[dict[str, Any]]:
-    """Load preset metadata visible to the user at view level."""
-    access_sql, access_parameters = access_level_sql(user, "preset", "preset")
-    access_filter, filter_parameters = access_filter_sql(user, "preset", "preset", "view")
+    """Load all presets for admins or only the user's own presets."""
+    owner_filter = "" if user.is_admin else "WHERE preset.owner_user_id = :owner_user_id"
+    parameters = {} if user.is_admin else {"owner_user_id": user.id}
     rows = connection.execute(
         text(
             "SELECT preset.id, preset.name, preset.description, preset.updated_at, "
             "owner.id AS owner_id, owner.email AS owner_email, "
-            "owner.display_name AS owner_display_name, "
-            f"{access_sql} AS access "
+            "owner.display_name AS owner_display_name "
             "FROM presets AS preset "
             "LEFT JOIN users AS owner ON owner.id = preset.owner_user_id "
-            f"WHERE {access_filter}"
+            f"{owner_filter}"
         ),
-        {**access_parameters, **filter_parameters},
+        parameters,
     ).mappings()
     return [dict(row) for row in rows]
 
@@ -60,13 +53,12 @@ def _preset_entry(row: dict[str, Any]) -> dict[str, Any]:
         "name": row["name"],
         "description": row["description"],
         "owner": owner,
-        "access": row["access"],
         "updated_at": row["updated_at"].isoformat(),
     }
 
 
 def list_presets(connection: Connection, user: AuthUser) -> list[dict[str, Any]]:
-    """List presets visible at view level, sorted by case-folded name and ID."""
+    """List owned presets or all presets for admins, sorted by name and ID."""
     entries = [_preset_entry(row) for row in _preset_rows(connection, user)]
     return sorted(entries, key=lambda entry: (entry["name"].casefold(), entry["id"]))
 
@@ -102,13 +94,15 @@ def create_preset(
             "owner_user_id": owner_user_id,
         },
     ).mappings().one()
-    owner = owner_record(connection, "preset", preset_id)
-    access = object_access_map(connection, user, "preset", [preset_id])[preset_id]
+    owner = None if owner_user_id is None else {
+        "id": user.id,
+        "email": user.email,
+        "display_name": user.display_name,
+    }
     return {
         "id": row["id"],
         "name": row["name"],
         "description": row["description"],
         "owner": owner,
-        "access": access,
         "updated_at": row["updated_at"].isoformat(),
     }

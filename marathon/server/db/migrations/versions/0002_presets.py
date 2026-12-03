@@ -1,4 +1,4 @@
-"""Add presets to the shared object access system."""
+"""Add the presets table."""
 
 # IMPORTS
 from alembic import op
@@ -14,7 +14,7 @@ depends_on = None
 
 # FUNC
 def upgrade() -> None:
-    """Create presets and allow them in shared object access records."""
+    """Create presets and their live-change triggers."""
     op.create_table(
         "presets",
         sa.Column("id", sa.Text(), nullable=False),
@@ -27,19 +27,6 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["owner_user_id"], ["users.id"], name="fk_presets_owner_user_id_users", ondelete="SET NULL"
         ),
-    )
-
-    op.drop_constraint("ck_object_shares_object_type", "object_shares", type_="check")
-    op.create_check_constraint(
-        "ck_object_shares_object_type",
-        "object_shares",
-        "object_type = ANY (ARRAY['workflow'::text, 'macro'::text, 'preset'::text])",
-    )
-    op.drop_constraint("ck_edit_locks_object_type", "edit_locks", type_="check")
-    op.create_check_constraint(
-        "ck_edit_locks_object_type",
-        "edit_locks",
-        "object_type = ANY (ARRAY['workflow'::text, 'macro'::text, 'preset'::text])",
     )
 
     op.execute(sa.text(
@@ -56,23 +43,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Remove preset data and restore the previous supported object types."""
-    for table in ("object_shares", "edit_locks", "object_events"):
-        op.execute(sa.text(f"DELETE FROM {table} WHERE object_type = 'preset'"))
-
+    """Remove presets and their live-change triggers."""
     op.execute(sa.text("DROP TRIGGER marathon_live_presets_write ON presets"))
     op.execute(sa.text("DROP TRIGGER marathon_live_presets_update ON presets"))
     op.drop_table("presets")
-
-    op.drop_constraint("ck_object_shares_object_type", "object_shares", type_="check")
-    op.create_check_constraint(
-        "ck_object_shares_object_type",
-        "object_shares",
-        "object_type = ANY (ARRAY['workflow'::text, 'macro'::text])",
-    )
-    op.drop_constraint("ck_edit_locks_object_type", "edit_locks", type_="check")
-    op.create_check_constraint(
-        "ck_edit_locks_object_type",
-        "edit_locks",
-        "object_type = ANY (ARRAY['workflow'::text, 'macro'::text])",
-    )

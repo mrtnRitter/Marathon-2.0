@@ -5,7 +5,6 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from pydantic import BaseModel
-from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
 from marathon.server.api.deps import current_user, get_engine
@@ -66,13 +65,6 @@ def _prepare_object(
         raise HTTPException(status_code=404, detail="Unbekannter Objekttyp")
     if admin_only and not user.is_admin:
         raise HTTPException(status_code=403, detail="Nur für Admins")
-    if object_type == "macro":
-        exists = connection.execute(
-            text("SELECT 1 FROM macros WHERE id = :object_id AND archived_at IS NULL"),
-            {"object_id": object_id},
-        ).scalar_one_or_none()
-        if exists is None:
-            raise HTTPException(status_code=404, detail="Modul nicht gefunden")
     require_access(connection, user, object_type, object_id, minimum)
 
 

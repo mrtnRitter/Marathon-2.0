@@ -1,4 +1,4 @@
-"""Tests for unified workflow and macro access helpers."""
+"""Tests for unified workflow access helpers."""
 
 from datetime import datetime, timezone
 
@@ -38,7 +38,7 @@ def _user(user_id: str, role: str = "user", display_name: str = "", email: str =
 
 @pytest.fixture
 def access_context(db_engine):
-    """Create isolated workflows, macros, owners, and direct/global shares."""
+    """Create isolated workflows, owners, and direct/global shares."""
     insert_records(db_engine, fixed_now)
     with db_engine.begin() as connection:
         users = {
@@ -57,10 +57,6 @@ def access_context(db_engine):
             {"owner": users["owner"].id},
         )
         connection.execute(
-            text("UPDATE macros SET owner_user_id = :owner WHERE id IN ('source', 'step')"),
-            {"owner": users["owner"].id},
-        )
-        connection.execute(
             text("UPDATE workflows SET owner_user_id = :owner WHERE id = 'wf-c'"),
             {"owner": users["owner"].id},
         )
@@ -74,8 +70,6 @@ def access_context(db_engine):
                 {"object_type": "workflow", "object_id": "wf-a", "user_id": None, "access": "use"},
                 {"object_type": "workflow", "object_id": "wf-b", "user_id": users["reader"].id, "access": "edit"},
                 {"object_type": "workflow", "object_id": "wf-b", "user_id": None, "access": "view"},
-                {"object_type": "macro", "object_id": "source", "user_id": users["reader"].id, "access": "view"},
-                {"object_type": "macro", "object_id": "source", "user_id": None, "access": "edit"},
             ],
         )
     return db_engine, users
@@ -88,9 +82,7 @@ def test_admin_emergency_and_object_owner_have_owner_access(access_context):
     owner = users["owner"]
     with engine.connect() as connection:
         assert object_access(connection, admin, "workflow", "wf-b") == "owner"
-        assert object_access(connection, emergency, "macro", "step") == "owner"
         assert object_access(connection, owner, "workflow", "wf-a") == "owner"
-        assert object_access(connection, owner, "macro", "source") == "owner"
 
 
 def test_effective_access_uses_highest_direct_or_all_share(access_context):
@@ -99,14 +91,12 @@ def test_effective_access_uses_highest_direct_or_all_share(access_context):
     with engine.connect() as connection:
         assert object_access(connection, reader, "workflow", "wf-a") == "use"
         assert object_access(connection, reader, "workflow", "wf-b") == "edit"
-        assert object_access(connection, reader, "macro", "source") == "edit"
         assert object_access(connection, users["editor"], "workflow", "wf-c") is None
         assert object_access(connection, reader, "workflow", "not-present") is None
         assert object_access(connection, None, "workflow", "wf-b") == "owner"
-        assert object_access(connection, None, "macro", "not-present") is None
 
 
-@pytest.mark.parametrize("object_type,object_id", [("workflow", "wf-c"), ("macro", "step")])
+@pytest.mark.parametrize("object_type,object_id", [("workflow", "wf-c")])
 def test_deleted_user_loses_ownership_and_admin_retains_access(access_context, object_type, object_id):
     engine, users = access_context
     deleted_owner = users["owner"]
@@ -139,9 +129,6 @@ def test_object_access_map_batches_ids_in_one_query_and_includes_missing(access_
     [
         ("workflow", "missing", "view", "reader", 404, "Workflow nicht gefunden"),
         ("workflow", "wf-a", "owner", "reader", 403, "Keine Berechtigung für diesen Workflow"),
-        ("macro", "missing", "view", "reader", 404, "Modul nicht gefunden"),
-        ("macro", "step", "view", "reader", 404, "Modul nicht gefunden"),
-        ("macro", "source", "owner", "reader", 403, "Keine Berechtigung für dieses Modul"),
     ],
 )
 def test_require_access_returns_expected_http_errors(access_context, object_type, object_id, minimum, user_name, status, detail):
@@ -268,18 +255,6 @@ def test_set_owner_none_means_admin_only(access_context):
         assert object_access(connection, users["admin"], "workflow", "wf-a") == "owner"
 
 
-def test_access_filter_sql_combines_workflow_and_macro_aliases_in_one_query(access_context):
-    engine, users = access_context
-    workflow_filter, workflow_params = access_filter_sql(users["reader"], "workflow", "wf", "view")
-    macro_filter, macro_params = access_filter_sql(users["reader"], "macro", "mc", "view")
-    query = text(
-        f"SELECT 'workflow' AS kind, wf.id FROM workflows AS wf WHERE {workflow_filter} AND wf.id = 'wf-a' "
-        f"UNION ALL SELECT 'macro' AS kind, mc.id FROM macros AS mc WHERE {macro_filter} AND mc.id = 'source'"
-    )
-    with engine.connect() as connection:
-        rows = connection.execute(query, {**workflow_params, **macro_params}).all()
-    assert rows == [("workflow", "wf-a"), ("macro", "source")]
-    assert set(workflow_params).isdisjoint(macro_params)
 
 
 def test_access_filter_minimum_levels_and_anonymous_filter(access_context):
@@ -288,8 +263,6 @@ def test_access_filter_minimum_levels_and_anonymous_filter(access_context):
     with engine.connect() as connection:
         ids = connection.execute(text(f"SELECT wf.id FROM workflows AS wf WHERE {sql}"), params).scalars().all()
     assert ids == ["wf-b"]
-    assert access_filter_sql(None, "macro", "mc", "edit") == ("TRUE", {})
-    assert access_filter_sql(users["admin"], "macro", "mc") == ("TRUE", {})
 
 
 def test_owner_records_display_names_and_actor_names(access_context):
@@ -327,16 +300,16 @@ def test_event_listing_orders_by_timestamp_then_id_and_applies_limit(access_cont
     engine, users = access_context
     with engine.begin() as connection:
         for actor, message in ((users["reader"], "first"), (users["admin"], "second"), (users["owner"], "third")):
-            log_event(connection, actor, "macro", "source", message)
+            log_event(connection, actor, "workflow", "wf-a", message)
         connection.execute(
-            text("UPDATE object_events SET ts = :same WHERE object_type = 'macro' AND object_id = 'source'"),
+            text("UPDATE object_events SET ts = :same WHERE object_type = 'workflow' AND object_id = 'wf-a'"),
             {"same": fixed_now},
         )
     with engine.connect() as connection:
-        events = list_events(connection, "macro", "source", limit=2)
+        events = list_events(connection, "workflow", "wf-a", limit=2)
         assert [row["text"] for row in events] == ["third", "second"]
         assert [row["actor"] for row in events] == ["Owner Name", "Admin Name"]
-        assert list_events(connection, "macro", "absent") == []
+        assert list_events(connection, "workflow", "absent") == []
 
 
 def test_event_listing_caps_results_at_200(access_context):

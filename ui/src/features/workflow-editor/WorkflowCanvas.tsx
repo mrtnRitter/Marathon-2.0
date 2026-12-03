@@ -4,26 +4,23 @@ import {
   type Connection, type ConnectionLineComponentProps, type Edge, type EdgeProps, type FinalConnectionState, type IsValidConnection, type NodeMouseHandler, type OnBeforeDelete,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { useNavigate } from 'react-router-dom'
 import { Button } from '../../components/Toolbar'
 import { SlidePanel } from '../../components/SlidePanel'
 import { Icon } from '../../components/Icon'
 import { notify } from '../../components/Toast'
-import { ApiError, get_graph_impact, get_macros, get_workflow_graph, save_workflow_graph } from '../../data/api'
+import { ApiError, get_graph_impact, get_module_types, get_workflow_graph, save_workflow_graph } from '../../data/api'
 import { create_reload_gate, subscribe_live } from '../../data/live'
-import type { GraphImpact, GraphInput, MacroSummary, WorkflowGraph, WorkflowModule } from '../../data/types'
+import type { GraphImpact, GraphInput, ModuleType, WorkflowGraph, WorkflowModule } from '../../data/types'
 import { has_setting_errors } from '../../lib/module_settings'
 import { impact_lines } from '../../lib/graph_impact'
-import { dropped_message, upgrade_blind_module, upgrade_module } from '../../lib/macro_upgrade'
 import { merge_counters } from './live_counters'
 import { use_data } from '../../data/use_data'
 import { use_edit_lock } from '../../data/use_edit_lock'
 import { EditLockNotice } from '../../components/EditLockNotice'
-import { has_access, is_lock_conflict } from '../../lib/access'
+import { is_lock_conflict } from '../../lib/access'
 import { lock_held_prefix, type EditLockState } from '../../lib/edit_lock'
-import { filter_usable_module_types } from './editor_access'
 import { EditorActionsContext, EditorModeContext, drag_mime, type EditorMode, type ModuleFlowNode, type ModuleNodeData } from './editor_types'
-import { apply_lock, create_edge, create_node, locked_ids, lock_edges, lock_targets, new_module, remove_edges_with_missing_outputs, to_edges, to_graph_input, to_nodes, view_nodes } from './graph_mapping'
+import { apply_lock, create_edge, create_node, locked_ids, lock_edges, lock_targets, new_module, to_edges, to_graph_input, to_nodes, view_nodes } from './graph_mapping'
 import { is_valid_connection as check_valid_connection, reconnectable_edge_ids } from './connections'
 import { ModuleActivityPanel } from './ModuleActivityPanel'
 import { ModuleNode } from './ModuleNode'
@@ -91,7 +88,7 @@ export function WorkflowCanvas({ workflow_id, initial_mode, can_edit, on_saved }
     set_mode(next_mode)
   }
   useEffect(() => { if (!can_edit) set_mode('monitor') }, [can_edit])
-  const { data, reload } = use_data(() => Promise.all([get_workflow_graph(workflow_id), get_macros()]), [workflow_id])
+  const { data, reload } = use_data(() => Promise.all([get_workflow_graph(workflow_id), get_module_types()]), [workflow_id])
   if (!data) return <div className="loading">Lade Workflow</div>
   const [graph, module_types] = data
   if (!graph) return <div className="loading">Kein Graph für diesen Workflow</div>
@@ -102,8 +99,7 @@ export function WorkflowCanvas({ workflow_id, initial_mode, can_edit, on_saved }
   )
 }
 
-function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, on_lock_retry, on_lock_lost, on_mode_change, on_saved, on_stale }: { graph: WorkflowGraph; module_types: MacroSummary[]; mode: EditorMode; can_edit: boolean; lock_state: EditLockState; lock_token: string | null; on_lock_retry: () => void; on_lock_lost: (state: EditLockState) => void; on_mode_change: (mode: EditorMode) => void; on_saved: () => void; on_stale: () => void }) {
-  const navigate = useNavigate()
+function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, on_lock_retry, on_lock_lost, on_mode_change, on_saved, on_stale }: { graph: WorkflowGraph; module_types: ModuleType[]; mode: EditorMode; can_edit: boolean; lock_state: EditLockState; lock_token: string | null; on_lock_retry: () => void; on_lock_lost: (state: EditLockState) => void; on_mode_change: (mode: EditorMode) => void; on_saved: () => void; on_stale: () => void }) {
   const [settings_width, set_settings_width] = useState(read_settings_width)
   useEffect(() => {
     try { localStorage.setItem(settings_width_key, String(settings_width)) } catch {}
@@ -126,18 +122,11 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
   const lock_token_ref = useRef<string | null>(null)
   lock_token_ref.current = can_edit && mode === 'edit' && lock_state.status === 'held' ? lock_token : null
   const editing = lock_token_ref.current !== null
-  const usable_module_types = useMemo(() => filter_usable_module_types(module_types, has_access), [module_types])
   const record_lock_loss = (error: unknown) => {
     if (error instanceof ApiError && error.status === 409 && is_lock_conflict(error.detail)) {
       on_lock_lost({ status: 'lost', token: null, expires_at: null, message: error.detail, conflict: error.detail.startsWith(lock_held_prefix) })
     }
   }
-  const open_builder = (module: WorkflowModule) => {
-    if (!has_access(module.access, 'edit')) return
-    if (dirty && !window.confirm('Ungespeicherte Änderungen verwerfen?')) return
-    navigate(`/modules/${encodeURIComponent(module.type_id)}`)
-  }
-
   useEffect(() => {
     if (mode !== 'monitor') return
     let cancelled = false
@@ -333,14 +322,13 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
       notify('Module mit Verbindung zu gesperrten Modulen werden nicht gelöscht')
     }
     if (safe_nodes.length === 0 && safe_edges.length === 0) return false
-    if (safe_nodes.some(node => node.data.module.blind) && !window.confirm('Dieses Modul ist für Dich nicht freigegeben. Nach dem Entfernen kannst Du es nicht wieder einfügen. Entfernen?')) return false
     return { nodes: safe_nodes, edges: safe_edges }
   }
 
   const on_drop = (event: DragEvent) => {
     event.preventDefault()
     if (!editing) return
-    const module_type = usable_module_types.find(type => type.id === event.dataTransfer.getData(drag_mime))
+    const module_type = module_types.find(type => type.id === event.dataTransfer.getData(drag_mime))
     if (!module_type) return
     const position = screenToFlowPosition({ x: event.clientX, y: event.clientY })
     set_nodes(current => [...current, create_node(new_module(module_type, position, current.length), module_type)])
@@ -351,28 +339,6 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
     if (!editing) return
     set_nodes(current => current.map(node => (node.id === module.id ? { ...node, data: { ...node.data, module } } : node)))
     set_dirty(true)
-  }
-
-  const apply_upgrade = (module: WorkflowModule) => {
-    if (!editing) return
-    if (module.blind) {
-      const upgraded_module = upgrade_blind_module(module)
-      set_nodes(current => current.map(node => node.id === module.id
-        ? { ...node, data: { ...node.data, module: upgraded_module } }
-        : node))
-      set_dirty(true)
-      return
-    }
-    const hull = module_types.find(item => item.id === module.type_id)
-    if (!hull) return
-    const result = upgrade_module(module, hull)
-    set_nodes(current => current.map(node => node.id === module.id
-      ? { ...node, data: { ...node.data, module: result.module, module_type: hull } }
-      : node))
-    set_edges(current => remove_edges_with_missing_outputs(module.id, hull.outputs, current))
-    set_dirty(true)
-    const message = dropped_message(result.dropped)
-    if (message) notify(message)
   }
 
   const on_node_click: NodeMouseHandler<ModuleFlowNode> = (_, node) => {
@@ -419,7 +385,7 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
             </div>
           </div>
           <div className="workflow-editor-body">
-            {editing && <ModulePalette module_types={usable_module_types} />}
+            {editing && <ModulePalette module_types={module_types} />}
             <div className="workflow-editor-canvas" onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = 'move' }} onDrop={editing ? on_drop : undefined}>
               <ReactFlow
                 colorMode="dark"
@@ -470,10 +436,10 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
               </ReactFlow>
             </div>
             {editing && selected_nodes.length === 1 && (
-              <ModuleSettingsPanel key={selected_nodes[0].id} data={selected_nodes[0].data} on_change={apply_settings} on_upgrade={() => apply_upgrade(selected_nodes[0].data.module)} on_builder_open={() => open_builder(selected_nodes[0].data.module)} width={settings_width} on_width_change={width => set_settings_width(clamp_settings_width(width))} />
+              <ModuleSettingsPanel key={selected_nodes[0].id} data={selected_nodes[0].data} on_change={apply_settings} width={settings_width} on_width_change={width => set_settings_width(clamp_settings_width(width))} />
             )}
             {editing && selected_nodes.length === 0 && inspected_node && (
-              <ModuleSettingsPanel key={inspected_node.id} data={inspected_node.data} on_change={apply_settings} on_builder_open={() => open_builder(inspected_node.data.module)} width={settings_width} on_width_change={width => set_settings_width(clamp_settings_width(width))} read_only />
+              <ModuleSettingsPanel key={inspected_node.id} data={inspected_node.data} on_change={apply_settings} width={settings_width} on_width_change={width => set_settings_width(clamp_settings_width(width))} read_only />
             )}
           </div>
         </div>
@@ -484,7 +450,7 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
           ]}>
           {impact && impact_lines(impact).map((line, index) => <p key={index}>{line}</p>)}
         </SlidePanel>
-        {activity_node && <ModuleActivityPanel key={activity_node.module.id} workflow_id={graph.workflow_id} data={activity_node} on_close={() => set_activity_node(null)} on_builder_open={() => open_builder(activity_node.module)} />}
+        {activity_node && <ModuleActivityPanel key={activity_node.module.id} workflow_id={graph.workflow_id} data={activity_node} on_close={() => set_activity_node(null)} />}
       </EditorModeContext.Provider>
     </EditorActionsContext.Provider>
   )

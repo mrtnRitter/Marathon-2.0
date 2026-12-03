@@ -1,4 +1,4 @@
-"""Database operations for exclusive workflow and macro editing locks."""
+"""Database operations for exclusive workflow editing locks."""
 
 # IMPORTS
 import hashlib

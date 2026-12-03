@@ -35,7 +35,6 @@ from marathon.server.config import (
 from marathon.server.db.settings_writes import get_proxy_config
 from marathon.server.proxy import ProxyMiddleware, caddyfile, proxy_settings, upstream_address
 from marathon.server.db.catalog_writes import sync_module_types
-from marathon.server.db.macro_writes import ensure_standard_macros
 from marathon.server.db.trash_writes import purge_trash
 from marathon.modules import load_catalog
 from marathon.server.engine.tick import EngineRunner
@@ -107,7 +106,6 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         if app.state.sync_catalog:
             with app_engine(app).begin() as connection:
                 sync_module_types(connection, load_catalog())
-                ensure_standard_macros(connection)
         try:
             with app_engine(app).begin() as connection:
                 purge_trash(connection, datetime.now(timezone.utc))

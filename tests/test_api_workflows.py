@@ -23,7 +23,7 @@ from marathon.server.db.workflow_writes import WorkflowValidationError, create_w
 
 # FUNC
 def _insert_module_types(db_engine) -> None:
-    """Insert valid module hulls used by graph write tests."""
+    """Insert valid module types used by graph write tests."""
     module_types = (
         ("source", "Quelle", False, [{"id": "success", "label": "Weiter", "description": ""}], []),
         (
@@ -55,8 +55,6 @@ def _insert_module_types(db_engine) -> None:
                     "settings": json.dumps(settings),
                 },
             )
-        from marathon.server.db.macro_writes import ensure_standard_macros
-        ensure_standard_macros(connection)
 
 
 def _module(module_id: str, type_id: str = "step", name: str = "Modul") -> dict:
@@ -92,7 +90,6 @@ def test_module_input_accepts_priolist_settings_without_database():
         "settings": settings,
     })
     assert module.settings == settings
-    assert module.macro_version is None
 
 
 def test_create_update_and_delete_workflow(api_client):
@@ -200,33 +197,25 @@ def test_save_graph_creates_new_version(api_client, db_engine):
     assert graph["version"] == 2
     modules = {module["id"]: module for module in graph["modules"]}
     assert modules["m1"]["type_id"] == "source"
-    assert modules["m1"]["macro_version"] == 1
     assert modules["m1"]["locked"] is True
     assert modules["m1"]["position"] == {"x": 10.0, "y": 20.0}
     assert modules["m2"]["description"] == "Zeile 1\nZeile 2"
     assert modules["m2"]["settings"] == {"duration_s": 5}
     assert modules["m2"]["position"] == {"x": 30.0, "y": 40.0}
     with db_engine.connect() as connection:
-        instances = connection.execute(text(
-            "SELECT id, macro_id, macro_version, description FROM workflow_instances "
+        saved_modules = connection.execute(text(
+            "SELECT id, type_id, description, settings, locked FROM workflow_modules "
             "WHERE workflow_id = :id AND version = 2 ORDER BY id"
         ), {"id": workflow["id"]}).mappings().all()
-        runtime = connection.execute(text(
-            "SELECT id, instance_id, block_id, type_id, description, exits FROM workflow_modules "
-            "WHERE workflow_id = :id AND version = 2 ORDER BY id"
-        ), {"id": workflow["id"]}).mappings().all()
-        runtime_connections = connection.execute(text(
+        saved_connections = connection.execute(text(
             "SELECT source_module_id, source_output_id, target_module_id FROM workflow_connections "
             "WHERE workflow_id = :id AND version = 2"
         ), {"id": workflow["id"]}).mappings().all()
-    assert [(row["id"], row["macro_id"], row["macro_version"], row["description"]) for row in instances] == [
-        ("m1", "source", 1, ""), ("m2", "step", 1, "Zeile 1\nZeile 2"),
+    assert [(row["id"], row["type_id"], row["description"]) for row in saved_modules] == [
+        ("m1", "source", ""), ("m2", "step", "Zeile 1\nZeile 2"),
     ]
-    assert [(row["id"], row["instance_id"], row["block_id"], row["type_id"], row["description"]) for row in runtime] == [
-        ("m1.main", "m1", "main", "source", ""), ("m2.main", "m2", "main", "step", ""),
-    ]
-    assert [dict(row) for row in runtime_connections] == [{
-        "source_module_id": "m1.main", "source_output_id": "success", "target_module_id": "m2.main",
+    assert [dict(row) for row in saved_connections] == [{
+        "source_module_id": "m1", "source_output_id": "success", "target_module_id": "m2",
     }]
     assert [
         {key: item[key] for key in ("source_module_id", "source_output_id", "target_module_id")}
@@ -282,7 +271,7 @@ def test_save_graph_conflict(api_client, db_engine):
             [],
             "Modul-ID doppelt: m1",
         ),
-        ([_module("m1", "missing")], [], "Unbekanntes Modul: missing"),
+        ([_module("m1", "missing")], [], "Unbekannter Modultyp: missing"),
         ([_module("m1", "source", "  ")], [], "Modulname fehlt: m1"),
         (
             [_module("m1", "source"), _module("m2")],
@@ -932,69 +921,6 @@ def test_forced_lock_release_invalidates_workflow_save_token(workflow_access_con
     )
     assert response.status_code == 409
     assert response.json()["detail"] == "Bearbeitungssperre fehlt oder wurde aufgehoben. Bitte neu laden."
-
-
-def test_graph_save_requires_module_use_and_accepts_module_use(workflow_access_context):
-    app, client, db_engine, _, member, _ = workflow_access_context
-    _insert_module_types(db_engine)
-    workflow = client.post("/api/v1/workflows", json={"name": "Modulrechte speichern"}).json()
-    _share_workflow(client, workflow["id"], member.id, "edit")
-    with db_engine.begin() as connection:
-        connection.execute(text(
-            "DELETE FROM object_shares WHERE object_type = 'macro' AND object_id = 'step'"
-        ))
-    sign_in(app, member)
-    headers = edit_lock_headers(client, "workflow", workflow["id"])
-    body = {"base_version": 1, "modules": [_module("neu", "step")], "connections": []}
-
-    denied = client.put(f"/api/v1/workflows/{workflow['id']}/graph", json=body, headers=headers)
-    assert denied.status_code == 403
-    assert denied.json()["detail"] == "Keine Berechtigung für dieses Modul"
-
-    with db_engine.begin() as connection:
-        connection.execute(text(
-            "INSERT INTO object_shares (object_type, object_id, user_id, access) "
-            "VALUES ('macro', 'step', :user_id, 'use')"
-        ), {"user_id": member.id})
-    allowed = client.put(f"/api/v1/workflows/{workflow['id']}/graph", json=body, headers=headers)
-    assert allowed.status_code == 200
-
-
-def test_graph_impact_masks_blind_removed_modules_and_checks_new_modules(workflow_access_context):
-    app, client, db_engine, _, member, _ = workflow_access_context
-    _insert_module_types(db_engine)
-    workflow = client.post("/api/v1/workflows", json={"name": "Impact-Blindmodul"}).json()
-    workflow_id = workflow["id"]
-    initial = {"base_version": 1, "modules": [_module("blind", "step", "Geheim")], "connections": []}
-    saved = client.put(
-        f"/api/v1/workflows/{workflow_id}/graph",
-        json=initial,
-        headers=edit_lock_headers(client, "workflow", workflow_id),
-    )
-    assert saved.status_code == 200
-    _share_workflow(client, workflow_id, member.id, "edit")
-    with db_engine.begin() as connection:
-        connection.execute(text(
-            "DELETE FROM object_shares WHERE object_type = 'macro' AND object_id = 'step'"
-        ))
-        connection.execute(text(
-            "INSERT INTO assets (id, workflow_id, name, status, current_module_id) "
-            "VALUES ('impact-asset', :workflow_id, 'Impact-Asset', 'in_progress', 'blind.main')"
-        ), {"workflow_id": workflow_id})
-    sign_in(app, member)
-    removed = client.post(
-        f"/api/v1/workflows/{workflow_id}/graph/impact",
-        json={"base_version": 2, "modules": [], "connections": []},
-    )
-    assert removed.status_code == 200
-    assert removed.json()["removed_modules"][0]["name"] == "Nicht freigegebenes Modul"
-
-    denied = client.post(
-        f"/api/v1/workflows/{workflow_id}/graph/impact",
-        json={"base_version": 2, "modules": [_module("neu", "step")], "connections": []},
-    )
-    assert denied.status_code == 403
-    assert denied.json()["detail"] == "Keine Berechtigung für dieses Modul"
 
 
 def test_create_and_duplicate_assign_owner_by_actor_role(workflow_access_context):

@@ -7,15 +7,11 @@ from sqlalchemy.engine import Connection
 
 from marathon.common.availability import AvailabilityError, default_availability, normalize_availability
 from marathon.server.auth.sessions import AuthUser
-from marathon.server.db.object_access import access_filter_sql, access_level_sql, object_access_map
+from marathon.server.db.object_access import access_filter_sql, access_level_sql
 from marathon.server.db.workflow_checks import workflow_issues
 
 
 _asset_statuses = ("pending", "in_progress", "done", "failed", "on_hold")
-blind_module_name = "Nicht freigegebenes Modul"
-blind_message_text = "Meldung eines nicht freigegebenen Moduls"
-
-
 def _asset_counts(
     connection: Connection,
     workflow_id: str | None = None,
@@ -174,7 +170,7 @@ def list_assets(
     status: str | None = None,
     user: AuthUser | None = None,
 ) -> list[dict[str, Any]]:
-    """List visible assets, masking current modules without macro access."""
+    """List visible assets with their current module names."""
     filters, parameters = [], {}
     access_filter, access_parameters = access_filter_sql(user, "workflow", "workflow")
     filters.append(access_filter)
@@ -187,22 +183,11 @@ def list_assets(
         parameters["status"] = status
     rows = connection.execute(text(
         "SELECT asset.id, asset.workflow_id, asset.name, asset.status, asset.current_module_id, "
-        "module.name AS current_module, instance.macro_id AS module_macro_id, "
-        "asset.step_status, asset.updated_at "
+        "module.name AS current_module, asset.step_status, asset.updated_at "
         "FROM assets AS asset "
         "JOIN workflows AS workflow ON workflow.id = asset.workflow_id "
         "LEFT JOIN workflow_modules AS module ON module.workflow_id = asset.workflow_id "
         "AND module.version = workflow.current_version AND module.id = asset.current_module_id "
-        "LEFT JOIN workflow_instances AS instance ON instance.workflow_id = module.workflow_id "
-        "AND instance.version = module.version AND instance.id = module.instance_id "
         f"WHERE {' AND '.join(filters)} ORDER BY asset.list_position, asset.id"
     ), parameters).mappings()
-    assets = [dict(row) for row in rows]
-    module_access = object_access_map(
-        connection, user, "macro", (asset["module_macro_id"] for asset in assets if asset["module_macro_id"] is not None)
-    )
-    for asset in assets:
-        macro_id = asset.pop("module_macro_id")
-        if macro_id is not None and module_access.get(macro_id) is None:
-            asset["current_module"] = blind_module_name
-    return assets
+    return [dict(row) for row in rows]

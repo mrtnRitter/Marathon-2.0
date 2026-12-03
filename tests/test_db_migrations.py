@@ -28,8 +28,7 @@ table_names = {
     "asset_history", "log_lines", "watch_modules", "watch_files", "settings", "alembic_version",
     "users", "auth_codes", "auth_failures", "auth_locks", "sessions", "object_shares",
     "edit_locks", "object_events",
-    "worker_ephemeral_tokens", "worker_control_sessions", "macros", "macro_versions", "presets",
-    "workflow_instances", "workflow_instance_connections",
+    "worker_ephemeral_tokens", "worker_control_sessions", "presets",
 }
 
 
@@ -335,11 +334,11 @@ def test_access_unique_all_share(db_engine):
         with db_engine.begin() as connection:
             connection.execute(text(
                 "INSERT INTO object_shares (object_type, object_id, user_id, access) "
-                "VALUES ('macro', 'macro-unique', NULL, 'use')"
+                "VALUES ('workflow', 'workflow-unique', NULL, 'use')"
             ))
             connection.execute(text(
                 "INSERT INTO object_shares (object_type, object_id, user_id, access) "
-                "VALUES ('macro', 'macro-unique', NULL, 'edit')"
+                "VALUES ('workflow', 'workflow-unique', NULL, 'edit')"
             ))
 
 
@@ -350,15 +349,15 @@ def test_access_user_delete_rules(db_engine):
         ))
         connection.execute(text(
             "INSERT INTO object_shares (object_type, object_id, user_id, access) "
-            "VALUES ('macro', 'macro-delete', 'user-access-delete', 'edit')"
+            "VALUES ('workflow', 'workflow-delete', 'user-access-delete', 'edit')"
         ))
         connection.execute(text(
             "INSERT INTO edit_locks (object_type, object_id, user_id, token_hash, expires_at) "
-            "VALUES ('macro', 'macro-delete', 'user-access-delete', 'hash', now() + interval '1 hour')"
+            "VALUES ('workflow', 'workflow-delete', 'user-access-delete', 'hash', now() + interval '1 hour')"
         ))
         connection.execute(text(
             "INSERT INTO object_events (object_type, object_id, actor_user_id, actor_name, text) "
-            "VALUES ('macro', 'macro-delete', 'user-access-delete', 'User', 'Edited')"
+            "VALUES ('workflow', 'workflow-delete', 'user-access-delete', 'User', 'Edited')"
         ))
         connection.execute(text("DELETE FROM users WHERE id = 'user-access-delete'"))
         assert connection.execute(text(
@@ -368,7 +367,7 @@ def test_access_user_delete_rules(db_engine):
             "SELECT count(*) FROM edit_locks WHERE user_id = 'user-access-delete'"
         )).scalar_one() == 0
         assert connection.execute(text(
-            "SELECT actor_user_id FROM object_events WHERE object_id = 'macro-delete'"
+            "SELECT actor_user_id FROM object_events WHERE object_id = 'workflow-delete'"
         )).scalar_one() is None
 
 def test_ensure_database_creates_then_reuses(db_config):
@@ -580,30 +579,6 @@ def test_workflows_deleted_at_is_nullable_timezone_aware(db_engine):
     assert isinstance(deleted_at["type"], DateTime)
     assert deleted_at["type"].timezone is True
 
-
-def test_only_watchfolder_macro_is_unarchived(db_engine):
-    with db_engine.begin() as connection:
-        connection.execute(text("""
-            INSERT INTO macros (id, current_version, archived_at)
-            VALUES ('watchfolder', 1, NULL), ('other-archived', 1, now())
-            ON CONFLICT (id) DO UPDATE SET archived_at = EXCLUDED.archived_at
-        """))
-        connection.execute(text(
-            "UPDATE macros SET updated_at = now() - interval '1 day' WHERE id = 'watchfolder'"
-        ))
-        previous_updated_at = connection.execute(text(
-            "SELECT updated_at FROM macros WHERE id = 'watchfolder'"
-        )).scalar_one()
-        archived_at = dict(connection.execute(text(
-            "SELECT id, archived_at FROM macros WHERE id IN ('watchfolder', 'other-archived')"
-        )).all())
-        current_updated_at = connection.execute(text(
-            "SELECT updated_at FROM macros WHERE id = 'watchfolder'"
-        )).scalar_one()
-
-    assert archived_at["watchfolder"] is None
-    assert archived_at["other-archived"] is not None
-    assert current_updated_at == previous_updated_at
 
 
 def test_base_migration_cannot_be_downgraded():

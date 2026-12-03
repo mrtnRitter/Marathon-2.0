@@ -18,7 +18,7 @@ from records import insert_records
 # FIXTURES
 @pytest.fixture
 def access_api(db_engine):
-    """Create an isolated API with owned workflow and macro records."""
+    """Create an isolated API with an owned workflow record."""
     insert_records(db_engine, datetime.now(timezone.utc))
     with db_engine.begin() as connection:
         admin_account = create_test_user(connection, "admin@test.local", "admin")
@@ -27,10 +27,6 @@ def access_api(db_engine):
         second_user = create_test_user(connection, "second@test.local")
         connection.execute(
             text("UPDATE workflows SET owner_user_id = :owner_id WHERE id = 'wf-a'"),
-            {"owner_id": owner.id},
-        )
-        connection.execute(
-            text("UPDATE macros SET owner_user_id = :owner_id WHERE id = 'step'"),
             {"owner_id": owner.id},
         )
 
@@ -57,8 +53,8 @@ def _event_rows(db_engine, object_type="workflow", object_id="wf-a"):
 
 
 # TESTS
-@pytest.mark.parametrize("object_type,object_id", [("workflow", "wf-a"), ("macro", "step")])
-def test_get_and_replace_shares_for_workflows_and_macros(access_api, object_type, object_id):
+@pytest.mark.parametrize("object_type,object_id", [("workflow", "wf-a")])
+def test_get_and_replace_shares_for_workflows(access_api, object_type, object_id):
     app, client, admin, owner, guest, _ = access_api
     response = client.get(f"/api/v1/access/{object_type}/{object_id}/shares")
     assert response.status_code == 200
@@ -110,7 +106,10 @@ def test_put_shares_returns_validation_errors_without_changes(access_api, db_eng
 
 def test_access_order_unknown_type_hidden_and_insufficient_level(access_api, db_engine):
     app, client, _, owner, guest, _ = access_api
-    assert client.get("/api/v1/access/nope/wf-a/shares").json() == {"detail": "Unbekannter Objekttyp"}
+    for unsupported_type in ("nope", "preset"):
+        response = client.get(f"/api/v1/access/{unsupported_type}/wf-a/shares")
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Unbekannter Objekttyp"}
 
     _as_user(app, guest)
     assert client.get("/api/v1/access/workflow/wf-a/shares").status_code == 404
@@ -128,10 +127,6 @@ def test_access_order_unknown_type_hidden_and_insufficient_level(access_api, db_
     assert client.post("/api/v1/access/workflow/wf-a/lock").status_code == 403
     assert client.delete("/api/v1/access/workflow/wf-a/lock?force=true").status_code == 403
 
-    with db_engine.begin() as connection:
-        connection.execute(text("UPDATE macros SET archived_at = now() WHERE id = 'step'"))
-    assert client.get("/api/v1/access/macro/step/shares").status_code == 404
-    assert client.get("/api/v1/access/macro/step/shares").json() == {"detail": "Modul nicht gefunden"}
     assert owner.id != guest.id
 
 
@@ -170,14 +165,6 @@ def test_admin_share_intervention_events_and_owner_change(access_api, db_engine)
     assert _event_rows(db_engine)[-1]["text"] == "Besitzer geändert: " + (second_user.display_name or second_user.email) + " → Admin"
 
 
-def test_owner_admin_guard_and_archived_module_guard_order(access_api, db_engine):
-    app, client, _, owner, _, _ = access_api
-    _as_user(app, owner)
-    with db_engine.begin() as connection:
-        connection.execute(text("UPDATE macros SET archived_at = now() WHERE id = 'step'"))
-    denied = client.put("/api/v1/access/macro/step/owner", json={"user_id": None})
-    assert denied.status_code == 403
-    assert denied.json() == {"detail": "Nur für Admins"}
 
 
 def test_lock_acquire_renew_conflict_status_release_and_admin_break(access_api, db_engine):
@@ -220,14 +207,13 @@ def test_lock_acquire_renew_conflict_status_release_and_admin_break(access_api, 
     assert replacement.json()["token"] != held["token"]
 
 
-def test_lock_force_admin_guard_and_macro_routes(access_api):
-    app, client, _, owner, _, _ = access_api
-    _as_user(app, owner)
-    path = "/api/v1/access/macro/step/lock"
-    assert client.post(path).status_code == 200
-    assert client.delete(path + "?force=true").status_code == 403
-    assert client.get(path).status_code == 200
-    assert client.delete(path, headers={"X-Edit-Lock": "wrong"}).status_code == 204
+def test_lock_routes_reject_non_workflow_types(access_api):
+    _, client, _, _, _, _ = access_api
+    for object_type in ("preset",):
+        path = f"/api/v1/access/{object_type}/object/lock"
+        for response in (client.post(path), client.get(path), client.delete(path)):
+            assert response.status_code == 404
+            assert response.json() == {"detail": "Unbekannter Objekttyp"}
 
 
 def test_create_app_uses_default_edit_lock_ttl():

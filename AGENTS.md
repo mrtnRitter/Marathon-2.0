@@ -60,7 +60,6 @@ marathon/server/            Server: app.py, config.py, live.py, watcher.py, sche
   db/                       Abfragen und Schreibzugriffe; object_access.py = Freigaben, edit_locks.py = Sperren
   db/migrations/versions/   Alembic; Basis 0001_initial.py, neue Migrationen bauen darauf auf
   engine/                   Weiterleiten (flow), Jobs, Takt (tick), Worker-Protokoll
-  macros/                   Modul-Definition und Auflösen (rein, ohne Datenbank)
 ui/src/                     app/ (Rahmen, navigation.ts, routes.tsx), components/, data/ (api.ts, types.ts, live.ts),
                             lib/ (reine Logik, getestet in ui/tests), pages/, features/, theme/
 tests/                      pytest; conftest.py, auth_helpers.py, records.py
@@ -75,12 +74,11 @@ docs/                       spec.md (Vertrag), mission_log.md (Fahrplan)
 | Konfiguration, Einstellungen, Mail, Proxy | `test_server_config.py`, `test_settings_validation.py`, `test_api_settings.py`, `test_api_smtp_settings.py`, `test_mail.py`, `test_proxy.py`, `test_app_proxy.py` |
 | Datenbank, Migrationen, Live-Kanal | `test_db_migrations.py`, `test_db_seed.py`, `test_live.py`, `test_live_notify.py` |
 | Zugang, Nutzer | `test_api_auth.py`, `test_api_admin_code.py`, `test_auth_*.py`, `test_api_users.py` |
-| Freigaben, Besitz, Sperren | `test_object_access.py`, `test_api_object_access.py`, `test_api_access.py`, `test_edit_locks.py`, `test_read_access.py`, `test_detail_access.py`, `test_macro_access.py`, `test_standard_macro_access.py`, `test_workflow_module_rights.py` |
+| Freigaben, Besitz, Sperren | `test_object_access.py`, `test_api_object_access.py`, `test_api_access.py`, `test_edit_locks.py`, `test_read_access.py` |
 | Workflows, Assets, Reports | `test_api_workflows.py`, `test_api_read.py`, `test_api_detail.py`, `test_api_assets.py`, `test_api_events.py`, `test_api_report.py`, `test_report_csv.py`, `test_workflow_issues.py`, `test_workflow_engine_control.py`, `test_history_module_id.py` |
 | Papierkorb | `test_api_trash.py`, `test_trash_*.py` |
 | Engine, Zeitsteuerung | `test_engine_*.py`, `test_app_engine_lifespan.py`, `test_schedule*.py`, `test_scheduler.py` |
 | Bausteine, Watchfolder | `test_module_*.py`, `test_watchfolder_*.py`, `test_watcher.py`, `test_watch_writes.py` |
-| Modul-Builder | `test_macro_definition.py`, `test_macro_expand.py`, `test_macro_update_workflows.py`, `test_workflow_macros.py`, `test_detail_macros.py`, `test_api_macros.py` |
 | Worker-Protokoll, Worker-Laufzeit, Worker-Seite | `test_api_worker.py`, `test_worker_*.py`, `test_api_workers.py`, `test_availability_rules.py` |
 | Worker-Client | `test_client_*.py`, `test_api_client.py` |
 | Ordner-Dialog, Neustart | `test_api_fs.py`, `test_api_restart.py` |

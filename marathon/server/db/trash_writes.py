@@ -1,4 +1,4 @@
-"""Database write operations for retaining and restoring deleted workflows and macros."""
+"""Database write operations for retaining and restoring deleted workflows."""
 
 # IMPORTS
 from datetime import datetime, timedelta
@@ -44,7 +44,7 @@ def trash_workflow(connection: Connection, workflow_id: str, now: datetime) -> b
 
 
 def list_trash(connection: Connection, now: datetime) -> list[dict[str, Any]]:
-    """List restorable workflows and macros, newest deletions first."""
+    """List restorable workflows, newest deletions first."""
     cutoff = now - timedelta(days=trash_retention_days)
     workflows = connection.execute(
         text(
@@ -56,37 +56,24 @@ def list_trash(connection: Connection, now: datetime) -> list[dict[str, Any]]:
         ),
         {"cutoff": cutoff},
     ).mappings()
-    macros = connection.execute(
-        text(
-            "SELECT macro.id, version.definition->>'name' AS name, macro.archived_at AS deleted_at, "
-            "owner.id AS owner_id, owner.email AS owner_email, owner.display_name AS owner_display_name "
-            "FROM macros AS macro "
-            "JOIN macro_versions AS version "
-            "ON version.macro_id = macro.id AND version.version = macro.current_version "
-            "LEFT JOIN users AS owner ON owner.id = macro.owner_user_id "
-            "WHERE macro.archived_at > :cutoff"
-        ),
-        {"cutoff": cutoff},
-    ).mappings()
 
     entries: list[dict[str, Any]] = []
-    for object_type, rows in (("workflow", workflows), ("macro", macros)):
-        for row in rows:
-            deleted_at = row["deleted_at"]
-            owner = None if row["owner_id"] is None else {
-                "id": row["owner_id"],
-                "email": row["owner_email"],
-                "display_name": row["owner_display_name"],
-            }
-            entries.append({
-                "type": object_type,
-                "id": row["id"],
-                "name": row["name"],
-                "owner": owner_display(owner),
-                "deleted_at": deleted_at.isoformat(),
-                "purge_at": (deleted_at + timedelta(days=trash_retention_days)).isoformat(),
-                "_sort_at": deleted_at,
-            })
+    for row in workflows:
+        deleted_at = row["deleted_at"]
+        owner = None if row["owner_id"] is None else {
+            "id": row["owner_id"],
+            "email": row["owner_email"],
+            "display_name": row["owner_display_name"],
+        }
+        entries.append({
+            "type": "workflow",
+            "id": row["id"],
+            "name": row["name"],
+            "owner": owner_display(owner),
+            "deleted_at": deleted_at.isoformat(),
+            "purge_at": (deleted_at + timedelta(days=trash_retention_days)).isoformat(),
+            "_sort_at": deleted_at,
+        })
 
     entries.sort(key=lambda entry: entry["name"])
     entries.sort(key=lambda entry: entry["_sort_at"], reverse=True)
@@ -142,35 +129,6 @@ def restore_workflow(
     )
     log_intervention(connection, user, "workflow", workflow_id, "Wiederhergestellt")
     return {"id": workflow_id, "name": name}
-
-
-def restore_macro(
-    connection: Connection,
-    macro_id: str,
-    user: AuthUser,
-    now: datetime,
-) -> dict[str, str] | None:
-    """Restore a macro from the active retention window."""
-    cutoff = now - timedelta(days=trash_retention_days)
-    macro = connection.execute(
-        text(
-            "SELECT macro.id, version.definition->>'name' AS name "
-            "FROM macros AS macro "
-            "JOIN macro_versions AS version "
-            "ON version.macro_id = macro.id AND version.version = macro.current_version "
-            "WHERE macro.id = :id AND macro.archived_at > :cutoff FOR UPDATE OF macro"
-        ),
-        {"id": macro_id, "cutoff": cutoff},
-    ).mappings().one_or_none()
-    if macro is None:
-        return None
-
-    connection.execute(
-        text("UPDATE macros SET archived_at = NULL, updated_at = now() WHERE id = :id"),
-        {"id": macro_id},
-    )
-    log_intervention(connection, user, "macro", macro_id, "Wiederhergestellt")
-    return {"id": macro_id, "name": macro["name"]}
 
 
 def purge_trash(connection: Connection, now: datetime) -> int:

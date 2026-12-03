@@ -11,12 +11,11 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 
 ## Fahrplan
 
-1. **Modul-Builder zurückbauen** (nächster Release; Entscheidung Martin, 03.12.2026)
-2. **Housekeeping – Abschluss:** Tests aufräumen, Spec aufteilen
-3. **Dev & Prod – Umgebungen und Updates**
-4. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
-5. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
-6. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
+1. **Housekeeping – Abschluss:** Tests aufräumen, Spec aufteilen
+2. **Dev & Prod – Umgebungen und Updates**
+3. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
+4. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
+5. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
 
 Der Prüfplan läuft nebenher; kein Punkt darin hält einen Release auf.
 
@@ -29,7 +28,7 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 - [ ] **P1 Echtbetrieb auf Windows** – *Muss vor dem Prod-Betrieb, passt zur Abnahme von Dev & Prod*
   - Server und mindestens ein Worker-Client auf getrennten Rechnern, ein langer Kopierjob. Den Worker-Client im Task-Manager beenden, später den Server neu starten.
   - Erwartet: Es geht nichts verloren. Das Asset läuft weiter oder steht nach drei Abbrüchen am selben Modul mit Log auf *Fehlgeschlagen*. Der Server läuft weiter.
-- [ ] **P2 Freigaben & Besitz aus Sicht einer zweiten Person** – *Kann, am besten nach dem Rückbau des Modul-Builders*
+- [ ] **P2 Freigaben & Besitz aus Sicht einer zweiten Person** – *Kann, jederzeit*
   - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Palette, Asset-Detail, Bearbeitungssperre, Besitzer; unter „Presets“ sieht er nur seine eigenen.
   - Worauf achten: Ist der Teilen-Dialog verständlich? Sind die Sperrhinweise klar?
 - [ ] **P3 Presets-Seite** – *Kann, jederzeit*
@@ -42,41 +41,18 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo `docs/spec.md` und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt.
 
-### Nächster Release: Modul-Builder zurückbauen
-
-Entscheidung Martin (03.12.2026): Option B – Zurückbauen. Löst `docs/spec.md` Teil 4 und die Modul-Teile von Teil 5 ab; der neue Vertrag kommt mit der Aufteilung der Spec (Release Housekeeping – Abschluss). Keine neue Migration: `0001_initial` und `0002_presets` werden so umgeschrieben, als hätte es den Builder nie gegeben; Teil 7 bleibt bei `0003_packages`.
-
-- [ ] Modul-Builder, gebaute Module und die Modulschicht im Workflow (Modulinstanzen, Auflösen in den Laufzeitgraphen) entfallen; Workflows verwenden die Bausteine (Modultypen) wieder direkt, Begriffe wie in `docs/spec.md` §1.2 (Martin)
-- [ ] Modulversionen, Update-Hinweis, „Workflows aktualisieren“ und „Gesperrte trotzdem aktualisieren“ entfallen (Martin)
-- [ ] Freigaben nur noch für Workflows: Ein freigegebener Workflow gibt alle seine Module mit frei; Modul-Freigaben, Modul-Stufen, die Bearbeitungssperre für Module und das Blindmodul („Nicht freigegebenes Modul“) entfallen (Martin)
-  - Die Palette zeigt jedem Nutzer alle Bausteine; einfügen und einstellen darf, wer den Workflow bearbeiten darf
-  - „Sperre aufheben“ der Admins bei Workflows bleibt
-- [ ] Presets ohne Freigaben: Alle Presets eines Moduls stehen immer zur Verfügung. Die Übersicht „Presets“ bleibt; Admins sehen dort alle Presets, Nutzer ihre eigenen. Jedes Preset hat einen Besitzer nach §5.1 (Martin)
-- [ ] Seite „Module“ und ihr Eintrag in der Seitenleiste entfallen restlos; Module stehen nur in der Palette des Workflows. Module werden je Workflow eingestellt, oder ein bestehender Workflow wird dupliziert und geändert (Martin)
-- [ ] Papierkorb nur noch für Workflows
-- [ ] Schlussstrich: kein Upgrade- oder Downgrade-Weg, keine Artefakte des Builders in Code, Datenbank, Tests und Dokumenten; die Datenbank wird nach dem Release neu aufgebaut (README „Datenbank zurücksetzen“) (Martin)
-- [ ] Tests des Builders und der Modul-Rechte entfallen – Server: `test_api_macros`, `test_macro_access`, `test_macro_definition`, `test_macro_expand`, `test_macro_update_workflows`, `test_workflow_macros`, `test_standard_macro_access`, `test_workflow_module_rights`, `test_detail_macros`, `test_detail_access`; Oberfläche: `macro_builder`, `macro_upgrade`, `macros`, `builder_mapping`, `editor_access`
-- [ ] README und `AGENTS.md` ohne Builder; `docs/spec.md`: Teil 4 entfällt, Teil 5 gilt nur noch für Workflows (mit der Aufteilung der Spec)
-
-Entschieden:
-- Kein Modul-Builder, keine Module aus mehreren Bausteinen; neue Fähigkeiten entstehen als Python-Baustein (Martin, 03.12.2026)
-- Schutz gegen Veränderung nur über die Freigabe des Workflows (Martin, 03.12.2026)
-- Neue Versionen von Bausteinen aus Paketen bekommen einen eigenen Update-Hinweis im Workflow (Release Dev & Prod)
-- Erfolg: Gesamtsuite grün; in einer neu aufgebauten Datenbank lassen sich Workflows aus Bausteinen anlegen, teilen und starten
-
-### Release Housekeeping – Abschluss
+### Nächster Release: Housekeeping – Abschluss
 
 Quelle: `marathon-to-do.md` (Abschnitte 4 und 5). Die Datenbank-Basis, `build.py --test`, die Vorlage-Datenbank und `xdist` sind erledigt.
 
 - [ ] Test-Inventar je Datei: Vertragspunkt, Laufzeit (`--durations`), Duplikate; daraus eine Liste behalten / zusammenlegen / löschen mit Grund
 - [ ] Tests aufräumen: abgelöste Verträge, Duplikate und Tests auf Implementierungsdetails entfernen, große Testdateien nach Themen teilen, gemeinsame Fixtures (z. B. Client mit Sperr-Token, Fabrik für Nutzer, Admin und Freigaben)
 - [ ] Sporadischer Fehlschlag in `tests/test_client_app.py:352` bei parallelen Läufen (`-n auto`); einzeln grün
-- [ ] `docs/spec.md` aufteilen in `docs/spec/` (`index.md` mit Grundsätzen, Begriffen und Status je Bereich, je Bereich der geltende Vertrag; Abgelöstes streichen); dabei Status von §3.2 (`auth_locks` ohne Live-Trigger) an den Code angleichen; Mission-Log und Briefings verweisen danach auf die Spec-Dateien
+- [ ] `docs/spec.md` aufteilen in `docs/spec/` (`index.md` mit Grundsätzen, Begriffen und Status je Bereich, je Bereich der geltende Vertrag; Abgelöstes streichen); dabei Status von §3.2 (`auth_locks` ohne Live-Trigger) an den Code angleichen; Mission-Log und Briefings verweisen danach auf die Spec-Dateien; Teil 4 (Modul-Builder) entfällt, Freigaben und Sperren gelten nur für Workflows, Presets haben keine Freigaben (Rückbau des Modul-Builders, 03.12.2026)
 
 Entschieden:
 - Tests sichern den Vertrag und behobene Fehler, nicht die Entstehungsgeschichte; dass etwas „längst funktioniert“, ist allein kein Grund zum Löschen
 - Erfolg: Gesamtsuite grün, weniger Tests, Laufzeit nicht länger als heute
-- Das Test-Inventar beginnt nach dem Rückbau des Modul-Builders; dessen Tests entfallen dort
 
 ### Release Dev & Prod – Umgebungen und Updates
 

@@ -13,15 +13,13 @@ from marathon.server.auth.sessions import AuthUser
 # CONFIG
 app_name = "marathon-object-access"
 app_version = "1.0"
-object_types = ("workflow", "macro", "preset")
+object_types = ("workflow",)
 access_levels = ("view", "use", "edit", "owner")
 share_levels = ("view", "use", "edit")
-_object_tables = {"workflow": "workflows", "macro": "macros", "preset": "presets"}
+_object_tables = {"workflow": "workflows"}
 _access_ranks = {level: rank for rank, level in enumerate(access_levels, start=1)}
 _access_error_messages = {
     "workflow": ("Workflow nicht gefunden", "Keine Berechtigung für diesen Workflow"),
-    "macro": ("Modul nicht gefunden", "Keine Berechtigung für dieses Modul"),
-    "preset": ("Preset nicht gefunden", "Keine Berechtigung für dieses Preset"),
 }
 
 

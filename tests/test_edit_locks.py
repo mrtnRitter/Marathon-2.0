@@ -1,4 +1,4 @@
-"""Database tests for workflow and macro editing locks."""
+"""Database tests for workflow editing locks."""
 
 import hashlib
 from datetime import datetime, timedelta, timezone
@@ -111,16 +111,6 @@ def test_foreign_and_same_user_without_token_are_held(db_engine, lock_users):
             acquire_lock(connection, lock_users[0], "workflow", "wf-held", None, 120)
 
 
-def test_expired_lock_is_taken_over_and_old_token_invalid(db_engine, lock_users):
-    now = datetime(2025, 1, 1, tzinfo=timezone.utc)
-    with db_engine.begin() as connection:
-        old = acquire_lock(connection, lock_users[0], "macro", "macro-expired", None, 30, now)
-        new = acquire_lock(
-            connection, lock_users[1], "macro", "macro-expired", None, 30, now + timedelta(seconds=31)
-        )
-        with pytest.raises(LockMissing):
-            require_lock(connection, "macro", "macro-expired", old["token"])
-        require_lock(connection, "macro", "macro-expired", new["token"])
 
 
 def test_expired_own_token_satisfies_require_and_release_requires_token(db_engine, lock_users):
@@ -179,25 +169,25 @@ def test_status_and_foreign_lock_ignore_expired(db_engine, lock_users):
 
 
 
-def test_holder_name_falls_back_to_email(db_engine, lock_users):
+def test_workflow_lock_holder_name_falls_back_to_email(db_engine, lock_users):
     user = lock_users[0]
     with db_engine.begin() as connection:
         connection.execute(text("UPDATE users SET display_name = '' WHERE id = :id"), {"id": user.id})
-        acquire_lock(connection, user, "macro", "macro-email-holder", None, 120)
-        assert active_foreign_lock(connection, "macro", "macro-email-holder") == {
+        acquire_lock(connection, user, "workflow", "wf-email-holder", None, 120)
+        assert active_foreign_lock(connection, "workflow", "wf-email-holder") == {
             "user_id": user.id,
             "name": user.email,
         }
         with pytest.raises(LockHeld, match=user.email):
-            acquire_lock(connection, lock_users[1], "macro", "macro-email-holder", None, 120)
+            acquire_lock(connection, lock_users[1], "workflow", "wf-email-holder", None, 120)
 
 
-def test_deleting_user_cascades_lock(db_engine, lock_users):
+def test_deleting_user_cascades_workflow_lock(db_engine, lock_users):
     with db_engine.begin() as connection:
-        lock = acquire_lock(connection, lock_users[0], "macro", "macro-user-delete", None, 120)
+        lock = acquire_lock(connection, lock_users[0], "workflow", "wf-user-delete", None, 120)
         connection.execute(text("DELETE FROM users WHERE id = :id"), {"id": lock_users[0].id})
         with pytest.raises(LockMissing):
-            require_lock(connection, "macro", "macro-user-delete", lock["token"])
+            require_lock(connection, "workflow", "wf-user-delete", lock["token"])
 
 
 def test_concurrent_acquire_has_exactly_one_winner(db_engine, lock_users):

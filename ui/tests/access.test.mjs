@@ -32,9 +32,9 @@ test('share_options contains the requested choices in order', () => {
   ])
 })
 
-test('owner_label prefers the display name, then email, and labels no owner Admin', () => {
-  assert.equal(owner_label({ id: '1', display_name: 'Ada', email: 'ada@example.test' }), 'Ada')
-  assert.equal(owner_label({ id: '2', display_name: '', email: 'grace@example.test' }), 'grace@example.test')
+test('owner_label handles admin, display name, and email fallbacks', () => {
+  assert.equal(owner_label({ id: 'u1', display_name: 'Alex', email: 'alex@example.test' }), 'Alex')
+  assert.equal(owner_label({ id: 'u1', display_name: '', email: 'alex@example.test' }), 'alex@example.test')
   assert.equal(owner_label(null), 'Admin')
 })
 

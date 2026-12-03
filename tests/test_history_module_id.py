@@ -11,7 +11,6 @@ from marathon.modules import load_catalog
 from marathon.modules.watchfolder.scan import FileStat
 from marathon.server.db.asset_writes import reprocess_assets
 from marathon.server.db.catalog_writes import sync_module_types
-from marathon.server.db.macro_writes import ensure_standard_macros
 from marathon.server.db.watch_writes import WatchClaim, apply_scan
 from marathon.server.db.workflow_writes import create_workflow, save_graph
 from marathon.server.engine.flow import load_graph, route_asset
@@ -39,7 +38,6 @@ def _module(module_id: str, type_id: str, name: str | None = None, settings: dic
 def _workflow(db_engine, modules: list[dict], connections: list[dict] | None = None) -> str:
     with db_engine.begin() as connection:
         sync_module_types(connection, load_catalog())
-        ensure_standard_macros(connection)
         workflow_id = create_workflow(connection, f"History test {uuid4().hex[:8]}", "")
         connection.execute(text("UPDATE workflows SET active = true WHERE id = :id"), {"id": workflow_id})
         save_graph(connection, workflow_id, 1, modules, connections or [])
@@ -51,7 +49,7 @@ def _asset(
     workflow_id: str,
     asset_id: str,
     *,
-    module_id: str | None = "copy.main",
+    module_id: str | None = "copy",
     status: str = "in_progress",
     step_status: str | None = "running",
     attempts: int = 0,
@@ -82,7 +80,7 @@ def _asset(
         )
 
 
-def _job(db_engine, workflow_id: str, asset_id: str, *, module_id: str = "copy.main", type_id: str = "copy_file") -> str:
+def _job(db_engine, workflow_id: str, asset_id: str, *, module_id: str = "copy", type_id: str = "copy_file") -> str:
     job_id = f"job-{uuid4().hex[:12]}"
     with db_engine.begin() as connection:
         connection.execute(
@@ -146,12 +144,12 @@ def test_result_logs_spawned_logs_and_completion_have_job_module(db_engine):
         ).scalar_one()
     child = _history(db_engine, child_id)
     assert [(row["module_id"], row["text"]) for row in parent] == [
-        ("copy.main", "Ergebnisprotokoll"),
-        ("copy.main", "Erledigt an „Kopieren“"),
+        ("copy", "Ergebnisprotokoll"),
+        ("copy", "Erledigt an „Kopieren“"),
     ]
     assert [(row["module_id"], row["text"]) for row in child] == [
-        ("copy.main", "Spawn-Protokoll"),
-        ("copy.main", "Workflow abgeschlossen"),
+        ("copy", "Spawn-Protokoll"),
+        ("copy", "Workflow abgeschlossen"),
     ]
 
 
@@ -167,8 +165,8 @@ def test_error_in_module_and_terminal_error_have_module_id(db_engine):
         )
 
     assert [(row["module_id"], row["text"]) for row in _history(db_engine, "error-asset")] == [
-        ("copy.main", "Datei konnte nicht kopiert werden"),
-        ("copy.main", "Fehlgeschlagen an „Kopieren“"),
+        ("copy", "Datei konnte nicht kopiert werden"),
+        ("copy", "Fehlgeschlagen an „Kopieren“"),
     ]
 
 
@@ -182,7 +180,7 @@ def test_job_interruption_history_has_job_module(db_engine):
 
     row = _history(db_engine, "interrupted-asset")[0]
     assert row == {
-        "module_id": "copy.main",
+        "module_id": "copy",
         "kind": "error",
         "text": "Versuch 1 an „Kopieren“ unterbrochen: Worker antwortet nicht",
     }
@@ -200,7 +198,7 @@ def test_interrupted_result_history_has_job_module(db_engine):
         )
 
     row = _history(db_engine, "result-interrupted")[0]
-    assert row["module_id"] == "copy.main"
+    assert row["module_id"] == "copy"
     assert row["text"] == "Versuch 1 an „Kopieren“ unterbrochen: Worker beendet"
 
 
@@ -213,20 +211,20 @@ def test_failure_after_attempts_has_module_id(db_engine):
         interrupt_job(connection, job_id, "Worker antwortet nicht", now, 1)
 
     rows = _history(db_engine, "failed-after-attempts")
-    assert [row["module_id"] for row in rows] == ["copy.main", "copy.main"]
+    assert [row["module_id"] for row in rows] == ["copy", "copy"]
     assert rows[-1]["text"] == "Nach 1 unterbrochenen Versuchen fehlgeschlagen"
 
 
 def test_missing_module_failure_uses_asset_current_module(db_engine):
     workflow_id = _workflow(db_engine, [_module("copy", "copy_file", "Kopieren")])
-    _asset(db_engine, workflow_id, "missing-module", module_id="copy.main", step_status=None)
+    _asset(db_engine, workflow_id, "missing-module", module_id="copy", step_status=None)
 
     with db_engine.begin() as connection:
         graph = load_graph(connection, workflow_id)
-        route_asset(connection, "missing-module", graph, "removed.main", "success")
+        route_asset(connection, "missing-module", graph, "removed", "success")
 
     row = _history(db_engine, "missing-module")[0]
-    assert (row["module_id"], row["text"]) == ("copy.main", "Modul nicht mehr im Workflow")
+    assert (row["module_id"], row["text"]) == ("copy", "Modul nicht mehr im Workflow")
 
 
 def test_expired_wait_history_and_workflow_completion_use_wait_module(db_engine):
@@ -235,7 +233,7 @@ def test_expired_wait_history_and_workflow_completion_use_wait_module(db_engine)
         db_engine,
         workflow_id,
         "wait-expired",
-        module_id="wait.main",
+        module_id="wait",
         wait_until=now - timedelta(seconds=1),
     )
 
@@ -243,8 +241,8 @@ def test_expired_wait_history_and_workflow_completion_use_wait_module(db_engine)
         assert advance_assets(connection, now) == 1
 
     assert [(row["module_id"], row["text"]) for row in _history(db_engine, "wait-expired")] == [
-        ("wait.main", "Wartezeit abgelaufen"),
-        ("wait.main", "Workflow abgeschlossen"),
+        ("wait", "Wartezeit abgelaufen"),
+        ("wait", "Workflow abgeschlossen"),
     ]
 
 
@@ -252,8 +250,8 @@ def test_reprocess_history_without_module_context_is_null(db_engine):
     modules = [_module("copy", "copy_file", "Kopieren")]
     source_workflow = _workflow(db_engine, modules)
     target_workflow = _workflow(db_engine, modules)
-    _asset(db_engine, source_workflow, "reprocess-same", module_id="copy.main", status="failed", step_status=None)
-    _asset(db_engine, source_workflow, "reprocess-transfer", module_id="copy.main", status="failed", step_status=None)
+    _asset(db_engine, source_workflow, "reprocess-same", module_id="copy", status="failed", step_status=None)
+    _asset(db_engine, source_workflow, "reprocess-transfer", module_id="copy", status="failed", step_status=None)
 
     with db_engine.begin() as connection:
         assert reprocess_assets(connection, ["reprocess-same"], None) == ["reprocess-same"]
@@ -274,12 +272,12 @@ def test_watchfolder_discovery_history_uses_watch_module(db_engine):
         connection.execute(
             text(
                 "INSERT INTO watch_modules (workflow_id, module_id, next_scan_at) "
-                "VALUES (:workflow_id, 'watch.main', :next_scan_at)"
+                "VALUES (:workflow_id, 'watch', :next_scan_at)"
             ),
             {"workflow_id": workflow_id, "next_scan_at": now},
         )
 
-    claim = WatchClaim(workflow_id, "watch.main", "Ingest", settings, now)
+    claim = WatchClaim(workflow_id, "watch", "Ingest", settings, now)
     path = "/mnt/in/clip.mxf"
     listing = {path: FileStat(10, 1_700_000_000_123_000_000)}
     with db_engine.begin() as connection:
@@ -287,7 +285,7 @@ def test_watchfolder_discovery_history_uses_watch_module(db_engine):
         asset_ids = apply_scan(connection, claim, listing, now + timedelta(seconds=5))
 
     assert asset_ids and _history(db_engine, asset_ids[0]) == [{
-        "module_id": "watch.main",
+        "module_id": "watch",
         "kind": "info",
         "text": f"Vom Watchfolder „Ingest“ übernommen: {path}",
     }]

@@ -1,7 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { validate_preset_input } from '../src/lib/presets.ts'
-import { has_access } from '../src/lib/access.ts'
 
 test('preset name is required after trimming', () => {
   assert.deepEqual(validate_preset_input('', ''), { name: 'Name fehlt' })
@@ -23,7 +22,3 @@ test('valid preset input has no errors', () => {
   assert.deepEqual(validate_preset_input('Name', 'Beschreibung'), {})
 })
 
-test('preset sharing requires owner access', () => {
-  for (const access of ['view', 'use', 'edit']) assert.equal(has_access(access, 'owner'), false)
-  assert.equal(has_access('owner', 'owner'), true)
-})

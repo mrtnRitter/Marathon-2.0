@@ -9,7 +9,6 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from marathon.modules import load_catalog
 from marathon.server.db.catalog_writes import sync_module_types
-from marathon.server.db.macro_writes import ensure_standard_macros
 from marathon.server.db.workflow_writes import create_workflow, save_graph
 from marathon.server.engine.flow import (
     asset_file_path,
@@ -45,7 +44,6 @@ def _connection(source: str, output: str, target: str) -> dict:
 def _workflow(db_engine, modules: list[dict], connections: list[dict] | None = None) -> str:
     with db_engine.begin() as connection:
         sync_module_types(connection, load_catalog())
-        ensure_standard_macros(connection)
         workflow_id = create_workflow(connection, "Flow test", "")
         save_graph(connection, workflow_id, 1, modules, connections or [])
     return workflow_id
@@ -126,9 +124,9 @@ def test_load_graph_excludes_data_outputs(db_engine):
         graph = load_graph(connection, workflow_id)
 
     assert graph is not None
-    assert graph.modules["priority.main"].outputs == ()
-    assert graph.modules["copy.main"].outputs == ("success", "error")
-    assert ("priority.main", "list") not in graph.routes
+    assert graph.modules["priority"].outputs == ()
+    assert graph.modules["copy"].outputs == ("success", "error")
+    assert ("priority", "list") not in graph.routes
 
 
 def test_load_graph_missing_workflow_returns_none(db_engine):
@@ -150,17 +148,17 @@ def test_route_asset_to_target(db_engine):
         [_module("watch", "watchfolder"), _module("copy", "copy_file")],
         [_connection("watch", "success", "copy")],
     )
-    _asset(db_engine, workflow_id, current_module_id="watch.main", attempts=2)
+    _asset(db_engine, workflow_id, current_module_id="watch", attempts=2)
     with db_engine.begin() as connection:
         graph = load_graph(connection, workflow_id)
-        route_asset(connection, "asset-1", graph, "watch.main", "success")
+        route_asset(connection, "asset-1", graph, "watch", "success")
 
     asset = _asset_row(db_engine)
     assert (asset["current_module_id"], asset["status"], asset["step_status"]) == (
-        "copy.main", "in_progress", "waiting"
+        "copy", "in_progress", "waiting"
     )
     assert (asset["from_module_id"], asset["from_output_id"], asset["attempts"]) == (
-        "watch.main", "success", 0
+        "watch", "success", 0
     )
 
 
@@ -170,42 +168,42 @@ def test_route_asset_keep_attempts(db_engine):
         [_module("watch", "watchfolder"), _module("copy", "copy_file")],
         [_connection("watch", "success", "copy")],
     )
-    _asset(db_engine, workflow_id, current_module_id="watch.main", attempts=2)
+    _asset(db_engine, workflow_id, current_module_id="watch", attempts=2)
     with db_engine.begin() as connection:
         graph = load_graph(connection, workflow_id)
-        route_asset(connection, "asset-1", graph, "watch.main", "success", keep_attempts=True)
+        route_asset(connection, "asset-1", graph, "watch", "success", keep_attempts=True)
     assert _asset_row(db_engine)["attempts"] == 2
 
 
 def test_route_asset_end_success(db_engine):
     workflow_id = _workflow(db_engine, [_module("copy", "copy_file", "Kopieren")])
-    _asset(db_engine, workflow_id, current_module_id="copy.main", step_status="running")
+    _asset(db_engine, workflow_id, current_module_id="copy", step_status="running")
     with db_engine.begin() as connection:
         graph = load_graph(connection, workflow_id)
-        route_asset(connection, "asset-1", graph, "copy.main", "success")
+        route_asset(connection, "asset-1", graph, "copy", "success")
     asset = _asset_row(db_engine)
     assert (asset["status"], asset["step_status"], asset["current_module_id"]) == (
-        "done", None, "copy.main"
+        "done", None, "copy"
     )
     assert _history(db_engine) == [{"kind": "success", "text": "Workflow abgeschlossen"}]
 
 
 def test_route_asset_end_error(db_engine):
     workflow_id = _workflow(db_engine, [_module("copy", "copy_file", "Kopieren")])
-    _asset(db_engine, workflow_id, current_module_id="copy.main")
+    _asset(db_engine, workflow_id, current_module_id="copy")
     with db_engine.begin() as connection:
         graph = load_graph(connection, workflow_id)
-        route_asset(connection, "asset-1", graph, "copy.main", "error")
+        route_asset(connection, "asset-1", graph, "copy", "error")
     assert _asset_row(db_engine)["status"] == "failed"
     assert _history(db_engine) == [{"kind": "error", "text": "Fehlgeschlagen an „Kopieren“"}]
 
 
 def test_route_asset_missing_module(db_engine):
     workflow_id = _workflow(db_engine, [_module("copy", "copy_file", "Kopieren")])
-    _asset(db_engine, workflow_id, current_module_id="copy.main")
+    _asset(db_engine, workflow_id, current_module_id="copy")
     with db_engine.begin() as connection:
         graph = load_graph(connection, workflow_id)
-        route_asset(connection, "asset-1", graph, "removed.main", "success")
+        route_asset(connection, "asset-1", graph, "removed", "success")
     assert _asset_row(db_engine)["status"] == "failed"
     assert _history(db_engine) == [{"kind": "error", "text": "Modul nicht mehr im Workflow"}]
     assert _logs(db_engine, workflow_id)[0]["text"] == "Modul nicht mehr im Workflow"
@@ -221,9 +219,9 @@ def test_return_asset_same_module_keeps_attempts(db_engine):
         db_engine,
         workflow_id,
         status="in_progress",
-        current_module_id="copy.main",
+        current_module_id="copy",
         step_status="running",
-        from_module_id="watch.main",
+        from_module_id="watch",
         from_output_id="success",
         attempts=2,
         wait_until=datetime.now(timezone.utc),
@@ -233,7 +231,7 @@ def test_return_asset_same_module_keeps_attempts(db_engine):
         return_asset(connection, "asset-1", graph)
     asset = _asset_row(db_engine)
     assert (asset["current_module_id"], asset["step_status"], asset["attempts"]) == (
-        "copy.main", "waiting", 2
+        "copy", "waiting", 2
     )
     assert asset["wait_until"] is None
 
@@ -248,8 +246,8 @@ def test_return_asset_rerouted_after_graph_change(db_engine):
         db_engine,
         workflow_id,
         status="in_progress",
-        current_module_id="copy.main",
-        from_module_id="watch.main",
+        current_module_id="copy",
+        from_module_id="watch",
         from_output_id="success",
         attempts=2,
     )
@@ -264,7 +262,7 @@ def test_return_asset_rerouted_after_graph_change(db_engine):
         graph = load_graph(connection, workflow_id)
         return_asset(connection, "asset-1", graph)
     asset = _asset_row(db_engine)
-    assert (asset["current_module_id"], asset["attempts"]) == ("move.main", 0)
+    assert (asset["current_module_id"], asset["attempts"]) == ("move", 0)
 
 
 def test_return_asset_without_from_module(db_engine):
@@ -273,7 +271,7 @@ def test_return_asset_without_from_module(db_engine):
         db_engine,
         workflow_id,
         status="in_progress",
-        current_module_id="copy.main",
+        current_module_id="copy",
         attempts=2,
     )
     _asset(
@@ -281,7 +279,7 @@ def test_return_asset_without_from_module(db_engine):
         workflow_id,
         "asset-missing-module",
         status="in_progress",
-        current_module_id="removed.main",
+        current_module_id="removed",
     )
     with db_engine.begin() as connection:
         graph = load_graph(connection, workflow_id)
@@ -289,7 +287,7 @@ def test_return_asset_without_from_module(db_engine):
         return_asset(connection, "asset-missing-module", graph)
     asset = _asset_row(db_engine)
     assert (asset["current_module_id"], asset["step_status"], asset["attempts"]) == (
-        "copy.main", "waiting", 2
+        "copy", "waiting", 2
     )
     assert _asset_row(db_engine, "asset-missing-module")["status"] == "failed"
 
@@ -300,15 +298,15 @@ def test_enter_asset_from_watchfolder(db_engine):
         [_module("watch", "watchfolder"), _module("copy", "copy_file")],
         [_connection("watch", "success", "copy")],
     )
-    _asset(db_engine, workflow_id, current_module_id="watch.main")
+    _asset(db_engine, workflow_id, current_module_id="watch")
     with db_engine.begin() as connection:
         graph = load_graph(connection, workflow_id)
         enter_asset(connection, "asset-1", graph)
     asset = _asset_row(db_engine)
     assert (asset["current_module_id"], asset["status"], asset["step_status"]) == (
-        "copy.main", "in_progress", "waiting"
+        "copy", "in_progress", "waiting"
     )
-    assert asset["from_module_id"] == "watch.main"
+    assert asset["from_module_id"] == "watch"
 
 
 def test_enter_null_single_source(db_engine):
@@ -321,18 +319,18 @@ def test_enter_null_single_source(db_engine):
     with db_engine.begin() as connection:
         graph = load_graph(connection, workflow_id)
         enter_asset(connection, "asset-1", graph)
-    assert _asset_row(db_engine)["current_module_id"] == "copy.main"
+    assert _asset_row(db_engine)["current_module_id"] == "copy"
 
 
 def test_enter_null_without_source_single_start(db_engine):
     workflow_id = _workflow(db_engine, [_module("copy", "copy_file")])
-    _asset(db_engine, workflow_id, from_module_id="stale.main", from_output_id="success")
+    _asset(db_engine, workflow_id, from_module_id="stale", from_output_id="success")
     with db_engine.begin() as connection:
         graph = load_graph(connection, workflow_id)
         enter_asset(connection, "asset-1", graph)
     asset = _asset_row(db_engine)
     assert (asset["current_module_id"], asset["step_status"], asset["from_module_id"]) == (
-        "copy.main", "waiting", None
+        "copy", "waiting", None
     )
 
 
@@ -355,7 +353,7 @@ def test_enter_ambiguous_start(db_engine, modules):
 
 def test_enter_module_missing(db_engine):
     workflow_id = _workflow(db_engine, [_module("copy", "copy_file")])
-    _asset(db_engine, workflow_id, current_module_id="removed.main")
+    _asset(db_engine, workflow_id, current_module_id="removed")
     with db_engine.begin() as connection:
         graph = load_graph(connection, workflow_id)
         enter_asset(connection, "asset-1", graph)
@@ -374,12 +372,12 @@ def test_enter_ignores_data_connection(db_engine):
         graph = load_graph(connection, workflow_id)
         enter_asset(connection, "asset-1", graph)
     asset = _asset_row(db_engine)
-    assert (asset["current_module_id"], asset["step_status"]) == ("copy.main", "waiting")
+    assert (asset["current_module_id"], asset["step_status"]) == ("copy", "waiting")
 
 
 def test_fail_asset_writes_history_and_log(db_engine):
     workflow_id = _workflow(db_engine, [_module("copy", "copy_file")])
-    _asset(db_engine, workflow_id, current_module_id="copy.main", step_status="running")
+    _asset(db_engine, workflow_id, current_module_id="copy", step_status="running")
     with db_engine.begin() as connection:
         fail_asset(connection, "asset-1", "Fehler aufgetreten")
     asset = _asset_row(db_engine)
@@ -387,7 +385,7 @@ def test_fail_asset_writes_history_and_log(db_engine):
     assert _history(db_engine) == [{"kind": "error", "text": "Fehler aufgetreten"}]
     assert _logs(db_engine, workflow_id) == [{
         "workflow_id": workflow_id,
-        "module_id": "copy.main",
+        "module_id": "copy",
         "job_id": None,
         "level": "error",
         "text": "Fehler aufgetreten",
@@ -397,7 +395,7 @@ def test_fail_asset_writes_history_and_log(db_engine):
 
 def test_fail_asset_log_records_asset_id(db_engine):
     workflow_id = _workflow(db_engine, [_module("copy", "copy_file")])
-    _asset(db_engine, workflow_id, "logged-failure", status="in_progress", current_module_id="copy.main", step_status="waiting")
+    _asset(db_engine, workflow_id, "logged-failure", status="in_progress", current_module_id="copy", step_status="waiting")
     with db_engine.begin() as connection:
         fail_asset(connection, "logged-failure", "Testfehler")
     with db_engine.connect() as connection:

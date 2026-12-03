@@ -1,22 +1,17 @@
 import { useState } from 'react'
-import { Icon } from '../components/Icon'
 import { PageHeader } from '../components/PageHeader'
-import { ShareDialog } from '../components/ShareDialog'
 import { SlidePanel } from '../components/SlidePanel'
 import { notify } from '../components/Toast'
 import { ApiError, create_preset, get_presets } from '../data/api'
 import { use_data } from '../data/use_data'
-import { access_label, has_access } from '../lib/access'
+import { owner_label } from '../lib/access'
 import { format_datetime } from '../lib/format'
-import { macro_owner_label } from '../lib/macros'
 import { validate_preset_input } from '../lib/presets'
 import '../components/FormField.css'
 import '../components/PrioListField.css'
 
 export function PresetsPage() {
-  const { data, reload } = use_data(get_presets, [], { live: ['presets', 'object_shares'] })
-  const [open_menu, set_open_menu] = useState<string | null>(null)
-  const [sharing_id, set_sharing_id] = useState<string | null>(null)
+  const { data, reload } = use_data(get_presets, [], { live: ['presets'] })
   const [create_open, set_create_open] = useState(false)
   const [name, set_name] = useState('')
   const [description, set_description] = useState('')
@@ -68,27 +63,10 @@ export function PresetsPage() {
     <tr key={preset.id}>
       <td><strong>{preset.name}</strong></td>
       <td>{preset.description}</td>
-      <td>{macro_owner_label(preset.owner)}</td>
-      <td>{access_label(preset.access)}</td>
+      <td>{owner_label(preset.owner)}</td>
       <td>{format_datetime(preset.updated_at)}</td>
-      <td>
-        {has_access(preset.access, 'owner') && <div className="priolist-actions">
-          <button type="button" className="priolist-icon-button" aria-label={`Weitere Aktionen für ${preset.name}`} aria-haspopup="menu"
-            aria-expanded={open_menu === preset.id}
-            onClick={() => set_open_menu(open_menu === preset.id ? null : preset.id)}>
-            <Icon name="more" />
-          </button>
-          {open_menu === preset.id && <div className="priolist-menu" role="menu">
-            <button type="button" role="menuitem" onClick={() => { set_open_menu(null); set_sharing_id(preset.id) }}>
-              <Icon name="users" /> Teilen
-            </button>
-          </div>}
-        </div>}
-      </td>
     </tr>
   ))
-
-  const sharing_preset = data?.find(preset => preset.id === sharing_id && has_access(preset.access, 'owner'))
 
   return (
     <>
@@ -99,7 +77,7 @@ export function PresetsPage() {
             <div className="data-table-wrap">
               <table className="data-table">
                 <thead><tr>
-                  <th>Name</th><th>Beschreibung</th><th>Besitzer</th><th>Zugriff</th><th>Geändert</th><th aria-label="Aktionen" />
+                  <th>Name</th><th>Beschreibung</th><th>Besitzer</th><th>Geändert</th>
                 </tr></thead>
                 <tbody>{rows}</tbody>
               </table>
@@ -131,7 +109,6 @@ export function PresetsPage() {
           </div>
         </div>
       </SlidePanel>
-      {sharing_preset && <ShareDialog object_type="preset" object_id={sharing_preset.id} on_close={() => set_sharing_id(null)} on_changed={reload} />}
     </>
   )
 }

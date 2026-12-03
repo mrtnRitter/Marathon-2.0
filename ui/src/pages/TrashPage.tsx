@@ -26,7 +26,6 @@ export function TrashPage() {
   }
 
   const columns: Column<TrashItem>[] = [
-    { key: 'type', label: 'Typ', render: item => item.type === 'workflow' ? 'Workflow' : 'Modul', sort_value: item => item.type },
     { key: 'name', label: 'Name' },
     { key: 'owner', label: 'Besitzer' },
     { key: 'deleted_at', label: 'Gelöscht am', render: item => format_datetime(item.deleted_at), sort_value: item => Date.parse(item.deleted_at) },
@@ -44,7 +43,7 @@ export function TrashPage() {
     <>
       <PageHeader title="Papierkorb" />
       <div className="page-content">
-        <p>Gelöschte Workflows und Module lassen sich 30 Tage lang wiederherstellen. Danach werden Workflows endgültig gelöscht.</p>
+        <p>Gelöschte Workflows lassen sich 30 Tage lang wiederherstellen. Danach werden sie endgültig gelöscht.</p>
         <DataTable columns={columns} rows={data ?? []} row_key={item => `${item.type}:${item.id}`} loading={loading} empty_text="Der Papierkorb ist leer" />
       </div>
     </>

@@ -38,12 +38,6 @@ def _create_workflow(client: TestClient, name: str) -> dict:
     return response.json()
 
 
-def _create_macro(client: TestClient, name: str) -> dict:
-    definition = client.get("/api/v1/macros/copy_file").json()["definition"]
-    definition["name"] = name
-    response = client.post("/api/v1/macros", json={"definition": definition})
-    assert response.status_code == 201, response.text
-    return response.json()
 
 
 def test_admin_trash_lists_workflow_owner_and_restores_stopped_workflow(trash_client):
@@ -85,20 +79,6 @@ def test_restore_renames_workflow_when_name_is_taken(trash_client):
     assert replacement["id"] != original["id"]
 
 
-def test_deleted_macro_can_be_restored_from_trash(trash_client):
-    client, _app, _db_engine, _admin, _ordinary_user = trash_client
-    macro = _create_macro(client, "Papierkorbmodul")
-
-    deleted = client.delete(f"/api/v1/macros/{macro['id']}")
-    assert deleted.status_code == 204
-    entry = next(item for item in client.get("/api/v1/trash").json() if item["id"] == macro["id"])
-    assert entry["type"] == "macro"
-
-    restored = client.post(f"/api/v1/trash/macro/{macro['id']}/restore")
-
-    assert restored.status_code == 200
-    assert restored.json() == {"id": macro["id"], "name": "Papierkorbmodul"}
-    assert macro["id"] in {item["id"] for item in client.get("/api/v1/macros").json()}
 
 
 def test_restore_missing_id_or_unknown_type_returns_same_not_found(trash_client):

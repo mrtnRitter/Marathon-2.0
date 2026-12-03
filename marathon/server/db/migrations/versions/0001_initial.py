@@ -119,19 +119,7 @@ def upgrade() -> None:
         sa.Column('created_at', sa.DateTime(timezone=True), nullable=False, server_default=sa.text('now()')),
         sa.PrimaryKeyConstraint('object_type', 'object_id', name='pk_edit_locks'),
         sa.ForeignKeyConstraint(['user_id'], ['users.id'], name='fk_edit_locks_user_id_users', ondelete='CASCADE'),
-        sa.CheckConstraint("object_type = ANY (ARRAY['workflow'::text, 'macro'::text])", name='ck_edit_locks_object_type'),
-    )
-
-    op.create_table(
-        'macros',
-        sa.Column('id', sa.Text(), nullable=False),
-        sa.Column('owner_user_id', sa.Text(), nullable=True),
-        sa.Column('current_version', sa.Integer(), nullable=False),
-        sa.Column('archived_at', sa.DateTime(timezone=True), nullable=True),
-        sa.Column('created_at', sa.DateTime(timezone=True), nullable=False, server_default=sa.text('now()')),
-        sa.Column('updated_at', sa.DateTime(timezone=True), nullable=False, server_default=sa.text('now()')),
-        sa.PrimaryKeyConstraint('id', name='macros_pkey'),
-        sa.ForeignKeyConstraint(['owner_user_id'], ['users.id'], name='fk_macros_owner_user_id_users', ondelete='SET NULL'),
+        sa.CheckConstraint("object_type = 'workflow'::text", name='ck_edit_locks_object_type'),
     )
 
     op.create_table(
@@ -156,7 +144,7 @@ def upgrade() -> None:
         sa.Column('updated_at', sa.DateTime(timezone=True), nullable=False, server_default=sa.text('now()')),
         sa.ForeignKeyConstraint(['user_id'], ['users.id'], name='fk_object_shares_user_id_users', ondelete='CASCADE'),
         sa.CheckConstraint("access = ANY (ARRAY['view'::text, 'use'::text, 'edit'::text])", name='ck_object_shares_access'),
-        sa.CheckConstraint("object_type = ANY (ARRAY['workflow'::text, 'macro'::text])", name='ck_object_shares_object_type'),
+        sa.CheckConstraint("object_type = 'workflow'::text", name='ck_object_shares_object_type'),
     )
 
     op.create_table(
@@ -273,18 +261,6 @@ def upgrade() -> None:
     )
 
     op.create_table(
-        'macro_versions',
-        sa.Column('macro_id', sa.Text(), nullable=False),
-        sa.Column('version', sa.Integer(), nullable=False),
-        sa.Column('definition', postgresql.JSONB(), nullable=False),
-        sa.Column('created_by_user_id', sa.Text(), nullable=True),
-        sa.Column('created_at', sa.DateTime(timezone=True), nullable=False, server_default=sa.text('now()')),
-        sa.PrimaryKeyConstraint('macro_id', 'version', name='macro_versions_pkey'),
-        sa.ForeignKeyConstraint(['created_by_user_id'], ['users.id'], name='macro_versions_created_by_user_id_fkey', ondelete='SET NULL'),
-        sa.ForeignKeyConstraint(['macro_id'], ['macros.id'], name='macro_versions_macro_id_fkey', ondelete='CASCADE'),
-    )
-
-    op.create_table(
         'watch_modules',
         sa.Column('workflow_id', sa.Text(), nullable=False),
         sa.Column('module_id', sa.Text(), nullable=False),
@@ -363,24 +339,6 @@ def upgrade() -> None:
     )
 
     op.create_table(
-        'workflow_instances',
-        sa.Column('workflow_id', sa.Text(), nullable=False),
-        sa.Column('version', sa.Integer(), nullable=False),
-        sa.Column('id', sa.Text(), nullable=False),
-        sa.Column('macro_id', sa.Text(), nullable=False),
-        sa.Column('macro_version', sa.Integer(), nullable=False),
-        sa.Column('name', sa.Text(), nullable=False),
-        sa.Column('description', sa.Text(), nullable=False, server_default=sa.text("''::text")),
-        sa.Column('position_x', sa.Float(), nullable=False),
-        sa.Column('position_y', sa.Float(), nullable=False),
-        sa.Column('settings', postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
-        sa.Column('locked', sa.Boolean(), nullable=False, server_default=sa.text('false')),
-        sa.PrimaryKeyConstraint('workflow_id', 'version', 'id', name='workflow_instances_pkey'),
-        sa.ForeignKeyConstraint(['macro_id', 'macro_version'], ['macro_versions.macro_id', 'macro_versions.version'], name='workflow_instances_macro_id_macro_version_fkey'),
-        sa.ForeignKeyConstraint(['workflow_id', 'version'], ['workflow_versions.workflow_id', 'workflow_versions.version'], name='workflow_instances_workflow_id_version_fkey', ondelete='CASCADE'),
-    )
-
-    op.create_table(
         'workflow_modules',
         sa.Column('workflow_id', sa.Text(), nullable=False),
         sa.Column('version', sa.Integer(), nullable=False),
@@ -392,9 +350,6 @@ def upgrade() -> None:
         sa.Column('settings', postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
         sa.Column('locked', sa.Boolean(), nullable=False, server_default=sa.text('false')),
         sa.Column('description', sa.Text(), nullable=False, server_default=sa.text("''::text")),
-        sa.Column('instance_id', sa.Text(), nullable=True),
-        sa.Column('block_id', sa.Text(), nullable=True),
-        sa.Column('exits', postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
         sa.PrimaryKeyConstraint('workflow_id', 'version', 'id', name='workflow_modules_pkey'),
         sa.ForeignKeyConstraint(['type_id'], ['module_types.id'], name='workflow_modules_type_id_fkey'),
         sa.ForeignKeyConstraint(['workflow_id', 'version'], ['workflow_versions.workflow_id', 'workflow_versions.version'], name='workflow_modules_workflow_id_version_fkey', ondelete='CASCADE'),
@@ -410,18 +365,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint('workflow_id', 'version', 'source_module_id', 'source_output_id', name='workflow_connections_pkey'),
         sa.ForeignKeyConstraint(['workflow_id', 'version', 'source_module_id'], ['workflow_modules.workflow_id', 'workflow_modules.version', 'workflow_modules.id'], name='workflow_connections_workflow_id_version_source_module_id_fkey', ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['workflow_id', 'version', 'target_module_id'], ['workflow_modules.workflow_id', 'workflow_modules.version', 'workflow_modules.id'], name='workflow_connections_workflow_id_version_target_module_id_fkey', ondelete='CASCADE'),
-    )
-
-    op.create_table(
-        'workflow_instance_connections',
-        sa.Column('workflow_id', sa.Text(), nullable=False),
-        sa.Column('version', sa.Integer(), nullable=False),
-        sa.Column('source_id', sa.Text(), nullable=False),
-        sa.Column('source_output_id', sa.Text(), nullable=False),
-        sa.Column('target_id', sa.Text(), nullable=False),
-        sa.PrimaryKeyConstraint('workflow_id', 'version', 'source_id', 'source_output_id', name='workflow_instance_connections_pkey'),
-        sa.ForeignKeyConstraint(['workflow_id', 'version', 'source_id'], ['workflow_instances.workflow_id', 'workflow_instances.version', 'workflow_instances.id'], name='workflow_instance_connections_workflow_id_version_source_i_fkey', ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['workflow_id', 'version', 'target_id'], ['workflow_instances.workflow_id', 'workflow_instances.version', 'workflow_instances.id'], name='workflow_instance_connections_workflow_id_version_target_i_fkey', ondelete='CASCADE'),
     )
 
     op.create_index('ix_auth_codes_email_created_at', 'auth_codes', ['email', 'created_at'], unique=False)
@@ -468,9 +411,6 @@ def upgrade() -> None:
 
     op.create_index('ix_watch_files_asset_id', 'watch_files', ['asset_id'], unique=False)
 
-    op.create_index('ix_workflow_instances_macro_id_macro_version', 'workflow_instances', ['macro_id', 'macro_version'], unique=False)
-
-    op.execute(sa.text("UPDATE macros SET archived_at = NULL WHERE id = 'watchfolder'"))
     op.execute(sa.text(
         "CREATE FUNCTION marathon_notify_change() RETURNS trigger AS $$ "
         "BEGIN PERFORM pg_notify('marathon_changes', TG_TABLE_NAME); "

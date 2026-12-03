@@ -1,6 +1,6 @@
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
-import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, ClientInfo, DashboardData, DirListing, EditLock, EditLockStatus, GraphImpact, GraphInput, JobStatusReport, MacroDefinition, MacroDetail, MacroSaveResult, MacroSummary, MacroUpdateResult, ModuleActivity, ModuleType, ObjectEvent, ObjectType, Preset, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, Workflow, WorkflowGraph, WorkflowInput } from './types'
+import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, ClientInfo, DashboardData, DirListing, EditLock, EditLockStatus, GraphImpact, GraphInput, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, Preset, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, Workflow, WorkflowGraph, WorkflowInput } from './types'
 
 export class ApiError extends Error {
   readonly status: number
@@ -157,33 +157,11 @@ export const get_workflow_graph = (id: string, options: { quiet?: boolean } = {}
 
 export const get_module_types = (): Promise<ModuleType[]> => request<ModuleType[]>('/module-types').then(data => data!)
 
-export const get_macros = (): Promise<MacroSummary[]> => request<MacroSummary[]>('/macros').then(data => data!)
-
 export const get_presets = (): Promise<Preset[]> =>
   request<{ presets: Preset[] }>('/presets').then(data => data!.presets)
 
 export const create_preset = (name: string, description: string): Promise<Preset> =>
   request<Preset>('/presets', { method: 'POST', body: { name, description }, quiet: true }).then(data => data!)
-
-export const get_macro = (id: string): Promise<MacroDetail | null> =>
-  request<MacroDetail>(`/macros/${encodeURIComponent(id)}`, { allow_404: true })
-
-export const create_macro = (definition: MacroDefinition): Promise<MacroDetail> =>
-  request<MacroDetail>('/macros', { method: 'POST', body: { definition } }).then(data => data!)
-
-export const update_macro = (id: string, base_version: number, definition: MacroDefinition, lock_token?: string): Promise<MacroSaveResult> =>
-  request<MacroSaveResult>(`/macros/${encodeURIComponent(id)}`, {
-    method: 'PUT',
-    body: { base_version, definition },
-    ...(lock_token ? { headers: { 'X-Edit-Lock': lock_token } } : {}),
-  }).then(data => data!)
-
-export async function delete_macro(id: string): Promise<void> {
-  await request<null>(`/macros/${encodeURIComponent(id)}`, { method: 'DELETE' })
-}
-
-export const update_macro_workflows = (id: string, force = false): Promise<MacroUpdateResult> =>
-  request<MacroUpdateResult>(`/macros/${encodeURIComponent(id)}/update-workflows${force ? '?force=true' : ''}`, { method: 'POST' }).then(data => data!)
 
 export const list_dirs = (path?: string | null): Promise<DirListing> =>
   request<DirListing>(`/fs/dirs${path === undefined || path === null ? '' : `?path=${encodeURIComponent(path)}`}`, { quiet: true }).then(data => data!)

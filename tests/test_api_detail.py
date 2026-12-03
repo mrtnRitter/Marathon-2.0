@@ -1,11 +1,10 @@
 """Detail API integration tests backed by the local PostgreSQL fixture."""
 
-import json
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
-from auth_helpers import sign_in
+from auth_helpers import create_test_user, sign_in
 from sqlalchemy import text
 
 from marathon.server.app import create_app
@@ -16,6 +15,37 @@ from marathon.server.db.queries import list_assets
 fixed_now = datetime(2025, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
 
 
+def test_graph_access_uses_workflow_view_share(db_engine, tmp_path):
+    insert_records(db_engine, fixed_now)
+    with db_engine.begin() as connection:
+        viewer = create_test_user(connection, "graph-viewer@test.local")
+        unshared = create_test_user(connection, "graph-unshared@test.local")
+        connection.execute(
+            text(
+                "INSERT INTO object_shares (object_type, object_id, user_id, access) "
+                "VALUES ('workflow', 'wf-a', :user_id, 'view')"
+            ),
+            {"user_id": viewer.id},
+        )
+    (tmp_path / "index.html").write_text("<html></html>", encoding="utf-8")
+    app = create_app(static_dir=tmp_path, engine=db_engine)
+    with TestClient(app) as client:
+        sign_in(app, viewer)
+        response = client.get("/api/v1/workflows/wf-a/graph")
+        assert response.status_code == 200
+        graph = response.json()
+        assert all(set(module) == {
+            "id", "type_id", "name", "description", "position", "settings", "locked", "counters",
+        } for module in graph["modules"])
+        visible = next(module for module in graph["modules"] if module["id"] == "m2")
+        assert (visible["type_id"], visible["name"]) == ("step", "Prüfen")
+
+        sign_in(app, unshared)
+        hidden = client.get("/api/v1/workflows/wf-a/graph")
+        assert hidden.status_code == 404
+        assert hidden.json() == {"detail": "Workflow nicht gefunden"}
+
+
 def test_graph_returns_current_workflow_modules_and_counters(db_engine, tmp_path):
     insert_records(db_engine, fixed_now)
     with db_engine.begin() as connection:
@@ -23,23 +53,8 @@ def test_graph_returns_current_workflow_modules_and_counters(db_engine, tmp_path
             "INSERT INTO module_types (id, name, category, icon, description, has_input, outputs, settings, sort_order) "
             "VALUES ('watchfolder', 'Watchfolder', 'Input', 'folder', '', false, '[]'::jsonb, '[]'::jsonb, 2)"
         ))
-        watchfolder_definition = {
-            "name": "Watchfolder", "category": "Input", "icon": "folder", "description": "", "sort_order": 2,
-            "blocks": [{"id": "main", "type_id": "watchfolder", "name": "Watchfolder", "position": {"x": 0, "y": 0}, "settings": {}}],
-            "connections": [], "entry_block_id": None, "outputs": [], "settings": [],
-        }
         connection.execute(text(
-            "INSERT INTO macros (id, owner_user_id, current_version) VALUES ('watchfolder', NULL, 1)"
-        ))
-        connection.execute(text(
-            "INSERT INTO macro_versions (macro_id, version, definition) VALUES ('watchfolder', 1, CAST(:definition AS jsonb))"
-        ), {"definition": json.dumps(watchfolder_definition)})
-        connection.execute(text(
-            "UPDATE workflow_instances SET macro_id = 'watchfolder' "
-            "WHERE workflow_id = 'wf-a' AND version = 2 AND id = 'm1'"
-        ))
-        connection.execute(text(
-            "UPDATE workflow_modules SET type_id = 'watchfolder', exits = '{}'::jsonb "
+            "UPDATE workflow_modules SET type_id = 'watchfolder' "
             "WHERE workflow_id = 'wf-a' AND version = 2 AND id = 'm1'"
         ))
         connection.execute(text(
@@ -162,13 +177,9 @@ def test_graph_done_counter_counts_asset_results_not_jobs(db_engine, tmp_path):
     insert_records(db_engine, fixed_now)
     with db_engine.begin() as connection:
         connection.execute(text(
-            "INSERT INTO workflow_instances (workflow_id, version, id, macro_id, macro_version, name, description, position_x, position_y, settings, locked) "
-            "VALUES ('wf-a', 2, 'm-batch', 'step', 1, 'Batch', '', 600, 0, '{}'::jsonb, false)"
+            "INSERT INTO workflow_modules (workflow_id, version, id, type_id, name, description, position_x, position_y, settings, locked) "
+            "VALUES ('wf-a', 2, 'm-batch', 'step', 'Batch', '', 600, 0, '{}'::jsonb, false)"
         ))
-        connection.execute(text(
-            "INSERT INTO workflow_modules (workflow_id, version, id, type_id, name, description, position_x, position_y, settings, locked, instance_id, block_id, exits) "
-            "VALUES ('wf-a', 2, 'm-batch', 'step', 'Batch', '', 600, 0, '{}'::jsonb, false, 'm-batch', 'main', CAST(:exits AS jsonb))"
-        ), {"exits": json.dumps({"success": "success", "failure": "failure"})})
         connection.execute(text(
             "INSERT INTO assets (id, workflow_id, name, status, current_module_id, step_status, list_position, metadata, created_at, updated_at) "
             "VALUES ('a-batch-1', 'wf-a', 'batch-1', 'done', 'm-batch', NULL, 8, '{}'::jsonb, :now, :now), "
@@ -182,7 +193,7 @@ def test_graph_done_counter_counts_asset_results_not_jobs(db_engine, tmp_path):
         connection.execute(text(
             "INSERT INTO job_assets (job_id, asset_id, outcome, output_id) "
             "VALUES ('j-batch', 'a-batch-1', 'result', 'success'), "
-            "('j-batch', 'a-batch-2', 'result', 'success'), "
+            "('j-batch', 'a-batch-2', 'result', 'failure'), "
             "('j-batch', 'a-batch-3', 'result', 'error')"
         ))
     (tmp_path / "index.html").write_text("<html></html>", encoding="utf-8")

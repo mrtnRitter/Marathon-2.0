@@ -2,7 +2,7 @@
 
 Workflow-Engine als Webanwendung (interner Name „m2“, im Code `marathon`, Version 2.0.0).
 
-**Aktueller Stand:** Die Oberfläche liest und speichert alle Inhalte in einer lokalen PostgreSQL-Datenbank. Workflows lassen sich anlegen, ändern, duplizieren, im Node-Editor bearbeiten, speichern und in den Papierkorb verschieben (siehe [Papierkorb](#papierkorb)). Workflows mit fehlerhaften Einstellungen lassen sich speichern, aber nicht starten (siehe [Workflows mit fehlerhaften Einstellungen](#workflows-mit-fehlerhaften-einstellungen)). Workflows lassen sich in der Workflow-Übersicht, auf dem Dashboard und auf ihrer Detailseite starten und stoppen und zeitgesteuert laufen lassen (alle X Minuten, Stunden, Tage, Wochen oder Monate); ein zeitgesteuerter Workflow bleibt aktiv und wartet zwischen den Läufen auf den nächsten Termin. Assets lassen sich erneut verarbeiten, auch in einem anderen Workflow. Reports lassen sich als CSV herunterladen. Über den Katzenkopf unten links lässt sich ein Bug-Report erfassen; er wird noch nicht versendet. Bausteine liegen im Repo unter `marathon/modules/`; beim Serverstart entsteht zu jedem Baustein ein gleichnamiges Standardmodul in der Modul-Palette: Watchfolder, Warten, Datei kopieren, Datei verschieben, Umbenennen und Prioliste (siehe [Module](#module)). Eigene Module aus mehreren Bausteinen entstehen im Modul-Builder (siehe [Module bauen](#module-bauen)). Gestartete Workflows verarbeiten ihre Assets: Die Engine teilt Jobs an Worker zu; der Server bringt dafür einen eigenen Server-Worker mit (siehe [Engine und Worker](#engine-und-worker)). Alle Ansichten aktualisieren sich über einen Live-Kanal in Echtzeit; ist der Server nicht erreichbar, sperrt der Hinweis „Keine Verbindung zum Marathon-Server“ die Oberfläche, bis die Verbindung zurück ist. Worker lassen sich starten, stoppen (laufende Jobs laufen zu Ende) und sofort stoppen; ihre Fähigkeiten stehen in einer Rangliste. Windows-Rechner arbeiten über den Worker-Client als weitere Worker mit; er wird auf der Worker-Seite heruntergeladen, installiert sich selbst und wird ohne Marathon-Anmeldung über das Tray-Symbol eingestellt (siehe [Worker-Client](#worker-client)). Die Einstellungsseite speichert in die Datenbank (siehe [Einstellungen](#einstellungen)). Schaltflächen ohne echte Funktion zeigen den Hinweis „Noch nicht verfügbar“.
+**Aktueller Stand:** Die Oberfläche liest und speichert alle Inhalte in einer lokalen PostgreSQL-Datenbank. Workflows lassen sich anlegen, ändern, duplizieren, im Node-Editor bearbeiten, speichern und in den Papierkorb verschieben (siehe [Papierkorb](#papierkorb)). Workflows mit fehlerhaften Einstellungen lassen sich speichern, aber nicht starten (siehe [Workflows mit fehlerhaften Einstellungen](#workflows-mit-fehlerhaften-einstellungen)). Workflows lassen sich in der Workflow-Übersicht, auf dem Dashboard und auf ihrer Detailseite starten und stoppen und zeitgesteuert laufen lassen (alle X Minuten, Stunden, Tage, Wochen oder Monate); ein zeitgesteuerter Workflow bleibt aktiv und wartet zwischen den Läufen auf den nächsten Termin. Assets lassen sich erneut verarbeiten, auch in einem anderen Workflow. Reports lassen sich als CSV herunterladen. Über den Katzenkopf unten links lässt sich ein Bug-Report erfassen; er wird noch nicht versendet. Die Workflow-Palette zeigt allen Nutzern die Bausteine aus `marathon/modules/`: Watchfolder, Warten, Datei kopieren, Datei verschieben, Umbenennen und Prioliste (siehe [Module](#module)). Bausteine werden je Workflow eingestellt; wer einen Workflow bearbeiten darf, kann sie einfügen, verbinden, einstellen und entfernen. Einen bestehenden Workflow kannst Du duplizieren und ändern. Gestartete Workflows verarbeiten ihre Assets: Die Engine teilt Jobs an Worker zu; der Server bringt dafür einen eigenen Server-Worker mit (siehe [Engine und Worker](#engine-und-worker)). Alle Ansichten aktualisieren sich über einen Live-Kanal in Echtzeit; ist der Server nicht erreichbar, sperrt der Hinweis „Keine Verbindung zum Marathon-Server“ die Oberfläche, bis die Verbindung zurück ist. Worker lassen sich starten, stoppen (laufende Jobs laufen zu Ende) und sofort stoppen; ihre Fähigkeiten stehen in einer Rangliste. Windows-Rechner arbeiten über den Worker-Client als weitere Worker mit; er wird auf der Worker-Seite heruntergeladen, installiert sich selbst und wird ohne Marathon-Anmeldung über das Tray-Symbol eingestellt (siehe [Worker-Client](#worker-client)). Die Einstellungsseite speichert in die Datenbank (siehe [Einstellungen](#einstellungen)). Schaltflächen ohne echte Funktion zeigen den Hinweis „Noch nicht verfügbar“.
 
 ## Voraussetzungen
 
@@ -105,33 +105,31 @@ Ist der Mailversand nicht eingerichtet, meldet erst die Auswahl von „Code send
 
 ### Nutzer und Rollen
 
-Admins verwalten Marathon vollständig. Normale Nutzer sehen weder „Einstellungen“ noch die Seite „Nutzer“ und sehen nur eigene oder freigegebene Workflows und Module. Sie können Worker ansehen, aber nicht steuern oder bearbeiten.
+Admins verwalten Marathon vollständig. Normale Nutzer sehen weder „Einstellungen“ noch die Seite „Nutzer“ und sehen nur eigene oder freigegebene Workflows. Sie können Worker ansehen, aber nicht steuern oder bearbeiten.
 
-Auf der Seite „Nutzer“ kann ein Admin die Rolle „Nutzer“ oder „Admin“ ändern. Die Zahl unter „Sitzungen“ öffnet die angemeldeten Geräte; „Alle abmelden“ widerruft die Sitzungen. Bei einer gesperrten Adresse lässt sich „Sperre aufheben“ wählen. Das gilt auch für den Notfallzugang. Dieser ist nicht herabstufbar oder löschbar, trägt den Hinweis „Notfallzugang“ und erscheint nicht im Teilen-Dialog. Geschützt bleibt sonst nur der letzte Admin: „Der letzte Admin kann nicht herabgestuft oder gelöscht werden“. Der Notfallzugang zählt dabei als Admin, sobald er sich einmal angemeldet hat; danach lässt sich auch der letzte reguläre Admin herabstufen oder löschen. Workflows und Module eines gelöschten Nutzers gehen an „Admin“ über und sind nur für Admins sichtbar.
+Auf der Seite „Nutzer“ kann ein Admin die Rolle „Nutzer“ oder „Admin“ ändern. Die Zahl unter „Sitzungen“ öffnet die angemeldeten Geräte; „Alle abmelden“ widerruft die Sitzungen. Bei einer gesperrten Adresse lässt sich „Sperre aufheben“ wählen. Das gilt auch für den Notfallzugang. Dieser ist nicht herabstufbar oder löschbar, trägt den Hinweis „Notfallzugang“ und erscheint nicht im Teilen-Dialog. Geschützt bleibt sonst nur der letzte Admin: „Der letzte Admin kann nicht herabgestuft oder gelöscht werden“. Der Notfallzugang zählt dabei als Admin, sobald er sich einmal angemeldet hat; danach lässt sich auch der letzte reguläre Admin herabstufen oder löschen. Workflows und Presets eines gelöschten Nutzers gehen an „Admin“ über.
 
 ### Teilen und Besitz
 
-Workflows und Module gehören dem Nutzer, der sie anlegt oder dupliziert. Legt ein Admin sie an, ist der Besitzer „Admin“ (nur Admins). Admins haben immer vollen Zugriff. Neue Workflows und Module sind privat.
+Workflows gehören dem Nutzer, der sie anlegt oder dupliziert. Legt ein Admin einen Workflow an, ist der Besitzer „Admin“ (nur Admins). Admins haben immer vollen Zugriff. Neue Workflows sind privat.
 
-Besitzer und Admins öffnen „Teilen“ in der Workflow-Liste, in der Modul-Liste oder im Builder-Kopf. Der Schalter „Teilen“ aus = privat (beim Speichern entfallen alle Freigaben). Eingeschaltet gibt es die Zeile „Alle“ und je Nutzer (Filter „Nach E-Mail filtern“) „–“, „Zur Ansicht“, „Zur Verwendung“ oder „Zur Bearbeitung“. Nur Admins wählen den „Besitzer“. „Verlauf“ zeigt Eingriffe von Admins und Besitzerwechsel. Die Listen zeigen die Spalten „Besitzer“ und „Zugriff“.
+Besitzer und Admins öffnen „Teilen“ in der Workflow-Liste. Der Schalter „Teilen“ aus = privat (beim Speichern entfallen alle Freigaben). Eingeschaltet gibt es die Zeile „Alle“ und je Nutzer (Filter „Nach E-Mail filtern“) „–“, „Zur Ansicht“, „Zur Verwendung“ oder „Zur Bearbeitung“. Nur Admins wählen den „Besitzer“. „Verlauf“ zeigt Eingriffe von Admins und Besitzerwechsel. Die Liste zeigt die Spalten „Besitzer“ und „Zugriff“. Ein freigegebener Workflow gibt alle darin enthaltenen Bausteine mit frei.
 
-| Stufe | Workflow | Modul |
-|---|---|---|
-| Ansicht | Workflow, Module, Assets, Logs, Status und Reports sehen; duplizieren | in der Modul-Liste; Name, Icon, Einstellungen, Ausgänge und Logs im Workflow sehen |
-| Verwendung | zusätzlich starten, stoppen, Assets erneut verarbeiten | zusätzlich in Workflows einfügen (Palette), Name und Einstellungen einer Instanz ändern |
-| Bearbeitung | zusätzlich Metadaten, Zeitplan und Graph speichern, Module aktualisieren | zusätzlich im Builder öffnen, neue Versionen speichern, duplizieren |
-| Besitzer | zusätzlich teilen, löschen, Verlauf sehen | zusätzlich teilen, löschen, Verlauf sehen, Workflows aktualisieren |
+| Stufe | Workflow |
+|---|---|
+| Ansicht | Workflow einschließlich seiner Bausteine, Assets, Logs, Status und Reports sehen; duplizieren |
+| Verwendung | zusätzlich starten, stoppen und Assets erneut verarbeiten |
+| Bearbeitung | zusätzlich Metadaten, Zeitplan und Graph speichern |
+| Besitzer | zusätzlich teilen, löschen und Verlauf sehen |
 
-- **Standardmodule** legt der Server beim Start an; sie gehören „Admin“ und sind für Alle zur Verwendung freigegeben. Ein gelöschtes Standardmodul entsteht beim Start nicht neu, sondern wird über den [Papierkorb](#papierkorb) wiederhergestellt. Migration `0014_trash` stellt das Standardmodul Watchfolder einmalig wieder her. Migration `0013_access` gibt alle bestehenden Module für Alle zur Verwendung frei und übernimmt die bisherigen Workflow-Freigaben („Ausführung“ wird „Verwendung“).
-- **Nicht freigegebenes Modul:** Enthält ein freigegebener Workflow ein Modul ohne Freigabe für Dich, zeigt der Editor „Nicht freigegebenes Modul“ ohne Name, Icon, Einstellungen und Logs. Es läuft normal weiter. Nach dem Entfernen lässt es sich nicht wieder einfügen.
-- **Bearbeitungssperre:** „Bearbeiten“ im Editor, das Metadaten-Formular eines Workflows und der Builder sperren das Objekt für andere. Diese sehen es nur lesbar mit „Wird gerade bearbeitet von {name}“. Ohne Lebenszeichen (z. B. geschlossener Tab) verfällt die Sperre nach `[edit_lock] ttl_s`. Admins können sie mit „Sperre aufheben“ lösen; nicht gespeicherte Änderungen des Bearbeiters gehen dann verloren.
+- **Bearbeitungssperre:** „Bearbeiten“ im Editor und das Metadaten-Formular eines Workflows sperren den Workflow für andere. Diese sehen ihn nur lesbar mit „Wird gerade bearbeitet von {name}“. Ohne Lebenszeichen (z. B. geschlossener Tab) verfällt die Sperre nach `[edit_lock] ttl_s`. Admins können sie mit „Sperre aufheben“ lösen; nicht gespeicherte Änderungen des Bearbeiters gehen dann verloren.
 
 ### Papierkorb
 
-„Löschen“ verschiebt Workflows und Module in den Papierkorb. Admins öffnen ihn unter **System → Papierkorb**:
+„Löschen“ verschiebt Workflows in den Papierkorb. Admins öffnen ihn unter **System → Papierkorb**:
 
-- Spalten „Typ“, „Name“, „Besitzer“, „Gelöscht am“ und „Endgültig gelöscht am“; „Wiederherstellen“ holt den Eintrag zurück.
-- Haltezeit 30 Tage. Danach werden Workflows mit allen Assets, Jobs und Logs endgültig gelöscht (beim Serverstart und laufend im Hintergrund); Module verschwinden nur aus dem Papierkorb, Workflows, die sie verwenden, laufen in ihrer Version weiter.
+- Spalten „Name“, „Besitzer“, „Gelöscht am“ und „Endgültig gelöscht am“; „Wiederherstellen“ holt den Workflow zurück.
+- Haltezeit 30 Tage. Danach werden Workflows mit allen Assets, Jobs und Logs endgültig gelöscht (beim Serverstart und laufend im Hintergrund).
 - Ein laufender Workflow wird beim Löschen gestoppt. Im Papierkorb ist er überall ausgeblendet, sein Name ist wieder frei, Freigaben bleiben erhalten.
 - Ein wiederhergestellter Workflow bleibt gestoppt. Ist sein Name inzwischen vergeben, heißt er „<Name> (wiederhergestellt)“, bei weiteren Konflikten „(wiederhergestellt 2)“ usw.
 
@@ -342,7 +340,7 @@ Der Client kann sich selbst aktualisieren: Er lädt eine vom Server angebotene V
 
 ## Module
 
-Jeder Baustein steht als Standardmodul mit allen Einstellungen und Ausgängen in der Workflow-Palette. Bausteine selbst erscheinen nur im Modul-Builder.
+Die Workflow-Palette zeigt allen Nutzern alle Bausteine aus `marathon/modules/`: Watchfolder, Warten, Datei kopieren, Datei verschieben, Umbenennen und Prioliste. Wer einen Workflow bearbeiten darf, kann die Bausteine darin einfügen, verbinden, einstellen und entfernen. Einstellungen gelten je Workflow. Du kannst einen bestehenden Workflow duplizieren und ändern.
 
 ### Watchfolder (Kategorie „Quelle“)
 
@@ -423,42 +421,14 @@ Liste von Einträgen mit Namen, z. B. „Kollektion Defa“, „Kollektion Cinte
 - Drei-Punkte-Menü: „Bearbeiten“ (noch nicht verfügbar) und „Entfernen“.
 - Namen sind Pflicht und eindeutig (Groß-/Kleinschreibung zählt nicht).
 
-## Module bauen
-
-Seite „Module“ in der Seitenleiste:
-
-- Liste aller für Dich sichtbaren Module mit Kategorie, Besitzer, Zugriff, Version, Anzahl verwendender Workflows und letzter Änderung.
-- „Neues Modul“ öffnet den Builder. Ein Klick auf eine Zeile öffnet das Modul im Builder, wenn Du es bearbeiten darfst (ab „Bearbeitung“).
-- „Teilen“ und „Löschen“ im Drei-Punkte-Menü für Besitzer. „Löschen“ verschiebt das Modul in den [Papierkorb](#papierkorb); verwendende Workflows laufen in ihrer Version weiter.
-
-Builder:
-
-- Links die Bausteine mit Suche, in der Mitte der Flow, rechts das Seitenpanel. Bausteine werden wie Module im Workflow platziert und verbunden.
-- Ohne Auswahl zeigt das Seitenpanel das Modul: Name, Kategorie, Icon, Beschreibung, „Eingang“ (Baustein, an dem Assets eintreten, oder „Kein Eingang (Quelle)“), „Ausgänge“ und „Zuordnung“. Unter „Zuordnung“ wählst Du je freiem Baustein-Ausgang den Modul-Ausgang oder „– endet hier“.
-- Mit gewähltem Baustein: Name und Einstellungen als feste Werte. „Im Modul einstellbar“ macht eine Einstellung im Workflow einstellbar, mit eigener Beschriftung und eigenem Hilfetext.
-- „Speichern“ legt jedes Mal eine neue Version an. Verwenden eigene Workflows noch eine ältere Version, erscheint „Workflows aktualisieren“: „Alle aktualisieren“ übernimmt die neue Version in alle Workflows, die Dir gehören (Admins: alle). Übersprungen werden Workflows mit Assets oder Jobs in entfallenden Bausteinen („Laufende Assets betroffen“) Workflows, deren Graph mit der neuen Version ungültig wäre, und gerade bearbeitete Workflows („Wird gerade bearbeitet von {name}“). Admins können gesperrte mit „Gesperrte trotzdem aktualisieren“ einbeziehen.
-- „Zurück“ führt zur Seite „Module“; ungespeicherte Änderungen werden vorher abgefragt.
-
-Im Workflow:
-
-- Die Palette zeigt nur Module, die für Dich zur Verwendung freigegeben sind. Jede platzierte Instanz bleibt auf ihrer Version, bis sie aktualisiert wird.
-- Gibt es eine neue Version, zeigt der Knoten „Neue Version verfügbar“. Im Seitenpanel übernimmt „Aktualisieren“ die neue Version; Einstellungen mit gleichem Schlüssel bleiben, entfallene werden gemeldet. Wirksam wird das erst mit „Speichern“.
-- „Im Builder öffnen“ im Seitenpanel ab „Bearbeitung“. Mit „Ansicht“ sind Name und Einstellungen einer Instanz nur lesbar.
-- Die Zähler einer Instanz fassen alle ihre Bausteine zusammen.
-
-Grenzen:
-
-- Ein Modul besteht nur aus Bausteinen, Module lassen sich nicht verschachteln.
-- Migration `0012_macros` stellt bestehende Workflows auf Standardmodule um. Ein Downgrade ist nur möglich, solange kein Workflow ein gebautes Modul verwendet.
-
 ## Presets
 
-Seite „Presets“ in der Seitenleiste (unter „Module“):
+Seite „Presets“ in der Seitenleiste, direkt nach „Workflows“:
 
-- Liste aller für Dich sichtbaren Presets mit Name, Beschreibung, Besitzer, Zugriff und letzter Änderung.
-- „Neues Preset“ legt ein Preset mit Name (bis 100 Zeichen) und Beschreibung (bis 2000 Zeichen) an. Neue Presets sind privat.
-- „Teilen“ im Drei-Punkte-Menü für Besitzer, wie bei Workflows und Modulen (siehe [Teilen und Besitz](#teilen-und-besitz)).
-- Noch ein Gerüst: Presets lassen sich weder bearbeiten noch löschen und gehören noch zu keinem Baustein.
+Admins sehen alle Presets, Nutzer ihre eigenen. Für Presets gibt es keine Freigaben. Die Tabelle zeigt die Spalten „Name“, „Beschreibung“, „Besitzer“ und „Geändert“. Presets, die ein Admin anlegt, haben den Besitzer „Admin“.
+
+- „Neues Preset“ legt ein Preset mit Name (bis 100 Zeichen) und Beschreibung (bis 2000 Zeichen) an.
+- Presets lassen sich ansehen, aber weder bearbeiten noch löschen; sie sind keinem Baustein zugeordnet.
 
 ## Tests (optional)
 

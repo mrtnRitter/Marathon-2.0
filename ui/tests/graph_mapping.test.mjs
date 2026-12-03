@@ -1,54 +1,58 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { new_module, to_nodes } from '../src/features/workflow-editor/graph_mapping.ts'
+import { new_module, to_graph_input, to_nodes } from '../src/features/workflow-editor/graph_mapping.ts'
 
-const masked_hull = {
-  id: '', version: 3, sort_order: 0, name: '', category: '', icon: '', description: '',
-  has_input: true, outputs: [{ id: 'out', label: 'Ausgang', description: '' }], settings: [],
+const module_type = {
+  id: 'copy_file', name: 'Kopieren', category: 'Dateien', icon: 'files', description: 'Kopiert Dateien',
+  has_input: true, outputs: [{ id: 'success', label: 'Erfolg', description: '' }],
+  settings: [{ key: 'target', label: 'Ziel', type: 'path', default: '/data' }],
 }
 
 const base_module = {
-  id: 'instance-1', type_id: '', name: '', description: '', position: { x: 0, y: 0 },
-  settings: {}, counters: { waiting: 1, running: 0, done: 2, failed: 0, discovered: 0 },
-  locked: false, macro_version: 2, hull: masked_hull, access: null, blind: true,
+  id: 'instance-1', type_id: module_type.id, name: 'Kopie', description: '', position: { x: 0, y: 0 },
+  settings: { target: '/out' }, locked: false,
+  counters: { waiting: 1, running: 0, done: 2, failed: 0, discovered: 0 },
 }
 
-test('to_nodes uses the blind module hull without searching the palette', () => {
-  const graph = { workflow_id: 'workflow-1', version: 1, modules: [base_module], connections: [] }
-  const palette = new Proxy([], {
-    get(target, property, receiver) {
-      if (property === 'find') throw new Error('blind module must not search the palette')
-      return Reflect.get(target, property, receiver)
-    },
+const graph = (modules = [base_module]) => ({ workflow_id: 'workflow-1', version: 1, modules, connections: [] })
+
+test('to_nodes resolves the module type by type_id', () => {
+  const node = to_nodes(graph(), [module_type])[0]
+
+  assert.equal(node.data.module_type, module_type)
+  assert.equal(node.data.module.name, 'Kopie')
+})
+
+test('to_nodes uses the unknown type fallback without outputs or settings', () => {
+  const unknown = { ...base_module, type_id: 'removed_type' }
+  const node = to_nodes(graph([unknown]), [module_type])[0]
+
+  assert.equal(node.data.module_type.icon, 'workflow')
+  assert.equal(node.data.module_type.description, 'Unbekannter Modultyp')
+  assert.deepEqual(node.data.module_type.outputs, [])
+  assert.deepEqual(node.data.module_type.settings, [])
+})
+
+test('new_module uses module type defaults and the direct module shape', () => {
+  const module = new_module(module_type, { x: 10, y: 20 }, 0)
+
+  assert.deepEqual(module.settings, { target: '/data' })
+  assert.equal(module.type_id, module_type.id)
+  assert.equal(module.locked, false)
+  assert.deepEqual(Object.keys(module).sort(), ['counters', 'description', 'id', 'locked', 'name', 'position', 'settings', 'type_id'])
+})
+
+test('to_graph_input saves modules without retired metadata', () => {
+  const node = to_nodes(graph(), [module_type])[0]
+  const input = to_graph_input(1, [node], [])
+
+  assert.deepEqual(input.modules[0], {
+    id: base_module.id,
+    type_id: base_module.type_id,
+    name: base_module.name,
+    description: base_module.description,
+    position: base_module.position,
+    settings: base_module.settings,
+    locked: base_module.locked,
   })
-
-  const node = to_nodes(graph, palette)[0]
-
-  assert.equal(node.data.module_type, masked_hull)
-  assert.equal(node.data.module_type.name, '')
-  assert.equal(node.data.module_type.outputs[0].label, 'Ausgang')
-})
-
-test('to_nodes preserves access for a visible module', () => {
-  const visible_hull = { ...masked_hull, id: 'macro-1', name: 'Visible' }
-  const visible_module = { ...base_module, type_id: visible_hull.id, name: 'Visible', hull: visible_hull, access: 'view', blind: false }
-  const graph = { workflow_id: 'workflow-1', version: 1, modules: [visible_module], connections: [] }
-  const palette_entry = { ...visible_hull, owner: null, access: 'edit', usage: 0, updated_at: '' }
-
-  const node = to_nodes(graph, [palette_entry])[0]
-
-  assert.equal(node.data.module.access, 'view')
-})
-
-test('new_module copies access and marks the new module non-blind', () => {
-  const macro = {
-    id: 'macro-1', version: 4, sort_order: 0, name: 'Visible', category: 'Tools', icon: 'workflow',
-    description: '', has_input: true, outputs: [], settings: [], owner: null, access: 'edit',
-    usage: 0, updated_at: '',
-  }
-
-  const module = new_module(macro, { x: 10, y: 20 }, 0)
-
-  assert.equal(module.access, 'edit')
-  assert.equal(module.blind, false)
 })

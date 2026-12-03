@@ -14,18 +14,12 @@ from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.detail_queries import get_graph
 from marathon.server.engine.jobs import graph_impact
 from marathon.server.db.edit_locks import LockMissing, lock_missing_text, require_lock
-from marathon.server.db.object_access import (
-    log_intervention,
-    object_access_map,
-    require_access,
-)
-from marathon.server.db.queries import blind_module_name, get_workflow
+from marathon.server.db.object_access import log_intervention, require_access
+from marathon.server.db.queries import get_workflow
 from marathon.server.db.trash_writes import trash_workflow
 from marathon.server.db.workflow_writes import (
-    apply_module_rights,
     resolve_graph,
     WorkflowConflict,
-    WorkflowModuleForbidden,
     WorkflowNotStartable,
     WorkflowPausing,
     WorkflowValidationError,
@@ -72,7 +66,6 @@ class ModuleInput(BaseModel):
 
     id: str
     type_id: str
-    macro_version: int | None = None
     name: str
     description: str = ""
     position: PositionInput
@@ -255,8 +248,6 @@ def put_workflow_graph(
             status_code=409,
             detail="Workflow wurde zwischenzeitlich geändert. Bitte neu laden.",
         ) from exc
-    except WorkflowModuleForbidden as exc:
-        raise HTTPException(status_code=403, detail="Keine Berechtigung für dieses Modul") from exc
     except WorkflowValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return graph
@@ -269,7 +260,7 @@ def post_workflow_graph_impact(
     user: AuthUser = Depends(current_user),
     engine: Engine = Depends(get_engine),
 ) -> dict[str, Any]:
-    """Return impact for removed runtime modules, grouped by module instance."""
+    """Return impact for modules removed from the proposed graph."""
     with engine.begin() as connection:
         require_access(connection, user, "workflow", workflow_id, "edit")
         exists = connection.execute(
@@ -278,68 +269,21 @@ def post_workflow_graph_impact(
         if exists is None:
             raise HTTPException(status_code=404, detail="Workflow nicht gefunden")
         try:
-            modules = apply_module_rights(
+            modules, connections = resolve_graph(
                 connection,
-                workflow_id,
                 [module.model_dump() for module in payload.modules],
-                user,
-            )
-            _, _, runtime_modules, runtime_connections = resolve_graph(
-                connection,
-                workflow_id,
-                modules,
                 [item.model_dump() for item in payload.connections],
             )
-        except WorkflowModuleForbidden as exc:
-            raise HTTPException(status_code=403, detail="Keine Berechtigung für dieses Modul") from exc
         except WorkflowValidationError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
         impact = graph_impact(
             connection,
             workflow_id,
-            [module["id"] for module in runtime_modules],
+            [module["id"] for module in modules],
             [
                 (item["source_module_id"], item["source_output_id"], item["target_module_id"])
-                for item in runtime_connections
+                for item in connections
             ],
         )
-        current_modules = connection.execute(
-            text(
-                "SELECT runtime.id, COALESCE(runtime.instance_id, runtime.id) AS instance_id, "
-                "COALESCE(instance.name, runtime.name) AS instance_name, instance.macro_id "
-                "FROM workflow_modules AS runtime "
-                "LEFT JOIN workflow_instances AS instance ON instance.workflow_id = runtime.workflow_id "
-                "AND instance.version = runtime.version AND instance.id = runtime.instance_id "
-                "WHERE runtime.workflow_id = :id AND runtime.version = "
-                "(SELECT current_version FROM workflows WHERE id = :id)"
-            ),
-            {"id": workflow_id},
-        ).mappings()
-        instance_by_runtime_id = {
-            row["id"]: (row["instance_id"], row["instance_name"], row["macro_id"])
-            for row in current_modules
-        }
-        removed_modules = impact["removed_modules"]
-        macro_ids = [
-            instance_by_runtime_id[item["id"]][2]
-            for item in removed_modules
-            if item["id"] in instance_by_runtime_id
-            and instance_by_runtime_id[item["id"]][2] is not None
-        ]
-        module_access = object_access_map(connection, user, "macro", macro_ids)
-        grouped = {}
-        for removed in removed_modules:
-            instance_id, instance_name, macro_id = instance_by_runtime_id.get(
-                removed["id"], (removed["id"], removed["name"], None)
-            )
-            if macro_id is not None and module_access.get(macro_id) is None:
-                instance_name = blind_module_name
-            item = grouped.setdefault(
-                instance_id,
-                {"id": instance_id, "name": instance_name, "assets": 0, "jobs": 0},
-            )
-            item["assets"] += removed["assets"]
-            item["jobs"] += removed["jobs"]
-        impact["removed_modules"] = list(grouped.values())
         return impact

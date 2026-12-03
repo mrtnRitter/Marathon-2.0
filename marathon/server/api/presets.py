@@ -40,7 +40,7 @@ def post_preset(
     user: AuthUser = Depends(current_user),
     engine: Engine = Depends(get_engine),
 ) -> dict[str, Any]:
-    """Create a private preset and return its list entry."""
+    """Create a preset and return its list entry."""
     try:
         with engine.begin() as connection:
             return create_preset(connection, user, payload.name, payload.description)

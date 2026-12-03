@@ -13,9 +13,7 @@ from marathon.server.app import create_app
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.catalog_writes import sync_module_types
 from marathon.server.db.detail_queries import get_graph
-import marathon.server.db.macro_updates as macro_updates
-from marathon.server.db.macro_writes import ensure_standard_macros, list_macros
-from marathon.server.db.workflow_writes import create_workflow, save_graph
+from marathon.server.db.workflow_writes import create_workflow
 from marathon.server.db.watch_writes import apply_scan, claim_due_modules, sync_watch_modules
 from marathon.server.engine.tick import advance_assets, assign_jobs
 from marathon.server.scheduler import run_schedule_tick
@@ -173,21 +171,6 @@ def test_watchfolder_skips_deleted_workflow_and_stale_scan(db_engine):
         assert claim_due_modules(connection, now + timedelta(seconds=10)) == []
 
 
-def test_macro_usage_ignores_trashed_workflow(db_engine):
-    admin = AuthUser("admin", "admin@trash.test", "Admin", "admin", "test-session")
-    with db_engine.begin() as connection:
-        sync_module_types(connection, load_catalog())
-        ensure_standard_macros(connection)
-        workflow_id = create_workflow(connection, "Makronutzung im Papierkorb", "")
-        save_graph(connection, workflow_id, 1, [{
-            "id": "copy", "type_id": "copy_file", "name": "Kopieren", "description": "",
-            "position": {"x": 0, "y": 0}, "settings": {},
-        }], [])
-        connection.execute(text("UPDATE workflows SET deleted_at = :deleted WHERE id = :id"),
-                           {"deleted": now, "id": workflow_id})
-        macros = list_macros(connection, admin)
-    copy_macro = next(macro for macro in macros if macro["id"] == "copy_file")
-    assert copy_macro["usage"] == 0
 
 
 def test_review_detail_query_hides_deleted_workflow(db_engine):
@@ -200,27 +183,3 @@ def test_review_detail_query_hides_deleted_workflow(db_engine):
         assert get_graph(connection, workflow_id, user=None) is None
 
 
-def test_review_macro_upgrade_skips_stale_deleted_workflow(db_engine, monkeypatch):
-    with db_engine.begin() as connection:
-        workflow_id = create_workflow(connection, "Makro-Update im Papierkorb", "")
-        connection.execute(
-            text("UPDATE workflows SET deleted_at = :deleted WHERE id = :id"),
-            {"deleted": now, "id": workflow_id},
-        )
-
-    def unexpected_graph_load(*_args, **_kwargs):
-        pytest.fail("a deleted workflow must not proceed to graph update")
-
-    monkeypatch.setattr(macro_updates, "_workflow_graph", unexpected_graph_load)
-    updated, skipped = macro_updates._update_one_workflow(
-        db_engine,
-        {"id": workflow_id, "name": "Makro-Update im Papierkorb"},
-        "review-macro",
-        2,
-        {},
-        "Review",
-        AuthUser("admin", "admin@test.local", "Admin", "admin", "test-session"),
-        False,
-    )
-    assert updated is None
-    assert skipped["reason"] == "Workflow nicht gefunden"
