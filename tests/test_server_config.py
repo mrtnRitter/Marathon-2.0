@@ -1,5 +1,7 @@
 import pytest
 
+from marathon.server import config as server_config
+
 from marathon.server.config import (
     ConfigError,
     EditLockConfig,
@@ -339,3 +341,134 @@ def test_invalid_edit_lock_ttl(tmp_path, value):
     assert str(error.value) == (
         f"[edit_lock] ttl_s in {config_file} muss eine ganze Zahl zwischen 30 und 3600 sein"
     )
+
+
+
+def test_instance_and_packages_defaults(tmp_path):
+    config_file = tmp_path / "marathon.toml"
+    config_file.write_text('host = "localhost"\n', encoding="utf-8")
+
+    config = load_server_config(config_file)
+
+    assert config.instance.role == "dev"
+    assert config.packages.trusted_keys == ()
+
+
+def test_local_config_merges_engine_keys(tmp_path):
+    config_file = tmp_path / "marathon.toml"
+    config_file.write_text("[engine]\ntick_interval_s = 1\npoll_timeout_s = 20\n", encoding="utf-8")
+    (tmp_path / "marathon.local.toml").write_text(
+        "[engine]\ntick_interval_s = 2\n", encoding="utf-8"
+    )
+
+    config = load_server_config(config_file)
+
+    assert config.engine.tick_interval_s == 2.0
+    assert config.engine.poll_timeout_s == 20.0
+
+
+def test_local_config_sets_prod_role(tmp_path):
+    config_file = tmp_path / "marathon.toml"
+    config_file.write_text("", encoding="utf-8")
+    (tmp_path / "marathon.local.toml").write_text(
+        '[instance]\nrole = "prod"\n', encoding="utf-8"
+    )
+
+    assert load_server_config(config_file).instance.role == "prod"
+
+
+def test_invalid_local_instance_role_names_local_file(tmp_path):
+    config_file = tmp_path / "marathon.toml"
+    local_file = tmp_path / "marathon.local.toml"
+    config_file.write_text("", encoding="utf-8")
+    local_file.write_text('[instance]\nrole = "staging"\n', encoding="utf-8")
+
+    with pytest.raises(ConfigError) as error:
+        load_server_config(config_file)
+
+    assert str(error.value) == f'[instance] role in {local_file} muss "dev" oder "prod" sein'
+
+
+def test_invalid_main_instance_role_names_main_file(tmp_path):
+    config_file = tmp_path / "marathon.toml"
+    config_file.write_text('[instance]\nrole = "staging"\n', encoding="utf-8")
+
+    with pytest.raises(ConfigError) as error:
+        load_server_config(config_file)
+
+    assert str(error.value) == f'[instance] role in {config_file} muss "dev" oder "prod" sein'
+
+
+def test_invalid_second_trusted_key_reports_position(tmp_path):
+    import base64
+
+    config_file = tmp_path / "marathon.toml"
+    valid_key = base64.b64encode(b"x" * 32).decode("ascii")
+    config_file.write_text(
+        f'[packages]\ntrusted_keys = ["{valid_key}", "invalid"]\n', encoding="utf-8"
+    )
+
+    with pytest.raises(ConfigError) as error:
+        load_server_config(config_file)
+
+    assert str(error.value) == (
+        f"[packages] trusted_keys in {config_file}: ungültiger Schlüssel an Position 2"
+    )
+
+
+def test_trusted_keys_must_be_a_list(tmp_path):
+    config_file = tmp_path / "marathon.toml"
+    config_file.write_text('[packages]\ntrusted_keys = "invalid"\n', encoding="utf-8")
+
+    with pytest.raises(ConfigError) as error:
+        load_server_config(config_file)
+
+    assert str(error.value) == f"[packages] trusted_keys in {config_file} muss eine Liste sein"
+
+
+def test_invalid_local_toml_names_local_file(tmp_path):
+    config_file = tmp_path / "marathon.toml"
+    local_file = tmp_path / "marathon.local.toml"
+    config_file.write_text("", encoding="utf-8")
+    local_file.write_text("[instance\nrole = ", encoding="utf-8")
+
+    with pytest.raises(ConfigError) as error:
+        load_server_config(config_file)
+
+    assert str(error.value).startswith(f"{local_file} ist kein gültiges TOML:")
+
+
+def test_trusted_keys_are_trimmed_and_deduplicated(tmp_path):
+    import base64
+
+    config_file = tmp_path / "marathon.toml"
+    key = base64.b64encode(b"k" * 32).decode("ascii")
+    config_file.write_text(
+        f'[packages]\ntrusted_keys = [" {key} ", "{key}"]\n', encoding="utf-8"
+    )
+
+    assert load_server_config(config_file).packages.trusted_keys == (key,)
+    assert server_config.normalize_trusted_keys([f" {key} ", key]) == (key,)
+
+
+@pytest.mark.parametrize(
+    ("section", "main_value", "local_value", "source"),
+    [
+        ("instance", 'instance = 5\n', None, "main"),
+        ("instance", '[instance]\nrole = "dev"\n', "instance = 5\n", "local"),
+        ("packages", 'packages = 5\n', None, "main"),
+        ("packages", '[packages]\ntrusted_keys = []\n', "packages = 5\n", "local"),
+    ],
+)
+def test_instance_and_packages_sections_must_be_tables(tmp_path, section, main_value, local_value, source):
+    config_file = tmp_path / "marathon.toml"
+    local_file = tmp_path / "marathon.local.toml"
+    config_file.write_text(main_value, encoding="utf-8")
+    if local_value is not None:
+        local_file.write_text(local_value, encoding="utf-8")
+    source_file = local_file if source == "local" else config_file
+
+    with pytest.raises(ConfigError) as error:
+        load_server_config(config_file)
+
+    assert str(error.value) == f"[{section}] in {source_file} muss eine Tabelle sein"

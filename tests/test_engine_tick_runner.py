@@ -356,3 +356,44 @@ def test_runner_stop_is_prompt(db_engine, monkeypatch):
     started = monotonic()
     assert runner.stop()
     assert monotonic() - started < 1
+
+@pytest.mark.parametrize(
+    ("started_seconds_ago", "expected_job_status", "expected_online"),
+    [(5, "running", True), (60, "interrupted", False)],
+)
+def test_lost_worker_grace_period_starts_with_engine(db_engine, started_seconds_ago, expected_job_status, expected_online):
+    workflow_id = _workflow(db_engine)
+    _asset(db_engine, workflow_id, "silent-asset", step_status="running")
+    _worker(db_engine, "silent", last_seen=NOW - timedelta(minutes=10))
+    _job(db_engine, workflow_id, job_id="silent-job", asset_id="silent-asset", worker_id="silent")
+
+    started_at = NOW - timedelta(seconds=started_seconds_ago)
+    count = _step(db_engine, fail_lost_workers, NOW, EngineConfig(worker_timeout_s=30), started_at)
+
+    assert _job_row(db_engine, "silent-job")["status"] == expected_job_status
+    assert _rows(db_engine, "SELECT online FROM workers WHERE id = 'silent'")[0]["online"] is expected_online
+    assert bool(count) is (expected_job_status == "interrupted")
+
+
+def test_runner_keeps_first_start_time_across_ticks(db_engine, monkeypatch):
+    from marathon.server.engine import tick
+
+    captured_started_at = []
+    called = Event()
+
+    def capture_tick(engine, now, config, started_at=None):
+        captured_started_at.append(started_at)
+        if len(captured_started_at) >= 2:
+            called.set()
+        return {}
+
+    monkeypatch.setattr(tick, "run_engine_tick", capture_tick)
+    runner = EngineRunner(lambda: db_engine, EngineConfig(tick_interval_s=0.01), clock=lambda: NOW)
+    runner.start()
+
+    assert called.wait(1)
+    runner.start()
+    assert runner.stop()
+    assert len(captured_started_at) >= 2
+    assert set(captured_started_at) == {NOW}
+

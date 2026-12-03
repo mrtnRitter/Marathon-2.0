@@ -46,6 +46,12 @@ restart_exit_code = 75
 console_admin_code_timeout_s = 30.0
 console_admin_code_poll_interval_s = 0.1
 console_admin_code_stop_timeout_s = 5.0
+console_help_text = """Befehle:
+  stop             Server und Datenbank beenden
+  restart          Server sauber neu starten; die Datenbank läuft weiter
+  admin-code       Einmal-Code für die Admin-Anmeldung ausgeben (15 Minuten gültig)
+  test-dummy-code  Einmal-Code für den Test-Dummy ausgeben (15 Minuten gültig)
+  help             Diese Übersicht anzeigen"""
 
 
 # FUNC
@@ -374,7 +380,10 @@ def _watch_console(
     def watch() -> None:
         try:
             while line := stream.readline():
-                normalized = line.strip().casefold()
+                input_line = line.strip()
+                if not input_line:
+                    continue
+                normalized = input_line.casefold()
                 if normalized == stop_command:
                     stop_event.set()
                     admin_code_jobs.cancel()
@@ -382,13 +391,18 @@ def _watch_console(
                 if normalized == restart_command and restart_event is not None and not stop_event.is_set():
                     restart_event.set()
                     continue
-                parts = line.strip().split(maxsplit=1)
-                if parts and parts[0].casefold() in ("admin-code", "test-dummy-code"):
+                if normalized == "help":
+                    print(console_help_text, flush=True)
+                    continue
+                parts = input_line.split(maxsplit=1)
+                if parts[0].casefold() in ("admin-code", "test-dummy-code"):
                     subcommand = parts[0].casefold()
                     if len(parts) == 1:
                         admin_code_jobs.start(subcommand)
                     else:
                         print(f"Fehler: {subcommand} erwartet keine Adresse")
+                    continue
+                print(f"Unbekannter Befehl: {input_line} – „help“ zeigt alle Befehle")
         except Exception:
             return
 
@@ -629,7 +643,8 @@ def _run_single_database_command(command_runner: Callable[[], int]) -> int:
 # MAIN
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Startet die Marathon-Datenbank und den Server oder die Live-Vorschau."
+        description="Startet die Marathon-Datenbank und den Server oder die Live-Vorschau.",
+        epilog="Während des Betriebs: help und Enter zeigt alle Konsolenbefehle.",
     )
     parser.add_argument("--dev", action="store_true", help="Live-Vorschau der Oberfläche starten")
     parser.add_argument("--trust", action="store_true", help="Stammzertifikat des mitgelieferten Proxys für diesen Benutzer importieren")

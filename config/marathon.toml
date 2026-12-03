@@ -36,3 +36,9 @@ sign_command = []              # Befehl zum Signieren der Worker-Client-Exe als 
 
 [edit_lock]
 ttl_s = 120   # Bearbeitungssperre verfällt nach so vielen Sekunden ohne Lebenszeichen (30–3600)
+
+[instance]
+role = "dev"           # "dev" = Entwicklung (nur Server-Worker), "prod" = Betrieb; Prod setzt role = "prod" in config/marathon.local.toml
+
+[packages]
+trusted_keys = []      # Öffentliche Schlüssel (Base64) der Dev-Server, deren Update-Pakete angenommen werden; in Prod in config/marathon.local.toml eintragen

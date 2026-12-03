@@ -207,6 +207,7 @@ def create_app(
     mail_sender: MailSender | None = None,
     worker_client: WorkerClientConfig | None = None,
     edit_lock: EditLockConfig | None = None,
+    instance_role: str = "prod",
 ) -> FastAPI:
     """Build the versioned API and UI without opening a database connection."""
     app = FastAPI(
@@ -225,6 +226,7 @@ def create_app(
     app.state.watch_interval_s = watch_interval_s
     app.state.engine_config = engine_config or EngineConfig()
     app.state.worker_token = worker_token
+    app.state.instance_role = instance_role
     app.state.worker_client = worker_client if worker_client is not None else WorkerClientConfig()
     app.state.edit_lock = edit_lock if edit_lock is not None else EditLockConfig()
     app.state.run_engine = run_engine

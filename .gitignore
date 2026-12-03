@@ -12,3 +12,4 @@ __pycache__/
 .cert
 *.env
 *.csv
+config/marathon.local.toml

@@ -274,6 +274,8 @@ class WorkerRuntime:
             if is_poll and isinstance(update, Mapping) and self.on_update_offer is not None:
                 self._enqueue_callback("update", dict(update))
         if self.on_status is not None:
+            detail = response.get("detail")
+            rejected = detail if status == 403 and isinstance(detail, str) and detail else None
             self._enqueue_callback("status", {
                 "connected": connected,
                 "status": self._last_status,
@@ -281,6 +283,7 @@ class WorkerRuntime:
                 "available": self._available,
                 "reason": self._availability_reason,
                 "running": self.running_jobs(),
+                "rejected": rejected,
             })
 
     def _poll(self, timeout_s: float, stop: threading.Event) -> tuple[int | None, dict[str, Any]]:
@@ -407,6 +410,9 @@ class WorkerRuntime:
             if status is not None and 200 <= status < 300 or status in (403, 404):
                 return
             if self._stop.is_set():
+                continue
+            if status is None or status >= 500:
+                self._stop.wait(self.result_retry_s)
                 continue
             remaining = deadline - time.monotonic()
             if remaining <= 0:

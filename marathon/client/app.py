@@ -332,6 +332,8 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
 
     def _on_status(state: dict[str, Any]) -> None:
         nonlocal healthy_confirmed
+        if state.get("rejected"):
+            _set_notice(f"Anmeldung beim Server fehlgeschlagen: {state['rejected']}")
         _publish_status(state)
         if state.get("connected") and state.get("status") is not None and not healthy_confirmed:
             with state_lock:

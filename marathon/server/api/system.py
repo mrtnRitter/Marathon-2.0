@@ -11,9 +11,14 @@ router = APIRouter(tags=["system"])
 
 
 @router.get("/health")
-def get_health() -> dict[str, str]:
-    """Return the server health and version."""
-    return {"status": "ok", "app": app_name, "version": app_version}
+def get_health(request: Request) -> dict[str, str]:
+    """Return the server health, version, and instance role."""
+    return {
+        "status": "ok",
+        "app": app_name,
+        "version": app_version,
+        "instance_role": request.app.state.instance_role,
+    }
 
 
 @router.post("/server/restart", status_code=202)

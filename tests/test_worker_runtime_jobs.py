@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import threading
 import time
+from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from marathon.modules._job import JobStopped, ModuleResult, SpawnedAsset
+from marathon.worker.runtime import WorkerRuntime
 from worker_runtime_helpers import WorkerTestServer, server, job, start_runtime, stop_runtime, wait_until
 
 
@@ -337,3 +341,105 @@ def test_shutdown_does_not_wait_for_unresponsive_asset(server: WorkerTestServer)
     began = time.monotonic()
     stop_runtime(stop, thread, timeout=0.8)
     assert time.monotonic() - began < 0.8
+
+
+def test_dev_registration_rejection_reports_status_and_retries(server: WorkerTestServer) -> None:
+    detail = "Dev-Server nimmt keine Worker-Clients an"
+    register_attempts = 0
+    poll_attempts = 0
+    states: list[dict[str, Any]] = []
+
+    def register(_: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        nonlocal register_attempts
+        register_attempts += 1
+        if register_attempts == 1:
+            return 403, {"detail": detail}
+        return 200, {"poll_timeout_s": 1}
+
+    def poll(_: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        nonlocal poll_attempts
+        poll_attempts += 1
+        if poll_attempts == 1:
+            return 403, {"detail": detail}
+        return 200, {"jobs": [], "cancel": []}
+
+    server.routes["register"] = register
+    server.routes["poll"] = poll
+    stop, thread, _ = start_runtime(server, on_status=states.append)
+    try:
+        assert wait_until(lambda: register_attempts >= 2 and poll_attempts >= 2)
+        assert register_attempts == 2
+        assert not server.matching("/start")
+        assert any(state.get("rejected") == detail for state in states)
+    finally:
+        stop_runtime(stop, thread)
+
+
+@pytest.mark.parametrize("failure_status", [None, 503])
+def test_result_connection_and_server_errors_retry_past_deadline(failure_status: int | None) -> None:
+    runtime = WorkerRuntime(
+        "http://localhost", "token", "w", "W", (), result_retry_s=0.01, result_deadline_s=0.2
+    )
+    attempts: list[float] = []
+    started = time.monotonic()
+
+    def post(_path: str, _payload: Any, _timeout_s: float) -> tuple[int | None, dict[str, Any]]:
+        attempts.append(time.monotonic())
+        if attempts[-1] - started < 0.27:
+            return failure_status, {}
+        return 200, {}
+
+    runtime._post = post
+    runtime._send_result(SimpleNamespace(job_id="j1"), "a1", {})
+
+    assert attempts[-1] - started >= 0.27
+    assert len(attempts) > 1
+
+
+def test_stop_during_unavailable_result_retry_is_prompt() -> None:
+    runtime = WorkerRuntime(
+        "http://localhost", "token", "w", "W", (), result_retry_s=0.01, result_deadline_s=0.2
+    )
+    third_attempt = threading.Event()
+    attempts = 0
+
+    def post(_path: str, _payload: Any, _timeout_s: float) -> tuple[int | None, dict[str, Any]]:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 3:
+            third_attempt.set()
+        return None, {}
+
+    runtime._post = post
+    thread = threading.Thread(
+        target=runtime._send_result, args=(SimpleNamespace(job_id="j1"), "a1", {}), daemon=True
+    )
+    thread.start()
+    assert third_attempt.wait(1)
+    stopped_at = time.monotonic()
+    runtime._stop.set()
+    thread.join(0.9)
+
+    assert not thread.is_alive()
+    assert time.monotonic() - stopped_at < 1
+    assert attempts <= 4
+
+
+def test_conflict_result_retries_only_until_deadline() -> None:
+    runtime = WorkerRuntime(
+        "http://localhost", "token", "w", "W", (), result_retry_s=0.01, result_deadline_s=0.2
+    )
+    attempts = 0
+
+    def post(_path: str, _payload: Any, _timeout_s: float) -> tuple[int, dict[str, Any]]:
+        nonlocal attempts
+        attempts += 1
+        return 409, {}
+
+    runtime._post = post
+    started = time.monotonic()
+    runtime._send_result(SimpleNamespace(job_id="j1"), "a1", {})
+    elapsed = time.monotonic() - started
+
+    assert 0.18 <= elapsed < 1
+    assert attempts > 1

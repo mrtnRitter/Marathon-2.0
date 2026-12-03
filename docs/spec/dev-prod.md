@@ -94,7 +94,7 @@ Beim nächsten Start setzt der Server den Server-Worker einmalig auf `server_wor
 
 ## Worker während des Updates
 
-- Worker-Clients arbeiten weiter. Ergebnisse meldet die Worker-Laufzeit bei fehlender Verbindung oder Serverfehlern (`5xx`) ohne Zeitlimit erneut, bis sie gestoppt wird; für andere Antworten bleibt die bisherige Frist von 120 Sekunden.
+- Worker-Clients arbeiten weiter. Ergebnisse meldet die Worker-Laufzeit bei fehlender Verbindung oder Serverfehlern (`5xx`) ohne Zeitlimit erneut, bis sie gestoppt wird; `2xx`, `403` und `404` beenden wie bisher sofort, für andere Antworten bleibt die bisherige Frist von 120 Sekunden.
 - Schonfrist nach jedem Serverstart: Ein Worker gilt erst als ausgefallen, wenn `max(last_seen, Startzeit der Engine)` älter als `worker_timeout_s` ist.
 - Client-Update: Die Antwort auf `POST /worker/poll` enthält `client_update` (`version`, `url = "/api/v1/client/download"`, `sha256`), wenn `.data/client/client.json` zur öffentlichen Adresse passt und `version` von der gespeicherten `client_version` des Workers abweicht; nie für den Server-Worker. Der Client installiert das Update nach dem Ende seiner Jobs (siehe [worker-client.md](worker-client.md)).
 

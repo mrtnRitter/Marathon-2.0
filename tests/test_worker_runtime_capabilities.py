@@ -94,7 +94,7 @@ def test_status_callbacks_cover_responses_and_server_failures(server: WorkerTest
         assert any(item["connected"] is False for item in statuses)
         assert statuses[-1] == {
             "connected": True, "status": "ready", "approved": True,
-            "available": True, "reason": "", "running": 0,
+            "available": True, "reason": "", "running": 0, "rejected": None,
         }
     finally:
         stop_runtime(stop, thread)
@@ -113,7 +113,7 @@ def test_status_callback_reports_connection_failure(server: WorkerTestServer) ->
         assert wait_until(lambda: any(item["connected"] is False for item in statuses), 1)
         assert statuses[0] == {
             "connected": False, "status": None, "approved": None,
-            "available": True, "reason": "", "running": 0,
+            "available": True, "reason": "", "running": 0, "rejected": None,
         }
     finally:
         stop_runtime(stop, thread)

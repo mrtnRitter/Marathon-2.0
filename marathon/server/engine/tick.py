@@ -30,17 +30,25 @@ def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def fail_lost_workers(connection: Connection, now: datetime, config: EngineConfig) -> int:
+def fail_lost_workers(
+    connection: Connection,
+    now: datetime,
+    config: EngineConfig,
+    started_at: datetime | None = None,
+) -> int:
     """Interrupt jobs of silent workers and mark them offline without changing status."""
     cutoff = now - timedelta(seconds=config.worker_timeout_s)
+    last_seen = "COALESCE(w.last_seen, w.created_at)"
+    worker_age = f"GREATEST({last_seen}, :started_at)" if started_at is not None else last_seen
+    worker_params = {"cutoff": cutoff, **({"started_at": started_at} if started_at is not None else {})}
     jobs = connection.execute(
         text(
             "SELECT j.id, j.status FROM jobs AS j "
             "JOIN workers AS w ON w.id = j.worker_id "
             "WHERE j.status IN ('assigned', 'running', 'cancelling') "
-            "AND COALESCE(w.last_seen, w.created_at) < :cutoff ORDER BY j.id"
+            f"AND {worker_age} < :cutoff ORDER BY j.id"
         ),
-        {"cutoff": cutoff},
+        worker_params,
     ).mappings().all()
     for job in jobs:
         if job["status"] == "assigned":
@@ -50,10 +58,10 @@ def fail_lost_workers(connection: Connection, now: datetime, config: EngineConfi
 
     offline_workers = connection.execute(
         text(
-            "UPDATE workers SET online = false WHERE online "
-            "AND COALESCE(last_seen, created_at) < :cutoff RETURNING id"
+            "UPDATE workers AS w SET online = false WHERE w.online "
+            f"AND {worker_age} < :cutoff RETURNING w.id"
         ),
-        {"cutoff": cutoff},
+        worker_params,
     ).all()
     return len(jobs) + len(offline_workers)
 
@@ -374,10 +382,15 @@ def _run_step(engine: Engine, name: str, operation: Callable[[Connection], int])
         return 0
 
 
-def run_engine_tick(engine: Engine, now: datetime, config: EngineConfig) -> dict[str, int]:
+def run_engine_tick(
+    engine: Engine,
+    now: datetime,
+    config: EngineConfig,
+    started_at: datetime | None = None,
+) -> dict[str, int]:
     """Run each engine step in its own bounded transaction."""
     steps: tuple[tuple[str, Callable[[Connection], int]], ...] = (
-        ("lost", lambda connection: fail_lost_workers(connection, now, config)),
+        ("lost", lambda connection: fail_lost_workers(connection, now, config, started_at)),
         ("expired", lambda connection: expire_pickups(connection, now)),
         ("paused", finish_pausing),
         ("stopped", finish_worker_stops),
@@ -404,6 +417,7 @@ class EngineRunner:
         self._lock = Lock()
         self._thread: Thread | None = None
         self._started = False
+        self._started_at: datetime | None = None
 
     def start(self) -> None:
         """Start one daemon thread; repeated calls do not start extra threads."""
@@ -411,6 +425,7 @@ class EngineRunner:
             if self._started or self._stop_event.is_set():
                 return
             self._started = True
+            self._started_at = self._clock()
             self._thread = Thread(target=self._run, name="marathon-engine", daemon=True)
             self._thread.start()
 
@@ -429,7 +444,7 @@ class EngineRunner:
     def _run(self) -> None:
         while True:
             try:
-                run_engine_tick(self._engine_provider(), self._clock(), self._config)
+                run_engine_tick(self._engine_provider(), self._clock(), self._config, self._started_at)
             except Exception as error:
                 _logger.warning("Engine-Takt fehlgeschlagen (%s)", type(error).__name__)
             if self._stop_event.wait(self._config.tick_interval_s):

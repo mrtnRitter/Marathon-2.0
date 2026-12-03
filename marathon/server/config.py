@@ -1,6 +1,8 @@
 """Server settings from config/marathon.toml."""
 
 # IMPORTS
+import base64
+import binascii
 import ipaddress
 import os
 import re
@@ -65,6 +67,31 @@ def normalize_public_url(value: object) -> str:
     ):
         raise ValueError(public_url_error)
     return f"https://{host}" + (f":{port}" if port is not None and port != 443 else "")
+
+
+def local_config_file(config_file: Path) -> Path:
+    """Return the local override file beside the main configuration file."""
+    return config_file.with_name("marathon.local.toml")
+
+
+def normalize_trusted_keys(values: object) -> tuple[str, ...]:
+    """Validate, trim, and stably deduplicate Base64 Ed25519 public keys."""
+    if not isinstance(values, (list, tuple)):
+        raise ValueError("trusted_keys muss eine Liste sein")
+    normalized = []
+    for position, value in enumerate(values, start=1):
+        if not isinstance(value, str):
+            raise ValueError(f"ungültiger Schlüssel an Position {position}")
+        key = value.strip()
+        try:
+            decoded = base64.b64decode(key, validate=True)
+        except (binascii.Error, ValueError) as error:
+            raise ValueError(f"ungültiger Schlüssel an Position {position}") from error
+        if len(decoded) != 32:
+            raise ValueError(f"ungültiger Schlüssel an Position {position}")
+        if key not in normalized:
+            normalized.append(key)
+    return tuple(normalized)
 
 
 def normalize_trusted_proxies(values: object) -> tuple[str, ...]:
@@ -201,6 +228,16 @@ class SmtpConfig:
 
 
 @dataclass(frozen=True)
+class InstanceConfig:
+    role: str = "dev"
+
+
+@dataclass(frozen=True)
+class PackagesConfig:
+    trusted_keys: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class ServerConfig:
     host: str = "127.0.0.1"
     port: int = 8080
@@ -212,6 +249,8 @@ class ServerConfig:
     worker_client: WorkerClientConfig = field(default_factory=WorkerClientConfig)
     client_build: ClientBuildConfig = field(default_factory=ClientBuildConfig)
     edit_lock: EditLockConfig = field(default_factory=EditLockConfig)
+    instance: InstanceConfig = field(default_factory=InstanceConfig)
+    packages: PackagesConfig = field(default_factory=PackagesConfig)
 
 
 def _validated_value(
@@ -241,54 +280,94 @@ def load_server_config(config_file: Path = default_config_file) -> ServerConfig:
     if not config_file.is_file():
         raise ConfigError(f"Konfigurationsdatei fehlt: {config_file}")
     try:
-        data = tomllib.loads(config_file.read_text(encoding="utf-8"))
+        main_data = tomllib.loads(config_file.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as error:
         raise ConfigError(f"{config_file} ist kein gültiges TOML: {error}") from error
+
+    local_file = local_config_file(config_file)
+    local_data = {}
+    if local_file.is_file():
+        try:
+            local_data = tomllib.loads(local_file.read_text(encoding="utf-8"))
+        except tomllib.TOMLDecodeError as error:
+            raise ConfigError(f"{local_file} ist kein gültiges TOML: {error}") from error
+
+    data = dict(main_data)
+    for key, local_value in local_data.items():
+        main_value = main_data.get(key)
+        data[key] = {**main_value, **local_value} if isinstance(main_value, dict) and isinstance(local_value, dict) else local_value
+
+    def source_file(section: str, key: str) -> Path:
+        if not section:
+            return local_file if key in local_data else config_file
+        local_section = local_data.get(section)
+        if key == section and section in local_data:
+            return local_file
+        if isinstance(local_section, dict) and key in local_section:
+            return local_file
+        return config_file
+
     config = ServerConfig(**{key: data[key] for key in ("host", "port") if key in data})
     if not isinstance(config.host, str) or not config.host:
-        raise ConfigError(f"'host' in {config_file} muss ein nicht leerer Text sein")
+        raise ConfigError(f"'host' in {source_file('', 'host')} muss ein nicht leerer Text sein")
     if not isinstance(config.port, int) or not 1 <= config.port <= 65535:
-        raise ConfigError(f"'port' in {config_file} muss eine Zahl zwischen 1 und 65535 sein")
+        raise ConfigError(f"'port' in {source_file('', 'port')} muss eine Zahl zwischen 1 und 65535 sein")
+
     database_data = data.get("database", {})
     if not isinstance(database_data, dict):
-        raise ConfigError(f"[database] in {config_file} muss eine Tabelle sein")
+        raise ConfigError(f"[database] in {source_file('database', 'database')} muss eine Tabelle sein")
     database = DatabaseConfig(
         **{key: database_data[key] for key in ("host", "port", "name", "user") if key in database_data}
     )
     if not isinstance(database.host, str) or not database.host.strip():
-        raise ConfigError(f"[database] host in {config_file} muss ein nicht leerer Text sein")
+        raise ConfigError(f"[database] host in {source_file('database', 'host')} muss ein nicht leerer Text sein")
     if type(database.port) is not int or not 1 <= database.port <= 65535:
-        raise ConfigError(f"[database] port in {config_file} muss eine Zahl zwischen 1 und 65535 sein")
+        raise ConfigError(f"[database] port in {source_file('database', 'port')} muss eine Zahl zwischen 1 und 65535 sein")
     for key in ("name", "user"):
         if not isinstance(getattr(database, key), str) or not _database_identifier.fullmatch(getattr(database, key)):
-            raise ConfigError(f"[database] {key} in {config_file} muss ein gültiger PostgreSQL-Bezeichner sein")
+            raise ConfigError(
+                f"[database] {key} in {source_file('database', key)} muss ein gültiger PostgreSQL-Bezeichner sein"
+            )
 
     engine_data = data.get("engine", {})
     if not isinstance(engine_data, dict):
-        raise ConfigError(f"[engine] in {config_file} muss eine Tabelle sein")
+        raise ConfigError(f"[engine] in {source_file('engine', 'engine')} muss eine Tabelle sein")
     engine = EngineConfig(
-        tick_interval_s=_validated_value(engine_data, "engine", "tick_interval_s", 0.5, 0.05, 10, config_file),
-        poll_timeout_s=_validated_value(engine_data, "engine", "poll_timeout_s", 25.0, 1, 60, config_file),
-        worker_timeout_s=_validated_value(engine_data, "engine", "worker_timeout_s", 30.0, 10, 600, config_file),
-        pickup_timeout_s=_validated_value(engine_data, "engine", "pickup_timeout_s", 10.0, 1, 600, config_file),
-        max_attempts=_validated_value(engine_data, "engine", "max_attempts", 3, 1, 10, config_file, integer=True),
+        tick_interval_s=_validated_value(
+            engine_data, "engine", "tick_interval_s", 0.5, 0.05, 10, source_file("engine", "tick_interval_s")
+        ),
+        poll_timeout_s=_validated_value(
+            engine_data, "engine", "poll_timeout_s", 25.0, 1, 60, source_file("engine", "poll_timeout_s")
+        ),
+        worker_timeout_s=_validated_value(
+            engine_data, "engine", "worker_timeout_s", 30.0, 10, 600, source_file("engine", "worker_timeout_s")
+        ),
+        pickup_timeout_s=_validated_value(
+            engine_data, "engine", "pickup_timeout_s", 10.0, 1, 600, source_file("engine", "pickup_timeout_s")
+        ),
+        max_attempts=_validated_value(
+            engine_data, "engine", "max_attempts", 3, 1, 10, source_file("engine", "max_attempts"), integer=True
+        ),
     )
+
     folder_dialog_data = data.get("folder_dialog", {})
     if not isinstance(folder_dialog_data, dict):
-        raise ConfigError(f"[folder_dialog] in {config_file} muss eine Tabelle sein")
+        raise ConfigError(f"[folder_dialog] in {source_file('folder_dialog', 'folder_dialog')} muss eine Tabelle sein")
     server_address = folder_dialog_data.get("server_address", "")
     if not isinstance(server_address, str) or (server_address and not _server_address_pattern.fullmatch(server_address)):
         raise ConfigError(
-            f"[folder_dialog] server_address in {config_file} muss ein Rechnername oder eine IP-Adresse sein"
+            f"[folder_dialog] server_address in {source_file('folder_dialog', 'server_address')} muss ein Rechnername oder eine IP-Adresse sein"
         )
     folder_dialog = FolderDialogConfig(server_address)
 
     worker_data = data.get("server_worker", {})
     if not isinstance(worker_data, dict):
-        raise ConfigError(f"[server_worker] in {config_file} muss eine Tabelle sein")
+        raise ConfigError(f"[server_worker] in {source_file('server_worker', 'server_worker')} muss eine Tabelle sein")
     enabled = worker_data.get("enabled", True)
     if not isinstance(enabled, bool):
-        raise ConfigError(f"[server_worker] enabled in {config_file} muss true oder false sein")
+        raise ConfigError(
+            f"[server_worker] enabled in {source_file('server_worker', 'enabled')} muss true oder false sein"
+        )
     skills = worker_data.get("skills", ["copy_file", "move_file", "rename_file"])
     if (
         not isinstance(skills, list)
@@ -296,65 +375,114 @@ def load_server_config(config_file: Path = default_config_file) -> ServerConfig:
         or len(set(skills)) != len(skills)
     ):
         raise ConfigError(
-            f"[server_worker] skills in {config_file} muss eine Liste von Modultyp-IDs ohne Doppelte sein"
+            f"[server_worker] skills in {source_file('server_worker', 'skills')} muss eine Liste von Modultyp-IDs ohne Doppelte sein"
         )
     server_worker = ServerWorkerConfig(enabled=enabled, skills=tuple(skills))
 
     proxy_data = data.get("proxy", {})
     if not isinstance(proxy_data, dict):
-        raise ConfigError(f"[proxy] in {config_file} muss eine Tabelle sein")
+        raise ConfigError(f"[proxy] in {source_file('proxy', 'proxy')} muss eine Tabelle sein")
     builtin = proxy_data.get("builtin", True)
     if not isinstance(builtin, bool):
-        raise ConfigError(f"[proxy] builtin in {config_file} muss true oder false sein")
+        raise ConfigError(f"[proxy] builtin in {source_file('proxy', 'builtin')} muss true oder false sein")
     try:
         public_url = normalize_public_url(proxy_data.get("public_url", "https://localhost"))
     except ValueError as error:
-        raise ConfigError(f"[proxy] public_url in {config_file}: {error}") from error
+        raise ConfigError(f"[proxy] public_url in {source_file('proxy', 'public_url')}: {error}") from error
     try:
         trusted_proxies = normalize_trusted_proxies(proxy_data.get("trusted_proxies", []))
     except ValueError as error:
-        raise ConfigError(f"[proxy] trusted_proxies in {config_file}: {error}") from error
+        raise ConfigError(f"[proxy] trusted_proxies in {source_file('proxy', 'trusted_proxies')}: {error}") from error
     try:
         check_proxy(builtin, trusted_proxies)
     except ValueError as error:
-        raise ConfigError(f"[proxy] trusted_proxies in {config_file}: {error}") from error
+        raise ConfigError(f"[proxy] trusted_proxies in {source_file('proxy', 'trusted_proxies')}: {error}") from error
     proxy = ProxyConfig(public_url, builtin, trusted_proxies)
 
     worker_client_data = data.get("worker_client", {})
     if not isinstance(worker_client_data, dict):
-        raise ConfigError(f"[worker_client] in {config_file} muss eine Tabelle sein")
+        raise ConfigError(f"[worker_client] in {source_file('worker_client', 'worker_client')} muss eine Tabelle sein")
     require_admin_approval = worker_client_data.get("require_admin_approval", True)
     if not isinstance(require_admin_approval, bool):
         raise ConfigError(
-            f"[worker_client] require_admin_approval in {config_file} muss true oder false sein"
+            f"[worker_client] require_admin_approval in {source_file('worker_client', 'require_admin_approval')} muss true oder false sein"
         )
     worker_client = WorkerClientConfig(
         require_admin_approval=require_admin_approval,
         control_session_hours=_validated_value(
-            worker_client_data, "worker_client", "control_session_hours", 12, 1, 168, config_file, integer=True
+            worker_client_data,
+            "worker_client",
+            "control_session_hours",
+            12,
+            1,
+            168,
+            source_file("worker_client", "control_session_hours"),
+            integer=True,
         ),
     )
 
     client_build_data = data.get("client_build", {})
     if not isinstance(client_build_data, dict):
-        raise ConfigError(f"[client_build] in {config_file} muss eine Tabelle sein")
+        raise ConfigError(f"[client_build] in {source_file('client_build', 'client_build')} muss eine Tabelle sein")
     sign_command = client_build_data.get("sign_command", [])
     if not isinstance(sign_command, list) or any(
         not isinstance(part, str) or not part for part in sign_command
     ):
-        raise ConfigError(f"[client_build] sign_command in {config_file} muss eine Liste von Texten sein")
+        raise ConfigError(
+            f"[client_build] sign_command in {source_file('client_build', 'sign_command')} muss eine Liste von Texten sein"
+        )
     if sign_command and not any("{file}" in part for part in sign_command):
-        raise ConfigError(f"[client_build] sign_command in {config_file} braucht den Platzhalter {{file}}")
+        raise ConfigError(
+            f"[client_build] sign_command in {source_file('client_build', 'sign_command')} braucht den Platzhalter {{file}}"
+        )
     client_build = ClientBuildConfig(sign_command=tuple(sign_command))
 
     edit_lock_data = data.get("edit_lock", {})
     if not isinstance(edit_lock_data, dict):
-        raise ConfigError(f"[edit_lock] in {config_file} muss eine Tabelle sein")
+        raise ConfigError(f"[edit_lock] in {source_file('edit_lock', 'edit_lock')} muss eine Tabelle sein")
     edit_lock = EditLockConfig(
-        ttl_s=_validated_value(edit_lock_data, "edit_lock", "ttl_s", 120, 30, 3600, config_file, integer=True)
+        ttl_s=_validated_value(
+            edit_lock_data, "edit_lock", "ttl_s", 120, 30, 3600, source_file("edit_lock", "ttl_s"), integer=True
+        )
     )
 
+    instance_data = data.get("instance", {})
+    if not isinstance(instance_data, dict):
+        raise ConfigError(f"[instance] in {source_file('instance', 'instance')} muss eine Tabelle sein")
+    role = instance_data.get("role", "dev")
+    if role not in ("dev", "prod"):
+        raise ConfigError(
+            f'[instance] role in {source_file("instance", "role")} muss "dev" oder "prod" sein'
+        )
+    instance = InstanceConfig(role=role)
+
+    packages_data = data.get("packages", {})
+    if not isinstance(packages_data, dict):
+        raise ConfigError(f"[packages] in {source_file('packages', 'packages')} muss eine Tabelle sein")
+    trusted_keys = packages_data.get("trusted_keys", [])
+    if not isinstance(trusted_keys, list):
+        raise ConfigError(
+            f"[packages] trusted_keys in {source_file('packages', 'trusted_keys')} muss eine Liste sein"
+        )
+    try:
+        normalized_trusted_keys = normalize_trusted_keys(trusted_keys)
+    except ValueError as error:
+        raise ConfigError(
+            f"[packages] trusted_keys in {source_file('packages', 'trusted_keys')}: {error}"
+        ) from error
+    packages = PackagesConfig(trusted_keys=normalized_trusted_keys)
+
     return ServerConfig(
-        config.host, config.port, database, engine, server_worker, folder_dialog, proxy, worker_client, client_build,
+        config.host,
+        config.port,
+        database,
+        engine,
+        server_worker,
+        folder_dialog,
+        proxy,
+        worker_client,
+        client_build,
         edit_lock,
+        instance,
+        packages,
     )

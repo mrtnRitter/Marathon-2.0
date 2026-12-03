@@ -62,6 +62,8 @@ def require_worker(request: Request, engine: Engine = Depends(get_engine)) -> st
         and secrets.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
     ):
         return server_worker_id
+    if request.app.state.instance_role == "dev":
+        raise HTTPException(status_code=403, detail="Dev-Server nimmt keine Worker-Clients an")
 
     token_hash = hash_token(supplied) if separator == " " and scheme.casefold() == "bearer" else ""
     with engine.connect() as connection:

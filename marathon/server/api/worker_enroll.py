@@ -35,6 +35,8 @@ def enroll_worker(
     payload: EnrollInput, request: Request, engine: Engine = Depends(get_engine)
 ) -> dict[str, str | bool]:
     """Create a worker identity and return its token once."""
+    if request.app.state.instance_role == "dev":
+        raise HTTPException(status_code=403, detail="Dev-Server nimmt keine Worker-Clients an")
     hostname = payload.hostname.strip()
     if not hostname:
         raise HTTPException(status_code=422, detail="Rechnername fehlt")

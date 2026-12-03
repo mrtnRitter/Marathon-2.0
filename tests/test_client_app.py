@@ -464,3 +464,24 @@ def test_shutdown_during_registration_wait_is_cancellable(tmp_path):
     quit_harness(harness)
     assert time.monotonic() - start <= 3
     assert load_credentials(tmp_path) is None
+
+
+@pytest.mark.parametrize(
+    ("rejected", "expected_message"),
+    [
+        ("Dev-Server nimmt keine Worker-Clients an", "Anmeldung beim Server fehlgeschlagen: Dev-Server nimmt keine Worker-Clients an"),
+        (None, None),
+    ],
+)
+def test_status_rejection_uses_temporary_tray_notice(tmp_path, rejected, expected_message):
+    harness = Harness(tmp_path)
+    start_harness(harness)
+    runtime = wait_runtime(harness)
+    state = {"connected": False, "status": None}
+    if rejected is not None:
+        state["rejected"] = rejected
+
+    runtime.callbacks["on_status"](state)
+
+    assert harness.tray.states[-1].get("message") == expected_message
+    quit_harness(harness)

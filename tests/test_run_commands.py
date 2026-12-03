@@ -187,6 +187,44 @@ def test_stop_command_ignores_case_and_surrounding_whitespace():
     assert process.signals == [signal.SIGINT]
 
 
+console_help = """Befehle:
+  stop             Server und Datenbank beenden
+  restart          Server sauber neu starten; die Datenbank läuft weiter
+  admin-code       Einmal-Code für die Admin-Anmeldung ausgeben (15 Minuten gültig)
+  test-dummy-code  Einmal-Code für den Test-Dummy ausgeben (15 Minuten gültig)
+  help             Diese Übersicht anzeigen
+"""
+
+
+def test_help_console_prints_all_commands(capsys):
+    watch_stream(io.StringIO("HeLp\n"))
+
+    assert capsys.readouterr().out == console_help
+
+
+@pytest.mark.parametrize(("input_line", "expected"), [("  foo  \n", "foo"), ("restart\n", "restart")])
+def test_unknown_console_input_suggests_help(input_line, expected, capsys):
+    watch_stream(io.StringIO(input_line))
+
+    assert capsys.readouterr().out == (
+        f"Unbekannter Befehl: {expected} – „help“ zeigt alle Befehle\n"
+    )
+
+
+def test_start_help_describes_console_help(capsys):
+    with pytest.raises(SystemExit) as error:
+        run.main(["--help"])
+
+    assert error.value.code == 0
+    assert "Während des Betriebs: help und Enter zeigt alle Konsolenbefehle." in capsys.readouterr().out
+
+
+def test_empty_console_line_is_ignored(capsys):
+    watch_stream(io.StringIO("\n"))
+
+    assert capsys.readouterr().out == ""
+
+
 def test_other_console_input_is_ignored():
     stop_event = watch_stream(io.StringIO("exit\nstop now\n"))
     process = FakeProcess(returncode=6)
