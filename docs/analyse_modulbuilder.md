@@ -1,6 +1,6 @@
 # Analyse: Bausteine aus den bestehenden Tools – lohnt sich der Modul-Builder?
 
-Stand 03.12.2026 · Grundlage: `PROGRESS-MAM/AQC`, `ES-Restore`, `Marathon` (alt), `Transcoder`, `TOOLBOX`, `ES-Search` (je `main`), Marathon 2.0 `1a61b17` · Entscheidung: offen, Martin entscheidet nach Durchsicht
+Stand 03.12.2026 · Grundlage: `PROGRESS-MAM/AQC`, `ES-Restore`, `Marathon` (alt), `Transcoder`, `TOOLBOX`, `ES-Search` (je `main`), Marathon 2.0 `1a61b17` · Entscheidung: **B – Zurückbauen** (Martin, 03.12.2026); Umsetzung und fehlende Module im Mission-Log
 
 ## Ergebnis in Kürze
 

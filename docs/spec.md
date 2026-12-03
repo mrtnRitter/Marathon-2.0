@@ -8,10 +8,10 @@ Bezeichner im Code englisch (`snake_case`), Texte für Nutzer deutsch und wörtl
 - **Teil 2** beschreibt den **bereits umgesetzten** Systemvertrag für Kern, Engine und Worker-Steuerung (Stand Migration `0009`, Worker-Protokoll 2; Abnahme offen).
 - **Teil 2a** beschreibt den Vertrag für den Release *HTTPS* (keine Migration, Worker-Protokoll unverändert).
 - **Teil 3** beschreibt den **geplanten** Vertrag für die Releases *Zugang & Nutzer*, *Worker-Client & Steuerung*, *Datei- und Ordner-Dialog* und *Lokale Watchfolder & Rechnerwechsel* (Zugang & Nutzer: Migration `0010_users`, Worker-Protokoll unverändert; Worker-Client & Steuerung: Migration `0011_worker_client`, Worker-Protokoll 3, umgesetzt; übrige Releases: eigene Migrationen, noch nicht umgesetzt). Offene Punkte und Entscheidungen je Release stehen in `docs/mission_log.md` und gehen bis zur Klärung vor; nach der Klärung werden sie hier eingearbeitet. Der vorgelagerte Release *HTTPS* steht in Teil 2a. Migration und Protokollnummer je Release werden bei der Klärung festgelegt. Wo Teil 3 Punkte aus Teil 2 erweitert oder ablöst, ist das markiert und gilt ab Umsetzung von Teil 3.
-- **Teil 4** beschreibt den Vertrag für den ersten Wurf des Releases *Modul-Builder* (Migration `0012_macros`, Worker-Protokoll unverändert; umgesetzt, Abnahme offen).
-- **Teil 5** beschreibt den Vertrag für den Release *Freigaben & Besitz* (Migration `0013_access`, Worker-Protokoll unverändert; umgesetzt). Er löst alle früheren Rechte-Regeln für Workflows und Module ab.
+- **Teil 4** beschreibt den ersten Wurf des Releases *Modul-Builder* (Migration `0012_macros`, Worker-Protokoll unverändert; umgesetzt). **Abgelöst:** Martin hat am 03.12.2026 den Rückbau entschieden; Teil 4 beschreibt den Code nur noch bis zum Release *Modul-Builder zurückbauen* (`docs/mission_log.md`).
+- **Teil 5** beschreibt den Vertrag für den Release *Freigaben & Besitz* (Migration `0013_access`, Worker-Protokoll unverändert; umgesetzt). Er löst alle früheren Rechte-Regeln für Workflows und Module ab. Mit dem Rückbau des Modul-Builders entfallen seine Modul-Teile; ein freigegebener Workflow gibt dann alle seine Module mit frei.
 - **Teil 6** beschreibt den Vertrag für den Release *Presets – Gerüst* (Migration `0002_presets`, Worker-Protokoll unverändert; umgesetzt, Abnahme offen).
-- **Teil 7** beschreibt den geplanten Vertrag für den Release *Dev & Prod – Umgebungen und Updates* (Migration `0003_packages`, Worker-Protokoll 3 mit optionalen Feldern).
+- **Teil 7** beschreibt den geplanten Vertrag für den Release *Dev & Prod – Umgebungen und Updates* (Migration `0003_packages`, nach dem Rückbau des Modul-Builders `0004_packages`; Worker-Protokoll 3 mit optionalen Feldern).
 - Die Migrationen `0001`–`0014` sind seit dem Housekeeping in der Basis `0001` zusammengefasst; neue Migrationen bauen darauf auf.
 
 ---
@@ -877,6 +877,8 @@ Ausbau des bestehenden `ui/src/components/FolderDialog.tsx` zu einer wiederverwe
 
 # Teil 4: Release Modul-Builder – erster Wurf (in Umsetzung, Migration `0012_macros`, Worker-Protokoll unverändert)
 
+> **Abgelöst (Entscheidung Martin, 03.12.2026):** Der Modul-Builder wird zurückgebaut (`docs/mission_log.md`, Release *Modul-Builder zurückbauen*). Dieser Teil beschreibt den Code bis dahin; der neue Vertrag entsteht in diesem Release.
+
 Umfang: Modul-Builder als eigene Seite, Module aus Bausteinen ohne Code, Versionen mit Update-Hinweis, bestehende Modultypen als Standardmodule. Nicht enthalten: Teilen (privat/öffentlich, fremde Workflows, automatische Updates von Admin-Modulen), verschachtelte Module, Ausdruckssprache, Rollout von Code-Modulen. Bezeichner im Code `macro`, in der Oberfläche „Modul“.
 
 ## 4.1 Begriffe & Grundsätze
@@ -1035,6 +1037,8 @@ Beim Serverstart legt `ensure_standard_macros(connection)` direkt nach `sync_mod
 ---
 
 # Teil 5: Release Freigaben & Besitz (umgesetzt, Migration `0013_access`, Worker-Protokoll unverändert)
+
+> **Teilweise abgelöst (Entscheidung Martin, 03.12.2026):** Mit dem Rückbau des Modul-Builders entfallen der Objekttyp `macro`, die Modul-Spalte in §5.2, §5.3, §5.7, die Modul-Teile von §5.5, §5.6 und §5.8 sowie das Blindmodul. Ein freigegebener Workflow gibt dann alle seine Module mit frei. Bis zum Rückbau beschreibt dieser Teil den Code.
 
 Ein Freigabesystem für alle teilbaren Objekte. Es ersetzt §3.3 „Workflow-Freigaben“, die Rechte in §4.1, `can_edit` in §4.5–§4.7, die Lösch- und Aktualisierungsregeln in §4.6 sowie die Anzeige „Standard“ in §4.7. Es gibt keine Sonderregeln je Objekttyp; Lücken werden hier gelöst.
 
@@ -1223,7 +1227,7 @@ Ein eigener Menüpunkt mit der Liste der Presets und dem Anlegen neuer Presets. 
 
 # Teil 7: Release Dev & Prod – Umgebungen und Updates (geplant, Migration `0003_packages`, Worker-Protokoll 3 mit optionalen Feldern)
 
-Zwei getrennte Installationen: Dev zum Entwickeln und Testen mit dem eingebauten Worker, Prod für den Betrieb mit Worker-Clients. Prod läuft vorerst auf Windows; Linux und Pfadzuordnung folgen später. Neue oder geänderte Bausteine und der Worker-Client kommen als signierte Pakete aus Dev und wirken in Prod ohne Neustart; der Kern (Server, Oberfläche, Datenbank) kommt als Update-Paket aus Dev (siehe §7.9).
+Zwei getrennte Installationen: Dev zum Entwickeln und Testen mit dem eingebauten Worker, Prod für den Betrieb mit Worker-Clients. Prod läuft vorerst auf Windows; Linux und Pfadzuordnung folgen später. Neue oder geänderte Bausteine und der Worker-Client kommen als signierte Pakete aus Dev und wirken in Prod ohne Neustart; der Kern (Server, Oberfläche, Datenbank) kommt als Update-Paket aus Dev (siehe §7.9). Kommt der Release nach dem Rückbau des Modul-Builders (Fahrplan), heißt die Migration `0004_packages` (auf Basis `0003`), und `ensure_standard_macros` in §7.6 entfällt.
 
 ## 7.1 Konfiguration
 

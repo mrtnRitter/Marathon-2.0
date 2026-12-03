@@ -11,11 +11,12 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 
 ## Fahrplan
 
-1. **Housekeeping – Abschluss:** Tests aufräumen, Spec aufteilen (nächster Release)
-2. **Entscheidung Modul-Builder:** Martin entscheidet nach Durchsicht von `docs/analyse_modulbuilder.md`
+1. **Modul-Builder zurückbauen** (nächster Release; Entscheidung Martin, 03.12.2026)
+2. **Housekeeping – Abschluss:** Tests aufräumen, Spec aufteilen
 3. **Dev & Prod – Umgebungen und Updates**
 4. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
-5. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
+5. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
+6. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
 
 Der Prüfplan läuft nebenher; kein Punkt darin hält einen Release auf.
 
@@ -28,15 +29,12 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 - [ ] **P1 Echtbetrieb auf Windows** – *Muss vor dem Prod-Betrieb, passt zur Abnahme von Dev & Prod*
   - Server und mindestens ein Worker-Client auf getrennten Rechnern, ein langer Kopierjob. Den Worker-Client im Task-Manager beenden, später den Server neu starten.
   - Erwartet: Es geht nichts verloren. Das Asset läuft weiter oder steht nach drei Abbrüchen am selben Modul mit Log auf *Fehlgeschlagen*. Der Server läuft weiter.
-- [ ] **P2 Freigaben & Besitz aus Sicht einer zweiten Person** – *Kann, jederzeit*
-  - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow und ein Modul in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Module, Palette, Asset-Detail, Bearbeitungssperre, Besitzer.
-  - Worauf achten: Ist der Teilen-Dialog verständlich? Wirken das Blindmodul („Nicht freigegebenes Modul“) und die Sperrhinweise klar?
+- [ ] **P2 Freigaben & Besitz aus Sicht einer zweiten Person** – *Kann, am besten nach dem Rückbau des Modul-Builders*
+  - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow und ein Preset in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Palette, Asset-Detail, Bearbeitungssperre, Besitzer.
+  - Worauf achten: Ist der Teilen-Dialog verständlich? Sind die Sperrhinweise klar?
 - [ ] **P3 Presets-Seite** – *Kann, jederzeit*
   - Seitenleiste → „Presets“ (unter „Module“): Liste, „Neues Preset“, Teilen.
   - Worauf achten: Passt die Seite in Aufbau und Wortwahl zu Workflows und Modulen?
-- [ ] **P4 Modul-Builder** – *erst nach der Entscheidung Modul-Builder; bei „Zurückbauen“ entfällt der Punkt*
-  - Modul im Builder bauen, im Workflow verwenden, neue Version speichern, Update-Hinweis und „Workflows aktualisieren“ ansehen.
-  - Worauf achten: Bedienung, Darstellung, fehlende Funktionen. Die Befunde gehen in „Modul-Builder – Fixes & Verfeinerung“.
 
 ---
 
@@ -44,7 +42,30 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo `docs/spec.md` und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt.
 
-### Nächster Release: Housekeeping – Abschluss
+### Nächster Release: Modul-Builder zurückbauen
+
+Entscheidung Martin (03.12.2026) nach `docs/analyse_modulbuilder.md`: Option B. Löst `docs/spec.md` Teil 4 und die Modul-Teile von Teil 5 ab; der neue Vertrag entsteht in diesem Release. Migration `0003` (Name bei Umsetzung); `0003_packages` aus Teil 7 wird `0004_packages`.
+
+- [ ] Modul-Builder, gebaute Module und die Modulschicht im Workflow (Modulinstanzen, Auflösen in den Laufzeitgraphen) entfallen; Workflows verwenden die Bausteine (Modultypen) wieder direkt, Begriffe wie in `docs/spec.md` §1.2 (Martin)
+- [ ] Modulversionen, Update-Hinweis, „Workflows aktualisieren“ und „Gesperrte trotzdem aktualisieren“ entfallen (Martin)
+- [ ] Freigaben nur noch für Workflows und Presets: Ein freigegebener Workflow gibt alle seine Module mit frei; Modul-Freigaben, Modul-Stufen, die Bearbeitungssperre für Module und das Blindmodul („Nicht freigegebenes Modul“) entfallen (Martin)
+  - Vorschlag: Die Palette zeigt jedem Nutzer alle Bausteine; einfügen und einstellen darf, wer den Workflow bearbeiten darf
+  - Offen: Betrifft „keine Sperrüberschreibung“ nur „Gesperrte trotzdem aktualisieren“ oder auch „Sperre aufheben“ der Admins bei Workflows? Vorschlag: nur Ersteres
+  - Offen: Gibt ein Workflow auch die Presets mit frei, die seine Module verwenden? Klärung spätestens im Release Transcode
+- [ ] Bestehende Workflows bleiben mit Modulen, Verbindungen, Einstellungen, Assets, Jobs und Logs erhalten
+  - Vorschlag: Der vorhandene Laufzeitgraph wird zum Workflow-Graphen; Module erhalten ihre alte ID zurück (`<id>.main` → `<id>`), Module aus mehreren Bausteinen bleiben als einzelne Bausteine stehen
+  - Offen: Ist ein Downgrade auf den Stand mit Builder nötig? Vorschlag: nein
+- [ ] Seite „Module“
+  - Offen: Bleibt sie als Katalog der Bausteine (Beschreibung, Einstellungen, Verwendung in Workflows), oder entfällt der Eintrag in der Seitenleiste?
+- [ ] Tests des Builders und der Modul-Rechte entfallen oder gehen auf Workflow-Freigaben über – Server: `test_api_macros`, `test_macro_access`, `test_macro_definition`, `test_macro_expand`, `test_macro_update_workflows`, `test_workflow_macros`, `test_standard_macro_access`, `test_workflow_module_rights`, `test_detail_macros`, `test_detail_access`; Oberfläche: `macro_builder`, `macro_upgrade`, `macros`, `builder_mapping`
+- [ ] `docs/spec.md`: Teil 4 entfällt, Teil 5 gilt nur noch für Workflows und Presets
+
+Entschieden:
+- Kein Modul-Builder, keine Module aus mehreren Bausteinen; neue Fähigkeiten entstehen als Python-Baustein (Martin, 03.12.2026)
+- Schutz gegen Veränderung nur über die Freigabe des Workflows (Martin, 03.12.2026)
+- Erfolg: Gesamtsuite grün; bestehende Workflows laufen unverändert weiter
+
+### Release Housekeeping – Abschluss
 
 Quelle: `marathon-to-do.md` (Abschnitte 4 und 5). Die Datenbank-Basis, `build.py --test`, die Vorlage-Datenbank und `xdist` sind erledigt.
 
@@ -52,29 +73,22 @@ Quelle: `marathon-to-do.md` (Abschnitte 4 und 5). Die Datenbank-Basis, `build.py
 - [ ] Tests aufräumen: abgelöste Verträge, Duplikate und Tests auf Implementierungsdetails entfernen, große Testdateien nach Themen teilen, gemeinsame Fixtures (z. B. Client mit Sperr-Token, Fabrik für Nutzer, Admin und Freigaben)
 - [ ] Sporadischer Fehlschlag in `tests/test_client_app.py:352` bei parallelen Läufen (`-n auto`); einzeln grün
 - [ ] Regel in `AGENTS.md`: ein neuer Test nur je Vertragspunkt oder behobenem Fehler; jeder Bericht nennt, wie sich die Zahl der Tests ändert
-- [ ] `docs/spec.md` aufteilen in `docs/spec/` (`index.md` mit Grundsätzen, Begriffen und Status je Bereich, je Bereich der geltende Vertrag; Abgelöstes streichen); dabei Status von Teil 4 und §3.2 (`auth_locks` ohne Live-Trigger) an den Code angleichen; Mission-Log und Briefings verweisen danach auf die Spec-Dateien
+- [ ] `docs/spec.md` aufteilen in `docs/spec/` (`index.md` mit Grundsätzen, Begriffen und Status je Bereich, je Bereich der geltende Vertrag; Abgelöstes streichen); dabei Status von §3.2 (`auth_locks` ohne Live-Trigger) an den Code angleichen; Mission-Log und Briefings verweisen danach auf die Spec-Dateien
 
 Entschieden:
 - Tests sichern den Vertrag und behobene Fehler, nicht die Entstehungsgeschichte; dass etwas „längst funktioniert“, ist allein kein Grund zum Löschen
 - Erfolg: Gesamtsuite grün, weniger Tests, Laufzeit nicht länger als heute
-- Tests des Modul-Builders räumen wir erst nach der Entscheidung Modul-Builder auf
-
-### Entscheidung Modul-Builder
-
-Grundlage: `docs/analyse_modulbuilder.md`. Optionen: A einfrieren (Empfehlung), B zurückbauen, C weiterbauen wie geplant.
-
-- [ ] Entscheidung durch Martin
-  - Hängen daran: Release „Modul-Builder – Fixes & Verfeinerung“, die Backlog-Punkte „Verschachtelte Module“ und „Ausdruckssprache“, der Ort des Baustein-Imports (Release Dev & Prod) und P4 im Prüfplan
+- Das Test-Inventar beginnt nach dem Rückbau des Modul-Builders; dessen Tests entfallen dort
 
 ### Release Dev & Prod – Umgebungen und Updates
 
-Vertrag: `docs/spec.md` Teil 7 (Migration `0003_packages`, Worker-Protokoll 3 mit optionalen Feldern); das Kern-Update weicht davon ab (siehe unten). Ersetzt die Backlog-Punkte „Rollout von Client-Versionen und Modulen“, „Ecosystem für Serverupdates“ und „Rollout von Code-Modulen“.
+Vertrag: `docs/spec.md` Teil 7 (Migration `0003_packages`, nach dem Rückbau des Modul-Builders `0004_packages`; Worker-Protokoll 3 mit optionalen Feldern); das Kern-Update weicht davon ab (siehe unten). Ersetzt die Backlog-Punkte „Rollout von Client-Versionen und Modulen“, „Ecosystem für Serverupdates“ und „Rollout von Code-Modulen“.
 
 - [ ] Getrennte Umgebungen: `[instance] role = "dev" | "prod"` in der neuen, nicht versionierten `config/marathon.local.toml`; eigene Kennung je Installation; Dev deutlich als „Dev“ gekennzeichnet (Martin)
 - [ ] Worker kennen ihren Server: Der Client merkt sich die Kennung seines Servers und arbeitet nie für einen anderen
 - [ ] Dev arbeitet nur mit dem eingebauten Worker: kein Client-Download, Worker-Clients werden abgewiesen
 - [ ] Bausteine als signierte Pakete aus Dev: in Prod einspielen, wirkt ohne Neustart und ohne neuen Client; Rückfall auf eine ältere Version (Martin)
-  - Offen: Ort des Imports – im Modul-Builder (Wunsch Martin) oder unter Einstellungen → „Pakete“ (Spec)? Hängt an der Entscheidung Modul-Builder
+  - Offen: Ort des Imports – der Modul-Builder (Wunsch Martin) entfällt. Vorschlag: Einstellungen → „Pakete“ (Spec) oder die Seite „Module“, falls sie bleibt (Release Modul-Builder zurückbauen)
 - [ ] Worker-Client als Paket aus Dev: in Prod einspielen → Download und Auto-Update an alle Clients
 - [ ] Kern als Update-Paket aus Dev (eigener Build): in Prod unter Einstellungen einspielen; ein Update-Helfer stoppt Server und Datenbank, installiert und startet alles neu; laufende Jobs auf den Workern bleiben ungestört (Martin)
   - Offen: Inhalt des Pakets – Code, gebaute Oberfläche, Migrationen, neue Python-Pakete? Prod lädt zur Laufzeit nichts aus dem Internet nach
@@ -112,22 +126,100 @@ Prüfplan nach Umsetzung (geht in P1 auf):
 Entschieden:
 - Kein Datenmodell für Assets mit mehreren Dateien; stattdessen der Ausgang „Original“ (Martin)
 
-### Release Bausteine für Stapelverarbeitung (Vorschlag aus der Analyse)
+### Marathon-Nachbau – fehlende Module
 
-Voraussetzung für die Fachmodule (Transcode, QC, Restore, Searcher); gilt unabhängig von der Entscheidung Modul-Builder. Einordnung nach dieser Entscheidung.
+Ziel: Der Ablauf des alten Marathon (`PROGRESS-MAM/Marathon`) läuft als ein Workflow in Marathon 2.0. Grundlage: README des alten Marathon und `docs/analyse_modulbuilder.md` §3. Vorhanden sind Watchfolder, Kopieren (mit Prüfsumme), Verschieben, Umbenennen, Warten und Prioliste. Die fehlenden Module stehen in den folgenden Releases.
+
+| Schritt im alten Marathon | Modul in Marathon 2.0 | Stand | Release |
+|---|---|---|---|
+| `update-index`: Suche EditShare ∩ Veritone, neue Clips aufnehmen | Quelle „EditShare-Suche“ | fehlt | EditShare & Veritone |
+| FFE-Abgleich setzt `ffe_tafel` | Liste (Abgleich) | fehlt | Bausteine |
+| `ingest-master`, `ingest-proxy` über die DEFA-ID | Datei finden nach Muster | fehlt | Bausteine |
+| Clip ohne Veritone-ID wartet vor dem Transcode | Weiche nach Metadaten, Warten | Weiche fehlt | Bausteine |
+| Prioliste je Stufe nach Kollektion | Prioliste nach Metadaten | Erweiterung | Bausteine |
+| Restore-Sammeljob nach Hauptband | Restore (ARK) | fehlt | Restore (ARK) |
+| Transcode mit Proxy-Name, FFE-Tafel, neuem Master | Transcode mit Preset | fehlt | Transcode |
+| Neuer Master nach `master_dir` oder in die Prüfungsablage | Verschieben mit Zielordner nach Muster | Erweiterung | Bausteine |
+| QC des Proxys | QC mit Prüfplan als Preset | fehlt | QC |
+| Proxy in den Zielordner der Kollektion ausliefern | Verschieben mit Zielordner nach Muster | Erweiterung | Bausteine |
+| Restore-Master nach der Auslieferung löschen | Löschen | fehlt | Bausteine |
+| EditShare-Feld `39d 10 Mbit Proxy Path` setzen | EditShare-Feld setzen | fehlt | EditShare & Veritone |
+| `send-to-ftp`: letzte Prüfung in EditShare und Veritone | Letzte Prüfung | fehlt | EditShare & Veritone |
+| FTP-Worker: Tonprüfung | QC mit Prüfplan „Ton“ | fehlt | QC |
+| Kopie nach `ftp_dir`, Größe prüfen | Kopieren | vorhanden | – |
+| Proxy im Zielordner umbenennen in `<Identifier>__<Titel>.mp4` | Umbenennen nach Muster | Erweiterung | Bausteine |
+
+- Ohne eigenes Modul: `retry-<stufe>` → „Assets erneut verarbeiten“; Test-Modus → eigener Workflow mit Testliste; `delete-folder` → Backlog „Arbeitsordner je Job & Cleanup-Modul“
+- [ ] Berichte wie im alten Marathon: Tagesbericht (Zahlen je Stufe und Kollektion, FTP), Detailbericht je Stufe mit den Fehlern je Asset und den häufigsten QC-Kriterien, Fehlerlisten von Suche, Abgleich und Ingest
+  - Offen: Ausbau der Seite „Reports“ oder ein Baustein „Bericht“ (Datei, Mail)?
+- [ ] Abnahme: Der Workflow „Marathon“ läuft in Dev mit allen Schritten der Tabelle
+  - Offen: Laufenden Bestand aus dem alten Marathon übernehmen (Stufe, Historie, Ingest-Einträge) oder mit einer neuen Suche starten?
+
+### Release Bausteine für Stapelverarbeitung
+
+Generische Bausteine und Kern-Voraussetzungen für den Marathon-Nachbau; Voraussetzung für die Fachmodule.
 
 - [ ] Module lesen und setzen Asset-Metadaten (vorhandene Spalte `assets.metadata`, kein neues Datenmodell)
-- [ ] Weiche nach Metadaten (z. B. `ffe_tafel`, Kollektion, Präfix des Identifiers)
+- [ ] Metadaten setzen: feste Werte oder Muster aus anderen Metadaten
+- [ ] Weiche nach Metadaten (z. B. `ffe_tafel`, Kollektion, Präfix des Identifiers, Veritone-ID vorhanden)
 - [ ] Baustein „Liste“ / „Suche“ für CSV- oder JSON-Listen mit Schlüssel: Ausgang ist die gefilterte Liste; eine Liste kann auch Ausgang sein, die Assets stehen dann darauf und werden gesammelt oder laufen als neuer Input in ein anderes Modul (Martin)
-  - Offen: Abgrenzung zu „Sammeljobs“ und „Assets hinzufügen: Listenimport“ im Backlog
-- [ ] Umbenennen nach Muster aus Metadaten (z. B. `{veritone_id}_{clip_id}_10Mbit.mp4`)
+  - Für den Nachbau: FFE-Liste (genau ein Treffer über `defa_id` und Titel setzt `ffe_tafel`, mehrere Treffer → Fehlerliste), Zielordner je Kollektion, Testliste als Quelle
+  - Offen: Abgrenzung zu den Sammeljobs (Release Restore) und zu „Assets hinzufügen: Listenimport“ im Backlog
+- [ ] Datei finden nach Muster: sucht in einem Ordner die Datei zu einem Asset (z. B. `{identifier}__*`, ohne Groß-/Kleinschreibung) und macht sie zur Datei des Assets; Ausgänge „Gefunden“, „Nicht gefunden“, „Mehrdeutig“ (ersetzt `ingest-master` und `ingest-proxy`)
+  - Offen: prüft automatisch an seiner Stelle im Workflow (Vorschlag) oder nur auf Befehl wie heute?
+- [ ] Muster aus Metadaten für Namen und Zielordner in Umbenennen, Kopieren und Verschieben (z. B. `{veritone_id}_{clip_id}_10Mbit.mp4`, `{identifier}__{title}.mp4`, Zielordner je Kollektion, Prüfungsablage `manuelle Überprüfung/<Clipname>/alt` und `…/neu`); unzulässige Zeichen `<>:"/\|?*` werden `_`
+- [ ] Löschen: Datei des Assets oder ein Pfad aus den Metadaten (z. B. Restore-Master nach der Auslieferung)
+  - Vorschlag: löscht nur unterhalb eines eingestellten Ordners (alt: Ingest-Master werden nie gelöscht)
+- [ ] Prioliste: Reihenfolge je Modul nach Metadatum (z. B. Kollektion; ersetzt `res/priority.txt`), Metadaten je Eintrag bearbeiten
 
-### Release Modul-Builder – Fixes & Verfeinerung
+### Release Transcode
 
-Vertrag: `docs/spec.md` Teil 4; hängt an der Entscheidung Modul-Builder (entfällt bei Einfrieren und Zurückbauen)
+Quelle: `PROGRESS-MAM/Transcoder`; Ergebnisregeln aus der README des alten Marathon („Worker-Ergebnis und Auslieferung“).
 
-- [ ] Befunde aus Martins Prüfung (P4)
-  - Offen: Liste der Befunde (Bedienung, Darstellung, fehlende Funktionen)
+- [ ] Baustein „Transcode“ mit Preset (z. B. „Proxy 10 Mbit“); Ausgänge „Erfolg“, „Abgelehnt“ (z. B. nicht kompatibler Master, unsichere Analyse; kein weiterer Versuch) und „Fehler“
+  - Offen: „Abgelehnt“ ohne Verbindung. Vorschlag: Das Asset endet als *Fehlgeschlagen* mit Grund; „Assets erneut verarbeiten“ ersetzt `retry-transcode`
+- [ ] Liest aus den Metadaten `ffe_tafel` (FFE-Tafel bzw. Referenzclips) und „Stille erwartet“ (Kollektion und Präfix des Identifiers); Name des Proxys nach Muster
+  - Offen: Ablage der Referenzdateien (Tafel-PNG, FFE-Clips) – Pfad im Preset?
+- [ ] Neuer Master (repariert oder mit FFE-Tafel), falls der Transcode einen erzeugt
+  - Offen: eigenes Asset über einen Ausgang „Neuer Master“ oder Pfad in den Metadaten?
+- [ ] Presets ausbauen: bestehende verändern, Bezug zum Baustein; ein Modul, das mit Preset arbeitet, bietet in den Moduleinstellungen „als Preset speichern“ (neues Preset, bestehendes überschreiben); Gerüst: `docs/spec.md` Teil 6 (Martin)
+- [ ] Erstes Modul mit Zusatzprogramm: Abgleich der Zusatzprogramme auf einem echten Client und `job.tool("<name>")` prüfen; GPU oder CPU je Worker regelt das Modul; für den Server-Worker über die Fähigkeiten-Rangliste als letzte Wahl
+
+### Release QC
+
+Quelle: `PROGRESS-MAM/AQC`.
+
+- [ ] Baustein „QC“ mit Prüfplan als Preset (Prüftools wie `stream_specs`, `digital_silence`, `reference_frame`, `audible_sound`, `sound_quality`); Ausgänge „Bestanden“, „Nicht bestanden“ und „Fehler“; „Nicht bestanden“ ohne Verbindung wie „Abgelehnt“ beim Transcode
+- [ ] Mit `ffe_tafel` prüft QC gegen das Referenzbild der FFE-Tafel
+- [ ] Prüfbericht je Asset (Soll und Ist je Abweichung) im Asset-Detail; Grundlage für den Detailbericht QC
+- [ ] Prüfplan „Ton“ für die Prüfung vor dem FTP: beide Kanäle, keine Stille, kein Rauschen
+- [ ] Für den Server-Worker über die Fähigkeiten-Rangliste als letzte Wahl
+
+### Release EditShare & Veritone
+
+Quellen: `PROGRESS-MAM/ES-Search`, `TOOLBOX`, altes Marathon (`core/search.py`, `veritone.py`, `index.py`, `ftpcheck.py`, `editshare.py`).
+
+- [ ] Quelle „EditShare-Suche“: EditShare-Suche ∩ Veritone (Barcode = Identifier in derselben Kollektion); legt je Clip ein Asset mit Metadaten an (`clip_id`, Identifier, Titel, Kollektion, `veritone_id`, Masterdateien mit Hash, Größe und Bändern) und erkennt schon erfasste Clips an der `clip_id`
+  - Offen: Wann sucht sie – nach Zeitplan, auf Knopfdruck oder beides (alt: nur `update-index` auf Befehl)?
+  - Offen: Wiederholte Suche – fehlende Felder ergänzen, Abweichungen melden und nicht mehr gefundene Clips anhalten wie heute („Nicht mehr im Index“)?
+  - Offen: Clips mit unvollständigen oder widersprüchlichen Metadaten – kein Asset und Eintrag in einer Fehlerliste wie heute?
+- [ ] Letzte Prüfung: prüft je Asset neu in EditShare und Veritone (vor dem FTP); Ausgänge „Bestanden“, „Nicht bestanden“
+- [ ] EditShare-Feld setzen: Feld und Wert nach Muster (z. B. `39d 10 Mbit Proxy Path` = UNC-Pfad des Proxys)
+  - Vorschlag: Scheitert das Setzen, gilt die Versuchsregel, danach Ausgang „Fehler“ (alt: Wiederholung in jedem Zyklus, ab dem dritten im Bericht)
+- [ ] Zugangsdaten für EditShare und Veritone (später ARK): nur in der Datenbank, Eingabe nur über die Oberfläche wie bei SMTP
+  - Offen: Ort in den Einstellungen und Rechte (nur Admins?); Vorschlag: Der Worker erhält sie nur für seinen Job
+- [ ] Fachbibliotheken (`TOOLBOX`, Anbindung EditShare, Veritone, ARK) kommen mit Kern und Worker-Client (Entscheidung Dev & Prod: neue Abhängigkeiten = Kern-Update)
+
+### Release Restore (ARK)
+
+Quellen: `PROGRESS-MAM/ES-Restore`, `ES-ARK-API`, altes Marathon (`core/restore.py`, README „Restore-Sammeljobs“).
+
+- [ ] Sammeljobs im Kern: Ein Modul fasst wartende Assets nach einem Schlüssel zu einem Job zusammen; Ergebnisse je Asset schon während des Jobs (alt: Teilberichte)
+- [ ] Baustein „Restore (ARK)“: Sammeljob nach Hauptband – große Jobs nach Prioliste, kleine Jobs bis zu einer Höchstzahl Clips, Hauptbänder laufender Jobs sind gesperrt; ein Versuch je Asset; vollständig, wenn jede Datei restauriert und so groß wie in EditShare ist
+  - Offen: Bandauswahl im Baustein oder als Regel im Kern? Vorschlag: im Baustein; der Kern liefert die wartenden Assets mit Metadaten
+  - Offen: Ein Clip hat mehrere Masterdateien (Video, Ton, Daten). Vorschlag: Datei des Assets ist nach dem Restore der Clip-Ordner
+  - Offen: Höchstzahl gleichzeitiger Jobs je Modul (alt `[limits]`: große und kleine Restore-Jobs) – im Kern nötig, oder reicht die Zahl der Worker mit der Fähigkeit?
+- [ ] Speicherreserve, Stillstand und gesperrte Bänder regelt der Baustein wie ES-Restore heute
 
 ### Release Datei- und Ordner-Dialog
 
@@ -208,7 +300,6 @@ Vertrag: `docs/spec.md` §3.4 (Rechner-Erkennung im Browser), §3.5, §3.6 (Quel
 
 - [ ] Umstieg auf Linux & Pfadzuordnung je Worker (Server-Worker sieht `/mnt/...` statt `\\server\freigabe`); dazu Prod als Linux-Dienst – Prod läuft bis dahin auf Windows
 - [ ] Erreichbare Speicherorte je Worker: Jobs nur an Worker, die die Pfade erreichen – zusammen mit der Pfadzuordnung
-- [ ] Sammeljobs (siehe Baustein „Liste“ im Release Bausteine für Stapelverarbeitung): Ein Modul sammelt mehrere Assets nach einer Regel (z. B. gleicher Schlüssel) und veröffentlicht einen Job; Teilergebnisse je Asset
 - [ ] Synthetisches Testprogramm für den Server: Martin beendet parallel von Hand den Worker, um das Verhalten zu prüfen (Martin; ergänzt P1)
 
 ### Module
@@ -217,20 +308,8 @@ Vertrag: `docs/spec.md` §3.4 (Rechner-Erkennung im Browser), §3.5, §3.6 (Quel
 - [ ] Watchfolder: ersetzte Datei – altes Asset beenden („Quelldatei kann nicht mehr zugeordnet werden“), neues Asset mit Hinweis auf die verlorene Vorgängerdatei
   - Offen: Welcher Status ist „beendet“ – Erledigt oder Fehlgeschlagen?
 - [ ] Arbeitsordner je Job & Cleanup-Modul: Marschrichtung ein flacher Arbeitsordner je Job, den ein Cleanup-Modul am Ende löscht
-- Geplante Module:
-  - [ ] Transcode (`Transcoder`; Wahl von GPU oder CPU je Worker regelt das Modul; erstes Modul mit Zusatzprogramm: dabei Abgleich der Zusatzprogramme auf einem echten Client und `job.tool("<name>")` prüfen)
-  - [ ] QC (`AQC`)
-  - [ ] Searcher (`ES-Search`)
-  - [ ] Restore (`ES-ARK-API`)
+- Geplante Module (Marathon-Nachbau siehe „Geplant“):
   - [ ] Mailversand
-  - [ ] Report erstellen
-  - [ ] API / Fachbibliotheken (`TOOLBOX`, EditShare, Veritone, ARK, awork) → später
-  - [ ] Umbenennen: weitere Methoden (nach Muster aus Metadaten: Release Bausteine für Stapelverarbeitung)
-  - [ ] Prioliste: Metadaten je Eintrag bearbeiten, Verarbeitung nach Prio
-  - [ ] Rechenintensive Module (Transcode, QC …) beim Einbau für den Server-Worker über die Fähigkeiten-Rangliste als letzte Wahl vorsehen
-- [ ] Presets ausbauen (mit Transcode): bestehende verändern, Bezug zum Baustein; ein Modul, das mit Preset arbeitet, bietet in den Moduleinstellungen „als Preset speichern“ (neues Preset, bestehendes überschreiben); Gerüst: `docs/spec.md` Teil 6 (Martin)
-- [ ] Modul-Builder: Verschachtelte Module (Modul aus Modulen) – hängt an der Entscheidung Modul-Builder
-- [ ] Modul-Builder (hängt an der Entscheidung): Begrenzte Ausdruckssprache für kleine Logik (Bedingungen, Namensmuster, Metadaten) ohne Datei-, Netz- oder Importzugriff
 
 ### Assets und Daten
 
