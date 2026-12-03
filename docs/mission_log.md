@@ -4,18 +4,17 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 
 - Ein Release ist ein kleiner, lauffähiger Schritt.
 - `[ ]` offen. Umgesetzte Punkte werden gestrichen, nicht abgehakt; die Historie liegt in Git.
-- Architektur & Vertrag: `docs/spec.md`; Hinweise für Co-Agenten: `AGENTS.md`
+- Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
 - Abgleich mit dem Code: Stand Commit `1c41347`, 03.12.2026
 
 ---
 
 ## Fahrplan
 
-1. **Housekeeping – Abschluss:** Tests aufräumen, Spec aufteilen
-2. **Dev & Prod – Umgebungen und Updates**
-3. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
-4. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
-5. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
+1. **Dev & Prod – Umgebungen und Updates**
+2. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
+3. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
+4. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
 
 Der Prüfplan läuft nebenher; kein Punkt darin hält einen Release auf.
 
@@ -39,24 +38,11 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 
 ## Geplant
 
-Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo `docs/spec.md` und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt.
+Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt.
 
-### Nächster Release: Housekeeping – Abschluss
+### Nächster Release: Dev & Prod – Umgebungen und Updates
 
-Quelle: `marathon-to-do.md` (Abschnitte 4 und 5). Die Datenbank-Basis, `build.py --test`, die Vorlage-Datenbank und `xdist` sind erledigt.
-
-- [ ] Test-Inventar je Datei: Vertragspunkt, Laufzeit (`--durations`), Duplikate; daraus eine Liste behalten / zusammenlegen / löschen mit Grund
-- [ ] Tests aufräumen: abgelöste Verträge, Duplikate und Tests auf Implementierungsdetails entfernen, große Testdateien nach Themen teilen, gemeinsame Fixtures (z. B. Client mit Sperr-Token, Fabrik für Nutzer, Admin und Freigaben)
-- [ ] Sporadischer Fehlschlag in `tests/test_client_app.py:352` bei parallelen Läufen (`-n auto`); einzeln grün
-- [ ] `docs/spec.md` aufteilen in `docs/spec/` (`index.md` mit Grundsätzen, Begriffen und Status je Bereich, je Bereich der geltende Vertrag; Abgelöstes streichen); dabei Status von §3.2 (`auth_locks` ohne Live-Trigger) an den Code angleichen; Mission-Log und Briefings verweisen danach auf die Spec-Dateien; Teil 4 (Modul-Builder) entfällt, Freigaben und Sperren gelten nur für Workflows, Presets haben keine Freigaben (Rückbau des Modul-Builders, 03.12.2026)
-
-Entschieden:
-- Tests sichern den Vertrag und behobene Fehler, nicht die Entstehungsgeschichte; dass etwas „längst funktioniert“, ist allein kein Grund zum Löschen
-- Erfolg: Gesamtsuite grün, weniger Tests, Laufzeit nicht länger als heute
-
-### Release Dev & Prod – Umgebungen und Updates
-
-Vertrag: `docs/spec.md` Teil 7 (Migration `0003_packages`; Worker-Protokoll 3 mit optionalen Feldern); das Kern-Update weicht davon ab (siehe unten). Ersetzt die Backlog-Punkte „Rollout von Client-Versionen und Modulen“, „Ecosystem für Serverupdates“ und „Rollout von Code-Modulen“.
+Vertrag: `docs/spec/dev-prod.md` (Migration `0003_packages`; Worker-Protokoll 3 mit optionalen Feldern); das Kern-Update weicht davon ab (siehe unten). Ersetzt die Backlog-Punkte „Rollout von Client-Versionen und Modulen“, „Ecosystem für Serverupdates“ und „Rollout von Code-Modulen“.
 
 - [ ] Getrennte Umgebungen: `[instance] role = "dev" | "prod"` in der neuen, nicht versionierten `config/marathon.local.toml`; eigene Kennung je Installation; Dev deutlich als „Dev“ gekennzeichnet (Martin)
 - [ ] Worker kennen ihren Server: Der Client merkt sich die Kennung seines Servers und arbeitet nie für einen anderen
@@ -85,7 +71,7 @@ Prüfplan nach Umsetzung (geht in P1 auf):
 
 ### Release Workflow-Steuerung – Pause, Stopp, Original-Ausgang
 
-Ändert den Vertrag in `docs/spec.md` §2.4: Heute bricht „Pausieren“ laufende Jobs ab, und die Assets gehen zurück.
+Ändert den Vertrag in `docs/spec/engine.md` (Zustände) und `docs/spec/workflows.md` (Workflowzustand): Heute bricht „Pausieren“ laufende Jobs ab, und die Assets gehen zurück.
 
 - [ ] Workflow „Pause“: Assets in den Modulen werden fertig verarbeitet, neue Assets kommen nicht in die Verarbeitung, Assets in den Wartelisten bleiben dort (Martin)
 - [ ] Workflow „Stopp“: alle Prozesse werden sofort abgebrochen, alle Assets sind beendet, alle Warte-, Prozess- und Ergebnislisten werden geleert (Martin)
@@ -158,7 +144,7 @@ Quelle: `PROGRESS-MAM/Transcoder`; Ergebnisregeln aus der README des alten Marat
   - Offen: Ablage der Referenzdateien (Tafel-PNG, FFE-Clips) – Pfad im Preset?
 - [ ] Neuer Master (repariert oder mit FFE-Tafel), falls der Transcode einen erzeugt
   - Offen: eigenes Asset über einen Ausgang „Neuer Master“ oder Pfad in den Metadaten?
-- [ ] Presets ausbauen: bestehende verändern, Bezug zum Baustein; ein Modul, das mit Preset arbeitet, bietet in den Moduleinstellungen „als Preset speichern“ (neues Preset, bestehendes überschreiben); Gerüst: `docs/spec.md` Teil 6 (Martin)
+- [ ] Presets ausbauen: bestehende verändern, Bezug zum Baustein; ein Modul, das mit Preset arbeitet, bietet in den Moduleinstellungen „als Preset speichern“ (neues Preset, bestehendes überschreiben); Gerüst: `docs/spec/presets.md` (Martin)
 - [ ] Erstes Modul mit Zusatzprogramm: Abgleich der Zusatzprogramme auf einem echten Client und `job.tool("<name>")` prüfen; GPU oder CPU je Worker regelt das Modul; für den Server-Worker über die Fähigkeiten-Rangliste als letzte Wahl
 
 ### Release QC
@@ -199,7 +185,7 @@ Quellen: `PROGRESS-MAM/ES-Restore`, `ES-ARK-API`, altes Marathon (`core/restore.
 
 ### Release Datei- und Ordner-Dialog
 
-Vertrag: `docs/spec.md` §3.6 (nur Quelle `Server`); offene Punkte unten gehen vor
+Vertrag: `docs/spec/file-dialog.md` (nur Quelle `Server`); offene Punkte unten gehen vor
 
 - [ ] Ausbau von `FolderDialog` zum vollwertigen Datei-/Ordner-Dialog (`mode: "folder" | "file"`) ohne Favoritenspalte links; Dateien im Ordner-Modus zur Orientierung sichtbar
   - Offen: Rückgabe als `{ scope, worker_id, path }` kommt erst mit dem Pfadmodell (Release Lokale Watchfolder & Rechnerwechsel). Vorschlag: bis dahin Pfad als Text, Schnittstelle so anlegen, dass sie später erweitert wird
@@ -228,7 +214,7 @@ Aus der Abnahme des Releases Worker-Client & Steuerung.
 
 ### Release Lokale Watchfolder & Rechnerwechsel
 
-Vertrag: `docs/spec.md` §3.4 (Rechner-Erkennung im Browser), §3.5, §3.6 (Quelle `Dieser Rechner`); offene Punkte unten gehen vor
+Vertrag: `docs/spec/local-watchfolder.md`, `docs/spec/file-dialog.md` (Quelle `Dieser Rechner`); offene Punkte unten gehen vor
 
 #### Rechner-Erkennung im Browser
 

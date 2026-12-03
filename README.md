@@ -472,7 +472,7 @@ ui/                    Quellcode der Oberfläche
   src/features/        Asset-Liste, Node-Editor
 tests/                 Automatische Tests
 docs/mission_log.md    Planung und Fortschritt der Releases
-docs/spec.md           Vertrag (Architektur und Schnittstellen)
+docs/spec/             Vertrag (Architektur und Schnittstellen), Einstieg index.md
 AGENTS.md              Hinweise für Co-Agenten (Setup, Tests, Konventionen)
 ```
 
