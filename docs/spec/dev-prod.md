@@ -75,11 +75,11 @@ Danach werden Manifest und Nutzdaten nach `.data/update/staged.part/` entpackt (
 - `GET /api/v1/update` (nur Admins): `{ "installed_version", "pending": null | {"version", "state": "waiting" | "installing", "requested_at"}, "last_result": null | {"version", "ok", "message", "finished_at"} }`.
 - `DELETE /api/v1/update` (nur Admins): nur im Zustand `waiting`; entfernt `staged/` und `state.json` und setzt den Server-Worker auf `server_worker_status` zurück, Antwort wie bei `GET`. Sonst `409` „Kein Update wartet“ beziehungsweise „Update wird bereits installiert“.
 - Ein Wartedienst prüft jede Sekunde: Hat der Server-Worker keine Jobs in `assigned`, `running` oder `cancelling` (oder gibt es ihn nicht), wird `state = "installing"` gespeichert und der Server endet mit Exit-Code `76`. Der Wartedienst stoppt mit dem Server; nach einem Neustart setzt er ein wartendes Update fort.
-- Startet der Server mit `state = "installing"`, wurde das Update nicht ausgeführt: Ergebnis „Update auf {version} wurde nicht installiert“, `staged/` und `state.json` werden entfernt und der Server-Worker zurückgesetzt.
+- Startet der Server mit `state = "installing"` und gibt es kein noch nicht ausgewertetes `result.json` derselben Version (`applied` fehlt), wurde das Update nicht ausgeführt: Ergebnis „Update auf {version} wurde nicht installiert“, `staged/` und `state.json` werden entfernt und der Server-Worker zurückgesetzt. Gibt es ein solches `result.json`, gilt es; `staged/` und `state.json` werden nur entfernt.
 
 ### Installieren (Prod)
 
-`run.py` startet nach Exit-Code `76` mit seinem eigenen Python `python -m marathon.updater` (Zeitlimit 1800 s, Ausgabe auf der Konsole und in `.data/update/update.log`) und danach den Server wie bei `restart` neu; die Datenbank läuft weiter. Eine Eingabe `stop` während des Updates wirkt erst danach. Der Updater verwendet nur die Standardbibliothek; läuft `run.py` mit dem Python aus `.venv`, bricht er mit „run.py mit System-Python starten“ ab.
+`run.py` startet nach Exit-Code `76` mit seinem eigenen Python `python -m marathon.updater` (Sicherheitsgrenze 7200 s oberhalb der eigenen Zeitlimits des Updaters: `pg_dump` und `pg_restore` je 900 s, `build.py --update-finish` 1500 s; Ausgabe auf der Konsole und in `.data/update/update.log`) und danach den Server wie bei `restart` neu; die Datenbank läuft weiter. Eine Eingabe `stop` während des Updates wirkt erst danach. Der Updater verwendet nur die Standardbibliothek; läuft `run.py` mit dem Python aus `.venv`, bricht er mit „run.py mit System-Python starten“ ab.
 
 Geschützt bleiben `.data`, `.venv`, `.tools`, `.cert`, `.build`, `.git`, `.monarch`, `ui/node_modules` und `config/marathon.local.toml`. Alles andere im Projektordner ist Programmstand.
 
