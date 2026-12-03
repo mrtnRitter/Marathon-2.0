@@ -1,138 +1,132 @@
 # Mission-Log Marathon 2.0
 
-Laufendes Protokoll: Hier planen wir den nächsten Release und haken ab, was eingebaut und abgenommen wurde.
+Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin prüft.
 
 - Ein Release ist ein kleiner, lauffähiger Schritt.
-- `[ ]` offen · `[x]` eingebaut und abgenommen; ob ein Punkt schon eingebaut ist, zeigt der Abschnitt (*Abnahme offen* = eingebaut, *Geplant*/*Backlog* = noch nicht eingebaut)
-- Architektur & Vertrag: `docs/spec.md`
-- Abgleich mit dem Code: Stand Commit `c72820f` (add module-builder), 27.11.2026
+- `[ ]` offen. Umgesetzte Punkte werden gestrichen, nicht abgehakt; die Historie liegt in Git.
+- Architektur & Vertrag: `docs/spec.md`; Hinweise für Co-Agenten: `AGENTS.md`
+- Abgleich mit dem Code: Stand Commit `1c41347`, 03.12.2026
 
 ---
 
-## Abnahme offen
+## Fahrplan
 
-### Release Engine
+1. **Housekeeping – Abschluss:** Tests aufräumen, Spec aufteilen (nächster Release)
+2. **Entscheidung Modul-Builder:** Martin entscheidet nach Durchsicht von `docs/analyse_modulbuilder.md`
+3. **Dev & Prod – Umgebungen und Updates**
+4. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
+5. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
 
-Vertrag: `docs/spec.md` (Teil 2). Protokoll-Interna (Long-Poll, Abhol-Frist, versionierte Worker-Schnittstelle, Token, Zählregeln der Versuche) sichern die automatischen Tests; hier steht nur, was in der Oberfläche sichtbar ist.
+Der Prüfplan läuft nebenher; kein Punkt darin hält einen Release auf.
 
-- [ ] Fähigkeiten steuern die Verteilung: Ein Worker bekommt nur Jobs der Modultypen, die in seiner Fähigkeiten-Liste stehen
-  - Prüfung: Modultyp aus den Fähigkeiten eines Workers entfernen → Assets an diesem Modul gehen an einen anderen Worker oder warten
-- [ ] Zwischen Workflows reihum, keine Workflow-Priorität; im Workflow zuerst das Asset, das am weitesten oben steht
-  - Prüfung: zwei laufende Workflows mit je mehreren Assets, ein Worker → die Verarbeitung wechselt zwischen den Workflows; je Workflow kommt das oberste Asset zuerst
-- [ ] Worker-Ausfall (Absturz oder Ende): Nach 30 s ohne Meldung ist der Worker offline; das Asset geht zurück auf den Ausgang des vorherigen Moduls und wird neu vergeben; der Server läuft weiter
-  - Prüfung: während eines laufenden Jobs (z. B. Kopieren einer großen Datei) den Worker-Client im Task-Manager beenden → nach ca. 30 s offline, Asset wieder vor dem Modul, ein anderer oder der neu gestartete Worker übernimmt
-- [ ] Nach 3 unterbrochenen Versuchen am selben Modul *Fehlgeschlagen*; der Log zeigt die Versuche
-  - Prüfung: wie oben dreimal am selben Asset → *Fehlgeschlagen*, Log mit drei Versuchen
-- [ ] Server-Neustart: Jobs auf anderen Workern laufen weiter; meldet sich der Worker innerhalb von 30 s, wird sein Ergebnis übernommen
-  - Prüfung: während eines langen Kopierjobs den Server neu starten → der Job läuft zu Ende, das Asset geht normal weiter
+---
 
-### Release Worker-Client & Steuerung
+## Prüfplan Martin
 
-- [ ] Zusatzprogramme (z. B. ffmpeg) vom Server: Ablage `.data/client-tools/<name>/`, im Client `%LOCALAPPDATA%\MarathonWorker\tools\<name>\<version>\`
-  - Entschieden: Abgleich beim Start und alle 10 Minuten, jede Datei per SHA-256 geprüft; Version = Inhalts-Hash
-  - Prüfung: Ordner mit einer Datei unter `.data/client-tools/<name>/` ablegen, Client neu starten → die Datei liegt im Client-Ordner; Datei auf dem Server ändern → spätestens nach 10 Minuten neuer Versionsordner, der alte ist weg
+Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. Hier steht nur, was kein Test zeigen kann: Bedienung, Darstellung, Verständlichkeit und Verhalten auf echten Windows-Rechnern. Es gibt keine Klickfolgen. Sieh Dir den Bereich an, wie Du ihn im Alltag nutzen würdest; was anders ist als erwartet, kommt unter „Änderungen Martin“.
 
-### Release Modul-Builder – erster Wurf
-
-Vertrag: `docs/spec.md` Teil 4 (Migration `0012_macros`, Worker-Protokoll unverändert). Leitidee: die umfassende Abstraktion – aus atomaren Bausteinen entstehen Makro-Systeme. Ersetzt die Teilworkflows (Sub) aus dem Backlog.
-
-Entschieden: Code-Module bleiben Python im Repo; ein freier Code-Block ist verworfen (Ausführung beliebigen Codes auf allen Workern)
-
-- [ ] Nutzer sehen nur Modul und Einstellungen; Innenleben nur Ersteller und Admin im Builder; Sprung „Im Builder öffnen“ aus dem Workflow
-- [ ] Versionen: Workflows behalten ihre Version; Update-Hinweis im Workflow; Ersteller oder Admin aktualisiert auf Wunsch alle eigenen Workflows
-
-### Release Freigaben & Besitz
-
-Vertrag: `docs/spec.md` Teil 5 (Migration `0013_access`, Worker-Protokoll unverändert) mit allen Entscheidungen, Rechten je Stufe und Texten. Ersetzt `workflow_shares`, `can_edit_macro`, „alle Module für alle“ und Standardmodul = ohne Eigentümer. Server-Interna (eine Prüfung für alle Objekte, Fehlercodes, Datenübernahme) sichern die automatischen Tests; hier steht nur, was in der Oberfläche sichtbar ist. Für die Nutzersicht: Test-Dummy-Konto (`test-dummy-code`), zweite Person im privaten Browserfenster.
-
-- [ ] Teilen: ein Dialog für Workflows und Module; neue Objekte sind privat; Freigabe an „Alle“ oder einzelne Nutzer zur Ansicht, Verwendung oder Bearbeitung
-  - Prüfung: als Admin einen Workflow anlegen → Test-Dummy sieht ihn nicht; „Alle: Zur Ansicht“ → sichtbar, Starten nicht möglich; „Zur Verwendung“ → Starten und Stoppen möglich; „Zur Bearbeitung“ → Bearbeiten möglich; Schalter „Teilen“ aus → wieder privat
-- [ ] Unsichtbare Workflows erscheinen nirgends, auch nicht in Zählern
-  - Prüfung: als Test-Dummy bei einem privaten Admin-Workflow mit Assets Workflows, Dashboard, Assets und Reports durchsehen → keine Spur
-- [ ] Module nach Stufe: Modulliste ab Ansicht, Palette ab Verwendung, „Im Builder öffnen“ ab Bearbeitung
-  - Prüfung: privates Admin-Modul für „Alle“ Stufe für Stufe freigeben und als Test-Dummy jeweils Modulliste, Palette und Builder ansehen
-- [ ] Blindmodul: Ein nicht freigegebenes Modul in einem sichtbaren Workflow zeigt weder Name, Icon, Einstellungen noch Logs; Zähler und Ausgänge mit Beschriftung bleiben sichtbar
-  - Prüfung: Admin-Workflow mit privatem Modul für den Test-Dummy freigeben → Knoten „Nicht freigegebenes Modul“; im Asset-Detail ebenso; Entfernen fragt „… kannst Du es nicht wieder einfügen. Entfernen?“
-- [ ] Besitz: Anlage durch einen Nutzer → er ist Besitzer, durch einen Admin → „Admin“; nur Admins ändern den Besitzer; gelöschter Nutzer → Besitz geht an „Admin“
-  - Prüfung: Spalte „Besitzer“ in Workflow- und Modulliste; als Admin im Teilen-Dialog den Besitzer wechseln; Nutzer mit eigenem Workflow löschen → Besitzer „Admin“
-- [ ] Bearbeitungssperre: Ein Objekt bearbeitet immer nur eine Person; nach „Sperre aufheben“ durch einen Admin kann der bisherige Bearbeiter nicht mehr speichern
-  - Prüfung: Test-Dummy bearbeitet einen Workflow, Admin öffnet ihn → „Wird gerade bearbeitet von …“, nur lesbar; Admin hebt die Sperre auf → Speichern beim Test-Dummy scheitert mit „Bitte neu laden“
-- [ ] Modul löschen archiviert: verwendende Workflows laufen in ihrer Version weiter; „Verwendet“ zählt nur Workflows, die der Nutzer sehen darf
-  - Prüfung: verwendetes Modul löschen → Workflow läuft weiter, Modul fehlt in Liste und Palette
-- [ ] Modul aktualisieren: Knopf an der Instanz; im Builder „Workflows aktualisieren“ (Besitzer: eigene, Admin: alle); gesperrte Workflows werden übersprungen und gemeldet, Admins können erzwingen
-  - Prüfung: neue Modulversion speichern, während ein verwendender Workflow im Bearbeiten ist → übersprungen und gemeldet; „Gesperrte trotzdem aktualisieren“ → aktualisiert
-- [ ] Verlauf: Eingriffe der Admins in fremde Objekte stehen im Verlauf
-  - Prüfung: als Admin einen Workflow des Test-Dummy ändern → im Teilen-Dialog unter „Verlauf“ „Bearbeitet“
-
-### Release Housekeeping
-
-Quelle: `marathon-to-do.md`. Hinweise für Co-Agenten: `AGENTS.md`.
-
-- [ ] Datenbank-Basis: Die Migrationen `0001`–`0014` sind in einer Basis `0001` zusammengefasst; eine neue Datenbank entsteht direkt im heutigen Stand
-  - Entschieden: kein Upgrade-Weg für ältere Stände; die Dev-Datenbank wird neu aufgebaut (Martin)
-  - Prüfung: Datenbank zurücksetzen (Server beenden, `.data` löschen, `python build.py`, `python run.py`) → Server startet, Standardmodule und Server-Worker sind da
-- [ ] `python build.py --test` richtet nur die Testumgebung ein und nennt am Ende die Testbefehle
-  - Prüfung: ausführen → kein UI-Build, kein Worker-Client, am Ende drei Testbefehle
-- [ ] Worker-Client wird nur neu gebaut, wenn sich seine Quellen geändert haben
-  - Prüfung: `python build.py` zweimal nacheinander → beim zweiten Lauf wird der Worker-Client übersprungen
-- [ ] Gesamtsuite in einem Befehl unter 170 s (Vorlage-Datenbank, parallel)
-  - Prüfung: `.venv\Scripts\python -m pytest -q -n auto` → alles grün, Laufzeit unter 170 s
-
-### Release Presets – Gerüst
-
-Vertrag: `docs/spec.md` Teil 6 (Migration `0002_presets`, Worker-Protokoll unverändert). Für die Nutzersicht: Test-Dummy-Konto (`test-dummy-code`).
-
-- [ ] Menüpunkt „Presets“ unter „Module“: Liste mit Name, Beschreibung, Besitzer, Zugriff und letzter Änderung (Martin)
-  - Prüfung: Seite öffnen → ohne Presets steht dort „Noch keine Presets“
-- [ ] „Neues Preset“ legt ein Preset mit Name und Beschreibung an; neue Presets sind privat
-  - Prüfung: ohne Namen „Anlegen“ → „Name fehlt“ am Feld; mit Namen → Preset steht sofort in der Liste, als Admin mit Besitzer „Admin“, als Test-Dummy mit dessen Namen
-- [ ] Presets im Freigabesystem: Besitz und Teilen-Dialog wie bei Workflows und Modulen; ohne Freigabe nirgends sichtbar
-  - Prüfung: Admin-Preset → Test-Dummy sieht es nicht; „Teilen“ → „Alle: Zur Ansicht“ → Test-Dummy sieht es ohne „Teilen“ im Menü
-
-Entschieden:
-- Gerüst ohne Bezug zum Baustein, ohne Bearbeiten und Löschen; das kommt mit dem Modul Transcode
-- Presets sind Objekte des Freigabesystems (Teil 5), keine Sonderregeln
+- [ ] **P1 Echtbetrieb auf Windows** – *Muss vor dem Prod-Betrieb, passt zur Abnahme von Dev & Prod*
+  - Server und mindestens ein Worker-Client auf getrennten Rechnern, ein langer Kopierjob. Den Worker-Client im Task-Manager beenden, später den Server neu starten.
+  - Erwartet: Es geht nichts verloren. Das Asset läuft weiter oder steht nach drei Abbrüchen am selben Modul mit Log auf *Fehlgeschlagen*. Der Server läuft weiter.
+- [ ] **P2 Freigaben & Besitz aus Sicht einer zweiten Person** – *Kann, jederzeit*
+  - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow und ein Modul in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Module, Palette, Asset-Detail, Bearbeitungssperre, Besitzer.
+  - Worauf achten: Ist der Teilen-Dialog verständlich? Wirken das Blindmodul („Nicht freigegebenes Modul“) und die Sperrhinweise klar?
+- [ ] **P3 Presets-Seite** – *Kann, jederzeit*
+  - Seitenleiste → „Presets“ (unter „Module“): Liste, „Neues Preset“, Teilen.
+  - Worauf achten: Passt die Seite in Aufbau und Wortwahl zu Workflows und Modulen?
+- [ ] **P4 Modul-Builder** – *erst nach der Entscheidung Modul-Builder; bei „Zurückbauen“ entfällt der Punkt*
+  - Modul im Builder bauen, im Workflow verwenden, neue Version speichern, Update-Hinweis und „Workflows aktualisieren“ ansehen.
+  - Worauf achten: Bedienung, Darstellung, fehlende Funktionen. Die Befunde gehen in „Modul-Builder – Fixes & Verfeinerung“.
 
 ---
 
 ## Geplant
 
-Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo `docs/spec.md` (Teil 3) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt.
+Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo `docs/spec.md` und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt.
 
-### Nächster Release: Dev & Prod – Umgebungen und Updates
+### Nächster Release: Housekeeping – Abschluss
 
-Vertrag: `docs/spec.md` Teil 7 (Migration `0003_packages`, Worker-Protokoll 3 mit optionalen Feldern). Ersetzt die Backlog-Punkte „Rollout von Client-Versionen und Modulen“, „Ecosystem für Serverupdates“ und „Rollout von Code-Modulen“.
+Quelle: `marathon-to-do.md` (Abschnitte 4 und 5). Die Datenbank-Basis, `build.py --test`, die Vorlage-Datenbank und `xdist` sind erledigt.
+
+- [ ] Test-Inventar je Datei: Vertragspunkt, Laufzeit (`--durations`), Duplikate; daraus eine Liste behalten / zusammenlegen / löschen mit Grund
+- [ ] Tests aufräumen: abgelöste Verträge, Duplikate und Tests auf Implementierungsdetails entfernen, große Testdateien nach Themen teilen, gemeinsame Fixtures (z. B. Client mit Sperr-Token, Fabrik für Nutzer, Admin und Freigaben)
+- [ ] Sporadischer Fehlschlag in `tests/test_client_app.py:352` bei parallelen Läufen (`-n auto`); einzeln grün
+- [ ] Regel in `AGENTS.md`: ein neuer Test nur je Vertragspunkt oder behobenem Fehler; jeder Bericht nennt, wie sich die Zahl der Tests ändert
+- [ ] `docs/spec.md` aufteilen in `docs/spec/` (`index.md` mit Grundsätzen, Begriffen und Status je Bereich, je Bereich der geltende Vertrag; Abgelöstes streichen); dabei Status von Teil 4 und §3.2 (`auth_locks` ohne Live-Trigger) an den Code angleichen; Mission-Log und Briefings verweisen danach auf die Spec-Dateien
+
+Entschieden:
+- Tests sichern den Vertrag und behobene Fehler, nicht die Entstehungsgeschichte; dass etwas „längst funktioniert“, ist allein kein Grund zum Löschen
+- Erfolg: Gesamtsuite grün, weniger Tests, Laufzeit nicht länger als heute
+- Tests des Modul-Builders räumen wir erst nach der Entscheidung Modul-Builder auf
+
+### Entscheidung Modul-Builder
+
+Grundlage: `docs/analyse_modulbuilder.md`. Optionen: A einfrieren (Empfehlung), B zurückbauen, C weiterbauen wie geplant.
+
+- [ ] Entscheidung durch Martin
+  - Hängen daran: Release „Modul-Builder – Fixes & Verfeinerung“, die Backlog-Punkte „Verschachtelte Module“ und „Ausdruckssprache“, der Ort des Baustein-Imports (Release Dev & Prod) und P4 im Prüfplan
+
+### Release Dev & Prod – Umgebungen und Updates
+
+Vertrag: `docs/spec.md` Teil 7 (Migration `0003_packages`, Worker-Protokoll 3 mit optionalen Feldern); das Kern-Update weicht davon ab (siehe unten). Ersetzt die Backlog-Punkte „Rollout von Client-Versionen und Modulen“, „Ecosystem für Serverupdates“ und „Rollout von Code-Modulen“.
 
 - [ ] Getrennte Umgebungen: `[instance] role = "dev" | "prod"` in der neuen, nicht versionierten `config/marathon.local.toml`; eigene Kennung je Installation; Dev deutlich als „Dev“ gekennzeichnet (Martin)
 - [ ] Worker kennen ihren Server: Der Client merkt sich die Kennung seines Servers und arbeitet nie für einen anderen
 - [ ] Dev arbeitet nur mit dem eingebauten Worker: kein Client-Download, Worker-Clients werden abgewiesen
-- [ ] Bausteine als signierte Pakete aus Dev: in Prod unter Einstellungen → „Pakete“ einspielen, wirkt ohne Neustart und ohne neuen Client; Rückfall auf eine ältere Version
+- [ ] Bausteine als signierte Pakete aus Dev: in Prod einspielen, wirkt ohne Neustart und ohne neuen Client; Rückfall auf eine ältere Version (Martin)
+  - Offen: Ort des Imports – im Modul-Builder (Wunsch Martin) oder unter Einstellungen → „Pakete“ (Spec)? Hängt an der Entscheidung Modul-Builder
 - [ ] Worker-Client als Paket aus Dev: in Prod einspielen → Download und Auto-Update an alle Clients
-- [ ] Kern per Git-Stand, `python build.py` und `restart`; laufende Jobs bleiben ungestört
+- [ ] Kern als Update-Paket aus Dev (eigener Build): in Prod unter Einstellungen einspielen; ein Update-Helfer stoppt Server und Datenbank, installiert und startet alles neu; laufende Jobs auf den Workern bleiben ungestört (Martin)
+  - Offen: Inhalt des Pakets – Code, gebaute Oberfläche, Migrationen, neue Python-Pakete? Prod lädt zur Laufzeit nichts aus dem Internet nach
+  - Offen: Rückfall bei einem fehlgeschlagenen Update – Sicherung von Programmstand und Datenbank vor der Migration?
+  - Offen: Ein Update dauert länger als ein `restart`. Bleiben laufende Jobs ungestört, wenn Server und Datenbank mehrere Minuten weg sind (heute: Ergebnis wird übernommen, wenn sich der Worker innerhalb von 30 s meldet)?
 - [ ] Konsole: `help` / `--help` zeigt alle Eingaben (Martin)
 
 Entschieden:
-- Module und Client per Paket-Upload, der Kern per Git-Stand und `build.py` (Martin)
+- Bausteine, Worker-Client und Kern kommen als Pakete aus Dev; der Kern über einen Update-Helfer mit Neustart (Martin, 03.12.2026; ersetzt „Kern per Git-Stand und `build.py`“)
 - Prod läuft vorerst auf Windows; Linux-Betrieb und Pfadzuordnung später (Martin)
 - Pakete sind mit dem Schlüssel des Dev-Servers signiert (Ed25519); Prod nimmt nur Pakete vertrauenswürdiger Schlüssel an; einspielen dürfen nur Admins
 - Bausteine aus Paketen dürfen nur Python-Pakete nutzen, die Server und Client mitbringen; neue Abhängigkeiten = Kern-Update
 - Standard ist `role = "dev"`; eine Prod-Installation setzt `role = "prod"` in `config/marathon.local.toml`
 
-Abnahmeplan:
-1. Getrennt: Beide Oberflächen zeigen ihre Rolle; ein Prod-Client, der per hosts-Eintrag auf Dev zeigt, meldet „Falscher Server – Client neu installieren“ und arbeitet nicht
-2. Dev: „Client herunterladen“ fehlt; Deine Test-Workflows laufen auf dem eingebauten Worker
-3. Baustein ausrollen: neuen Baustein in Dev testen, `python build.py --package-module <id>`, in Prod einspielen, während ein Workflow läuft → Modul in der Palette, laufender Workflow ungestört, kein Neustart; nach spätestens 1 Minute meldet ein Client den neuen Modultyp, nach dem Eintrag in seine Fähigkeiten läuft ein Job
-4. Rückfall: ältere Version unter „Pakete“ aktivieren → Workflows nutzen wieder die alte Version
-5. Schutz: veränderte oder unsignierte Paketdatei einspielen → Meldung, nichts geändert
-6. Client ausrollen: `python build.py --package-client …` in Dev, in Prod einspielen → die Clients aktualisieren sich nach dem Ende ihrer Jobs selbst
-7. Kern-Update: `git pull`, `python build.py`, `restart` während eines Kopierjobs → der Job läuft durch
-8. Konsole: `help` listet alle Befehle
+Prüfplan nach Umsetzung (geht in P1 auf):
+- Beide Oberflächen zeigen ihre Rolle; ein Prod-Client, der per hosts-Eintrag auf Dev zeigt, meldet „Falscher Server – Client neu installieren“ und arbeitet nicht
+- Baustein, Worker-Client und Kern-Update aus Dev in Prod einspielen, während ein Workflow mit langem Kopierjob läuft → der Job läuft durch, die Clients aktualisieren sich nach dem Ende ihrer Jobs
+
+### Release Workflow-Steuerung – Pause, Stopp, Original-Ausgang
+
+Ändert den Vertrag in `docs/spec.md` §2.4: Heute bricht „Pausieren“ laufende Jobs ab, und die Assets gehen zurück.
+
+- [ ] Workflow „Pause“: Assets in den Modulen werden fertig verarbeitet, neue Assets kommen nicht in die Verarbeitung, Assets in den Wartelisten bleiben dort (Martin)
+- [ ] Workflow „Stopp“: alle Prozesse werden sofort abgebrochen, alle Assets sind beendet, alle Warte-, Prozess- und Ergebnislisten werden geleert (Martin)
+  - Offen: Welchen Status haben die beendeten Assets (*Fehlgeschlagen* oder neu *Abgebrochen*), und bleiben sie in der Asset-Liste sichtbar?
+  - Offen: Betrifft „Ergebnislisten geleert“ auch erledigte Assets?
+  - Offen: Wie werden die Assets dem Workflow neu zugeführt – erkennt der Watchfolder die Dateien erneut, oder braucht es „Assets hinzufügen“ (Backlog)?
+- [ ] Stopp mit zweiter Bestätigung: Meldung, dass {n} Assets sofort abgebrochen werden und dem Workflow neu zugeführt werden müssen (Martin)
+- [ ] Worker analog: „Stoppen“ (Drain) heißt künftig „Pause“, „Sofort-Aus“ heißt „Stopp“; das Verhalten bleibt (Martin)
+- [ ] Steuerung im Workflow und bei den Workern: Starten und Pause sind ein Button mit wechselndem Symbol, Stopp bleibt ein eigener Button; das Stopp-Symbol sitzt mittig (heute bei „Sofort-Aus“ zu weit oben) (Martin)
+- [ ] Feld „Wird sofort gestoppt“ oben in der Worker-Übersicht entfällt (Martin)
+- [ ] Module, die neue Assets erzeugen (z. B. Kopieren), bekommen einen zweiten Ausgang „Original“ für das bisherige Asset; so entscheidet der Workflow, ob das Original oder die Kopie weiterläuft (Martin)
+  - Vorschlag: Ist „Original“ nicht verbunden, endet das Original wie heute als *Erledigt*
+
+Entschieden:
+- Kein Datenmodell für Assets mit mehreren Dateien; stattdessen der Ausgang „Original“ (Martin)
+
+### Release Bausteine für Stapelverarbeitung (Vorschlag aus der Analyse)
+
+Voraussetzung für die Fachmodule (Transcode, QC, Restore, Searcher); gilt unabhängig von der Entscheidung Modul-Builder. Einordnung nach dieser Entscheidung.
+
+- [ ] Module lesen und setzen Asset-Metadaten (vorhandene Spalte `assets.metadata`, kein neues Datenmodell)
+- [ ] Weiche nach Metadaten (z. B. `ffe_tafel`, Kollektion, Präfix des Identifiers)
+- [ ] Baustein „Liste“ / „Suche“ für CSV- oder JSON-Listen mit Schlüssel: Ausgang ist die gefilterte Liste; eine Liste kann auch Ausgang sein, die Assets stehen dann darauf und werden gesammelt oder laufen als neuer Input in ein anderes Modul (Martin)
+  - Offen: Abgrenzung zu „Sammeljobs“ und „Assets hinzufügen: Listenimport“ im Backlog
+- [ ] Umbenennen nach Muster aus Metadaten (z. B. `{veritone_id}_{clip_id}_10Mbit.mp4`)
 
 ### Release Modul-Builder – Fixes & Verfeinerung
 
-Vertrag: `docs/spec.md` Teil 4; setzt Release Freigaben & Besitz voraus
+Vertrag: `docs/spec.md` Teil 4; hängt an der Entscheidung Modul-Builder (entfällt bei Einfrieren und Zurückbauen)
 
-- [ ] Befunde aus Martins Test des ersten Wurfs
+- [ ] Befunde aus Martins Prüfung (P4)
   - Offen: Liste der Befunde (Bedienung, Darstellung, fehlende Funktionen)
 
 ### Release Datei- und Ordner-Dialog
@@ -158,13 +152,11 @@ Aus der Abnahme des Releases Worker-Client & Steuerung.
   - Entschieden: Die Zertifikatswarnung des Browsers auf einem Rechner ohne Stammzertifikat wird hier vorerst hingenommen; der installierte Client importiert das Stammzertifikat danach selbst
   - Offen: Inhalt der Seite (nur Schaltfläche oder zusätzlich kurze Installationsschritte) und Verhalten ohne gebautes Client-Paket
 - [ ] Client: installation zertificat: braucht es dass auch für den firmen reverse-proxy? Wenn ja, wird cert immer mit installiert, wenn nein, soll es optional im Installer sein (Marathon arbeitet mit einem Proxy - eigenen Proxy verwenden oder Proxy von Marathon (installaliert Zertifikat)). (Martin)
-- [ ] Workersteuerung UI: Play und Stop werden zu einem Button mit wechselnden Symbol - Sofort bleibt als extra Button - bei Sofort Aus ist das Stop-Symbol zu weit oben und damit nicht mittig auf dem Button. Vergleiche mit dem Stop-Button. (Martin)
 - [ ] Etwas unklar, was jetz die Staus bereit, online und verfügbar darstellen - lässt sich das reduzieren? Verfügbar stellen war als grünen Punkt dar statt "ja" (Martin)
-- [ ] feld "wird sofort gestopp" in worker übersicht tabelle oben braucht es nicht - sofort stoppen geht ja schnell (Martin)
 - [ ] Client Installer mit Marathon-M als Icon - beachte alle Icon-Größen (16x16 bis 256x256 oder was auch immer der Standard ist) (Martin)
 - [ ] Workereinstellungen UI überarbeiten und Rangfolge der Bedingungen klären (Martin)
   - [ ] Tray-Icon updated sich zu langsam
-  - [ ] Starten, Stoppen, Sofort Aus direkt über Tray-Menü
+  - [ ] Starten, Pause und Stopp direkt über das Tray-Menü (Namen siehe Release Workflow-Steuerung)
 
 ### Release Lokale Watchfolder & Rechnerwechsel
 
@@ -216,8 +208,8 @@ Vertrag: `docs/spec.md` §3.4 (Rechner-Erkennung im Browser), §3.5, §3.6 (Quel
 
 - [ ] Umstieg auf Linux & Pfadzuordnung je Worker (Server-Worker sieht `/mnt/...` statt `\\server\freigabe`); dazu Prod als Linux-Dienst – Prod läuft bis dahin auf Windows
 - [ ] Erreichbare Speicherorte je Worker: Jobs nur an Worker, die die Pfade erreichen – zusammen mit der Pfadzuordnung
-- [ ] Sammeljobs: Ein Modul sammelt mehrere Assets nach einer Regel (z. B. gleicher Schlüssel) und veröffentlicht einen Job; Teilergebnisse je Asset
-- [ ] Syntethisches Testprogramm für Server - ich kann parallel manuell den Worker killen, um dieses Verhalten zu prüfen (Martin)
+- [ ] Sammeljobs (siehe Baustein „Liste“ im Release Bausteine für Stapelverarbeitung): Ein Modul sammelt mehrere Assets nach einer Regel (z. B. gleicher Schlüssel) und veröffentlicht einen Job; Teilergebnisse je Asset
+- [ ] Synthetisches Testprogramm für den Server: Martin beendet parallel von Hand den Worker, um das Verhalten zu prüfen (Martin; ergänzt P1)
 
 ### Module
 
@@ -226,26 +218,23 @@ Vertrag: `docs/spec.md` §3.4 (Rechner-Erkennung im Browser), §3.5, §3.6 (Quel
   - Offen: Welcher Status ist „beendet“ – Erledigt oder Fehlgeschlagen?
 - [ ] Arbeitsordner je Job & Cleanup-Modul: Marschrichtung ein flacher Arbeitsordner je Job, den ein Cleanup-Modul am Ende löscht
 - Geplante Module:
-  - [ ] Transcode (`Transcoder`; Wahl von GPU oder CPU je Worker regelt das Modul; erstes Modul mit Zusatzprogramm, damit Abnahme von `job.tool("<name>")`)
+  - [ ] Transcode (`Transcoder`; Wahl von GPU oder CPU je Worker regelt das Modul; erstes Modul mit Zusatzprogramm: dabei Abgleich der Zusatzprogramme auf einem echten Client und `job.tool("<name>")` prüfen)
   - [ ] QC (`AQC`)
   - [ ] Searcher (`ES-Search`)
   - [ ] Restore (`ES-ARK-API`)
   - [ ] Mailversand
   - [ ] Report erstellen
   - [ ] API / Fachbibliotheken (`TOOLBOX`, EditShare, Veritone, ARK, awork) → später
-  - [ ] Umbenennen: weitere Methoden
+  - [ ] Umbenennen: weitere Methoden (nach Muster aus Metadaten: Release Bausteine für Stapelverarbeitung)
   - [ ] Prioliste: Metadaten je Eintrag bearbeiten, Verarbeitung nach Prio
   - [ ] Rechenintensive Module (Transcode, QC …) beim Einbau für den Server-Worker über die Fähigkeiten-Rangliste als letzte Wahl vorsehen
-- [ ] Presets ausbauen (mit Transcode): bestehende verändern, Bezug zum Baustein; ein Modul, das mit Preset arbeitet, bietet in den Moduleinstellungen „als Preset speichern“ (neues Preset, bestehendes überschreiben); Gerüst siehe Release Presets – Gerüst (Martin)
-- [ ] Modul-Builder: Verschachtelte Module (Modul aus Modulen)
-- [ ] Modul-Builder: Begrenzte Ausdruckssprache für kleine Logik (Bedingungen, Namensmuster, Metadaten) ohne Datei-, Netz- oder Importzugriff
+- [ ] Presets ausbauen (mit Transcode): bestehende verändern, Bezug zum Baustein; ein Modul, das mit Preset arbeitet, bietet in den Moduleinstellungen „als Preset speichern“ (neues Preset, bestehendes überschreiben); Gerüst: `docs/spec.md` Teil 6 (Martin)
+- [ ] Modul-Builder: Verschachtelte Module (Modul aus Modulen) – hängt an der Entscheidung Modul-Builder
+- [ ] Modul-Builder (hängt an der Entscheidung): Begrenzte Ausdruckssprache für kleine Logik (Bedingungen, Namensmuster, Metadaten) ohne Datei-, Netz- oder Importzugriff
 
 ### Assets und Daten
 
-- [ ] Datenmodell Assets (ein Asset ist die Hülle für Dateien und Metadaten) -> großer Punkt: die greifen Module auf Dateien und Metadaten zu, insbesonder wie wird das im UI nachvollziehbar und verständlich? (Martin)
 - [ ] Assets hinzufügen: manuell und einfacher Listenimport
-- [ ] Asset mit mehreren Dateien (z. B. OP-Atom, Interview aus vielen Einzeldateien): Eine Kopie wird eine weitere Datei des Assets statt eines neuen Assets – vertagt
-  - Offen: Welche Datei verarbeiten Folgemodule standardmäßig? Wie wird nur die neue Kopie weiterverarbeitet (`asset_x.copy_a`)?
 - [ ] Asset-Aktionen im Workflow und in der Asset-Ansicht: Nach oben, Abbrechen, Anhalten/Freigeben, Entfernen
 - [ ] Aufbewahrung und Aufräumregel der Daten (blockweises Entfernen alter Historien/Logs)
   - Offen: Daten pro Workflow oder global aufheben?
@@ -286,38 +275,6 @@ Vertrag: `docs/spec.md` §3.4 (Rechner-Erkennung im Browser), §3.5, §3.6 (Quel
   - Offen: Übernimmt den Zugang von außen ein übergeordneter Server / Reverse-Proxy?
 - [ ] Papierkorb auch für User, aber nur mit deren Elementen - Papierkorb vom Admin sieht alles; setzt Release Freigaben & Besitz voraus (Martin)
 
-### Repo & Entwicklung
-
-Rest aus dem Housekeeping (`marathon-to-do.md`).
-
-- [ ] Sporadischer Fehlschlag in `tests/test_client_app.py:352` bei parallelen Läufen (`-n auto`); einzeln grün
-- [ ] Tests aufräumen: Inventar je Datei (Vertragspunkt, Laufzeit, Duplikate), abgelöste Verträge und Duplikate entfernen, große Testdateien nach Themen teilen, gemeinsame Fixtures (z. B. Client mit Sperr-Token, Fabrik für Nutzer, Admin und Freigaben)
-- [ ] `docs/spec.md` aufteilen in `docs/spec/` (`index.md` mit Grundsätzen, Begriffen und Status je Bereich, je Bereich der geltende Vertrag; Abgelöstes streichen); dabei Status von Teil 4 und §3.2 (`auth_locks` ohne Live-Trigger) an den Code angleichen; Mission-Log und Briefings verweisen danach auf die Spec-Dateien
-
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
-- wie laufen updates vom Server jetzt? Idee: im Dev wird update paket erstellt (dafür ein build) und im prod über einstellungen als update eingespielt - dafür ein update helper, der db und server stoppen kann, installation vornimmt und alles neu startet
-- update module: um builder kommt eine importfunktion, dort lassen sich neue bausteine hinzufügen - neue Bausteine aktiv ohne Serverneustart
-- modulbuilder: wir durchleuchten alle tools, die es jetzt schon gibt und suchen nach kleinsten gemeinsamen nennern, das werden unsere bausteine, dazu logik-verzweigung, wartelisten und zähler, ein- und ausgang -- wenn sich damit ein system aufbauen lässt, das universell ist, ist die ganze idee gestrichen
-- housekeeping ist noch nicht abgeschlossen - tests noch aufräumen, reduziehen, dazu bitte einen prüfplan für mich - ich bin erschlagen von den offenen punkten - was soll ich wo klicken und muss ich das wirklich machen, wir haben doc hdie Tests?
-- Datenmodell: verworfen - das ist zu verrückt. Aber: module, die neue assets erzeugen bekommen einen zweiten ausgang für die alten assets (zb. kopieren). Dann kann man klar entscheiden, ob das original oder die kopie weiterverarbeitet werden soll
-- workflow pause statt stopp: pause heißt, alle assets in den modulen werden abgeschlossen, neue asstes kommen nicht in die verarbeitung, assets in den wartelisen bleiben dort. WF stoppen: alle prozesse werden sofort abgebrochen, alle assets sind beendet, alle warte-process- und ergebnislisten werden geleert. Analog dazu das gleiche verhalten bei worker (stop wird pause, sofort stop wird stop mit gleicher funktion)
-- bei stopp: 2. bestätigung und meldung, das x assets sofort abgebrochen werden und dem workflow neu zugeführt werden müssen
-- baustein Listen und suchbaustein für csv oder json listen mit key -> ausgang ist dann gefilterte liste - liste auch als ausgang möglich. Dann stehen dort die assets einfach drauf und können gesammelt werden oder von dort weiter in ein anderes Modul gehen als neuen input
-
-- weiteres Vorgehen: 
-  - Repo auf Stand bringen: Housekeeping war noch nicht abgeschlossen, Tests aufräumen, diesen Log hier bereinigen: prüfplan für martin mit allem, was nicht durch tests abgedeckt ist, alle anderen Abnahmen daher entweder zum Prüfplan oder rausnehmen (zeilen löschen, nicht abhaken), Martin kann gut UI/UX testen und geht davon aus, das besprochenen Funktionen eingebaut sind, Martin kann vorgeben, wie Dinge funktionieren soll und möchte keine kleinteiligen Tests mehr machen (A klicken, B passiert .... dafür haben wir die synthetischen Tests)
-  - Punkte aus diesem Abschnitt mit in geplante Releases übernehmen, prüfen, ob sich Punkte widersprechen oder doppelt sind
-  - sofern nötig, um weiter zu kommen, arbeitet Martin Prüfplan an, ansonsten erstmal weiter mit nächsten Punkt
-  - Analyse der bestehenden Tools inkl. der Marathon-Adapter und Marathon Kontexte:
-    - https://github.com/PROGRESS-MAM/AQC
-    - https://github.com/PROGRESS-MAM/ES-Restore
-    - https://github.com/PROGRESS-MAM/Marathon
-    - https://github.com/PROGRESS-MAM/Transcoder
-    - https://github.com/PROGRESS-MAM/TOOLBOX
-    - https://github.com/PROGRESS-MAM/ES-Search
-
-    - welche gemeinsamkeiten gibt es, welche Bausteine lassen sich daraus erzeugen. Benchmark: wir erstellen den Ablauf in Marathon mit Marthon 2.0 mit Bausteinen, Modulen und Workflow
-    - gibt es hierfür keine sinnvollen gemeinsamen Nenner, lassen sich keine sinnvollen Bausteine und Module extrahieren, brechen wir den Modulbuilder ab. Nicht sinnvoll wäre: die Bausteine werden zu komplex (zb. 1 Module mit 50 Bausteinen), Bausteine lassen sich nicht verallgemeinern, aus Bausteinen lassen sich keine sinnvollen andere Module bauen, jedes Modul braucht seine ganz spezifischen Bausteine
-    - Mit vorliegende Analyse planen wir die nächsten Schritte. Halte das Ergebnis knapp, bewerte kritisch, prüfe ob der Modulbuilder eine Komplexität einführt, die der Sache nicht angemessen ist. Ziel von Marathon ist es, große Stapelverarbeitungen zu ermöglichen. Ziel vom Modulbuilder ist es, einfach neue Module zu erzeugen oder Module zu erzeugen, die sich nicht verändern lassen (Stichwort Freigabesystem) um Prozesse gegen Fehlbedienung abzusichern 

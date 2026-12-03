@@ -1223,7 +1223,7 @@ Ein eigener Menüpunkt mit der Liste der Presets und dem Anlegen neuer Presets. 
 
 # Teil 7: Release Dev & Prod – Umgebungen und Updates (geplant, Migration `0003_packages`, Worker-Protokoll 3 mit optionalen Feldern)
 
-Zwei getrennte Installationen: Dev zum Entwickeln und Testen mit dem eingebauten Worker, Prod für den Betrieb mit Worker-Clients. Prod läuft vorerst auf Windows; Linux und Pfadzuordnung folgen später. Neue oder geänderte Bausteine und der Worker-Client kommen als signierte Pakete aus Dev und wirken in Prod ohne Neustart; der Kern (Server, Oberfläche, Datenbank) kommt per Git-Stand und `python build.py` mit kurzem Neustart.
+Zwei getrennte Installationen: Dev zum Entwickeln und Testen mit dem eingebauten Worker, Prod für den Betrieb mit Worker-Clients. Prod läuft vorerst auf Windows; Linux und Pfadzuordnung folgen später. Neue oder geänderte Bausteine und der Worker-Client kommen als signierte Pakete aus Dev und wirken in Prod ohne Neustart; der Kern (Server, Oberfläche, Datenbank) kommt als Update-Paket aus Dev (siehe §7.9).
 
 ## 7.1 Konfiguration
 
@@ -1313,7 +1313,9 @@ Fehler: „Baustein nicht gefunden: {id}“, „Baustein {id} ist kein Ordner“
 
 ## 7.9 Kern-Update und Konsole
 
-- README-Abschnitt „Prod aktualisieren“: `git pull` auf den gewünschten Stand, `python build.py`, dann `restart` in der Konsole. Jobs auf den Workern laufen während des Neustarts weiter (Teil 2).
+*Abgelöst (Martin, 03.12.2026): Der Kern kommt als Update-Paket aus Dev; ein Update-Helfer stoppt in Prod Server und Datenbank, installiert und startet neu. Die Einzelheiten klärt `docs/mission_log.md` (Release Dev & Prod), danach folgt hier der Vertrag.*
+
+- Bisher: README-Abschnitt „Prod aktualisieren“ mit `git pull`, `python build.py` und `restart`. Jobs auf den Workern laufen während des Neustarts weiter (Teil 2).
 - Konsole von `python run.py`: `help` oder `--help` gibt alle Befehle mit je einer Zeile Erklärung aus (`stop`, `restart`, `admin-code`, `test-dummy-code`, `help`). Eine unbekannte Eingabe gibt „Unbekannter Befehl: {eingabe} – „help“ zeigt alle Befehle“ aus.
 
 ## 7.10 Grenzen
