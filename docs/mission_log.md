@@ -30,11 +30,11 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
   - Server und mindestens ein Worker-Client auf getrennten Rechnern, ein langer Kopierjob. Den Worker-Client im Task-Manager beenden, später den Server neu starten.
   - Erwartet: Es geht nichts verloren. Das Asset läuft weiter oder steht nach drei Abbrüchen am selben Modul mit Log auf *Fehlgeschlagen*. Der Server läuft weiter.
 - [ ] **P2 Freigaben & Besitz aus Sicht einer zweiten Person** – *Kann, am besten nach dem Rückbau des Modul-Builders*
-  - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow und ein Preset in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Palette, Asset-Detail, Bearbeitungssperre, Besitzer.
+  - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Palette, Asset-Detail, Bearbeitungssperre, Besitzer; unter „Presets“ sieht er nur seine eigenen.
   - Worauf achten: Ist der Teilen-Dialog verständlich? Sind die Sperrhinweise klar?
 - [ ] **P3 Presets-Seite** – *Kann, jederzeit*
-  - Seitenleiste → „Presets“ (unter „Module“): Liste, „Neues Preset“, Teilen.
-  - Worauf achten: Passt die Seite in Aufbau und Wortwahl zu Workflows und Modulen?
+  - Seitenleiste → „Presets“ (unter „Workflows“): Liste, „Neues Preset“.
+  - Worauf achten: Passt die Seite in Aufbau und Wortwahl zur Seite „Workflows“?
 
 ---
 
@@ -44,26 +44,25 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 
 ### Nächster Release: Modul-Builder zurückbauen
 
-Entscheidung Martin (03.12.2026) nach `docs/analyse_modulbuilder.md`: Option B. Löst `docs/spec.md` Teil 4 und die Modul-Teile von Teil 5 ab; der neue Vertrag entsteht in diesem Release. Migration `0003` (Name bei Umsetzung); `0003_packages` aus Teil 7 wird `0004_packages`.
+Entscheidung Martin (03.12.2026): Option B – Zurückbauen. Löst `docs/spec.md` Teil 4 und die Modul-Teile von Teil 5 ab; der neue Vertrag kommt mit der Aufteilung der Spec (Release Housekeeping – Abschluss). Keine neue Migration: `0001_initial` und `0002_presets` werden so umgeschrieben, als hätte es den Builder nie gegeben; Teil 7 bleibt bei `0003_packages`.
 
 - [ ] Modul-Builder, gebaute Module und die Modulschicht im Workflow (Modulinstanzen, Auflösen in den Laufzeitgraphen) entfallen; Workflows verwenden die Bausteine (Modultypen) wieder direkt, Begriffe wie in `docs/spec.md` §1.2 (Martin)
 - [ ] Modulversionen, Update-Hinweis, „Workflows aktualisieren“ und „Gesperrte trotzdem aktualisieren“ entfallen (Martin)
-- [ ] Freigaben nur noch für Workflows und Presets: Ein freigegebener Workflow gibt alle seine Module mit frei; Modul-Freigaben, Modul-Stufen, die Bearbeitungssperre für Module und das Blindmodul („Nicht freigegebenes Modul“) entfallen (Martin)
-  - Vorschlag: Die Palette zeigt jedem Nutzer alle Bausteine; einfügen und einstellen darf, wer den Workflow bearbeiten darf
-  - Offen: Betrifft „keine Sperrüberschreibung“ nur „Gesperrte trotzdem aktualisieren“ oder auch „Sperre aufheben“ der Admins bei Workflows? Vorschlag: nur Ersteres -- Antwort Martin: wenn über einen Rollout Module in neuer Version vorliegen, bekommen Workflows einen Hinweis, dass Modul x als neue Version vorliegt. Der Nutzer kann über einen Button "Aktualisieren" die neue Version übernehmen. Das gilt auch für Workflows, die dem Admin gehören. Beim Update werden die laufenden Jobs in den Modulen beendet, nicht abgebrochen. Neue Jobs werden erst wieder ausgelegt, wenn das Update abgeschlossen ist.  
-  - Offen: Gibt ein Workflow auch die Presets mit frei, die seine Module verwenden? Klärung spätestens im Release Transcode -- Antwort Martin: die Freigabe von Presets entfällt, es stehen immer alle Presets des Moduls zur Verfügung. Die Übersicht der Presets bleibt aber bestehen, der Admin kann immer alle Presets sehen, ein Preset hat immer einen Besitzer. 
-- [ ] Bestehende Workflows bleiben mit Modulen, Verbindungen, Einstellungen, Assets, Jobs und Logs erhalten
-  - Vorschlag: Der vorhandene Laufzeitgraph wird zum Workflow-Graphen; Module erhalten ihre alte ID zurück (`<id>.main` → `<id>`), Module aus mehreren Bausteinen bleiben als einzelne Bausteine stehen
-  - Offen: Ist ein Downgrade auf den Stand mit Builder nötig? Vorschlag: nein -- Martin versteht nicht ganz, was gemeint ist. Wir können aber gern wieder einen Schlußstrich ziehen, Datenbank neu aufbauen, Server neu builden. Ich möchte keine Artefakte vom Modulbuilder irgendwo behalten. Erstelle einen Stand, in dem der Modulbuilder nie existiert hat. 
-- [ ] Seite „Module“
-  - Offen: Bleibt sie als Katalog der Bausteine (Beschreibung, Einstellungen, Verwendung in Workflows), oder entfällt der Eintrag in der Seitenleiste? -- Antwort Martin: der Menüpunkt und die Seite entfallen restlos. Module stehen in der Seitenleiste im Workflow. Es gibt keine zusätzliche Übersicht. Module müssen pro Workflow neu eingestellt werden, oder es werden bestehende Workflows dupliziert und verändert. 
-- [ ] Tests des Builders und der Modul-Rechte entfallen oder gehen auf Workflow-Freigaben über – Server: `test_api_macros`, `test_macro_access`, `test_macro_definition`, `test_macro_expand`, `test_macro_update_workflows`, `test_workflow_macros`, `test_standard_macro_access`, `test_workflow_module_rights`, `test_detail_macros`, `test_detail_access`; Oberfläche: `macro_builder`, `macro_upgrade`, `macros`, `builder_mapping`
-- [ ] `docs/spec.md`: Teil 4 entfällt, Teil 5 gilt nur noch für Workflows und Presets
+- [ ] Freigaben nur noch für Workflows: Ein freigegebener Workflow gibt alle seine Module mit frei; Modul-Freigaben, Modul-Stufen, die Bearbeitungssperre für Module und das Blindmodul („Nicht freigegebenes Modul“) entfallen (Martin)
+  - Die Palette zeigt jedem Nutzer alle Bausteine; einfügen und einstellen darf, wer den Workflow bearbeiten darf
+  - „Sperre aufheben“ der Admins bei Workflows bleibt
+- [ ] Presets ohne Freigaben: Alle Presets eines Moduls stehen immer zur Verfügung. Die Übersicht „Presets“ bleibt; Admins sehen dort alle Presets, Nutzer ihre eigenen. Jedes Preset hat einen Besitzer nach §5.1 (Martin)
+- [ ] Seite „Module“ und ihr Eintrag in der Seitenleiste entfallen restlos; Module stehen nur in der Palette des Workflows. Module werden je Workflow eingestellt, oder ein bestehender Workflow wird dupliziert und geändert (Martin)
+- [ ] Papierkorb nur noch für Workflows
+- [ ] Schlussstrich: kein Upgrade- oder Downgrade-Weg, keine Artefakte des Builders in Code, Datenbank, Tests und Dokumenten; die Datenbank wird nach dem Release neu aufgebaut (README „Datenbank zurücksetzen“) (Martin)
+- [ ] Tests des Builders und der Modul-Rechte entfallen – Server: `test_api_macros`, `test_macro_access`, `test_macro_definition`, `test_macro_expand`, `test_macro_update_workflows`, `test_workflow_macros`, `test_standard_macro_access`, `test_workflow_module_rights`, `test_detail_macros`, `test_detail_access`; Oberfläche: `macro_builder`, `macro_upgrade`, `macros`, `builder_mapping`, `editor_access`
+- [ ] README und `AGENTS.md` ohne Builder; `docs/spec.md`: Teil 4 entfällt, Teil 5 gilt nur noch für Workflows (mit der Aufteilung der Spec)
 
 Entschieden:
 - Kein Modul-Builder, keine Module aus mehreren Bausteinen; neue Fähigkeiten entstehen als Python-Baustein (Martin, 03.12.2026)
 - Schutz gegen Veränderung nur über die Freigabe des Workflows (Martin, 03.12.2026)
-- Erfolg: Gesamtsuite grün; bestehende Workflows laufen unverändert weiter
+- Neue Versionen von Bausteinen aus Paketen bekommen einen eigenen Update-Hinweis im Workflow (Release Dev & Prod)
+- Erfolg: Gesamtsuite grün; in einer neu aufgebauten Datenbank lassen sich Workflows aus Bausteinen anlegen, teilen und starten
 
 ### Release Housekeeping – Abschluss
 
@@ -72,7 +71,6 @@ Quelle: `marathon-to-do.md` (Abschnitte 4 und 5). Die Datenbank-Basis, `build.py
 - [ ] Test-Inventar je Datei: Vertragspunkt, Laufzeit (`--durations`), Duplikate; daraus eine Liste behalten / zusammenlegen / löschen mit Grund
 - [ ] Tests aufräumen: abgelöste Verträge, Duplikate und Tests auf Implementierungsdetails entfernen, große Testdateien nach Themen teilen, gemeinsame Fixtures (z. B. Client mit Sperr-Token, Fabrik für Nutzer, Admin und Freigaben)
 - [ ] Sporadischer Fehlschlag in `tests/test_client_app.py:352` bei parallelen Läufen (`-n auto`); einzeln grün
-- [ ] Regel in `AGENTS.md`: ein neuer Test nur je Vertragspunkt oder behobenem Fehler; jeder Bericht nennt, wie sich die Zahl der Tests ändert
 - [ ] `docs/spec.md` aufteilen in `docs/spec/` (`index.md` mit Grundsätzen, Begriffen und Status je Bereich, je Bereich der geltende Vertrag; Abgelöstes streichen); dabei Status von §3.2 (`auth_locks` ohne Live-Trigger) an den Code angleichen; Mission-Log und Briefings verweisen danach auf die Spec-Dateien
 
 Entschieden:
@@ -82,13 +80,15 @@ Entschieden:
 
 ### Release Dev & Prod – Umgebungen und Updates
 
-Vertrag: `docs/spec.md` Teil 7 (Migration `0003_packages`, nach dem Rückbau des Modul-Builders `0004_packages`; Worker-Protokoll 3 mit optionalen Feldern); das Kern-Update weicht davon ab (siehe unten). Ersetzt die Backlog-Punkte „Rollout von Client-Versionen und Modulen“, „Ecosystem für Serverupdates“ und „Rollout von Code-Modulen“.
+Vertrag: `docs/spec.md` Teil 7 (Migration `0003_packages`; Worker-Protokoll 3 mit optionalen Feldern); das Kern-Update weicht davon ab (siehe unten). Ersetzt die Backlog-Punkte „Rollout von Client-Versionen und Modulen“, „Ecosystem für Serverupdates“ und „Rollout von Code-Modulen“.
 
 - [ ] Getrennte Umgebungen: `[instance] role = "dev" | "prod"` in der neuen, nicht versionierten `config/marathon.local.toml`; eigene Kennung je Installation; Dev deutlich als „Dev“ gekennzeichnet (Martin)
 - [ ] Worker kennen ihren Server: Der Client merkt sich die Kennung seines Servers und arbeitet nie für einen anderen
 - [ ] Dev arbeitet nur mit dem eingebauten Worker: kein Client-Download, Worker-Clients werden abgewiesen
 - [ ] Bausteine als signierte Pakete aus Dev: in Prod einspielen, wirkt ohne Neustart und ohne neuen Client; Rückfall auf eine ältere Version (Martin)
-  - Offen: Ort des Imports – der Modul-Builder (Wunsch Martin) entfällt. Vorschlag: Einstellungen → „Pakete“ (Spec) oder die Seite „Module“, falls sie bleibt (Release Modul-Builder zurückbauen)
+  - Offen: Ort des Imports – Modul-Builder und Seite „Module“ entfallen. Vorschlag: Einstellungen → „Pakete“ (Spec)
+- [ ] Update-Hinweis im Workflow: Liegt nach dem Einspielen eines Pakets ein Baustein in neuer Version vor, zeigt jeder Workflow, der ihn verwendet, einen Hinweis auf die neue Version und „Aktualisieren“; das gilt auch für Workflows der Admins. Beim Aktualisieren laufen die Jobs dieses Moduls zu Ende (kein Abbruch); neue Jobs entstehen erst, wenn das Update abgeschlossen ist (Martin)
+  - Offen: Verhältnis zu „wirkt ohne Neustart“ – gilt die neue Version je Workflow erst nach „Aktualisieren“?
 - [ ] Worker-Client als Paket aus Dev: in Prod einspielen → Download und Auto-Update an alle Clients
 - [ ] Kern als Update-Paket aus Dev (eigener Build): in Prod unter Einstellungen einspielen; ein Update-Helfer stoppt Server und Datenbank, installiert und startet alles neu; laufende Jobs auf den Workern bleiben ungestört (Martin)
   - Offen: Inhalt des Pakets – Code, gebaute Oberfläche, Migrationen, neue Python-Pakete? Prod lädt zur Laufzeit nichts aus dem Internet nach
@@ -128,7 +128,7 @@ Entschieden:
 
 ### Marathon-Nachbau – fehlende Module
 
-Ziel: Der Ablauf des alten Marathon (`PROGRESS-MAM/Marathon`) läuft als ein Workflow in Marathon 2.0. Grundlage: README des alten Marathon und `docs/analyse_modulbuilder.md` §3. Vorhanden sind Watchfolder, Kopieren (mit Prüfsumme), Verschieben, Umbenennen, Warten und Prioliste. Die fehlenden Module stehen in den folgenden Releases.
+Ziel: Der Ablauf des alten Marathon (`PROGRESS-MAM/Marathon`) läuft als ein Workflow in Marathon 2.0. Grundlage: README des alten Marathon. Vorhanden sind Watchfolder, Kopieren (mit Prüfsumme), Verschieben, Umbenennen, Warten und Prioliste. Die fehlenden Module stehen in den folgenden Releases.
 
 | Schritt im alten Marathon | Modul in Marathon 2.0 | Stand | Release |
 |---|---|---|---|
