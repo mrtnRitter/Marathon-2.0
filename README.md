@@ -151,6 +151,30 @@ python run.py --dev
 
 Oberfläche öffnen: http://127.0.0.1:5173
 
+### Dev und Prod
+
+Dev und Prod laufen auf getrennten Rechnern. Die optionale `config/marathon.local.toml` liegt neben `config/marathon.toml` und überlagert die Hauptdatei. Standard ist `role = "dev"`. Setze Prod-spezifische Werte ausschließlich in `config/marathon.local.toml`; ein Update ersetzt `config/marathon.toml`. Beispiel für Prod:
+
+```toml
+[instance]
+role = "prod"
+
+[packages]
+trusted_keys = [] # öffentliche Schlüssel aus Dev eintragen
+```
+
+Nur Dev zeigt den Banner **Dev-Server**. Dev weist Worker-Clients ab; dort arbeitet nur der eingebaute Server-Worker.
+
+#### Update-Paket bauen (Dev)
+
+Erzeuge den Signierschlüssel bei Bedarf mit `python build.py --package-key` und trage den ausgegebenen öffentlichen Schlüssel in Prod unter `[packages] trusted_keys` ein. Vor dem Paketbau müssen die Änderungen committet und `app_version` in `marathon/common/version.py` erhöht sein. Baue das signierte Paket mit `python build.py --update-package`; es liegt danach unter `.data/packages/out/marathon-<version>.mpkg`.
+
+#### Update einspielen (Prod)
+
+Öffne **Einstellungen → Update**, wähle das `.mpkg`-Paket und bestätige das Einspielen. Marathon wartet, bis der Server-Worker seine laufenden Jobs beendet hat; Worker-Clients arbeiten weiter. Solange das Update wartet, kannst Du es mit **Update abbrechen** zurücknehmen. Danach wird der Server beendet, das Update mit Sicherung eingespielt und Marathon neu gestartet. Scheitert das Einspielen, stellt der Updater den vorherigen Programmstand automatisch wieder her. Update-Ablage, Sicherung und Ergebnisdateien liegen unter `.data/update/`; das Protokoll steht in `.data/update/update.log`.
+
+Starte `run.py` mit dem System-Python (zum Beispiel `python run.py`), nicht mit dem Python aus `.venv`; der Updater bricht sonst ab.
+
 ### Konsolenbefehle
 
 | Befehl | Wirkung |
@@ -158,6 +182,9 @@ Oberfläche öffnen: http://127.0.0.1:5173
 | `python build.py` | Alles installieren, Datenbank-Ordner anlegen, die Oberfläche und (unter Windows) den Worker-Client bauen |
 | `python build.py --test` | Nur die Testumgebung einrichten und die Testbefehle ausgeben |
 | `python build.py --client` | Nur den Worker-Client bauen (nur Windows); am besten bei laufendem Server, damit die aktuelle öffentliche Adresse eingebettet wird |
+| `python build.py --package-key` | Signierschlüssel für Update-Pakete anlegen oder anzeigen; den öffentlichen Schlüssel in Prod vertrauen |
+| `python build.py --update-package` | Signiertes Update-Paket aus dem committeten Dev-Stand bauen |
+| `python build.py --update-finish --wheels <PFAD>` | Update offline abschließen; wird vom Updater aufgerufen |
 | `python run.py` | Datenbank und Server starten |
 | `python run.py --dev` | Datenbank, Server und Live-Vorschau starten |
 | `python run.py --trust` | Stammzertifikat des mitgelieferten Proxys für den angemeldeten Benutzer importieren (Windows); unter Linux Pfad und Vorgehen anzeigen |
@@ -165,6 +192,7 @@ Oberfläche öffnen: http://127.0.0.1:5173
 | `admin-code` + Enter (während `python run.py` läuft) | Admin-Code für den festen Notfallzugang ausgeben; keine Adresse angeben |
 | `python run.py admin-code` | Admin-Code ausgeben; startet die Datenbank bei Bedarf und stoppt sie danach wieder, wenn dieser Befehl sie gestartet hat |
 | `test-dummy-code` + Enter (während `python run.py` läuft) | Anmeldecode für das Konto „Test-Dummy“ ausgeben, Konto bei Bedarf anlegen; keine Adresse angeben |
+| `help` + Enter (während `python run.py` läuft) | Konsolenbefehle anzeigen |
 | `python run.py test-dummy-code` | Test-Dummy-Code ausgeben; startet die Datenbank bei Bedarf und stoppt sie danach wieder, wenn dieser Befehl sie gestartet hat |
 | `python run.py mail-test <adresse>` | Testmail senden; startet die Datenbank bei Bedarf und stoppt sie danach wieder, wenn dieser Befehl sie gestartet hat |
 | `python build.py --help` / `python run.py --help` | Hilfe anzeigen |
@@ -328,7 +356,7 @@ Fachprogramme wie ffmpeg bezieht der Client vom Server, damit die Exe schlank bl
 
 ### Updates
 
-Der Client kann sich selbst aktualisieren: Er lädt eine vom Server angebotene Version, prüft die Prüfsumme, lässt laufende Jobs auslaufen, startet neu und fällt auf die vorherige Version zurück, wenn die neue nicht sauber startet. Der Server bietet noch keine Versionen an („Version ausrollen“ ist noch nicht verfügbar); bis dahin eine neue Version herunterladen und erneut installieren.
+Nach einem eingespielten Update kann der Server eine passende, neuere Worker-Client-Version anbieten. Der Client prüft die Prüfsumme, lässt eigene Jobs auslaufen, startet neu und fällt bei fehlgeschlagenem Start auf die vorherige Version zurück. Den Ablauf für Dev und Prod findest Du unter [Dev und Prod](#dev-und-prod). Der manuelle Knopf „Version ausrollen“ ist noch nicht verfügbar.
 
 ## Workflows mit fehlerhaften Einstellungen
 

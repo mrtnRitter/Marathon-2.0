@@ -6,7 +6,7 @@ Das Datenmodell für Freigaben und Sperren steht in [access.md](access.md), für
 
 Die Seitenleiste enthält keinen Eintrag „Module“. „Presets“ steht direkt nach „Workflows“. Normale Nutzer sehen weder „Einstellungen“ noch „Nutzer“; Admins sehen beide Bereiche.
 
-Admins verwalten alle Workflows, Worker, Einstellungen und Nutzer. Normale Nutzer sehen eigene und freigegebene Workflows, Assets und Reports sowie Worker nur lesend. Die Live-Verbindung übermittelt Ereignisse zu geänderten Tabellen, keine Datensätze; die Oberfläche lädt die gefilterten Daten erneut über die API.
+Admins verwalten alle Workflows, Worker, Einstellungen und Nutzer. Normale Nutzer sehen eigene und freigegebene Workflows, Assets und Reports sowie Worker nur lesend. Die Live-Verbindung übermittelt Ereignisse zu geänderten Tabellen, keine Datensätze; die Oberfläche lädt die gefilterten Daten erneut über die API. In Dev zeigt die linke Hauptleiste unter Logo und Name den Banner „Dev-Server“, eingeklappt „Dev“; Details stehen in [dev-prod.md](dev-prod.md).
 
 ## Workflow-Editor
 
@@ -42,7 +42,7 @@ Admins bearbeiten den Worker-Namen und eine sortierbare Fähigkeitenliste mit de
 
 Die Einstellungsseite zeigt nur echte Einstellungen. Im Abschnitt „Ordner-Dialog“ befindet sich das Feld „Server-Adresse“; nach dem Speichern erscheint „Gespeichert“. Der einfache Ordner-Dialog schaltet zwischen „Laufwerke“ und „Server“ (`\\<Server-Adresse>`) um und bleibt bei einem Pfad mit `\\` auf „Server“. Fehlt die Adresse, zeigt er „Keine Server-Adresse eingestellt (Einstellungen)“. Der erweiterte Datei-Dialog ist in [file-dialog.md](file-dialog.md) beschrieben.
 
-In den Einstellungen kann ein Admin den Server über „Server neu starten“ neu starten. Vorher erscheint „Server jetzt neu starten? Laufende Jobs werden unterbrochen und neu verteilt.“ Während des Neustarts wird das Verbindungs-Overlay angezeigt.
+In den Einstellungen kann ein Admin den Server über „Server neu starten“ neu starten. Vorher erscheint „Server jetzt neu starten? Laufende Jobs werden unterbrochen und neu verteilt.“ Während des Neustarts wird das Verbindungs-Overlay angezeigt. Nach „Server“ steht Admins außerdem der Abschnitt „Update“ zum Einspielen eines Pakets und Abbrechen eines wartenden Updates zur Verfügung (siehe [dev-prod.md](dev-prod.md)).
 
 ### Weitere Oberflächenregeln
 

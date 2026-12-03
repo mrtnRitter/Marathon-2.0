@@ -441,6 +441,8 @@ def test_main_returns_75_on_restart(tmp_path, monkeypatch):
         host="127.0.0.1", port=8080, engine=None, server_worker=None,
         worker_client=SimpleNamespace(require_admin_approval=True),
         edit_lock=SimpleNamespace(ttl_s=120),
+        instance=SimpleNamespace(role="prod"),
+        packages=SimpleNamespace(trusted_keys=()),
     )
     static_dir = tmp_path / "static"
     static_dir.mkdir()
@@ -493,3 +495,110 @@ def test_main_stops_database_after_kill_wait_timeout(ready_runner, monkeypatch, 
     assert process.killed
     assert events == ["db-stop"]
     assert "Zeitlimit beim Beenden des Servers überschritten: python" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("updater_exit_code", [0, 1])
+def test_start_server_runs_updater_then_restarts(ready_runner, monkeypatch, capsys, updater_exit_code):
+    server_processes = [FakeProcess(returncode=76), FakeProcess(returncode=0)]
+    starts = []
+    updater_calls = []
+
+    def start_child(command, **kwargs):
+        starts.append(command)
+        return server_processes.pop(0)
+
+    class UpdaterProcess:
+        def wait(self, timeout=None):
+            return updater_exit_code
+
+    def popen(command, **kwargs):
+        updater_calls.append((command, kwargs))
+        return UpdaterProcess()
+
+    monkeypatch.setattr(run, "_start_child", start_child)
+    monkeypatch.setattr(run, "_watch_console", lambda stop_event, restart_event=None: None)
+    monkeypatch.setattr(run.subprocess, "Popen", popen)
+
+    assert run.start_server(Path("python")) == 0
+    assert len(starts) == 2
+    assert updater_calls == [
+        ([run.sys.executable, "-m", "marathon.updater"], {"cwd": run.root_dir})
+    ]
+    assert "Update wird installiert …" in capsys.readouterr().out
+
+
+def test_start_server_does_not_restart_if_stopped_during_update(ready_runner, monkeypatch):
+    state = {}
+    starts = []
+
+    class UpdaterProcess:
+        def wait(self, timeout=None):
+            state["stop_event"].set()
+            return 0
+
+    def watch_console(stop_event, restart_event=None):
+        state["stop_event"] = stop_event
+
+    monkeypatch.setattr(run, "_start_child", lambda *args, **kwargs: starts.append(args[0]) or FakeProcess(returncode=76))
+    monkeypatch.setattr(run, "_watch_console", watch_console)
+    monkeypatch.setattr(run.subprocess, "Popen", lambda *args, **kwargs: UpdaterProcess())
+
+    assert run.start_server(Path("python")) == 0
+    assert len(starts) == 1
+
+
+def test_run_updater_times_out_kills_process_and_reports_error(monkeypatch, capsys):
+    class StuckUpdater:
+        def __init__(self):
+            self.wait_timeouts = []
+            self.killed = False
+
+        def wait(self, timeout=None):
+            self.wait_timeouts.append(timeout)
+            raise subprocess.TimeoutExpired("updater", timeout)
+
+        def kill(self):
+            self.killed = True
+
+    process = StuckUpdater()
+    monkeypatch.setattr(run.subprocess, "Popen", lambda *args, **kwargs: process)
+
+    assert run._run_updater(threading.Event(), timeout_s=0.001) == 1
+    assert process.killed
+    assert process.wait_timeouts
+    assert all(timeout <= 5 for timeout in process.wait_timeouts)
+    assert "Fehler: Update überschritt das Zeitlimit" in capsys.readouterr().err
+
+
+def test_run_updater_continues_after_keyboard_interrupt(monkeypatch):
+    stop_event = threading.Event()
+
+    class InterruptOnceUpdater:
+        def __init__(self):
+            self.wait_timeouts = []
+
+        def wait(self, timeout=None):
+            self.wait_timeouts.append(timeout)
+            if len(self.wait_timeouts) == 1:
+                raise KeyboardInterrupt
+            return 0
+
+    process = InterruptOnceUpdater()
+    monkeypatch.setattr(run.subprocess, "Popen", lambda *args, **kwargs: process)
+
+    assert run._run_updater(stop_event) == 0
+    assert stop_event.is_set()
+    assert len(process.wait_timeouts) == 2
+    assert 7199 <= process.wait_timeouts[0] <= 7200
+
+
+def test_run_updater_reports_start_error(monkeypatch, capsys):
+    def fail_to_start(*args, **kwargs):
+        raise OSError("executable missing")
+
+    monkeypatch.setattr(run.subprocess, "Popen", fail_to_start)
+
+    assert run._run_updater(threading.Event()) == 1
+    assert capsys.readouterr().err.strip() == (
+        "Fehler: Updater konnte nicht gestartet werden: executable missing"
+    )

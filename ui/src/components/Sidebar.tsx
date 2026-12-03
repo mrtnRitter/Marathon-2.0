@@ -4,7 +4,8 @@ import { nav_groups } from '../app/navigation'
 import { BugReportPanel } from './BugReportPanel'
 import { Icon } from './Icon'
 import { use_auth_actions, use_auth_user } from '../data/auth'
-import { logout } from '../data/api'
+import { get_health, logout } from '../data/api'
+import { dev_banner_label } from '../lib/instance_role'
 import './Sidebar.css'
 
 const cat_sounds = ['Murr', 'Mautz', 'Miau', 'Mau', 'Greep', 'Brrr', 'Mrrp', 'Prrr'] as const
@@ -21,10 +22,17 @@ export function Sidebar({ collapsed, on_toggle }: { collapsed: boolean; on_toggl
   const user_name = user?.email || user?.display_name || ''
   const { clear_authenticated_user } = use_auth_actions()
   const navigate = useNavigate()
+  const [instance_role, set_instance_role] = useState<string | null>(null)
   const [logging_out, set_logging_out] = useState(false)
   const [bug_open, set_bug_open] = useState(false)
   const [cat_bubble, set_cat_bubble] = useState<{ sound: string; id: number; fading: boolean } | null>(null)
   const next_bubble_id = useRef(0)
+
+  useEffect(() => {
+    void get_health()
+      .then(health => set_instance_role(health?.instance_role ?? null))
+      .catch(() => set_instance_role(null))
+  }, [])
 
   useEffect(() => {
     if (!cat_bubble) return
@@ -40,6 +48,8 @@ export function Sidebar({ collapsed, on_toggle }: { collapsed: boolean; on_toggl
       window.clearTimeout(hide_timer)
     }
   }, [cat_bubble?.id])
+
+  const dev_banner = dev_banner_label(instance_role, collapsed)
 
   const visible_groups = nav_groups
     .map(group => ({ ...group, items: group.items.filter(item => !item.admin_only || user?.role === 'admin') }))
@@ -70,6 +80,7 @@ export function Sidebar({ collapsed, on_toggle }: { collapsed: boolean; on_toggl
         <img className="sidebar-logo" src="/favicon.svg" alt="" width={30} height={30} />
         {!collapsed && <span className="sidebar-name">marathon<small>v{__APP_VERSION__}</small></span>}
       </div>
+      {dev_banner && <div className="sidebar-dev-banner" title="Dev-Server">{dev_banner}</div>}
       {visible_groups.map(group => (
         <div key={group.title} className="sidebar-group">
           {!collapsed && <div className="sidebar-group-title">{group.title}</div>}

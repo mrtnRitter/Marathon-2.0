@@ -1,6 +1,6 @@
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
-import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, ClientInfo, DashboardData, DirListing, EditLock, EditLockStatus, GraphImpact, GraphInput, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, Preset, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, Workflow, WorkflowGraph, WorkflowInput } from './types'
+import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, ClientInfo, DashboardData, DirListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, Preset, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, Workflow, WorkflowGraph, WorkflowInput } from './types'
 
 export class ApiError extends Error {
   readonly status: number
@@ -58,6 +58,10 @@ async function request<T>(path: string, options: { method?: 'GET' | 'POST' | 'PU
   return await response.json() as T
 }
 
+export async function get_health(): Promise<Health | null> {
+  return request<Health>('/health', { quiet: true })
+}
+
 export const request_auth_code = (email: string): Promise<{ detail: string }> =>
   request<{ detail: string }>('/auth/request-code', { method: 'POST', body: { email }, quiet: true }).then(data => data!)
 
@@ -106,6 +110,45 @@ export async function delete_user_sessions(id: string): Promise<void> {
 export async function unlock_user(id: string): Promise<void> {
   await request<null>(`/users/${encodeURIComponent(id)}/lock`, { method: 'DELETE' })
 }
+
+export const get_update = (quiet = false): Promise<UpdateStatus> =>
+  request<UpdateStatus>('/update', { quiet }).then(data => data!)
+
+export async function upload_update(file: File): Promise<UpdateStatus> {
+  let response: Response
+  try {
+    response = await fetch(`${api_base}/update`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/octet-stream' },
+      body: file,
+      signal: AbortSignal.timeout(600_000),
+    })
+  } catch {
+    notify('Server nicht erreichbar')
+    throw new Error('Server nicht erreichbar')
+  }
+
+  const should_redirect_to_login = response.status === 401
+    && window.location.pathname !== '/login'
+  if (should_redirect_to_login && !login_redirect_started) {
+    login_redirect_started = true
+    const next = `${window.location.pathname}${window.location.search}`
+    window.location.assign(`/login?next=${encodeURIComponent(next)}`)
+  }
+  if (!response.ok) {
+    let detail = response.statusText
+    try {
+      const response_body = await response.json() as { detail?: unknown }
+      if (typeof response_body.detail === 'string') detail = response_body.detail
+    } catch {}
+    if (!should_redirect_to_login) notify(detail)
+    throw new ApiError(response.status, detail)
+  }
+  return await response.json() as UpdateStatus
+}
+
+export const cancel_update = (): Promise<UpdateStatus> =>
+  request<UpdateStatus>('/update', { method: 'DELETE' }).then(data => data!)
 
 export async function restart_server(): Promise<void> {
   await request<{ detail: string }>('/server/restart', { method: 'POST' })

@@ -5,17 +5,16 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 - Ein Release ist ein kleiner, lauffähiger Schritt.
 - `[ ]` offen. Umgesetzte Punkte werden gestrichen, nicht abgehakt; die Historie liegt in Git.
 - Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
-- Abgleich mit dem Code: Stand Commit `1c41347`, 03.12.2026
+- Abgleich mit dem Code: Stand Release Dev & Prod, 03.12.2026
 
 ---
 
 ## Fahrplan
 
-1. **Dev & Prod – Umgebungen und Updates**
-2. **Prod-Installer – Windows und Linux**
-3. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
-4. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
-5. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
+1. **Prod-Installer – Windows und Linux**
+2. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
+3. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
+4. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
 
 Der Prüfplan läuft nebenher; kein Punkt darin hält einen Release auf.
 
@@ -28,6 +27,10 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 - [ ] **P1 Echtbetrieb auf Windows** – *Muss vor dem Prod-Betrieb, passt zur Abnahme von Dev & Prod*
   - Server und mindestens ein Worker-Client auf getrennten Rechnern, ein langer Kopierjob. Den Worker-Client im Task-Manager beenden, später den Server neu starten.
   - Erwartet: Es geht nichts verloren. Das Asset läuft weiter oder steht nach drei Abbrüchen am selben Modul mit Log auf *Fehlgeschlagen*. Der Server läuft weiter.
+- [ ] **P4 Dev & Prod und Update** – *Muss vor dem Prod-Betrieb, zusammen mit P1*
+  - Prod einmalig per Git und `python build.py` aufsetzen; in `config/marathon.local.toml` `role = "prod"`, den Schlüssel aus `python build.py --package-key` (Dev) unter `trusted_keys` und alle Werte nur für Prod eintragen. `python run.py` mit System-Python starten.
+  - Erwartet: Nur Dev zeigt den roten Banner. Ein Prod-Client, der per hosts-Eintrag auf Dev zeigt, arbeitet nicht und nach Rücknahme wieder für Prod.
+  - In Dev `app_version` erhöhen, committen, `python build.py --update-package`; in Prod unter Einstellungen → „Update“ einspielen, während ein Worker-Client einen langen Kopierjob bearbeitet. Erwartet: Der Job läuft durch, Prod startet neu, die Clients aktualisieren sich nach dem Ende ihrer Jobs.
 - [ ] **P2 Freigaben & Besitz aus Sicht einer zweiten Person** – *Kann, jederzeit*
   - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Palette, Asset-Detail, Bearbeitungssperre, Besitzer; unter „Presets“ sieht er nur seine eigenen.
   - Worauf achten: Ist der Teilen-Dialog verständlich? Sind die Sperrhinweise klar?
@@ -41,34 +44,7 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt.
 
-### Nächster Release: Dev & Prod – Umgebungen und Updates
-
-Vertrag: `docs/spec/dev-prod.md` (keine Migration; Worker-Protokoll 3 mit dem optionalen Feld `client_update`). Ersetzt die Backlog-Punkte „Rollout von Client-Versionen und Modulen“, „Ecosystem für Serverupdates“ und „Rollout von Code-Modulen“.
-
-- [ ] Getrennte Umgebungen: `[instance] role = "dev" | "prod"` in der neuen, nicht versionierten `config/marathon.local.toml`; Dev zeigt einen kleinen roten Banner „Dev-Server“ in der linken Hauptleiste, sonst sind beide Oberflächen gleich (Martin)
-- [ ] Dev arbeitet nur mit dem eingebauten Worker: Worker-Clients werden abgewiesen und behalten ihre Prod-Anmeldung; der Client-Download bleibt unverändert (Martin)
-- [ ] Update-Paket aus Dev: `python build.py --update-package` baut ein signiertes Paket aus dem committeten Stand mit gebauter Oberfläche und allen Python-Paketen (Martin)
-- [ ] Update in Prod über Einstellungen → „Update“: Prüfung ohne Änderung bei Fehlern; das Update wartet auf laufende Jobs des Server-Workers, sichert Programm und Datenbank, installiert ohne Internet, migriert, baut den Worker-Client und startet neu; bei Fehlern automatischer Rückfall (Martin)
-- [ ] Worker-Clients während des Updates: arbeiten weiter, Ergebnisse werden nach dem Neustart übernommen, danach Auto-Update der Clients
-- [ ] Konsole: `help` / `--help` zeigt alle Eingaben (Martin)
-
-Entschieden:
-- Ein Update-Kanal für alles: Pakete aus Dev, in Prod über die Einstellungen eingespielt, mit Neustart; kein Einspielen einzelner Bausteine im laufenden Betrieb (Martin, 03.12.2026)
-- Keine Installationskennung: Clients haben die Prod-Adresse eingebaut, Dev weist Clients ab
-- Server-Worker: Das Update wartet, bis seine laufenden Jobs fertig sind; neue Jobs bekommt er so lange nicht (Martin, 03.12.2026)
-- Nur automatischer Rückfall bei fehlgeschlagenem Update; kein manuelles Zurück, Fehler werden mit einem neuen Paket behoben (Martin, 03.12.2026)
-- Paket = `app_version`; Prod nimmt nur höhere Versionen an. PostgreSQL, Caddy, Node.js und Python selbst bleiben bei `build.py`
-- Werte nur für Prod stehen in `config/marathon.local.toml`; das Update ersetzt `config/marathon.toml`
-- Prod läuft vorerst auf Windows; Linux-Betrieb und Pfadzuordnung später (Martin)
-- Pakete sind mit dem Schlüssel des Dev-Servers signiert (Ed25519); Prod nimmt nur Pakete vertrauenswürdiger Schlüssel an; einspielen dürfen nur Admins
-- Standard ist `role = "dev"`; eine Prod-Installation setzt `role = "prod"` in `config/marathon.local.toml`
-
-Prüfplan nach Umsetzung (geht in P1 auf):
-- Prod einmalig mit diesem Release per Git und `python build.py` aufsetzen; `role = "prod"`, `trusted_keys` und alle Werte nur für Prod in `config/marathon.local.toml`
-- Nur Dev zeigt den Banner; ein Prod-Client, der per hosts-Eintrag auf Dev zeigt, arbeitet nicht und arbeitet nach Rücknahme wieder für Prod
-- Update aus Dev in Prod einspielen, während ein Worker-Client einen langen Kopierjob bearbeitet → der Job läuft durch, die Clients aktualisieren sich nach dem Ende ihrer Jobs
-
-### Release Prod-Installer – Windows und Linux
+### Nächster Release: Prod-Installer – Windows und Linux
 
 Baut auf dem Update-Paket des Releases Dev & Prod auf.
 

@@ -111,6 +111,7 @@ def test_main_passes_configured_instance_role(tmp_path, monkeypatch):
         host="127.0.0.1", port=8080, engine=None, server_worker=None,
         worker_client=SimpleNamespace(require_admin_approval=True),
         edit_lock=SimpleNamespace(ttl_s=120), instance=SimpleNamespace(role="dev"),
+        packages=SimpleNamespace(trusted_keys=("test-key",)),
     )
     static_dir = tmp_path / "static"
     static_dir.mkdir()
@@ -124,3 +125,25 @@ def test_main_passes_configured_instance_role(tmp_path, monkeypatch):
 
     assert server_main.main() == 0
     assert received["instance_role"] == "dev"
+    assert received["trusted_keys"] == ("test-key",)
+
+
+def test_main_does_not_default_missing_instance_role_to_prod(tmp_path, monkeypatch):
+    from marathon.server import __main__ as server_main
+
+    config = SimpleNamespace(
+        host="127.0.0.1", port=8080, engine=None, server_worker=None,
+        worker_client=SimpleNamespace(require_admin_approval=True),
+        edit_lock=SimpleNamespace(ttl_s=120), packages=SimpleNamespace(trusted_keys=()),
+    )
+    static_dir = tmp_path / "static"
+    static_dir.mkdir()
+    (static_dir / "index.html").touch()
+    monkeypatch.setattr(server_main, "load_server_config", lambda: config)
+    monkeypatch.setattr(server_main, "default_static_dir", static_dir)
+    app = SimpleNamespace(state=SimpleNamespace(restart_requested=False))
+    monkeypatch.setattr(server_main, "create_app", lambda **kwargs: app)
+    monkeypatch.setattr(server_main, "serve", lambda app, host, port: None)
+
+    with pytest.raises(AttributeError, match="instance"):
+        server_main.main()

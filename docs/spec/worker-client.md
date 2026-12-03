@@ -14,11 +14,11 @@ Der Download-Endpunkt `GET /api/v1/client/download` ist ohne Anmeldung erreichba
 
 Fehlt `%LOCALAPPDATA%\MarathonWorker\worker.json` oder gehört die Datei zu einer anderen `server_url`, meldet sich der Client über `POST /api/v1/worker/enroll` an. Gesendet werden Rechnername, Plattform und Client-Version. Wiederholungen erfolgen nach 1, 2, 5, 10, 30 und 60 Sekunden. Der Server gibt eine stabile `worker_id`, ein einmalig ausgegebenes `worker_token` und `approved` zurück; in der Datenbank steht nur der Token-Hash. Bei `require_admin_approval = true` wartet der neue Worker auf Zulassung. Der Client speichert Serveradresse, Worker-ID und Token lokal in `worker.json`.
 
-Der Tray bietet **Worker-Einstellungen öffnen**, eine Statuszeile **Status: <Zustand + Grund>** und **Beenden**. Tooltip und Statuszeile zeigen keine Serveradresse. Menübefehl und Hinweise blockieren das Tray nicht; ein Hinweis bleibt 30 Sekunden sichtbar. Beenden stoppt die Laufzeit spätestens nach 15 Sekunden.
+Der Tray bietet **Worker-Einstellungen öffnen**, eine Statuszeile **Status: <Zustand + Grund>** und **Beenden**. Tooltip und Statuszeile zeigen keine Serveradresse. Menübefehl und Hinweise blockieren das Tray nicht; ein Hinweis bleibt 30 Sekunden sichtbar. Beenden stoppt die Laufzeit spätestens nach 15 Sekunden. Bei einer Dev-Abweisung zeigt das Tray **Anmeldung beim Server fehlgeschlagen: {detail}**; die Wiederholungen halten den Hinweis sichtbar, gespeicherte Anmeldedaten bleiben erhalten.
 
 Zusatzprogramme werden beim Start und danach alle zehn Minuten abgeglichen. Der Client prüft Dateien mit SHA-256 und legt sie unter `%LOCALAPPDATA%\MarathonWorker\tools\<name>\<version>\` ab. Module greifen über `ModuleJob.tool(name)` darauf zu; für den Server-Worker steht `--tools-dir` zur Verfügung.
 
-Der Client kann ein `client_update`-Angebot entgegennehmen, Prüfsummen prüfen, laufende Jobs auslaufen lassen und sich für den Neustart mit Code 10 beenden. Der Starter bestätigt den Start der neuen Laufzeit nach erfolgreicher Anmeldung; bei Fehlschlag verwendet er die vorherige Version. Der Server bietet derzeit keine Client-Versionen an.
+Der Client kann ein `client_update`-Angebot entgegennehmen, Prüfsummen prüfen, laufende Jobs auslaufen lassen und sich für den Neustart mit Code 10 beenden. Der Starter bestätigt den Start der neuen Laufzeit nach erfolgreicher Anmeldung; bei Fehlschlag verwendet er die vorherige Version. Nach einem Server-Update bietet der Server eine passende, neuere Client-Version über `client_update` an (siehe [dev-prod.md](dev-prod.md)).
 
 ## Lokale Worker-Steuerung ohne Marathon-Login
 

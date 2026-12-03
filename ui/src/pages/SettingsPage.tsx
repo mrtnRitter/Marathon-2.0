@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { FormSection } from '../components/FormField'
 import { PageHeader } from '../components/PageHeader'
 import { notify } from '../components/Toast'
-import { get_settings, get_smtp_settings, restart_server, save_settings, save_smtp_settings, send_smtp_test } from '../data/api'
-import type { Settings, SmtpEncryption, SmtpSettingsInput } from '../data/types'
+import { cancel_update, get_settings, get_smtp_settings, get_update, restart_server, save_settings, save_smtp_settings, send_smtp_test, upload_update } from '../data/api'
+import type { Settings, SmtpEncryption, SmtpSettingsInput, UpdateStatus } from '../data/types'
 import { format_proxy_addresses, parse_proxy_addresses } from '../lib/proxy_settings'
+import { format_time } from '../lib/format'
+import { last_update_text, pending_update_text } from '../lib/update_status'
 import { use_auth_user } from '../data/auth'
 import './SettingsPage.css'
 
@@ -28,6 +30,13 @@ export function SettingsPage() {
   const [test_address, set_test_address] = useState('')
   const [sending_test, set_sending_test] = useState(false)
   const test_address_initialized = useRef(false)
+  const update_file_input = useRef<HTMLInputElement>(null)
+  const update_was_pending = useRef(false)
+  const update_poll_in_flight = useRef(false)
+  const [update_status, set_update_status] = useState<UpdateStatus | null>(null)
+  const [update_loading, set_update_loading] = useState(true)
+  const [update_uploading, set_update_uploading] = useState(false)
+  const [update_poll_error, set_update_poll_error] = useState(false)
   const [loading, set_loading] = useState(true)
   const [saving, set_saving] = useState(false)
   const disabled = loading || saving
@@ -66,6 +75,75 @@ export function SettingsPage() {
     void load_settings()
     return () => { active = false }
   }, [])
+
+  const is_admin = user?.role === 'admin'
+  const update_pending = Boolean(update_status?.pending)
+
+  useEffect(() => {
+    if (!is_admin) return
+    let active = true
+    void get_update().then(status => {
+      if (!active) return
+      update_was_pending.current = status.pending !== null
+      set_update_status(status)
+    }).catch(() => {
+      // The request already reports errors.
+    }).finally(() => {
+      if (active) set_update_loading(false)
+    })
+    return () => { active = false }
+  }, [is_admin])
+
+  useEffect(() => {
+    if (!is_admin || (!update_pending && !(update_poll_error && update_was_pending.current))) return
+    let active = true
+    const poll_update = async () => {
+      if (update_poll_in_flight.current) return
+      update_poll_in_flight.current = true
+      try {
+        const status = await get_update(true)
+        if (!active) return
+        update_was_pending.current = status.pending !== null
+        set_update_status(status)
+        set_update_poll_error(false)
+      } catch {
+        if (active && update_was_pending.current) set_update_poll_error(true)
+      } finally {
+        update_poll_in_flight.current = false
+      }
+    }
+    const interval_id = window.setInterval(() => { void poll_update() }, 2_000)
+    return () => {
+      active = false
+      window.clearInterval(interval_id)
+    }
+  }, [is_admin, update_pending, update_poll_error])
+
+  const choose_update_file = async (file: File) => {
+    if (!window.confirm('Update einspielen? Marathon startet danach neu. Laufende Jobs des Server-Workers laufen vorher zu Ende; Worker-Clients arbeiten weiter.')) return
+    set_update_uploading(true)
+    try {
+      const status = await upload_update(file)
+      update_was_pending.current = status.pending !== null
+      set_update_status(status)
+      set_update_poll_error(false)
+    } catch {
+      // The API client already reports errors.
+    } finally {
+      set_update_uploading(false)
+    }
+  }
+
+  const abort_update = async () => {
+    try {
+      const status = await cancel_update()
+      update_was_pending.current = status.pending !== null
+      set_update_status(status)
+      set_update_poll_error(false)
+    } catch {
+      // The API client already reports errors.
+    }
+  }
 
   const send_test_mail = async () => {
     set_sending_test(true)
@@ -340,6 +418,31 @@ export function SettingsPage() {
             <FormSection title="Server">
               <button type="button" className="button" onClick={() => { void restart() }} disabled={disabled}>Server neu starten</button>
             </FormSection>
+            {is_admin && <FormSection title="Update">
+              {update_status && <p>Installierte Version {update_status.installed_version}</p>}
+              <input
+                ref={update_file_input}
+                type="file"
+                accept=".mpkg"
+                hidden
+                onChange={event => {
+                  const file = event.currentTarget.files?.[0]
+                  event.currentTarget.value = ''
+                  if (file) void choose_update_file(file)
+                }}
+              />
+              <button
+                type="button"
+                className="button"
+                disabled={update_loading || update_pending || update_uploading}
+                onClick={() => update_file_input.current?.click()}
+              >Update einspielen</button>
+              {update_status?.pending && <div className="form-field">
+                <p>{pending_update_text(update_status.pending)}</p>
+                {update_status.pending.state === 'waiting' && <button type="button" className="button" onClick={() => { void abort_update() }}>Update abbrechen</button>}
+              </div>}
+              {update_status?.last_result && <p>{last_update_text(update_status.last_result, format_time)}</p>}
+            </FormSection>}
           </div>
         </div>
       </div>

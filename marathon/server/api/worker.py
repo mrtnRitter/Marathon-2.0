@@ -2,7 +2,7 @@
 
 # IMPORTS
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -12,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from starlette.concurrency import run_in_threadpool
 
+from marathon.server.api.client import client_update_offer
 from marathon.server.api.deps import get_engine
 from marathon.server.config import EngineConfig
 from marathon.server.engine.jobs import (
@@ -105,10 +106,16 @@ def _touch(engine: Engine, worker_id: str, now: datetime, available: bool, reaso
         return touch_worker(connection, worker_id, now, available, reason)
 
 
-def _poll(engine: Engine, worker_id: str, running: Sequence[str], availability_revision: int) -> dict:
+def _poll(
+    engine: Engine,
+    worker_id: str,
+    running: Sequence[str],
+    availability_revision: int,
+    client_update: Mapping[str, str] | None,
+) -> dict:
     with engine.begin() as connection:
         _set_poll_timeouts(connection)
-        return poll_commands(connection, worker_id, running, availability_revision)
+        return poll_commands(connection, worker_id, running, availability_revision, client_update)
 
 
 def _consume_background_result(task: asyncio.Task) -> None:
@@ -172,6 +179,7 @@ async def post_worker_poll(
     """Wait asynchronously for commands while periodically refreshing the worker."""
     check_worker_id(authenticated_worker_id, payload.worker_id)
     config: EngineConfig = request.app.state.engine_config
+    client_update = client_update_offer(request)
     shutdown_event = request.app.state.shutdown_event
 
     async def should_stop() -> bool:
@@ -207,13 +215,16 @@ async def post_worker_poll(
             return _empty_poll
         completed, response = await _run_threadpool_until(
             hard_deadline, should_stop, _poll, engine, payload.worker_id, payload.running,
-            payload.availability_revision
+            payload.availability_revision, client_update
         )
         if await should_stop():
             return _empty_poll
         if not completed:
             return _empty_poll
-        if response["jobs"] or response["cancel"] or "availability" in response:
+        if (
+            response["jobs"] or response["cancel"] or "availability" in response
+            or "client_update" in response
+        ):
             return response
         remaining = deadline - loop.time()
         if remaining <= 0:

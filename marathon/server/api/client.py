@@ -51,6 +51,18 @@ def _server_address_matches(request: Request, info: dict[str, str]) -> bool:
     return info["server_url"].rstrip("/").casefold() == proxy_settings.public_url.rstrip("/").casefold()
 
 
+def client_update_offer(request: Request) -> dict[str, str] | None:
+    """Return update metadata when a client package matches this server's address."""
+    info = read_client_info(config.client_package_dir)
+    if info is None or not _server_address_matches(request, info):
+        return None
+    return {
+        "version": info["version"],
+        "url": "/api/v1/client/download",
+        "sha256": info["sha256"],
+    }
+
+
 @client_router.get("")
 def get_client_info(request: Request) -> dict[str, bool | str | None]:
     """Report whether a client installer matching this server is available."""

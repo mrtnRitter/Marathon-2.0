@@ -3,7 +3,7 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 import logging
 import os
 from threading import Event
@@ -15,6 +15,7 @@ from sqlalchemy.exc import OperationalError, TimeoutError as SQLAlchemyTimeoutEr
 
 from marathon.common.version import app_name, app_version
 from marathon.server.api import api_prefix, api_routers
+from marathon.server import updates
 from marathon.server.api.deps import app_engine, current_user
 from marathon.server.config import (
     AuthConfig,
@@ -57,6 +58,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     watcher = None
     engine_runner = None
     supervisor = None
+    update_waiter = None
     proxy_supervisor = None
     listener = None
     try:
@@ -106,6 +108,23 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         if app.state.sync_catalog:
             with app_engine(app).begin() as connection:
                 sync_module_types(connection, load_catalog())
+        if app.state.request_update is not None:
+            try:
+                updates.recover_on_start(
+                    app_engine(app), app.state.update_dir, datetime.now(timezone.utc)
+                )
+            except Exception as error:
+                _logger.warning(
+                    "Update-Ergebnis konnte beim Start nicht wiederhergestellt werden (%s)",
+                    type(error).__name__,
+                )
+            update_waiter = updates.UpdateWaiter(
+                lambda: app_engine(app), app.state.update_dir, app.state.request_update
+            )
+            app.state.start_update_waiter = update_waiter.start
+            state = updates.read_state(app.state.update_dir)
+            if state is not None and state.get("state") == "waiting":
+                update_waiter.start()
         try:
             with app_engine(app).begin() as connection:
                 purge_trash(connection, datetime.now(timezone.utc))
@@ -157,6 +176,12 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 _logger.warning("Server-Worker konnte nicht gestartet werden (%s)", type(error).__name__)
         yield
     finally:
+        if update_waiter is not None:
+            try:
+                if not update_waiter.stop(timeout_s=2.5):
+                    _logger.warning("Update-Wartedienst konnte nicht gestoppt werden")
+            except Exception:
+                _logger.exception("Update-Wartedienst konnte nicht gestoppt werden")
         try:
             app.state.mail_sender.close()
         except Exception:
@@ -208,6 +233,8 @@ def create_app(
     worker_client: WorkerClientConfig | None = None,
     edit_lock: EditLockConfig | None = None,
     instance_role: str = "prod",
+    trusted_keys: Sequence[str] = (),
+    update_dir: Path | None = None,
 ) -> FastAPI:
     """Build the versioned API and UI without opening a database connection."""
     app = FastAPI(
@@ -227,6 +254,8 @@ def create_app(
     app.state.engine_config = engine_config or EngineConfig()
     app.state.worker_token = worker_token
     app.state.instance_role = instance_role
+    app.state.trusted_keys = tuple(trusted_keys)
+    app.state.update_dir = update_dir if update_dir is not None else updates.update_dir
     app.state.worker_client = worker_client if worker_client is not None else WorkerClientConfig()
     app.state.edit_lock = edit_lock if edit_lock is not None else EditLockConfig()
     app.state.run_engine = run_engine
@@ -242,6 +271,8 @@ def create_app(
     app.state.mail_sender = mail_sender if mail_sender is not None else MailSender()
     if not hasattr(app.state, "request_restart"):
         app.state.request_restart = None
+    if not hasattr(app.state, "request_update"):
+        app.state.request_update = None
 
     @app.exception_handler(OperationalError)
     @app.exception_handler(SQLAlchemyTimeoutError)

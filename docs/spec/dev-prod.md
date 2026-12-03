@@ -1,4 +1,4 @@
-Geplant – offene Punkte in `docs/mission_log.md`
+Umgesetzt – Prüfung durch Martin: P4 in `docs/mission_log.md`
 
 # Dev- und Prod-Umgebungen und Updates
 

@@ -388,11 +388,17 @@ def test_runner_keeps_first_start_time_across_ticks(db_engine, monkeypatch):
         return {}
 
     monkeypatch.setattr(tick, "run_engine_tick", capture_tick)
-    runner = EngineRunner(lambda: db_engine, EngineConfig(tick_interval_s=0.01), clock=lambda: NOW)
+    clock_ticks = iter(range(100))
+    runner = EngineRunner(
+        lambda: db_engine,
+        EngineConfig(tick_interval_s=0.01),
+        clock=lambda: NOW + timedelta(seconds=next(clock_ticks)),
+    )
     runner.start()
 
     assert called.wait(1)
     runner.start()
+    assert runner._started_at == NOW
     assert runner.stop()
     assert len(captured_started_at) >= 2
     assert set(captured_started_at) == {NOW}

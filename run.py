@@ -38,11 +38,13 @@ from marathon.server.config import (
 # CONFIG
 app_name = "marathon-run"
 app_version = "2.0.0"
+update_timeout_s = 7200.0
 
 setup_hint = "Zuerst python build.py ausführen."
 stop_command = "stop"
 restart_command = "restart"
 restart_exit_code = 75
+update_exit_code = 76
 console_admin_code_timeout_s = 30.0
 console_admin_code_poll_interval_s = 0.1
 console_admin_code_stop_timeout_s = 5.0
@@ -586,6 +588,48 @@ def start_dev(config: ServerConfig, venv: Path) -> int:
             raise cleanup_error
 
 
+def _run_updater(stop_event: threading.Event, timeout_s: float = update_timeout_s) -> int:
+    """Run the local updater with a bounded wait, preserving stop requests."""
+    command = [sys.executable, "-m", "marathon.updater"]
+    try:
+        process = subprocess.Popen(command, cwd=root_dir)
+    except OSError as error:
+        print(f"Fehler: Updater konnte nicht gestartet werden: {error}", file=sys.stderr)
+        return 1
+
+    deadline = time.monotonic() + timeout_s
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            return process.wait(timeout=remaining)
+        except KeyboardInterrupt:
+            stop_event.set()
+        except subprocess.TimeoutExpired:
+            break
+
+    try:
+        process.kill()
+    except OSError:
+        pass
+
+    cleanup_deadline = time.monotonic() + 5.0
+    while True:
+        remaining = cleanup_deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            process.wait(timeout=remaining)
+            break
+        except KeyboardInterrupt:
+            stop_event.set()
+        except subprocess.TimeoutExpired:
+            break
+    print("Fehler: Update überschritt das Zeitlimit", file=sys.stderr)
+    return 1
+
+
 def start_server(venv: Path) -> int:
     """Run the configured Marathon server in the foreground."""
     command = [str(venv), "-m", "marathon.server"]
@@ -610,6 +654,13 @@ def start_server(venv: Path) -> int:
                 return 0
             if stop_event.is_set():
                 return exit_code
+            if exit_code == update_exit_code:
+                print("Update wird installiert …")
+                _run_updater(stop_event, timeout_s=update_timeout_s)
+                if stop_event.is_set():
+                    return 0
+                print("Server wird neu gestartet …")
+                continue
             if restart_event.is_set() or exit_code == restart_exit_code:
                 restart_event.clear()
                 print("Server wird neu gestartet …")

@@ -46,15 +46,30 @@ def package_inputs(tmp_path):
     )
     return tmp_path, key_path, public_key, package_path
 
+
 def _entries(package_path):
     with zipfile.ZipFile(package_path) as archive:
         return [(info, archive.read(info.filename)) for info in archive.infolist()]
+
 
 def _write_package(path, entries):
     with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
         for info, data in entries:
             archive.writestr(info, data)
     return path
+
+
+def _rewrite_signed_manifest(package_path, key_path, public_key, tmp_path, filename, changes):
+    private_key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+    manifest = verify_package(package_path, [public_key])
+    manifest.update(changes)
+    manifest_bytes = json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False).encode('utf-8')
+    signature = base64.b64encode(private_key.sign(manifest_bytes)).decode('ascii').encode('ascii')
+    entries = _entries(package_path)
+    entries[0] = (entries[0][0], manifest_bytes)
+    entries[1] = (entries[1][0], signature)
+    return _write_package(tmp_path / filename, entries)
+
 
 def test_build_and_verify_round_trip(package_inputs):
     _, _, public_key, package_path = package_inputs
@@ -80,10 +95,12 @@ def test_build_and_verify_round_trip(package_inputs):
         'payload/wheels/example-1.0-py3-none-any.whl',
     ]
 
+
 def test_public_key_id_uses_raw_key_bytes(package_inputs):
     _, _, public_key, _ = package_inputs
 
     assert public_key_id(public_key) == hashlib.sha256(base64.b64decode(public_key)).hexdigest()[:16]
+
 
 def test_signing_key_is_created_once_and_private(package_inputs):
     _, key_path, public_key, _ = package_inputs
@@ -95,12 +112,14 @@ def test_signing_key_is_created_once_and_private(package_inputs):
     if os.name == "posix":
         assert stat.S_IMODE(key_path.stat().st_mode) == 0o600
 
+
 def test_unreadable_signing_key_has_concrete_error(tmp_path):
     key_path = tmp_path / 'bad.pem'
     key_path.write_text('not a private key', encoding='ascii')
 
     with pytest.raises(PackageError, match='^Signierschlüssel kann nicht gelesen oder angelegt werden:'):
         load_or_create_signing_key(key_path)
+
 
 def test_payload_byte_change_is_rejected(package_inputs, tmp_path):
     _, _, public_key, package_path = package_inputs
@@ -112,6 +131,23 @@ def test_payload_byte_change_is_rejected(package_inputs, tmp_path):
     with pytest.raises(PackageError, match=r'^Paket ist beschädigt: app/marathon/main\.py$'):
         verify_package(changed_path, [public_key])
 
+
+def test_signed_manifest_with_invalid_commit_is_rejected(package_inputs, tmp_path):
+    _, key_path, public_key, package_path = package_inputs
+    changed_path = _rewrite_signed_manifest(package_path, key_path, public_key, tmp_path, 'bad-commit.mpkg', {'commit': 'x'})
+
+    with pytest.raises(PackageError, match='^Paket ist beschädigt$'):
+        verify_package(changed_path, [public_key])
+
+
+def test_signed_manifest_with_invalid_created_at_is_rejected(package_inputs, tmp_path):
+    _, key_path, public_key, package_path = package_inputs
+    changed_path = _rewrite_signed_manifest(package_path, key_path, public_key, tmp_path, 'bad-created-at.mpkg', {'created_at': '2026-01-02 03:04:05'})
+
+    with pytest.raises(PackageError, match='^Paket ist beschädigt$'):
+        verify_package(changed_path, [public_key])
+
+
 def test_manifest_change_fails_signature(package_inputs, tmp_path):
     _, _, public_key, package_path = package_inputs
     entries = _entries(package_path)
@@ -120,6 +156,7 @@ def test_manifest_change_fails_signature(package_inputs, tmp_path):
 
     with pytest.raises(PackageError, match='^Paket ist nicht von einem vertrauenswürdigen Dev-Server signiert$'):
         verify_package(changed_path, [public_key])
+
 
 def test_untrusted_signing_key_is_rejected(package_inputs, tmp_path):
     _, _, _, package_path = package_inputs
@@ -131,6 +168,7 @@ def test_untrusted_signing_key_is_rejected(package_inputs, tmp_path):
     with pytest.raises(PackageError, match='^Paket ist nicht von einem vertrauenswürdigen Dev-Server signiert$'):
         verify_package(package_path, [base64.b64encode(foreign).decode('ascii')])
 
+
 def test_additional_zip_entry_is_rejected(package_inputs, tmp_path):
     _, _, public_key, package_path = package_inputs
     entries = _entries(package_path)
@@ -140,6 +178,7 @@ def test_additional_zip_entry_is_rejected(package_inputs, tmp_path):
     with pytest.raises(PackageError, match=r'^Paket ist beschädigt: .+$'):
         verify_package(changed_path, [public_key])
 
+
 def test_missing_zip_payload_is_rejected(package_inputs, tmp_path):
     _, _, public_key, package_path = package_inputs
     entries = [pair for pair in _entries(package_path) if pair[0].filename != 'payload/app/marathon/main.py']
@@ -147,6 +186,7 @@ def test_missing_zip_payload_is_rejected(package_inputs, tmp_path):
 
     with pytest.raises(PackageError, match=r'^Paket ist beschädigt: app/marathon/main\.py$'):
         verify_package(changed_path, [public_key])
+
 
 def test_duplicate_zip_name_is_rejected(package_inputs, tmp_path):
     _, _, public_key, package_path = package_inputs
@@ -157,6 +197,7 @@ def test_duplicate_zip_name_is_rejected(package_inputs, tmp_path):
 
     with pytest.raises(PackageError, match=r'^Paket ist beschädigt: app/marathon/main\.py$'):
         verify_package(changed_path, [public_key])
+
 
 def test_signed_manifest_with_traversal_path_is_rejected(package_inputs, tmp_path):
     _, key_path, public_key, package_path = package_inputs
@@ -175,6 +216,7 @@ def test_signed_manifest_with_traversal_path_is_rejected(package_inputs, tmp_pat
     with pytest.raises(PackageError, match=r'^Paket ist beschädigt: app/\.\./x$'):
         verify_package(changed_path, [public_key])
 
+
 def test_symlink_payload_entry_is_rejected(package_inputs, tmp_path):
     _, _, public_key, package_path = package_inputs
     entries = _entries(package_path)
@@ -188,12 +230,14 @@ def test_symlink_payload_entry_is_rejected(package_inputs, tmp_path):
     with pytest.raises(PackageError, match=r'^Paket ist beschädigt: app/marathon/main\.py$'):
         verify_package(changed_path, [public_key])
 
+
 def test_python_and_platform_mismatch_is_rejected(package_inputs):
     _, _, public_key, package_path = package_inputs
     manifest = verify_package(package_path, [public_key])
 
     with pytest.raises(PackageError, match=r'^Paket passt nicht zu diesem Server: Python 0\.0 / other$'):
         check_compatibility(manifest, '1.0.0', python='0.0', platform='other')
+
 
 def test_version_comparison_uses_integer_components(package_inputs):
     _, _, public_key, package_path = package_inputs
@@ -202,12 +246,14 @@ def test_version_comparison_uses_integer_components(package_inputs):
 
     assert check_compatibility(manifest, '1.9.0', python=manifest['python'], platform=manifest['platform']) is None
 
+
 def test_installed_version_must_be_older(package_inputs):
     _, _, public_key, package_path = package_inputs
     manifest = verify_package(package_path, [public_key])
 
     with pytest.raises(PackageError, match=r'^Version 1\.2\.3 ist nicht neuer als 1\.2\.3$'):
         check_compatibility(manifest, '1.2.3', python=manifest['python'], platform=manifest['platform'])
+
 
 @pytest.mark.parametrize(("version", "commit"), [("1.2", "a" * 40), ("1.2.3", "x" * 40)])
 def test_build_rejects_invalid_version_or_commit(package_inputs, version, commit):
@@ -217,6 +263,7 @@ def test_build_rejects_invalid_version_or_commit(package_inputs, version, commit
     with pytest.raises(PackageError):
         build_package({'marathon/main.py': app_path}, [], version, commit, key_path, tmp_path / 'invalid')
 
+
 def test_existing_package_version_is_rejected(package_inputs):
     tmp_path, key_path, _, _ = package_inputs
     app_path = tmp_path / 'source' / 'main.py'
@@ -224,12 +271,14 @@ def test_existing_package_version_is_rejected(package_inputs):
     with pytest.raises(PackageError, match=r'^Paket für Version 1\.2\.3 existiert bereits – app_version erhöhen$'):
         build_package({'marathon/main.py': app_path}, [], '1.2.3', 'a' * 40, key_path, tmp_path / 'out')
 
+
 def test_build_rejects_invalid_repo_path(package_inputs):
     tmp_path, key_path, _, _ = package_inputs
     app_path = tmp_path / 'source' / 'main.py'
 
     with pytest.raises(PackageError, match=r'Paket ist beschädigt: app/\.\./bad'):
         build_package({'../bad': app_path}, [], '1.2.4', 'a' * 40, key_path, tmp_path / 'out')
+
 
 def test_extract_creates_layout_and_refuses_existing_target(package_inputs, tmp_path):
     _, _, public_key, package_path = package_inputs
@@ -243,6 +292,7 @@ def test_extract_creates_layout_and_refuses_existing_target(package_inputs, tmp_
     assert (target_dir / 'wheels' / 'example-1.0-py3-none-any.whl').read_bytes() == b'wheel bytes'
     with pytest.raises(PackageError, match='^Update-Ablage existiert bereits$'):
         extract_package(package_path, manifest, target_dir)
+
 
 def test_cli_key_and_build(package_inputs, tmp_path, capsys):
     _, _, _, _ = package_inputs

@@ -16,6 +16,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from marathon.common.version import app_version as release_version
 from marathon.server.config import (
     ConfigError,
     caddy_dir,
@@ -69,6 +70,9 @@ client_build_dir = build_dir / "client"
 client_requirements_file = root_dir / "requirements" / "client.txt"
 client_build_requirements_file = root_dir / "requirements" / "client-build.txt"
 static_dir = root_dir / "marathon" / "server" / "static"
+signing_key_file = data_dir / "signing" / "package_ed25519.pem"
+package_out_dir = data_dir / "packages" / "out"
+update_build_dir = build_dir / "update"
 
 required_files = (requirements_file, server_config_file, ui_package_file, ui_lock_file)
 is_windows = os.name == "nt"
@@ -652,6 +656,80 @@ def build_client(*, strict: bool = False) -> None:
     print("  Worker-Client bereit: .data/client/MarathonWorker.exe")
 
 
+# FUNC: update packages
+def package_key() -> None:
+    """Create or display the Dev update-package signing key."""
+    setup_venv()
+    run([str(venv_python()), "-m", "marathon.packaging", "key", "--key", str(signing_key_file)])
+
+
+def _update_package_files() -> list[str]:
+    tracked = run(["git", "ls-files", "-z"], capture_output=True).stdout.split("\0")
+    static_files = (
+        path.relative_to(root_dir).as_posix()
+        for path in static_dir.rglob("*")
+        if path.is_file()
+    )
+    excluded_prefixes = (".data/", ".monarch/", ".venv/", ".tools/", ".build/", ".cert/")
+    paths = set()
+    for relative in (*tracked, *static_files):
+        if not relative or relative.startswith(excluded_prefixes):
+            continue
+        parts = relative.split("/")
+        if "__pycache__" in parts or relative.endswith(".pyc"):
+            continue
+        paths.add(relative)
+    return sorted(paths)
+
+
+def update_package() -> None:
+    """Build and sign a package containing the committed app and current UI."""
+    if load_server_config().instance.role == "prod":
+        raise BuildError("Update-Pakete werden nur im Dev-Server gebaut")
+    status = run(
+        ["git", "status", "--porcelain", "--untracked-files=no"],
+        capture_output=True,
+    ).stdout
+    if status.strip():
+        raise BuildError("Nicht committete Änderungen – zuerst committen")
+    commit = run(["git", "rev-parse", "HEAD"], capture_output=True).stdout.strip()
+
+    setup_venv()
+    build_ui()
+    if update_build_dir.exists():
+        shutil.rmtree(update_build_dir)
+    wheels_dir = update_build_dir / "wheels"
+    wheels_dir.mkdir(parents=True)
+    run([
+        str(venv_python()), "-m", "pip", "download", "--disable-pip-version-check", "-q",
+        "--only-binary=:all:", "-d", str(wheels_dir),
+        "-r", str(requirements_file), "-r", str(client_requirements_file),
+        "-r", str(client_build_requirements_file),
+    ])
+    files_file = update_build_dir / "files.txt"
+    files_file.write_text("\n".join(_update_package_files()) + "\n", encoding="utf-8")
+    run([
+        str(venv_python()), "-m", "marathon.packaging", "build",
+        "--version", release_version, "--commit", commit, "--root", str(root_dir),
+        "--files", str(files_file), "--wheels", str(wheels_dir),
+        "--key", str(signing_key_file), "--out", str(package_out_dir),
+    ])
+
+
+def update_finish(wheels_dir: Path) -> None:
+    """Finish an installed update using only its supplied wheels."""
+    if not wheels_dir.is_dir():
+        raise BuildError(f"Wheels-Ordner fehlt: {wheels_dir}")
+    os.environ["PIP_NO_INDEX"] = "1"
+    os.environ["PIP_FIND_LINKS"] = str(wheels_dir)
+    setup_venv()
+    run([str(venv_python()), "-m", "marathon.server.db", "upgrade"])
+    if is_windows:
+        build_client(strict=True)
+    else:
+        print("  Worker-Client nur unter Windows, übersprungen")
+
+
 # MAIN
 steps = (
     ("Python-Umgebung (.venv)", setup_venv),
@@ -697,10 +775,27 @@ def main() -> int:
         "--test", action="store_true",
         help="Nur die Testumgebung einrichten: Python-Umgebung mit Testpaketen, Node.js, PostgreSQL, Caddy, UI-Bibliotheken",
     )
+    modes.add_argument("--package-key", action="store_true", help="Schlüssel für Update-Pakete anlegen")
+    modes.add_argument("--update-package", action="store_true", help="Signiertes Update-Paket bauen (nur Dev)")
+    modes.add_argument("--update-finish", action="store_true", help="Update offline abschließen")
+    parser.add_argument("--wheels", type=Path, help="Lokaler Wheels-Ordner für --update-finish")
     arguments = parser.parse_args()
+    if arguments.wheels is not None and not arguments.update_finish:
+        parser.error("--wheels ist nur zusammen mit --update-finish zulässig")
+    if arguments.update_finish and arguments.wheels is None:
+        parser.error("--wheels ist für --update-finish erforderlich")
     try:
         check_python()
-        if arguments.client:
+        if arguments.package_key:
+            print("[1/1] Update-Schlüssel (.data/signing/package_ed25519.pem)")
+            package_key()
+        elif arguments.update_package:
+            print("[1/1] Update-Paket (.data/packages/out)")
+            update_package()
+        elif arguments.update_finish:
+            print("[1/1] Update abschließen (offline)")
+            update_finish(arguments.wheels)
+        elif arguments.client:
             print("[1/1] Worker-Client (.data/client)")
             build_client(strict=True)
         elif arguments.test:

@@ -145,11 +145,12 @@ def poll_commands(
     worker_id: str,
     running: Sequence[str],
     availability_revision: int = -1,
+    client_update: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Return jobs, worker state, and any availability revision the client lacks."""
+    """Return jobs, worker state, and updates the client lacks."""
     worker = connection.execute(
         text(
-            "SELECT status, approved, availability_config, availability_revision "
+            "SELECT status, approved, availability_config, availability_revision, client_version "
             "FROM workers WHERE id = :worker_id"
         ), {"worker_id": worker_id}
     ).mappings().one_or_none()
@@ -214,6 +215,12 @@ def poll_commands(
             "config": _normalized_availability(worker["availability_config"]),
             "revision": worker["availability_revision"],
         }
+    if (
+        client_update is not None
+        and worker_id != "server-worker"
+        and worker["client_version"] != client_update["version"]
+    ):
+        response["client_update"] = dict(client_update)
     return response
 
 

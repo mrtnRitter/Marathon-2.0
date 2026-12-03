@@ -11,6 +11,19 @@ export interface AvailabilityConfig {
   blocked_processes: string[]
 }
 
+export interface Health {
+  status: string
+  app: string
+  version: string
+  instance_role: 'dev' | 'prod'
+}
+
+export interface UpdateStatus {
+  installed_version: string
+  pending: { version: string; state: 'waiting' | 'installing'; requested_at: string } | null
+  last_result: { version: string; ok: boolean; message: string; finished_at: string } | null
+}
+
 export interface ClientInfo {
   available: boolean
   version: string | null

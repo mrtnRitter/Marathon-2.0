@@ -8,6 +8,11 @@
 .sidebar.collapsed { width: var(--sidebar-width-collapsed); }
 .sidebar-brand { display: flex; align-items: center; gap: var(--space-3); height: var(--header-height); padding: 0 var(--space-3); border-bottom: 1px solid var(--border); }
 .sidebar-logo { display: block; flex-shrink: 0; width: 30px; height: 30px; }
+.sidebar-dev-banner {
+  margin: var(--space-2) var(--space-2) 0; padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm); background: var(--status-failed); color: var(--text-inverse);
+  font-size: var(--font-size-xs); font-weight: 700; text-align: center; white-space: nowrap;
+}
 .sidebar-name { display: flex; flex-direction: column; font-weight: 700; letter-spacing: 0.04em; line-height: 1.2; }
 .sidebar-name small { font-weight: 400; font-size: var(--font-size-xs); color: var(--text-dim); }
 .sidebar-group { padding: var(--space-3) var(--space-2) 0; }

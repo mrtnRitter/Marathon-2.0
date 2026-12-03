@@ -33,6 +33,7 @@ _manifest_max_bytes = 10 * 1024 * 1024
 _signature_max_bytes = 1024
 _version_pattern = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\Z")
 _commit_pattern = re.compile(r"[0-9a-fA-F]{40}\Z")
+_created_at_pattern = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z")
 
 
 # EXCEPTIONS
@@ -229,6 +230,14 @@ def _manifest_is_valid(manifest: Any) -> bool:
     if isinstance(manifest["format"], bool) or manifest["format"] != package_format:
         return False
     if manifest["kind"] != package_kind or _version_pattern.fullmatch(manifest["version"]) is None:
+        return False
+    if _commit_pattern.fullmatch(manifest["commit"]) is None:
+        return False
+    if _created_at_pattern.fullmatch(manifest["created_at"]) is None:
+        return False
+    try:
+        datetime.strptime(manifest["created_at"], "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
         return False
     for item in manifest["files"]:
         if not isinstance(item, dict):

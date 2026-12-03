@@ -47,21 +47,23 @@ Der Repo-Snapshot enthält kein `.git`. Basis ist der Snapshot, so wie er ankomm
 ## Ordnerkarte
 
 ```
-build.py, run.py            Einrichten/Bauen, Starten (Konsole: stop, restart, admin-code, test-dummy-code)
+build.py, run.py            Einrichten/Bauen, Starten (Konsole: stop, restart, admin-code, test-dummy-code, help)
 config/marathon.toml        Konfiguration
 requirements/               server.txt, client.txt, client-build.txt, test.txt
 marathon/common/            Version (app_name, app_version)
+marathon/packaging.py       Update-Pakete (Signatur und Prüfung)
+marathon/updater.py         Updater (nur Standardbibliothek)
 marathon/modules/           Bausteine (je Ordner ein Modultyp; _job.py Ausführungsvertrag, _files.py Datei-Helfer)
 marathon/worker/            Worker-Laufzeit (python -m marathon.worker)
 marathon/client/            Worker-Client für Windows (Tray, Installation, Verfügbarkeit, Zusatzprogramme, Update)
-marathon/server/            Server: app.py, config.py, live.py, watcher.py, scheduler.py, worker_supervisor.py
-  api/                      Router unter /api/v1 (Registrierung in api/__init__.py)
+marathon/server/            Server: app.py, config.py, live.py, watcher.py, scheduler.py, worker_supervisor.py, updates.py
+  api/                      Router unter /api/v1 (Registrierung in api/__init__.py); api/update.py = Updates
   auth/                     Anmeldung, Codes, Sitzungen
   db/                       Abfragen und Schreibzugriffe; object_access.py = Freigaben, edit_locks.py = Sperren
   db/migrations/versions/   Alembic; Basis 0001_initial.py, neue Migrationen bauen darauf auf
   engine/                   Weiterleiten (flow), Jobs, Takt (tick), Worker-Protokoll
 ui/src/                     app/ (Rahmen, navigation.ts, routes.tsx), components/, data/ (api.ts, types.ts, live.ts),
-                            lib/ (reine Logik, getestet in ui/tests), pages/, features/, theme/
+                            lib/ (reine Logik; Tests unter ui/tests), pages/, features/, theme/
 tests/                      pytest; conftest.py, auth_helpers.py, records.py
 docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (Fahrplan)
 ```
@@ -70,16 +72,17 @@ docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (
 
 | Bereich | Testdateien |
 |---|---|
-| Einrichten, Bauen, Starten | `test_build_*.py`, `test_run.py` |
+| Einrichten, Bauen, Starten | `test_build_*.py`, `test_run*.py` |
+| Dev/Prod und Updates | `test_packaging.py`, `test_updater.py`, `test_api_update.py`, `test_update_waiter.py`, `test_dev_role.py`, `test_build_update_package.py` |
 | Konfiguration, Einstellungen, Mail, Proxy | `test_server_config.py`, `test_settings_validation.py`, `test_api_settings.py`, `test_api_smtp_settings.py`, `test_mail.py`, `test_proxy.py`, `test_app_proxy.py` |
 | Datenbank, Migrationen, Live-Kanal | `test_db_migrations.py`, `test_db_seed.py`, `test_live.py`, `test_live_notify.py` |
 | Zugang, Nutzer | `test_api_auth.py`, `test_api_admin_code.py`, `test_auth_*.py`, `test_api_users.py` |
-| Freigaben, Besitz, Sperren | `test_object_access.py`, `test_api_object_access.py`, `test_api_access.py`, `test_edit_locks.py`, `test_read_access.py` |
-| Workflows, Assets, Reports | `test_api_workflows.py`, `test_api_read.py`, `test_api_detail.py`, `test_api_assets.py`, `test_api_events.py`, `test_api_report.py`, `test_report_csv.py`, `test_workflow_issues.py`, `test_workflow_engine_control.py`, `test_history_module_id.py` |
+| Freigaben, Besitz, Sperren | `test_object_access.py`, `test_api_object_access.py`, `test_api_access.py`, `test_api_workflow_access.py`, `test_edit_locks.py`, `test_read_access.py` |
+| Workflows, Assets, Reports | `test_api_workflows.py`, `test_api_workflow_graph.py`, `test_api_workflow_schedule.py`, `test_api_read.py`, `test_api_detail.py`, `test_api_assets.py`, `test_api_events.py`, `test_api_report.py`, `test_api_presets.py`, `test_presets_schema.py`, `test_report_csv.py`, `test_workflow_issues.py`, `test_workflow_engine_control.py`, `test_history_module_id.py` |
 | Papierkorb | `test_api_trash.py`, `test_trash_*.py` |
 | Engine, Zeitsteuerung | `test_engine_*.py`, `test_app_engine_lifespan.py`, `test_schedule*.py`, `test_scheduler.py` |
 | Bausteine, Watchfolder | `test_module_*.py`, `test_watchfolder_*.py`, `test_watcher.py`, `test_watch_writes.py` |
-| Worker-Protokoll, Worker-Laufzeit, Worker-Seite | `test_api_worker.py`, `test_worker_*.py`, `test_api_workers.py`, `test_availability_rules.py` |
+| Worker-Protokoll, Worker-Laufzeit, Worker-Seite | `test_api_worker.py`, `test_api_worker_polling.py`, `test_api_worker_results.py`, `test_worker_*.py`, `test_api_workers.py`, `test_availability_rules.py` |
 | Worker-Client | `test_client_*.py`, `test_api_client.py` |
 | Ordner-Dialog, Neustart | `test_api_fs.py`, `test_api_restart.py` |
 | Oberfläche | `ui/tests/*.test.mjs` (Logik aus `ui/src/lib` und `ui/src/features`) |
@@ -87,6 +90,7 @@ docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (
 ## Grenzen
 
 - Keine echten Zugangsdaten in Code, Tests oder Ausgaben; keine Zugriffe nach außen außer den Downloads von `build.py --test`.
+- `build.py` und `marathon/updater.py` dürfen nichts aus `.venv` importieren.
 - Nie gegen Produktivsysteme testen; `.data/`, `.cert/` und `config/marathon.toml` nicht für Tests verändern.
 - Teile für Windows (Client-Bau, Tray, Installer) laufen in den Tests nur mit Ersatzobjekten.
 - `ui/package.json` kann nicht geliefert werden (Download gesperrt); nötige Änderungen daran nennst Du im Bericht.

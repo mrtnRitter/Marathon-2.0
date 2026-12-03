@@ -1,6 +1,7 @@
 """Worker polling and shutdown API tests."""
 
 import asyncio
+import json
 from datetime import timedelta
 from threading import Event, Thread
 from time import monotonic, sleep
@@ -10,7 +11,9 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 
 from marathon.common.availability import default_availability
+from marathon.server import config as server_config
 from marathon.server.config import EngineConfig
+from marathon.server.proxy import proxy_settings
 from api_worker_helpers import api_client, _batch_job, _headers, _job, _row, _worker, headers, now
 
 
@@ -294,3 +297,100 @@ def test_threadpool_poll_cancellation_propagates(monkeypatch):
         assert unhandled == []
 
     asyncio.run(exercise())
+
+
+def _set_worker_client_version(db_engine, worker_id, version):
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE workers SET client_version = :version WHERE id = :worker_id"),
+            {"worker_id": worker_id, "version": version},
+        )
+
+
+def _client_package(monkeypatch, tmp_path, *, version="2.0.1", server_url="https://public.example"):
+    package_dir = tmp_path / "client-package"
+    package_dir.mkdir()
+    (package_dir / "MarathonWorker.exe").write_bytes(b"client package")
+    info = {"version": version, "sha256": "a" * 64, "server_url": server_url}
+    (package_dir / "client.json").write_text(json.dumps(info), encoding="utf-8")
+    monkeypatch.setattr(server_config, "client_package_dir", package_dir)
+    return info
+
+
+def test_poll_offers_new_client_version(api_client, db_engine, monkeypatch, tmp_path):
+    _worker(db_engine)
+    _set_worker_client_version(db_engine, "worker-1", "2.0.0")
+    info = _client_package(monkeypatch, tmp_path)
+
+    response = api_client.post(
+        "/api/v1/worker/poll", headers=headers,
+        json={"worker_id": "worker-1", "availability_revision": 0},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["client_update"] == {
+        "version": info["version"],
+        "url": "/api/v1/client/download",
+        "sha256": info["sha256"],
+    }
+
+
+def test_poll_does_not_offer_matching_client_version(api_client, db_engine, monkeypatch, tmp_path):
+    _worker(db_engine)
+    info = _client_package(monkeypatch, tmp_path)
+    _set_worker_client_version(db_engine, "worker-1", info["version"])
+
+    response = api_client.post(
+        "/api/v1/worker/poll", headers=headers,
+        json={"worker_id": "worker-1", "availability_revision": 0},
+    )
+
+    assert response.status_code == 200
+    assert "client_update" not in response.json()
+
+
+def test_poll_does_not_offer_client_update_to_server_worker(api_client, db_engine, monkeypatch, tmp_path):
+    _worker(db_engine, "server-worker")
+    _set_worker_client_version(db_engine, "server-worker", "2.0.0")
+    _client_package(monkeypatch, tmp_path)
+
+    response = api_client.post(
+        "/api/v1/worker/poll", headers=_headers("server-worker"),
+        json={"worker_id": "server-worker", "availability_revision": 0},
+    )
+
+    assert response.status_code == 200
+    assert "client_update" not in response.json()
+
+
+def test_poll_does_not_offer_client_update_without_package(api_client, db_engine, monkeypatch, tmp_path):
+    _worker(db_engine)
+    _set_worker_client_version(db_engine, "worker-1", "2.0.0")
+    package_dir = tmp_path / "empty-client-package"
+    package_dir.mkdir()
+    monkeypatch.setattr(server_config, "client_package_dir", package_dir)
+
+    response = api_client.post(
+        "/api/v1/worker/poll", headers=headers,
+        json={"worker_id": "worker-1", "availability_revision": 0},
+    )
+
+    assert response.status_code == 200
+    assert "client_update" not in response.json()
+
+
+def test_poll_does_not_offer_client_for_different_public_address(
+    api_client, db_engine, monkeypatch, tmp_path
+):
+    _worker(db_engine)
+    _set_worker_client_version(db_engine, "worker-1", "2.0.0")
+    _client_package(monkeypatch, tmp_path, server_url="https://built.example")
+    api_client.app.state.proxy_settings = proxy_settings("https://public.example", False, [])
+
+    response = api_client.post(
+        "https://public.example/api/v1/worker/poll", headers=headers,
+        json={"worker_id": "worker-1", "availability_revision": 0},
+    )
+
+    assert response.status_code == 200
+    assert "client_update" not in response.json()

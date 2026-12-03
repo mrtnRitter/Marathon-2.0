@@ -40,7 +40,17 @@ trusted_proxies = []
 
 [edit_lock]
 ttl_s = 120
+
+[instance]
+role = "dev"
+
+[packages]
+trusted_keys = []
 ```
+
+## Dev und Prod
+
+Die optionale `config/marathon.local.toml` liegt neben `config/marathon.toml` und überlagert deren Werte. `[instance].role` ist standardmäßig `dev`; `[packages].trusted_keys` ist standardmäßig eine leere Liste öffentlicher Ed25519-Schlüssel. Prod-spezifische Werte gehören ausschließlich in die lokale Datei, weil ein Update `config/marathon.toml` ersetzt. Details stehen in [dev-prod.md](dev-prod.md).
 
 ## Engine und Server-Worker
 

@@ -2,13 +2,20 @@
 
 from fastapi import APIRouter, Depends
 
-from marathon.server.api import access, assets, auth, client, detail, events, fs, presets, read, report, settings, system, trash, users, worker, worker_control, worker_enroll, workers, workflows
+from marathon.server.api import (
+    access, assets, auth, client, detail, events, fs, presets, read, report, settings,
+    system, trash, update, users, worker, worker_control, worker_enroll, workers, workflows,
+)
 from marathon.server.api.deps import current_user
 
 api_prefix = "/api/v1"
 
 protected_router = APIRouter(dependencies=[Depends(current_user)])
-for router in (access.router, assets.router, detail.router, events.router, fs.router, presets.router, read.router, report.router, settings.router, workers.router, workflows.router, users.router, trash.router):
+for router in (
+    access.router, assets.router, detail.router, events.router, fs.router, presets.router,
+    read.router, report.router, settings.router, update.router, workers.router, workflows.router,
+    users.router, trash.router,
+):
     protected_router.include_router(router)
 
 # Authentication and worker-token endpoints retain their own independent guards.
