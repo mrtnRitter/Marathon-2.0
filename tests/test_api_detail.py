@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
-from auth_helpers import create_test_user, sign_in
+from auth_helpers import create_users, share_workflow, sign_in
 from sqlalchemy import text
 
 from marathon.server.app import create_app
@@ -18,15 +18,10 @@ fixed_now = datetime(2025, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
 def test_graph_access_uses_workflow_view_share(db_engine, tmp_path):
     insert_records(db_engine, fixed_now)
     with db_engine.begin() as connection:
-        viewer = create_test_user(connection, "graph-viewer@test.local")
-        unshared = create_test_user(connection, "graph-unshared@test.local")
-        connection.execute(
-            text(
-                "INSERT INTO object_shares (object_type, object_id, user_id, access) "
-                "VALUES ('workflow', 'wf-a', :user_id, 'view')"
-            ),
-            {"user_id": viewer.id},
-        )
+        users = create_users(connection, "graph-viewer", "graph-unshared")
+        viewer = users["graph-viewer"]
+        unshared = users["graph-unshared"]
+        share_workflow(connection, "wf-a", viewer.id, "view")
     (tmp_path / "index.html").write_text("<html></html>", encoding="utf-8")
     app = create_app(static_dir=tmp_path, engine=db_engine)
     with TestClient(app) as client:

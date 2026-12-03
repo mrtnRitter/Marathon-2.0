@@ -13,6 +13,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import text
 
+from auth_helpers import edit_lock_headers
 from marathon.server.config import DatabaseConfig, pg_bin_dir
 
 
@@ -161,3 +162,16 @@ def db_engine(db_config: tuple[DatabaseConfig, str], template_db: str):
         yield engine
     finally:
         engine.dispose()
+
+
+@pytest.fixture
+def locked_workflow(api_client):
+    """Create a workflow and return its client, record, and current lock headers."""
+    def create(name: str | None = None, workflow: dict | None = None):
+        if workflow is None:
+            if name is None:
+                raise ValueError("Provide a workflow name or an existing workflow")
+            workflow = api_client.post("/api/v1/workflows", json={"name": name}).json()
+        return api_client, workflow, edit_lock_headers(api_client, "workflow", workflow["id"])
+
+    return create

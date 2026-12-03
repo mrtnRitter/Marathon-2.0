@@ -4,7 +4,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from auth_helpers import create_test_user, sign_in
+from auth_helpers import create_users, sign_in
 from marathon.server.api.deps import current_user
 from marathon.server.app import create_app
 from marathon.server.auth.codes import create_admin_code
@@ -16,9 +16,8 @@ from marathon.server.auth.sessions import AuthUser
 def preset_api(db_engine):
     """Provide admin, owner, and guest sessions for preset API tests."""
     with db_engine.begin() as connection:
-        admin = create_test_user(connection, "preset-admin@test.local", "admin")
-        owner = create_test_user(connection, "preset-owner@test.local")
-        guest = create_test_user(connection, "preset-guest@test.local")
+        users = create_users(connection, "admin", "owner", "guest", email_domain="preset-test.local")
+    admin, owner, guest = (users[name] for name in ("admin", "owner", "guest"))
 
     app = create_app(engine=db_engine)
     sign_in(app, admin)

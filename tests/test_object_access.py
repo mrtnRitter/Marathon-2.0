@@ -6,7 +6,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import event, text
 
-from auth_helpers import create_test_user
+from auth_helpers import create_users, share_workflow
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.object_access import (
     ShareValidationError,
@@ -41,10 +41,7 @@ def access_context(db_engine):
     """Create isolated workflows, owners, and direct/global shares."""
     insert_records(db_engine, fixed_now)
     with db_engine.begin() as connection:
-        users = {
-            name: create_test_user(connection, f"{name}@access.test", role)
-            for name, role in (("owner", "user"), ("reader", "user"), ("editor", "user"), ("admin", "admin"))
-        }
+        users = create_users(connection, "owner", "reader", "editor", "admin", email_domain="access.test")
         display_names = {"owner": "Owner Name", "reader": "Reader Name", "editor": "", "admin": "Admin Name"}
         for name, user in users.items():
             connection.execute(
@@ -60,18 +57,10 @@ def access_context(db_engine):
             text("UPDATE workflows SET owner_user_id = :owner WHERE id = 'wf-c'"),
             {"owner": users["owner"].id},
         )
-        connection.execute(
-            text(
-                "INSERT INTO object_shares (object_type, object_id, user_id, access) "
-                "VALUES (:object_type, :object_id, :user_id, :access)"
-            ),
-            [
-                {"object_type": "workflow", "object_id": "wf-a", "user_id": users["reader"].id, "access": "view"},
-                {"object_type": "workflow", "object_id": "wf-a", "user_id": None, "access": "use"},
-                {"object_type": "workflow", "object_id": "wf-b", "user_id": users["reader"].id, "access": "edit"},
-                {"object_type": "workflow", "object_id": "wf-b", "user_id": None, "access": "view"},
-            ],
-        )
+        share_workflow(connection, "wf-a", users["reader"].id, "view")
+        share_workflow(connection, "wf-a", None, "use")
+        share_workflow(connection, "wf-b", users["reader"].id, "edit")
+        share_workflow(connection, "wf-b", None, "view")
     return db_engine, users
 
 
@@ -167,10 +156,7 @@ def test_replace_shares_validation_is_atomic(access_context, shares, message):
     old_shares = [{"user_id": users["reader"].id, "access": "view"}]
     with engine.begin() as connection:
         connection.execute(text("DELETE FROM object_shares WHERE object_type = 'workflow' AND object_id = 'wf-a'"))
-        connection.execute(
-            text("INSERT INTO object_shares (object_type, object_id, user_id, access) VALUES ('workflow', 'wf-a', :user_id, 'view')"),
-            {"user_id": users["reader"].id},
-        )
+        share_workflow(connection, "wf-a", users["reader"].id, "view")
     actual_shares = [dict(share) for share in shares]
     actual_shares = [
         {**share, "user_id": users["owner"].id if share.get("user_id") == "OWNER_ID" else users["reader"].id if share.get("user_id") == "reader" else share.get("user_id")}

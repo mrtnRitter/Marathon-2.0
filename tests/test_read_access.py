@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy import text
 
-from auth_helpers import create_test_user
+from auth_helpers import create_users, share_workflow
 from marathon.server.db.queries import asset_totals, get_workflow, list_assets, list_workflows
 from marathon.server.db.report_queries import job_status_report
 from records import insert_records
@@ -20,31 +20,22 @@ def read_access_context(db_engine):
     insert_records(db_engine, fixed_now)
     with db_engine.begin() as connection:
         connection.execute(text("INSERT INTO workflows (id, name) VALUES ('wf-d', 'Private')"))
-        users = {
-            name: create_test_user(connection, f"{name}@read-access.test", role)
-            for name, role in (
-                ("owner", "user"),
-                ("reader", "user"),
-                ("viewer", "user"),
-                ("unshared", "user"),
-                ("admin", "admin"),
-            )
-        }
+        users = create_users(
+            connection,
+            "owner",
+            "reader",
+            "viewer",
+            "unshared",
+            "admin",
+            email_domain="read-access.test",
+        )
         connection.execute(
             text("UPDATE workflows SET owner_user_id = :owner_id WHERE id = 'wf-a'"),
             {"owner_id": users["owner"].id},
         )
-        connection.execute(
-            text(
-                "INSERT INTO object_shares (object_type, object_id, user_id, access) "
-                "VALUES ('workflow', :object_id, :user_id, :access)"
-            ),
-            [
-                {"object_id": "wf-b", "user_id": users["reader"].id, "access": "edit"},
-                {"object_id": "wf-b", "user_id": users["viewer"].id, "access": "view"},
-                {"object_id": "wf-c", "user_id": None, "access": "use"},
-            ],
-        )
+        share_workflow(connection, "wf-b", users["reader"].id, "edit")
+        share_workflow(connection, "wf-b", users["viewer"].id, "view")
+        share_workflow(connection, "wf-c", None, "use")
     return users
 
 

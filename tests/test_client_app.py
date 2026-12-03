@@ -305,7 +305,13 @@ def test_exit_three_deletes_credentials_and_keeps_permanent_notice(tmp_path):
     start_harness(harness)
     wait_runtime(harness)
     deadline = time.monotonic() + 1
-    while load_credentials(tmp_path) is not None and time.monotonic() < deadline:
+    while (
+        load_credentials(tmp_path) is not None
+        or not any(
+            state.get("message", "").startswith("Worker wurde entfernt.")
+            for state in harness.tray.states
+        )
+    ) and time.monotonic() < deadline:
         time.sleep(0.005)
     assert load_credentials(tmp_path) is None
     assert not harness.tray.stopped.is_set()

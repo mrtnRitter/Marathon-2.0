@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from auth_helpers import create_test_user, sign_in
+from auth_helpers import create_users, share_workflow, sign_in
 from marathon.server.api.deps import current_user
 from marathon.server.app import create_app
 from marathon.server.auth.sessions import AuthUser
@@ -21,10 +21,8 @@ def access_api(db_engine):
     """Create an isolated API with an owned workflow record."""
     insert_records(db_engine, datetime.now(timezone.utc))
     with db_engine.begin() as connection:
-        admin_account = create_test_user(connection, "admin@test.local", "admin")
-        owner = create_test_user(connection, "owner@test.local")
-        guest = create_test_user(connection, "guest@test.local")
-        second_user = create_test_user(connection, "second@test.local")
+        users = create_users(connection, "admin", "owner", "guest", "second")
+        admin_account, owner, guest, second_user = (users[name] for name in ("admin", "owner", "guest", "second"))
         connection.execute(
             text("UPDATE workflows SET owner_user_id = :owner_id WHERE id = 'wf-a'"),
             {"owner_id": owner.id},
@@ -116,10 +114,7 @@ def test_access_order_unknown_type_hidden_and_insufficient_level(access_api, db_
     for method, suffix in (("get", "events"), ("post", "lock"), ("get", "lock"), ("delete", "lock")):
         assert getattr(client, method)(f"/api/v1/access/workflow/wf-a/{suffix}").status_code == 404
     with db_engine.begin() as connection:
-        connection.execute(
-            text("INSERT INTO object_shares (object_type, object_id, user_id, access) VALUES ('workflow', 'wf-a', :id, 'view')"),
-            {"id": guest.id},
-        )
+        share_workflow(connection, "wf-a", guest.id, "view")
     assert client.get("/api/v1/access/workflow/wf-a/shares").status_code == 403
     assert client.get("/api/v1/access/workflow/wf-a/events").status_code == 403
     assert client.put("/api/v1/access/workflow/wf-a/shares", json={"shares": []}).status_code == 403
@@ -170,10 +165,7 @@ def test_admin_share_intervention_events_and_owner_change(access_api, db_engine)
 def test_lock_acquire_renew_conflict_status_release_and_admin_break(access_api, db_engine):
     app, client, admin, owner, guest, _ = access_api
     with db_engine.begin() as connection:
-        connection.execute(
-            text("INSERT INTO object_shares (object_type, object_id, user_id, access) VALUES ('workflow', 'wf-a', :id, 'edit')"),
-            {"id": guest.id},
-        )
+        share_workflow(connection, "wf-a", guest.id, "edit")
     _as_user(app, owner)
     path = "/api/v1/access/workflow/wf-a/lock"
     first = client.post(path)

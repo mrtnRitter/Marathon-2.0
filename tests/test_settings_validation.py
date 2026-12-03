@@ -6,7 +6,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from auth_helpers import edit_lock_headers, sign_in
+from auth_helpers import sign_in
 from sqlalchemy import text
 
 from marathon.modules import load_catalog
@@ -31,9 +31,9 @@ def api_client(db_engine, tmp_path):
 
 
 # FUNC
-def _save_watchfolder_settings(api_client, settings):
-    workflow = api_client.post("/api/v1/workflows", json={"name": "Watchfolder"}).json()
-    response = api_client.put(
+def _save_watchfolder_settings(api_client, settings, locked_workflow):
+    client, workflow, headers = locked_workflow("Watchfolder")
+    response = client.put(
         f"/api/v1/workflows/{workflow['id']}/graph",
         json={
             "base_version": 1,
@@ -48,7 +48,7 @@ def _save_watchfolder_settings(api_client, settings):
             ],
             "connections": [],
         },
-        headers=edit_lock_headers(api_client, "workflow", workflow["id"]),
+        headers=headers,
     )
     return workflow["id"], response
 
@@ -69,27 +69,27 @@ def test_save_settings_rejects_invalid_allowed_domain(db_engine):
     assert str(error.value) == domains_error
 
 
-def test_saves_missing_path_with_issue(api_client):
-    workflow_id, response = _save_watchfolder_settings(api_client, {"path": ""})
+def test_saves_missing_path_with_issue(api_client, locked_workflow):
+    workflow_id, response = _save_watchfolder_settings(api_client, {"path": ""}, locked_workflow)
     assert response.status_code == 200, response.json()
     assert api_client.get(f"/api/v1/workflows/{workflow_id}").json()["issues"] == ["Eingang"]
 
 
-def test_saves_extension_conflict_with_issue(api_client):
+def test_saves_extension_conflict_with_issue(api_client, locked_workflow):
     workflow_id, response = _save_watchfolder_settings(
-        api_client, {"path": "/mnt/in", "include": ".mxf", "exclude": ".MXF"}
+        api_client, {"path": "/mnt/in", "include": ".mxf", "exclude": ".MXF"}, locked_workflow
     )
     assert response.status_code == 200, response.json()
     assert api_client.get(f"/api/v1/workflows/{workflow_id}").json()["issues"] == ["Eingang"]
 
 
-def test_saves_wait_below_minimum_with_issue(api_client):
-    workflow_id, response = _save_watchfolder_settings(api_client, {"path": "/mnt/in", "wait_s": 4})
+def test_saves_wait_below_minimum_with_issue(api_client, locked_workflow):
+    workflow_id, response = _save_watchfolder_settings(api_client, {"path": "/mnt/in", "wait_s": 4}, locked_workflow)
     assert response.status_code == 200, response.json()
     assert api_client.get(f"/api/v1/workflows/{workflow_id}").json()["issues"] == ["Eingang"]
 
 
-def test_accepts_valid_settings(api_client):
+def test_accepts_valid_settings(api_client, locked_workflow):
     _, response = _save_watchfolder_settings(
         api_client,
         {
@@ -99,12 +99,13 @@ def test_accepts_valid_settings(api_client):
             "wait_s": 60,
             "recursive": False,
         },
+        locked_workflow,
     )
     assert response.status_code == 200, response.json()
     assert response.json()["version"] == 2
 
 
-def test_type_without_validator_is_unchanged(api_client, db_engine):
+def test_type_without_validator_is_unchanged(api_client, db_engine, locked_workflow):
     with db_engine.begin() as connection:
         connection.execute(
             text(
@@ -117,8 +118,8 @@ def test_type_without_validator_is_unchanged(api_client, db_engine):
                 "outputs": json.dumps([{"id": "success", "label": "Weiter", "description": ""}]),
             },
         )
-    workflow = api_client.post("/api/v1/workflows", json={"name": "Custom"}).json()
-    response = api_client.put(
+    client, workflow, headers = locked_workflow("Custom")
+    response = client.put(
         f"/api/v1/workflows/{workflow['id']}/graph",
         json={
             "base_version": 1,
@@ -133,7 +134,7 @@ def test_type_without_validator_is_unchanged(api_client, db_engine):
             ],
             "connections": [],
         },
-        headers=edit_lock_headers(api_client, "workflow", workflow["id"]),
+        headers=headers,
     )
     assert response.status_code == 200, response.json()
     assert response.json()["version"] == 2

@@ -1,0 +1,43 @@
+# Workflow-, Graph-, Asset- und Report-API
+
+Das Datenbankschema steht in [database.md](database.md); Zugriffsregeln und Sperren in [access.md](access.md).
+
+## Workflowzustand und Listen
+
+`GET /api/v1/workflows` liefert sichtbare Workflows; Dashboard, Assetlisten und Reports filtern nach denselben Workflow-Rechten. `GET /api/v1/workflows/{id}` liefert einen sichtbaren Workflow, sonst `404` „Workflow nicht gefunden“. Workflow-Einträge enthalten die Liste `issues` mit den Namen der Module, deren Einstellungen ungültig sind.
+
+`POST /api/v1/workflows` erstellt einen Workflow (`201`) aus `{name, description, schedule?}`; `schedule` enthält `every`, `unit` und `start`. Ein Nutzer wird Besitzer, ein Admin legt einen nur für Admins zugänglichen Workflow an. `POST /api/v1/workflows/{id}/duplicate` dupliziert einen Workflow (`201`) für Nutzer mit mindestens `view`; die Kopie gehört dem ausführenden Nutzer, bei Admins ist sie nur für Admins zugänglich.
+
+`PUT /api/v1/workflows/{id}` ändert Metadaten und Zeitplan und benötigt `edit` sowie `X-Edit-Lock`. `DELETE /api/v1/workflows/{id}` benötigt `owner`, verschiebt den Workflow in den Papierkorb und antwortet `204`.
+
+`PUT /api/v1/workflows/{id}/active` nimmt `{ "active": bool }` an und benötigt mindestens `use`. Beim Stoppen wird der Workflow auf pausieren gesetzt; die API meldet `pausing`, während aktive Jobs beendet werden. Ein Start während `pausing` ergibt `409` „Workflow wird gerade gestoppt“. Das Pausieren endet, sobald keine aktiven Jobs mehr vorhanden sind.
+
+## Graph
+
+`GET /api/v1/workflows/{id}/graph` liefert die aktuelle Workflow-Version. Jedes Modul ist ein Modultyp aus `module_types` und enthält `id`, `type_id`, `name`, `description`, `position` (`x`, `y`), `settings`, `locked` und `counters`. Die Zähler sind `waiting`, `running`, `done`, `failed` und `discovered`. `done` zählt Ergebnisse mit `outcome = 'result'`, deren `output_id IS NULL OR output_id <> 'error'`.
+
+Jede Verbindung enthält `source_module_id`, `source_output_id` und `target_module_id`; ihre `id` ist `{workflow_id}-{source_module_id}-{source_output_id}`. Die Graphantwort enthält außerdem `workflow_id`, `version`, `modules` und `connections`.
+
+`PUT /api/v1/workflows/{id}/graph` nimmt `{base_version, modules, connections}` an. Ein Modul enthält `id`, `type_id`, `name`, optional `description` und `settings`, `position` sowie `locked`. Die Verbindung enthält Quellmodul, Ausgangs-ID und Zielmodul. Speichern benötigt `edit` und eine gültige Bearbeitungssperre. Eine veraltete `base_version` ergibt `409` „Workflow wurde zwischenzeitlich geändert. Bitte neu laden.“ Ein unbekannter Modultyp ergibt `422` „Unbekannter Modultyp: {type_id}“.
+
+`GET /api/v1/module-types` liefert alle Modultypen. Beim Speichern werden Verbindungen gegen Typ, Eingänge und Ausgänge validiert. Nach erfolgreichem Speichern werden Module, die nicht mehr im Graphen vorkommen, aus der laufenden Bearbeitung entfernt.
+
+`POST /api/v1/workflows/{id}/graph/impact` nimmt den vorgeschlagenen Graphen an und liefert `{ "removed_modules": [{"id", "name", "assets", "jobs"}], "assets": n, "jobs": n }`; enthalten sind entfernte Module mit laufenden Assets. Unbekannte Workflows ergeben `404`; die Berechtigung `edit` ist erforderlich.
+
+## Aktivität, Assets und erneute Verarbeitung
+
+`GET /api/v1/workflows/{id}/modules/{module_id}/activity` liefert `{jobs, assets, workers, logs}` für das Modul. Logs sind die neuesten 500 Warnungen und Fehler, in Zeitreihenfolge aufsteigend; Felder: Zeit, Stufe, Asset (Name oder –), Worker (Name oder –) und Text. Ohne solche Einträge zeigt die Oberfläche „Keine Vorkommnisse“.
+
+`GET /api/v1/assets` akzeptiert optional `workflow_id` und `status` (`pending`, `in_progress`, `done`, `failed`, `on_hold`) und liefert nur Assets zugänglicher Workflows. `GET /api/v1/assets/{id}` liefert die Asset-Details einschließlich Metadaten, Zeitstrahl und Logs. Die Zeitleiste verwendet je Ergebnis die `output_id` aus `job_assets`.
+
+`POST /api/v1/assets/reprocess` nimmt Asset-IDs und optional `target_workflow_id` an. Nutzer benötigen mindestens `use` sowohl für die Quell- als auch für die Ziel-Workflows. Die erneute Verarbeitung setzt `from_module_id`, `from_output_id`, `wait_until` auf `NULL` und `attempts` auf `0`; eine feste Obergrenze für die Anzahl der Assets gibt es nicht.
+
+## Reports
+
+`GET /api/v1/reports/job-status` liefert `{start, end, rows, totals}` für `start` und `end` mit Zeitzone sowie optional `workflow_id`. Jede Zeile enthält `workflow_id`, `workflow_name`, `counts` und `total`; `counts` umfasst `open`, `assigned`, `running`, `cancelling`, `succeeded`, `failed`, `cancelled` und `interrupted`. `totals` enthält aggregierte `counts` und `total`. Der Zeitbereich ist am Anfang eingeschlossen und am Ende ausgeschlossen. `end` muss nach `start` liegen; andernfalls `422` „Ende muss nach dem Start liegen“. Eine Zeitangabe ohne Zeitzone ergibt `422` „Zeitangabe ohne Zeitzone“. Ein nicht zugänglicher Workflow ergibt `404` „Workflow nicht gefunden“.
+
+`GET /api/v1/reports/job-status.csv` liefert denselben Bericht als CSV-Anhang. Die CSV verwendet Semikolon als Trennzeichen und enthält Workflow, Gesamt, offen, läuft, erfolgreich, fehlgeschlagen, abgebrochen und Prozent erfolgreich; Zeilen beginnen bei Bedarf mit einem Apostroph, damit Tabellenprogramme sie nicht als Formeln ausführen.
+
+## Ausgabe und Zählung
+
+Ein unbekannter oder nicht zugänglicher Workflow bleibt in Listen, Dashboard, Assets und Reports unsichtbar. Ein Zähler `done` schließt Fehlerausgänge aus; Ergebnisse ohne Ausgangs-ID zählen als erledigt. Fehlerhafte Moduleinstellungen erscheinen in `issues` nur als Modulnamen.

@@ -1,0 +1,147 @@
+"""Worker job progress and result API tests."""
+
+from sqlalchemy import text
+
+from api_worker_helpers import api_client, _batch_job, _headers, _job, _row, _worker, headers
+
+
+def test_start_endpoint(api_client, db_engine):
+    job_id, _, _ = _job(db_engine)
+    response = api_client.post(f"/api/v1/worker/jobs/{job_id}/start", headers=headers,
+                               json={"worker_id": "worker-1"})
+    assert response.status_code == 200
+    assert response.json() == {"ok": True}
+    cancelled, _, _ = _job(db_engine)
+    with db_engine.begin() as connection:
+        connection.execute(text("UPDATE jobs SET status = 'cancelled' WHERE id = :id"), {"id": cancelled})
+    invalid = api_client.post(f"/api/v1/worker/jobs/{cancelled}/start", headers=headers,
+                              json={"worker_id": "worker-1"})
+    missing = api_client.post("/api/v1/worker/jobs/missing/start", headers=headers,
+                              json={"worker_id": "worker-1", "availability_revision": 0})
+    assert invalid.status_code == 409
+    assert invalid.json() == {"detail": "Job nicht mehr gültig"}
+    assert missing.status_code == 404
+
+
+def test_progress_endpoint(api_client, db_engine):
+    job_id, _, _ = _job(db_engine, status="running")
+    response = api_client.post(f"/api/v1/worker/jobs/{job_id}/progress", headers=headers,
+                               json={"worker_id": "worker-1", "progress": 45, "log": ["working"]})
+    assert response.status_code == 200
+    assert response.json() == {"cancel": False}
+    job = _row(db_engine, "jobs", "id", job_id)
+    assert job["progress"] == 45
+    with db_engine.connect() as connection:
+        log = connection.execute(text("SELECT job_id, module_id, level, text FROM log_lines WHERE job_id = :id AND text = :text"),
+                                 {"id": job_id, "text": "working"}).mappings().one()
+    assert dict(log) == {"job_id": job_id, "module_id": "copy", "level": "info", "text": "working"}
+
+    with db_engine.begin() as connection:
+        connection.execute(text("UPDATE jobs SET status = 'cancelling' WHERE id = :id"), {"id": job_id})
+    cancelling = api_client.post(f"/api/v1/worker/jobs/{job_id}/progress", headers=headers,
+                                 json={"worker_id": "worker-1", "progress": 50})
+    assert cancelling.status_code == 200
+    assert cancelling.json() == {"cancel": True}
+    _worker(db_engine, "worker-2")
+    foreign = api_client.post(f"/api/v1/worker/jobs/{job_id}/progress", headers=_headers("worker-2"),
+                              json={"worker_id": "worker-2", "progress": 50})
+    missing = api_client.post("/api/v1/worker/jobs/missing/progress", headers=headers,
+                              json={"worker_id": "worker-1", "progress": 50})
+    assert foreign.status_code == 403
+    assert missing.status_code == 404
+
+
+def test_result_endpoint(api_client, db_engine):
+    job_id, _, _ = _job(db_engine, status="running")
+    payload = {"worker_id": "worker-1", "outcome": "result", "output": "success", "log": ["done"]}
+    accepted = api_client.post(f"/api/v1/worker/jobs/{job_id}/result", headers=headers, json=payload)
+    late = api_client.post(f"/api/v1/worker/jobs/{job_id}/result", headers=headers, json=payload)
+    assert accepted.status_code == 200
+    assert accepted.json() == {"accepted": True}
+    assert late.status_code == 200
+    assert late.json() == {"accepted": False}
+
+    foreign_job, _, _ = _job(db_engine, status="running")
+    _worker(db_engine, "worker-2")
+    foreign = api_client.post(f"/api/v1/worker/jobs/{foreign_job}/result", headers=_headers("worker-2"),
+                              json={**payload, "worker_id": "worker-2"})
+    missing = api_client.post("/api/v1/worker/jobs/missing/result", headers=headers, json=payload)
+    assert foreign.status_code == 403
+    assert missing.status_code == 404
+
+
+def test_asset_result_endpoint_completes_batch_one_asset_at_a_time(api_client, db_engine):
+    job_id, _, asset_ids = _batch_job(db_engine, status="running")
+    first_asset, second_asset = sorted(asset_ids)
+    payload = {"worker_id": "worker-1", "outcome": "result", "output": "success", "log": ["done"]}
+    route = f"/api/v1/worker/jobs/{job_id}/assets/{first_asset}/result"
+
+    first = api_client.post(route, headers=headers, json=payload)
+    assert first.status_code == 200
+    assert first.json() == {"accepted": True}
+    assert _row(db_engine, "jobs", "id", job_id)["status"] == "running"
+    assert _row(db_engine, "jobs", "id", job_id)["progress"] == 50
+
+    duplicate = api_client.post(route, headers=headers, json=payload)
+    assert duplicate.status_code == 200
+    assert duplicate.json() == {"accepted": False}
+    assert _row(db_engine, "jobs", "id", job_id)["status"] == "running"
+
+    second = api_client.post(
+        f"/api/v1/worker/jobs/{job_id}/assets/{second_asset}/result", headers=headers, json=payload
+    )
+    assert second.status_code == 200
+    assert second.json() == {"accepted": True}
+    assert _row(db_engine, "jobs", "id", job_id)["status"] == "succeeded"
+
+
+def test_asset_result_endpoint_rejects_foreign_worker_and_asset(api_client, db_engine):
+    job_id, _, asset_ids = _batch_job(db_engine, status="running")
+    _worker(db_engine, "worker-2")
+    payload = {"worker_id": "worker-2", "outcome": "result", "output": "success"}
+    foreign_worker = api_client.post(
+        f"/api/v1/worker/jobs/{job_id}/assets/{asset_ids[0]}/result", headers=_headers("worker-2"), json=payload
+    )
+    assert foreign_worker.status_code == 403
+    assert foreign_worker.json() == {"detail": "Job gehört einem anderen Worker"}
+
+    foreign_asset = api_client.post(
+        f"/api/v1/worker/jobs/{job_id}/assets/not-in-job/result",
+        headers=headers, json={**payload, "worker_id": "worker-1"},
+    )
+    assert foreign_asset.status_code == 404
+    assert foreign_asset.json() == {"detail": "Job nicht gefunden"}
+
+    missing_job = api_client.post(
+        f"/api/v1/worker/jobs/missing/assets/{asset_ids[0]}/result",
+        headers=headers, json={**payload, "worker_id": "worker-1"},
+    )
+    assert missing_job.status_code == 404
+    assert missing_job.json() == {"detail": "Job nicht gefunden"}
+
+
+def test_asset_result_rejects_foreign_worker_after_job_finished(api_client, db_engine):
+    job_id, _, asset_id = _job(db_engine, status="running")
+    _worker(db_engine, "worker-2")
+    result_url = f"/api/v1/worker/jobs/{job_id}/assets/{asset_id}/result"
+    accepted = api_client.post(
+        result_url, headers=headers,
+        json={"worker_id": "worker-1", "outcome": "result", "output": "success"},
+    )
+    assert accepted.status_code == 200
+    assert accepted.json() == {"accepted": True}
+
+    foreign = api_client.post(
+        result_url, headers=_headers("worker-2"),
+        json={"worker_id": "worker-2", "outcome": "result", "output": "success"},
+    )
+    assert foreign.status_code == 403
+    assert foreign.json() == {"detail": "Job gehört einem anderen Worker"}
+
+
+def test_result_validation(api_client, db_engine):
+    _worker(db_engine)
+    response = api_client.post("/api/v1/worker/jobs/job-1/result", headers=headers, json={
+        "worker_id": "worker-1", "outcome": "invalid",
+    })
+    assert response.status_code == 422

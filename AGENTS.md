@@ -1,6 +1,6 @@
 # AGENTS.md – Marathon 2.0
 
-Leitfaden für Co-Agenten. Vertrag: `docs/spec.md`. Fahrplan: `docs/mission_log.md`. Nutzung: `README.md`. Alle drei Dokumente pflegt der Hauptagent; ändere sie nur, wenn Dein Briefing es verlangt.
+Leitfaden für Co-Agenten. Vertrag: Einstieg `docs/spec/index.md`. Fahrplan: `docs/mission_log.md`. Nutzung: `README.md`. Alle drei Dokumente pflegt der Hauptagent; ändere sie nur, wenn Dein Briefing es verlangt.
 
 ## Zweck
 
@@ -38,7 +38,7 @@ Der Repo-Snapshot enthält kein `.git`. Basis ist der Snapshot, so wie er ankomm
 
 - Python-Dateien in Abschnitten `IMPORTS`, `CONFIG`, `FUNC`, `MAIN`, `EXEC` (nur die nötigen; `EXCEPTIONS` und `STATIC` bei Bedarf).
 - `snake_case` für Variablen, Funktionen und Methoden, auch in TypeScript; Bezeichner englisch.
-- Texte für Nutzer deutsch, mit „Du“, und wörtlich wie in `docs/spec.md`.
+- Texte für Nutzer deutsch, mit „Du“, und wörtlich wie in `docs/spec/`.
 - Typannotationen an öffentlichen Schnittstellen; Docstrings für öffentliche Funktionen von Modulen; private Funktionen mit `_`.
 - Kommentare nur, wo nötig: kurz, englisch.
 - Zeilenenden LF (`.gitattributes`: `* text=auto eol=lf`).
@@ -63,7 +63,7 @@ marathon/server/            Server: app.py, config.py, live.py, watcher.py, sche
 ui/src/                     app/ (Rahmen, navigation.ts, routes.tsx), components/, data/ (api.ts, types.ts, live.ts),
                             lib/ (reine Logik, getestet in ui/tests), pages/, features/, theme/
 tests/                      pytest; conftest.py, auth_helpers.py, records.py
-docs/                       spec.md (Vertrag), mission_log.md (Fahrplan)
+docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (Fahrplan)
 ```
 
 ## Testkarte

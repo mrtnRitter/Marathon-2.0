@@ -1,0 +1,57 @@
+# Marathon 2.0 – Architektur und Systemvertrag
+
+Zentrale Spezifikation für Marathon 2.0. Bezeichner im Code sind englisch (`snake_case`); Nutzertexte sind deutsch und wörtlich wie in der Oberfläche.
+
+Geplante Releases, offene Punkte und Abnahmen stehen in [`docs/mission_log.md`](../mission_log.md).
+
+## 1.1 Ziel, Rahmen und Leitplanken
+
+- Workflow-Engine als Webanwendung im lokalen Netz; ein Server liefert die Weboberfläche aus, steuert Workflows und hält die PostgreSQL-Datenbank.
+- Worker-Rechner führen einen installierten Worker-Client aus, der ausschließlich ausgehende Verbindungen zum Server aufbaut.
+- Die Oberfläche bietet einen Node-Editor im Browser. Der Kern bleibt schlank; neue Modultypen kommen unter `marathon/modules/` hinzu, ohne den Engine-Kern zu ändern.
+- Startbetrieb auf Windows 11; der Code ist von Anfang an plattformunabhängig.
+- Nutzerkonten und Worker-Rechner sind getrennt. Nutzer erhalten über ihr Konto Zugriff auf Workflows; Worker authentifizieren sich als eigenständige Geräte mit einem individuellen Token.
+- Fachlicher Dauerzustand liegt in PostgreSQL, nicht im Server-RAM. Zustandsänderung und Verlauf werden in derselben Transaktion gespeichert.
+- Server, Worker und Oberfläche verwenden versionierte Schnittstellen unter `/api/v1/`; Schemaänderungen erfolgen über Alembic-Migrationen in `marathon/server/db/migrations/versions/`.
+- Konfiguration liegt in `config/marathon.toml` oder – für Oberflächeneinstellungen – in der Tabelle `settings`. Zugangsdaten gehören weder in den Code noch in `marathon.toml`.
+
+## 1.2 Kernidee und Begriffe
+
+Eine Liste von Assets durchläuft einen Workflow aus Modulen. Der Server erzeugt für die Verarbeitung eines Assets einen Job. Worker holen Jobs ab, verarbeiten sie und melden Fortschritt, Logs und Ergebnis. Der Status des Assets ändert sich entlang des Workflows bis zu dessen Ende.
+
+- **Workflow:** Versionierte Definition aus Modulen und Verbindungen; jeder Workflow hat genau eine Asset-Liste.
+- **Modultyp:** Katalogeintrag, der Eingänge, Ausgänge, Einstellungen und Ausführungsart beschreibt.
+- **Modul:** Im Workflow platziertes Element eines Modultyps mit eigenen Einstellungen.
+- **Ausgang:** Benannter Weg eines Moduls, beispielsweise Erfolg oder Fehler; Verbindungen führen zu einem Folgemodul.
+- **Asset:** Eintrag einer Workflow-Liste mit Kennung, Name, Metadaten, Gesamt- und Schrittstatus, Position sowie Historie.
+- **Job:** Arbeitsauftrag für ein Modul und ein oder mehrere Assets; erfasst Versuche, Fortschritt und Ergebnis je Asset.
+- **Worker:** Rechner mit Worker-Laufzeit oder Worker-Client, gemeldeten Fähigkeiten (`capabilities`), konfigurierter Rangliste (`skills`), Status, Verbindungsstatus und Client-Version.
+- **Historie:** Unveränderlich angehängte Einträge zu Statuswechseln sowie Fehler- und Erfolgsmeldungen.
+
+Der Server entscheidet, der Worker führt aus. Ein Worker kennt keinen Workflow, sondern nur seine Jobs. Worker bauen ausschließlich ausgehende Verbindungen auf. Ein Asset ist für den Kern ein Listeneintrag mit Kennung, Name und frei belegbaren Metadaten; erst Module interpretieren den Inhalt.
+
+## 1.3 Datenhaltung, Oberfläche, Installation und Aktualisierung
+
+- PostgreSQL speichert den aktuellen Zustand und die zugehörigen Logs und Historieneinträge.
+- Die Oberfläche verwendet ein Dark Theme, zentrale Farben und Statusfarben aus `ui/src/theme/` sowie lokal ausgelieferte JetBrains Mono. Die Hauptnavigation entspricht `ui/src/app/navigation.ts`: Unter „Übersicht“ stehen Dashboard, Workflows, Presets, Assets und Reports; unter „System“ Worker, Papierkorb, Einstellungen und Nutzer. Papierkorb, Einstellungen und Nutzer sind nur für Admins sichtbar. Ein Eintrag „Module“ existiert nicht. Ein Workflow bietet Module und Assets; das Asset-Detail zeigt Kopfdaten, Metadaten, Zeitstrahl und Logs.
+- `build.py` richtet die Laufzeitabhängigkeiten im Projektordner ein. Dazu gehören `.venv`, gepinnte Requirements, lokales PostgreSQL unter `.tools/postgres`, lokales Node.js unter `.tools/node` zum Bauen und die gebaute Oberfläche unter `marathon/server/static`. Zur Laufzeit wird nichts aus dem Internet nachgeladen.
+- Als Architekturvorgabe für einen späteren Rollout besteht der Worker-Client aus einem kleinen Starter und einer austauschbaren Laufzeit. Vorgesehen sind versionierte Pakete, Prüfsummenprüfung, geordnetes Auslaufen laufender Jobs und Rückkehr zur vorherigen Version, falls die neue Laufzeit nicht startet.
+
+## Bereiche und geltender Stand
+
+| Bereich | Datei | Stand (umgesetzt/geplant) | Migration / Protokoll |
+|---|---|---|---|
+| Grundsätze und Kern | [index.md](index.md) | umgesetzt | — |
+| Konfiguration | [config.md](config.md) | umgesetzt | — |
+| Datenbank | [database.md](database.md) | umgesetzt | `0001_initial`, `0002_presets` |
+| Engine | [engine.md](engine.md) | umgesetzt | `0001_initial` |
+| Worker | [worker.md](worker.md) | umgesetzt | Worker-Protokoll 3 |
+| Worker-Client | [worker-client.md](worker-client.md) | umgesetzt | Worker-Protokoll 3 |
+| HTTPS | [https.md](https.md) | umgesetzt | keine Migration; Protokoll unverändert |
+| Freigaben und Besitz | [access.md](access.md) | umgesetzt | `0001_initial` |
+| Workflows | [workflows.md](workflows.md) | umgesetzt | `0001_initial` |
+| Oberfläche | [ui.md](ui.md) | umgesetzt | — |
+| Presets | [presets.md](presets.md) | umgesetzt | `0002_presets` |
+| Dev und Prod | [dev-prod.md](dev-prod.md) | geplant | `0003_packages` geplant; Worker-Protokoll 3 mit optionalen Feldern |
+| Lokale Watchfolder und Rechnerwechsel | [local-watchfolder.md](local-watchfolder.md) | geplant | Worker-Protokoll 3 |
+| Datei- und Ordner-Dialog | [file-dialog.md](file-dialog.md) | geplant | — |

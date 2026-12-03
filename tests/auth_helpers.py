@@ -29,6 +29,38 @@ def create_test_user(connection: Connection, email: str, role: str = "user") -> 
     return AuthUser(user_id, normalized_email, "", role, "test-session")
 
 
+def create_users(
+    connection: Connection,
+    *roles: str,
+    email_domain: str = "test.local",
+) -> dict[str, AuthUser]:
+    """Create named test users, assigning the admin role only to ``admin``."""
+    return {
+        role: create_test_user(
+            connection,
+            f"{role}@{email_domain}",
+            "admin" if role == "admin" else "user",
+        )
+        for role in roles
+    }
+
+
+def share_workflow(
+    connection: Connection,
+    workflow_id: str,
+    user_id: str | None,
+    access: str,
+) -> None:
+    """Insert a direct or all-users workflow share for database tests."""
+    connection.execute(
+        text(
+            "INSERT INTO object_shares (object_type, object_id, user_id, access) "
+            "VALUES ('workflow', :workflow_id, :user_id, :access)"
+        ),
+        {"workflow_id": workflow_id, "user_id": user_id, "access": access},
+    )
+
+
 def edit_lock_headers(client: Any, object_type: str, object_id: str) -> dict[str, str]:
     """Acquire an edit lock and return its request header."""
     response = client.post(f"/api/v1/access/{object_type}/{object_id}/lock")
