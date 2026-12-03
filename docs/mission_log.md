@@ -12,9 +12,10 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 ## Fahrplan
 
 1. **Dev & Prod – Umgebungen und Updates**
-2. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
-3. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
-4. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
+2. **Prod-Installer – Windows und Linux**
+3. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
+4. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
+5. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
 
 Der Prüfplan läuft nebenher; kein Punkt darin hält einen Release auf.
 
@@ -66,6 +67,16 @@ Prüfplan nach Umsetzung (geht in P1 auf):
 - Prod einmalig mit diesem Release per Git und `python build.py` aufsetzen; `role = "prod"`, `trusted_keys` und alle Werte nur für Prod in `config/marathon.local.toml`
 - Nur Dev zeigt den Banner; ein Prod-Client, der per hosts-Eintrag auf Dev zeigt, arbeitet nicht und arbeitet nach Rücknahme wieder für Prod
 - Update aus Dev in Prod einspielen, während ein Worker-Client einen langen Kopierjob bearbeitet → der Job läuft durch, die Clients aktualisieren sich nach dem Ende ihrer Jobs
+
+### Release Prod-Installer – Windows und Linux
+
+Baut auf dem Update-Paket des Releases Dev & Prod auf.
+
+- [ ] Installer für Prod, in Dev gebaut und einmalig auf dem Prod-Rechner ausgeführt; je eine einzelne Datei für Windows und für Linux, mit dem Marathon-Logo als Symbol (Martin)
+  - Offen: Inhalt – vollständig ohne Internet (Python, PostgreSQL, Caddy, Wheels, gebaute Oberfläche) oder Nachladen bei der Installation?
+  - Offen: Linux – Prod läuft bisher nur unter Windows (Linux-Betrieb und Pfadzuordnung im Backlog); kommt der Linux-Betrieb mit diesem Release?
+  - Offen: Ersteinrichtung – fragt der Installer öffentliche Adresse, `trusted_keys` und `role = "prod"` ab und schreibt `config/marathon.local.toml`?
+  - Offen: Start – Konsole wie `python run.py` oder Dienst (Windows-Dienst / systemd)?
 
 ### Release Workflow-Steuerung – Pause, Stopp, Original-Ausgang
 
