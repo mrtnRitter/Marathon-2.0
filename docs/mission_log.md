@@ -42,32 +42,30 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 
 ### Nächster Release: Dev & Prod – Umgebungen und Updates
 
-Vertrag: `docs/spec/dev-prod.md` (Migration `0003_packages`; Worker-Protokoll 3 mit optionalen Feldern); das Kern-Update weicht davon ab (siehe unten). Ersetzt die Backlog-Punkte „Rollout von Client-Versionen und Modulen“, „Ecosystem für Serverupdates“ und „Rollout von Code-Modulen“.
+Vertrag: `docs/spec/dev-prod.md` (keine Migration; Worker-Protokoll 3 mit dem optionalen Feld `client_update`). Ersetzt die Backlog-Punkte „Rollout von Client-Versionen und Modulen“, „Ecosystem für Serverupdates“ und „Rollout von Code-Modulen“.
 
-- [ ] Getrennte Umgebungen: `[instance] role = "dev" | "prod"` in der neuen, nicht versionierten `config/marathon.local.toml`; eigene Kennung je Installation; Dev deutlich als „Dev“ gekennzeichnet (Martin)
-- [ ] Worker kennen ihren Server: Der Client merkt sich die Kennung seines Servers und arbeitet nie für einen anderen
-- [ ] Dev arbeitet nur mit dem eingebauten Worker: kein Client-Download, Worker-Clients werden abgewiesen
-- [ ] Bausteine als signierte Pakete aus Dev: in Prod einspielen, wirkt ohne Neustart und ohne neuen Client; Rückfall auf eine ältere Version (Martin)
-  - Offen: Ort des Imports – Modul-Builder und Seite „Module“ entfallen. Vorschlag: Einstellungen → „Pakete“ (Spec)
-- [ ] Update-Hinweis im Workflow: Liegt nach dem Einspielen eines Pakets ein Baustein in neuer Version vor, zeigt jeder Workflow, der ihn verwendet, einen Hinweis auf die neue Version und „Aktualisieren“; das gilt auch für Workflows der Admins. Beim Aktualisieren laufen die Jobs dieses Moduls zu Ende (kein Abbruch); neue Jobs entstehen erst, wenn das Update abgeschlossen ist (Martin)
-  - Offen: Verhältnis zu „wirkt ohne Neustart“ – gilt die neue Version je Workflow erst nach „Aktualisieren“?
-- [ ] Worker-Client als Paket aus Dev: in Prod einspielen → Download und Auto-Update an alle Clients
-- [ ] Kern als Update-Paket aus Dev (eigener Build): in Prod unter Einstellungen einspielen; ein Update-Helfer stoppt Server und Datenbank, installiert und startet alles neu; laufende Jobs auf den Workern bleiben ungestört (Martin)
-  - Offen: Inhalt des Pakets – Code, gebaute Oberfläche, Migrationen, neue Python-Pakete? Prod lädt zur Laufzeit nichts aus dem Internet nach
-  - Offen: Rückfall bei einem fehlgeschlagenen Update – Sicherung von Programmstand und Datenbank vor der Migration?
-  - Offen: Ein Update dauert länger als ein `restart`. Bleiben laufende Jobs ungestört, wenn Server und Datenbank mehrere Minuten weg sind (heute: Ergebnis wird übernommen, wenn sich der Worker innerhalb von 30 s meldet)?
+- [ ] Getrennte Umgebungen: `[instance] role = "dev" | "prod"` in der neuen, nicht versionierten `config/marathon.local.toml`; Dev zeigt einen kleinen roten Banner „Dev-Server“ in der linken Hauptleiste, sonst sind beide Oberflächen gleich (Martin)
+- [ ] Dev arbeitet nur mit dem eingebauten Worker: Worker-Clients werden abgewiesen und behalten ihre Prod-Anmeldung; der Client-Download bleibt unverändert (Martin)
+- [ ] Update-Paket aus Dev: `python build.py --update-package` baut ein signiertes Paket aus dem committeten Stand mit gebauter Oberfläche und allen Python-Paketen (Martin)
+- [ ] Update in Prod über Einstellungen → „Update“: Prüfung ohne Änderung bei Fehlern; das Update wartet auf laufende Jobs des Server-Workers, sichert Programm und Datenbank, installiert ohne Internet, migriert, baut den Worker-Client und startet neu; bei Fehlern automatischer Rückfall (Martin)
+- [ ] Worker-Clients während des Updates: arbeiten weiter, Ergebnisse werden nach dem Neustart übernommen, danach Auto-Update der Clients
 - [ ] Konsole: `help` / `--help` zeigt alle Eingaben (Martin)
 
 Entschieden:
-- Bausteine, Worker-Client und Kern kommen als Pakete aus Dev; der Kern über einen Update-Helfer mit Neustart (Martin, 03.12.2026; ersetzt „Kern per Git-Stand und `build.py`“)
+- Ein Update-Kanal für alles: Pakete aus Dev, in Prod über die Einstellungen eingespielt, mit Neustart; kein Einspielen einzelner Bausteine im laufenden Betrieb (Martin, 03.12.2026)
+- Keine Installationskennung: Clients haben die Prod-Adresse eingebaut, Dev weist Clients ab
+- Server-Worker: Das Update wartet, bis seine laufenden Jobs fertig sind; neue Jobs bekommt er so lange nicht (Martin, 03.12.2026)
+- Nur automatischer Rückfall bei fehlgeschlagenem Update; kein manuelles Zurück, Fehler werden mit einem neuen Paket behoben (Martin, 03.12.2026)
+- Paket = `app_version`; Prod nimmt nur höhere Versionen an. PostgreSQL, Caddy, Node.js und Python selbst bleiben bei `build.py`
+- Werte nur für Prod stehen in `config/marathon.local.toml`; das Update ersetzt `config/marathon.toml`
 - Prod läuft vorerst auf Windows; Linux-Betrieb und Pfadzuordnung später (Martin)
 - Pakete sind mit dem Schlüssel des Dev-Servers signiert (Ed25519); Prod nimmt nur Pakete vertrauenswürdiger Schlüssel an; einspielen dürfen nur Admins
-- Bausteine aus Paketen dürfen nur Python-Pakete nutzen, die Server und Client mitbringen; neue Abhängigkeiten = Kern-Update
 - Standard ist `role = "dev"`; eine Prod-Installation setzt `role = "prod"` in `config/marathon.local.toml`
 
 Prüfplan nach Umsetzung (geht in P1 auf):
-- Beide Oberflächen zeigen ihre Rolle; ein Prod-Client, der per hosts-Eintrag auf Dev zeigt, meldet „Falscher Server – Client neu installieren“ und arbeitet nicht
-- Baustein, Worker-Client und Kern-Update aus Dev in Prod einspielen, während ein Workflow mit langem Kopierjob läuft → der Job läuft durch, die Clients aktualisieren sich nach dem Ende ihrer Jobs
+- Prod einmalig mit diesem Release per Git und `python build.py` aufsetzen; `role = "prod"`, `trusted_keys` und alle Werte nur für Prod in `config/marathon.local.toml`
+- Nur Dev zeigt den Banner; ein Prod-Client, der per hosts-Eintrag auf Dev zeigt, arbeitet nicht und arbeitet nach Rücknahme wieder für Prod
+- Update aus Dev in Prod einspielen, während ein Worker-Client einen langen Kopierjob bearbeitet → der Job läuft durch, die Clients aktualisieren sich nach dem Ende ihrer Jobs
 
 ### Release Workflow-Steuerung – Pause, Stopp, Original-Ausgang
 
