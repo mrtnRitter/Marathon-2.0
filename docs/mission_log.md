@@ -304,3 +304,20 @@ Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
 - Datenmodell: verworfen - das ist zu verrückt. Aber: module, die neue assets erzeugen bekommen einen zweiten ausgang für die alten assets (zb. kopieren). Dann kann man klar entscheiden, ob das original oder die kopie weiterverarbeitet werden soll
 - workflow pause statt stopp: pause heißt, alle assets in den modulen werden abgeschlossen, neue asstes kommen nicht in die verarbeitung, assets in den wartelisen bleiben dort. WF stoppen: alle prozesse werden sofort abgebrochen, alle assets sind beendet, alle warte-process- und ergebnislisten werden geleert. Analog dazu das gleiche verhalten bei worker (stop wird pause, sofort stop wird stop mit gleicher funktion)
 - bei stopp: 2. bestätigung und meldung, das x assets sofort abgebrochen werden und dem workflow neu zugeführt werden müssen
+- baustein Listen und suchbaustein für csv oder json listen mit key -> ausgang ist dann gefilterte liste - liste auch als ausgang möglich. Dann stehen dort die assets einfach drauf und können gesammelt werden oder von dort weiter in ein anderes Modul gehen als neuen input
+
+- weiteres Vorgehen: 
+  - Repo auf Stand bringen: Housekeeping war noch nicht abgeschlossen, Tests aufräumen, diesen Log hier bereinigen: prüfplan für martin mit allem, was nicht durch tests abgedeckt ist, alle anderen Abnahmen daher entweder zum Prüfplan oder rausnehmen (zeilen löschen, nicht abhaken), Martin kann gut UI/UX testen und geht davon aus, das besprochenen Funktionen eingebaut sind, Martin kann vorgeben, wie Dinge funktionieren soll und möchte keine kleinteiligen Tests mehr machen (A klicken, B passiert .... dafür haben wir die synthetischen Tests)
+  - Punkte aus diesem Abschnitt mit in geplante Releases übernehmen, prüfen, ob sich Punkte widersprechen oder doppelt sind
+  - sofern nötig, um weiter zu kommen, arbeitet Martin Prüfplan an, ansonsten erstmal weiter mit nächsten Punkt
+  - Analyse der bestehenden Tools inkl. der Marathon-Adapter und Marathon Kontexte:
+    - https://github.com/PROGRESS-MAM/AQC
+    - https://github.com/PROGRESS-MAM/ES-Restore
+    - https://github.com/PROGRESS-MAM/Marathon
+    - https://github.com/PROGRESS-MAM/Transcoder
+    - https://github.com/PROGRESS-MAM/TOOLBOX
+    - https://github.com/PROGRESS-MAM/ES-Search
+
+    - welche gemeinsamkeiten gibt es, welche Bausteine lassen sich daraus erzeugen. Benchmark: wir erstellen den Ablauf in Marathon mit Marthon 2.0 mit Bausteinen, Modulen und Workflow
+    - gibt es hierfür keine sinnvollen gemeinsamen Nenner, lassen sich keine sinnvollen Bausteine und Module extrahieren, brechen wir den Modulbuilder ab. Nicht sinnvoll wäre: die Bausteine werden zu komplex (zb. 1 Module mit 50 Bausteinen), Bausteine lassen sich nicht verallgemeinern, aus Bausteinen lassen sich keine sinnvollen andere Module bauen, jedes Modul braucht seine ganz spezifischen Bausteine
+    - Mit vorliegende Analyse planen wir die nächsten Schritte. Halte das Ergebnis knapp, bewerte kritisch, prüfe ob der Modulbuilder eine Komplexität einführt, die der Sache nicht angemessen ist. Ziel von Marathon ist es, große Stapelverarbeitungen zu ermöglichen. Ziel vom Modulbuilder ist es, einfach neue Module zu erzeugen oder Module zu erzeugen, die sich nicht verändern lassen (Stichwort Freigabesystem) um Prozesse gegen Fehlbedienung abzusichern 
