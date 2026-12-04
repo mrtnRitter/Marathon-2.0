@@ -4,11 +4,11 @@ Der Windows-Worker-Client läuft im Benutzerkontext, nicht als Windows-Dienst. J
 
 ## Bau und Installation
 
-`python build.py --client` baut eine einzelne ausführbare Datei ohne Konsolenfenster unter `.data/client/MarathonWorker.exe` und schreibt daneben `.data/client/client.json` mit `version`, `sha256` und `server_url`. Eingebettet werden die öffentliche Server-Adresse, das Stammzertifikat des mitgelieferten Proxys und die Client-Version. `[client_build] sign_command` steuert die Signatur; ein leerer Wert lässt den Client unsigniert und erzeugt einen Hinweis.
+`python build.py --client` baut eine einzelne ausführbare Datei ohne Konsolenfenster unter `.data/client/MarathonWorker.exe` und schreibt daneben `.data/client/client.json` mit `version`, `sha256`, `server_url` und `root_ca_sha256`. Eingebettet werden die öffentliche Server-Adresse, das Stammzertifikat des mitgelieferten Proxys und die Client-Version. Client-Version ist `app_version` aus `marathon/common/version.py`; sie steht auch als Datei- und Produktversion in der Exe. Den Client für Prod baut Dev und liefert ihn mit dem Update-Paket ([dev-prod.md](dev-prod.md), „Worker-Client für Prod“). `[client_build] sign_command` steuert die Signatur; ein leerer Wert lässt den Client unsigniert und erzeugt einen Hinweis.
 
 Beim ersten Start außerhalb von `%LOCALAPPDATA%\MarathonWorker` fragt der Installer nach und kopiert Client und versionierte Laufzeit dorthin. Er richtet Autostart und einen Eintrag unter „Apps“ ein und importiert das Zertifikat des mitgelieferten Proxys. Deinstallation erfolgt über `--uninstall`; sie entfernt Anmeldung und Dateien, nicht das installierte Zertifikat. Installation oder Deinstallation werden abgelehnt, solange der Client läuft.
 
-Der Download-Endpunkt `GET /api/v1/client/download` ist ohne Anmeldung erreichbar und liefert das Paket als `MarathonWorker-Setup.exe`. Fehlt das Paket, folgt `404`; wurde es für eine andere öffentliche Adresse gebaut, folgt `409`. `GET /api/v1/client` liefert die Paketangaben für die Schaltfläche „Client herunterladen“ auf der Worker-Seite.
+Der Download-Endpunkt `GET /api/v1/client/download` ist ohne Anmeldung erreichbar und liefert das Paket als `MarathonWorker-Setup.exe`. Fehlt das Paket, folgt `404` „Worker-Client fehlt. Er kommt mit dem nächsten Update-Paket aus Dev (dort [prod_client] einrichten).“; wurde es für eine andere öffentliche Adresse gebaut, folgt `409` „Worker-Client passt nicht zur Server-Adresse. In Dev [prod_client] public_url anpassen und ein neues Update-Paket einspielen.“ `GET /api/v1/client` liefert die Paketangaben für die Schaltfläche „Client herunterladen“ auf der Worker-Seite, mit denselben Texten in `detail`.
 
 ## Registrierung und Client-Betrieb
 

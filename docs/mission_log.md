@@ -5,7 +5,7 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 - Ein Release ist ein kleiner, lauffähiger Schritt.
 - `[ ]` offen. Umgesetzte Punkte werden gestrichen, nicht abgehakt; die Historie liegt in Git.
 - Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
-- Abgleich mit dem Code: Stand Release Prod-Installer, 04.12.2026
+- Abgleich mit dem Code: Stand Worker-Client für Prod aus Dev, 04.12.2026
 
 ---
 
@@ -29,12 +29,13 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 - [ ] **P4 Dev & Prod und Update** – *Muss vor dem Prod-Betrieb, zusammen mit P1*
   - Prod mit dem Prod-Installer einrichten (P5); den Schlüssel aus `python build.py --package-key` (Dev) gibst Du bei der Einrichtung an.
   - Erwartet: Nur Dev zeigt den roten Banner. Ein Prod-Client, der per hosts-Eintrag auf Dev zeigt, arbeitet nicht und nach Rücknahme wieder für Prod.
+  - In Dev einmalig `[prod_client]` in `config/marathon.local.toml` eintragen: `public_url` von Prod und das Stammzertifikat aus `sudo marathon root-ca` bzw. `marathon.cmd root-ca` als `root_ca_file`.
   - In Dev `app_version` erhöhen, committen, `python build.py --update-package`; in Prod unter Einstellungen → „Update“ einspielen, während ein Worker-Client einen langen Kopierjob bearbeitet. Erwartet: Der Job läuft durch, Prod startet neu, die Clients aktualisieren sich nach dem Ende ihrer Jobs.
 - [ ] **P5 Prod-Installer** – *Muss vor dem Prod-Betrieb, zusammen mit P4*
   - In Dev committen und `python build.py --prod-installer` ausführen; Ergebnis unter `.data/packages/out/`.
   - Windows: `MarathonServer-Setup-<version>.exe` auf einem Rechner ohne Internet ausführen. Nach einer Neuanmeldung startet der Tray; ausprobieren: „Admin-Code anzeigen“, „Neu starten“, „Log öffnen“, „Beenden“ und `marathon.cmd admin-code`. Die Firewall-Abfrage für Caddy braucht einmal Admin-Rechte.
   - Linux: `sudo sh marathon-prod-<version>-linux-x64.run` in einer x86_64-VM mit systemd ohne Internet. Nach einem Neustart der VM läuft der Dienst; ausprobieren: `sudo marathon admin-code`, `sudo marathon restart`, `sudo marathon logs`.
-  - Ein Update-Paket aus Dev in beiden Installationen einspielen.
+  - Ein Update-Paket aus Dev in beiden Installationen einspielen. Danach in Linux-Prod auf der Worker-Seite „Client herunterladen“, den Client auf einem Windows-Rechner installieren; er arbeitet für Linux-Prod.
   - Worauf achten: Sind Fragen und Meldungen verständlich? Passen Exe- und Tray-Symbol?
 - [ ] **P2 Freigaben & Besitz aus Sicht einer zweiten Person** – *Kann, jederzeit*
   - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Palette, Asset-Detail, Bearbeitungssperre, Besitzer; unter „Presets“ sieht er nur seine eigenen.
@@ -188,8 +189,6 @@ Aus der Abnahme des Releases Worker-Client & Steuerung.
 - [ ] Client: installation zertificat: braucht es dass auch für den firmen reverse-proxy? Wenn ja, wird cert immer mit installiert, wenn nein, soll es optional im Installer sein (Marathon arbeitet mit einem Proxy - eigenen Proxy verwenden oder Proxy von Marathon (installaliert Zertifikat)). (Martin)
 - [ ] Etwas unklar, was jetz die Staus bereit, online und verfügbar darstellen - lässt sich das reduzieren? Verfügbar stellen war als grünen Punkt dar statt "ja" (Martin)
 - [ ] Client Installer mit Marathon-M als Icon - beachte alle Icon-Größen (16x16 bis 256x256 oder was auch immer der Standard ist) (Martin)
-- [ ] Worker-Client für einen Linux-Prod: Der Client wird bisher auf dem Prod gebaut (nur Windows) (Release Prod-Installer)
-  - Offen: A) Dev baut den Client für den Linux-Prod (Prod-Adresse und Stammzertifikat einmalig in Dev hinterlegen, Client kommt mit dem Update-Paket; Vorschlag), B) allgemeiner Client aus Dev, Prod ergänzt Adresse und Zertifikat beim Download (ohne Signatur), C) Linux-Prod vorerst nur mit Server-Worker
 - [ ] Workereinstellungen UI überarbeiten und Rangfolge der Bedingungen klären (Martin)
   - [ ] Tray-Icon updated sich zu langsam
   - [ ] Starten, Pause und Stopp direkt über das Tray-Menü (Namen siehe Release Workflow-Steuerung)

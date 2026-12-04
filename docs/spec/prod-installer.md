@@ -22,7 +22,7 @@ Node.js und `ui/node_modules` sind nicht enthalten. Windows-Installer und Tray v
 
 ## Update-Pakete
 
-`--update-package` lädt die Wheels für beide Zielsysteme (CPython 3.13; Windows `server.txt`, `client.txt`, `client-build.txt`; Linux `server.txt`) in denselben Ordner `payload/wheels/`. Das Paketformat bleibt unverändert.
+`--update-package` lädt die Wheels für beide Zielsysteme (CPython 3.13; Windows `server.txt`, `client.txt`, `client-build.txt`; Linux `server.txt`) in denselben Ordner `payload/wheels/`. Das Manifest nennt deshalb `python = "3.13"` und `platforms = ["linux_x86_64", "win_amd64"]`; ein Paket passt so zu beiden Prod-Arten, gleich mit welchem Python Dev läuft. Den Worker-Client für Prod bringt das Paket mit ([dev-prod.md](dev-prod.md), „Worker-Client für Prod“).
 
 ## Offline-Einrichtung `build.py --install`
 
@@ -110,7 +110,7 @@ Ein POSIX-Shellskript. Außer `help` brauchen alle Befehle root, sonst „Bitte 
 | `start`, `stop` | `systemctl start marathon` bzw. `systemctl stop marathon` |
 | `restart` | `systemctl reload marathon` – nur der Server startet neu, die Datenbank läuft weiter |
 | `logs` | `journalctl -u marathon -f` |
-| `admin-code`, `test-dummy-code`, `mail-test <adresse>` | `runuser -u marathon -- /opt/marathon/.tools/python/bin/python3 /opt/marathon/run.py <befehl> [adresse]` im Ordner `/opt/marathon` |
+| `admin-code`, `test-dummy-code`, `root-ca`, `mail-test <adresse>` | `runuser -u marathon -- /opt/marathon/.tools/python/bin/python3 /opt/marathon/run.py <befehl> [adresse]` im Ordner `/opt/marathon` |
 | `help` oder ohne Befehl | Übersicht (unten) |
 
 Unbekannter Befehl: „Unbekannter Befehl: {befehl} – „marathon help“ zeigt alle Befehle“ (Exit 2). Übersicht:
@@ -124,6 +124,7 @@ Befehle (mit sudo):
   logs                 Laufende Ausgabe des Dienstes anzeigen
   admin-code           Einmal-Code für die Admin-Anmeldung ausgeben (15 Minuten gültig)
   test-dummy-code      Einmal-Code für den Test-Dummy ausgeben (15 Minuten gültig)
+  root-ca              Stammzertifikat des mitgelieferten Proxys ausgeben (für [prod_client] in Dev)
   mail-test <adresse>  Testmail senden
   help                 Diese Übersicht anzeigen
 ```
@@ -155,20 +156,24 @@ Rückbau: Autostart-Wert entfernen, laufendes PostgreSQL mit `pg_ctl stop -m fas
 
 ### `marathon.cmd`
 
-Getrackte Datei im Programmstand mit genau einer Zeile: `@"%~dp0.tools\python\python.exe" "%~dp0run.py" %*`. Damit gehen `marathon.cmd admin-code`, `test-dummy-code`, `mail-test <adresse>` und `--help`. Stoppen und Neustart laufen über den Tray.
+Getrackte Datei im Programmstand mit genau einer Zeile: `@"%~dp0.tools\python\python.exe" "%~dp0run.py" %*`. Damit gehen `marathon.cmd admin-code`, `test-dummy-code`, `root-ca`, `mail-test <adresse>` und `--help`. Stoppen und Neustart laufen über den Tray.
 
 ## run.py ohne Terminal
 
 - Konsolenbefehle und der Hinweis „Beenden mit „stop“, Neustart mit „restart“ und Enter“ nur, wenn die Standardeingabe ein Terminal ist.
 - Unter Linux und macOS: `SIGTERM` wirkt wie Strg+C; im Serverbetrieb (ohne `--dev`) wirkt `SIGHUP` wie `restart`.
 
+## Stammzertifikat ausgeben `run.py root-ca`
+
+`python run.py root-ca` schreibt den Inhalt von `.cert/caddy/pki/authorities/local/root.crt` unverändert auf die Standardausgabe (Exit 0), ohne die Datenbank zu starten; so lässt er sich in eine Datei umleiten, z. B. `sudo marathon root-ca > prod-root.crt`. Fehlt die Datei: „Fehler: Stammzertifikat fehlt ({pfad}). Zuerst Marathon einmal starten.“ auf der Fehlerausgabe, Exit 1. Mit Adresse: Aufruffehler „root-ca erwartet keine Adresse“.
+
 ## Grenzen
 
 - Keine Pfadzuordnung je Worker, kein Deinstallieren, keine unbeaufsichtigte Installation, keine Änderung an Firewalls.
-- Worker-Client für einen Linux-Prod: offen (Mission-Log, „Nacharbeit Worker-Client & Steuerung“).
+- Der Worker-Client für Prod kommt aus Dev mit dem Update-Paket ([dev-prod.md](dev-prod.md)). Ein Linux-Prod erhält seinen ersten Client mit dem ersten Update-Paket nach der Einrichtung (höhere `app_version` nötig).
 
 ## Abnahme
 
 - Windows: Der Installer richtet auf einem Rechner ohne Internet Prod ein; nach einer Neuanmeldung startet der Tray von selbst, und „Admin-Code anzeigen“ ermöglicht die Anmeldung.
 - Linux: Der Installer richtet Prod in einer x86_64-VM ohne Internet ein. Nach einem Neustart der VM läuft der Dienst; `sudo marathon admin-code` ermöglicht die Anmeldung, `sudo marathon restart` startet nur den Server neu.
-- Ein Update-Paket aus Dev lässt sich in beiden Prod-Installationen einspielen.
+- Ein Update-Paket aus Dev lässt sich in beiden Prod-Installationen einspielen. Mit eingerichtetem `[prod_client]` bietet danach auch Linux-Prod „Client herunterladen“ an, und der Client arbeitet für Prod.

@@ -46,11 +46,17 @@ role = "dev"
 
 [packages]
 trusted_keys = []
+
+[prod_client]
+public_url = ""
+root_ca_file = ""
 ```
 
 ## Dev und Prod
 
 Die optionale `config/marathon.local.toml` liegt neben `config/marathon.toml` und überlagert deren Werte. `[instance].role` ist standardmäßig `dev`; `[packages].trusted_keys` ist standardmäßig eine leere Liste öffentlicher Ed25519-Schlüssel. Prod-spezifische Werte gehören ausschließlich in die lokale Datei, weil ein Update `config/marathon.toml` ersetzt. Details stehen in [dev-prod.md](dev-prod.md).
+
+`[prod_client]` gilt nur in Dev und steht in dessen `config/marathon.local.toml`: Adresse und Stammzertifikat von Prod für den Worker-Client im Update-Paket ([dev-prod.md](dev-prod.md), „Worker-Client für Prod“). `public_url` ist leer (Standard, kein Client im Paket) oder eine Adresse wie `[proxy] public_url` (gleiche Prüfung und Normalisierung, Leerraum außen wird entfernt); Fehler „[prod_client] public_url in {datei}: {fehler}“ mit dem Prüftext von `[proxy] public_url`. `root_ca_file` ist ein Text, Standard leer, getrimmt übernommen; sonst „[prod_client] root_ca_file in {datei} muss ein Text sein“. Existenz und Inhalt der Datei prüft erst `build.py --update-package`. `ServerConfig` erhält als letztes Feld `prod_client: ProdClientConfig` (`public_url: str = ""`, `root_ca_file: str = ""`).
 
 ## Engine und Server-Worker
 

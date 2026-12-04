@@ -44,18 +44,42 @@ Manifest:
 | `created_at` | UTC, `YYYY-MM-DDTHH:MM:SSZ` |
 | `commit` | Git-Commit (40 Hexzeichen) |
 | `key_id` | erste 16 Hexzeichen des SHA-256 über die 32 Byte des öffentlichen Schlüssels |
-| `python` | Haupt- und Nebenversion des Dev-Pythons, z. B. `"3.12"` |
-| `platform` | `sysconfig.get_platform()` mit `-` und `.` durch `_` ersetzt, z. B. `"win_amd64"` |
+| `python` | Python der Wheels im Paket: `"3.13"` (`package_python` in `marathon/packaging.py`) |
+| `platforms` | nach Namen sortierte Liste der Plattformen, für die das Paket Wheels enthält: `["linux_x86_64", "win_amd64"]` (`package_platforms`); Plattformname wie `sysconfig.get_platform()` mit `-` und `.` durch `_` ersetzt |
 | `files` | nach `path` sortierte Liste aus `path`, `size`, `sha256` (Pfade relativ zu `payload/`) |
 
-Nutzdaten: `payload/app/<repo-pfad>` enthält alle von Git verfolgten Dateien des Commits und die gebaute Oberfläche unter `marathon/server/static/`; `payload/wheels/<datei>.whl` enthält die Wheels aller Pakete aus `requirements/server.txt`, `requirements/client.txt` und `requirements/client-build.txt` für Python und Plattform des Pakets. Pfade beginnen mit `app/` oder `wheels/`, sind relativ, nutzen `/` und enthalten weder `..`, leere Abschnitte noch `\`; Wheels liegen direkt unter `wheels/`.
+Nutzdaten: `payload/app/<repo-pfad>` enthält alle von Git verfolgten Dateien des Commits und die gebaute Oberfläche unter `marathon/server/static/`; `payload/wheels/<datei>.whl` enthält die Wheels für CPython 3.13 beider Zielsysteme (Windows: `requirements/server.txt`, `client.txt`, `client-build.txt`; Linux: `server.txt`). Optional enthält das Paket den Worker-Client für Prod als `payload/client/MarathonWorker.exe` und `payload/client/client.json` (siehe „Worker-Client für Prod“). Pfade beginnen mit `app/`, `wheels/` oder `client/`, sind relativ, nutzen `/` und enthalten weder `..`, leere Abschnitte noch `\`; Wheels liegen direkt unter `wheels/`; unter `client/` sind nur genau diese beiden Namen zulässig, und das Paket enthält entweder beide oder keinen.
 
 ### Paket bauen (Dev)
 
 - `python build.py --package-key` legt beim ersten Aufruf `.data/signing/package_ed25519.pem` an (PKCS8-PEM ohne Passwort, unter Linux `0600`) und gibt „Öffentlicher Schlüssel: {base64}“ sowie „In Prod unter [packages] trusted_keys in config/marathon.local.toml eintragen“ aus.
-- `python build.py --update-package` baut ein Paket nach `.data/packages/out/marathon-<version>.mpkg`, Ausgabe „Update-Paket: {pfad}“. Ablauf: Prüfung auf unveränderte verfolgte Dateien, Oberfläche bauen, Wheels per `pip download --only-binary=:all:` laden, Paket bauen und signieren.
+- `python build.py --update-package` baut ein Paket nach `.data/packages/out/marathon-<version>.mpkg`, Ausgabe „Update-Paket: {pfad}“. Ablauf: Prüfung auf unveränderte verfolgte Dateien, Prüfung von `[prod_client]`, Oberfläche bauen, Wheels per `pip download --only-binary=:all:` laden, Worker-Client für Prod bauen (falls eingerichtet), Paket bauen und signieren.
 - Fehler: „Update-Pakete werden nur im Dev-Server gebaut“ (Rolle `prod`), „Nicht committete Änderungen – zuerst committen“, „Paket für Version {version} existiert bereits – app_version erhöhen“.
 - Der private Schlüssel verlässt Dev nie und liegt nie in einem Paket.
+
+### Worker-Client für Prod
+
+Den Worker-Client für Prod baut Dev; er kommt mit dem Update-Paket. Prod baut ihn nur noch bei der Windows-Ersteinrichtung und als Rückfall unter Windows (unten). Adresse und Stammzertifikat von Prod stehen einmalig in der `config/marathon.local.toml` von Dev ([config.md](config.md)):
+
+```toml
+[prod_client]
+public_url = "https://marathon.firma.de"   # öffentliche Adresse von Prod; leer = kein Client im Paket
+root_ca_file = ".data/prod-root.crt"       # Stammzertifikat des mitgelieferten Proxys von Prod; leer = Prod nutzt einen eigenen Proxy
+```
+
+- Das Stammzertifikat gibt Prod mit `sudo marathon root-ca` (Linux) bzw. `marathon.cmd root-ca` (Windows) aus ([prod-installer.md](prod-installer.md)). Ein relativer `root_ca_file` gilt ab dem Projektordner.
+- Mit gesetztem `public_url` prüft `--update-package` direkt nach der Git-Prüfung, vor Oberfläche und Wheels: nur unter Windows, sonst „Worker-Client für Prod lässt sich nur unter Windows bauen – [prod_client] public_url leeren oder unter Windows bauen“; ein gesetzter `root_ca_file` muss existieren („Stammzertifikat für Prod fehlt: {pfad} – in Prod mit marathon root-ca ausgeben“) und ein PEM-Zertifikat enthalten („Stammzertifikat für Prod ist ungültig: {pfad}“).
+- Nach den Wheels baut `build.py` den Client wie `--client` (eingebettet: `public_url`, Inhalt von `root_ca_file` oder leer, Client-Version; Signatur nach `[client_build] sign_command`), Arbeitsordner `.build/prod-client/`, und legt `MarathonWorker.exe` und `client.json` in `.build/update/client/` ab; beide kommen nach `payload/client/`. Ausgabe „  Worker-Client für {public_url} im Paket“. Der eigene Client von Dev unter `.data/client/` bleibt unberührt.
+- Ohne `public_url`: „  Hinweis: Kein Worker-Client im Paket ([prod_client] public_url leer)“; das Paket enthält dann kein `client/`.
+- `client.json`: `version` (`app_version` aus `marathon/common/version.py`), `sha256` der Exe, `server_url` und `root_ca_sha256` (SHA-256 der DER-Bytes des eingebetteten Stammzertifikats als Hex in Kleinbuchstaben; leerer Text ohne Zertifikat).
+
+`build.py --update-finish` in Prod liest den Client aus dem Ordner `client` neben dem Wheels-Ordner (`staged/client/`) und übernimmt ihn nach `.data/client/`, wenn alle Prüfungen bestehen:
+
+1. `client.json` ist ein Objekt, `version`, `sha256`, `server_url` und `root_ca_sha256` sind Texte und `sha256` passt zur Exe – sonst Fehler „Worker-Client im Update-Paket ist beschädigt“ (das Update schlägt fehl und wird zurückgerollt).
+2. `server_url` passt zur öffentlichen Adresse von Prod (ohne `/` am Ende, Groß-/Kleinschreibung egal) – sonst „  Hinweis: Worker-Client im Paket ist für {server_url}, dieser Server ist {public_url} – nicht übernommen“.
+3. Nur mit mitgeliefertem Proxy: Das eigene Stammzertifikat `.cert/caddy/pki/authorities/local/root.crt` existiert („  Hinweis: Stammzertifikat dieses Servers fehlt – Worker-Client nicht übernommen“), und `root_ca_sha256` passt zu ihm („  Hinweis: Worker-Client im Paket hat ein anderes Stammzertifikat als dieser Server – nicht übernommen“).
+
+Adresse und Proxy-Art liest `build.py` wie beim Client-Bau (Datenbank, sonst `config/marathon.toml`). Übernahme: erst die Exe, dann `client.json`, jeweils über eine temporäre Datei und Umbenennen; Ausgabe „  Worker-Client {version} aus dem Update-Paket übernommen“. Ohne übernommenen Client baut Windows-Prod ihn wie bisher selbst; Linux-Prod behält den vorhandenen: „  Kein passender Worker-Client im Update-Paket, vorhandener bleibt“.
 
 ### Paket einspielen (Prod)
 
@@ -67,10 +91,10 @@ Einstellungen → Abschnitt „Update“ (nur Admins, nach „Server“): „Ins
 2. ZIP und `manifest.json` lesbar und vollständig, `format == 1`, `kind == "core"`: sonst `422` „Paket ist beschädigt“.
 3. Signatur passt zu einem Schlüssel aus `trusted_keys`: sonst `422` „Paket ist nicht von einem vertrauenswürdigen Dev-Server signiert“.
 4. Jede Datei unter `payload/` erfüllt Größe und SHA-256 des Manifests; zusätzliche oder fehlende Einträge, unzulässige Pfade, doppelte Namen und Verknüpfungen: `422` „Paket ist beschädigt: {path}“.
-5. `python` und `platform` entsprechen dem Server: sonst `422` „Paket passt nicht zu diesem Server: Python {python} / {platform}“.
+5. `python` entspricht dem Python des Servers und dessen Plattform steht in `platforms`: sonst `422` „Paket passt nicht zu diesem Server: Python {python} / {platform}“ (Werte des Servers).
 6. `version` ist neuer als die installierte `app_version`: sonst `422` „Version {version} ist nicht neuer als {installiert}“.
 
-Danach werden Manifest und Nutzdaten nach `.data/update/staged.part/` entpackt (`manifest.json`, `app/`, `wheels/`) und in `.data/update/staged/` umbenannt. `.data/update/state.json` erhält `version`, `state = "waiting"`, `requested_by`, `requested_at` und `server_worker_status` (Status des Server-Workers vorher oder `null`). Ein vorhandener, nicht gestoppter Server-Worker wird auf `draining` gesetzt. Antwort `202` mit dem Stand wie bei `GET`.
+Danach werden Manifest und Nutzdaten nach `.data/update/staged.part/` entpackt (`manifest.json`, `app/`, `wheels/`, falls enthalten `client/`) und in `.data/update/staged/` umbenannt. `.data/update/state.json` erhält `version`, `state = "waiting"`, `requested_by`, `requested_at` und `server_worker_status` (Status des Server-Workers vorher oder `null`). Ein vorhandener, nicht gestoppter Server-Worker wird auf `draining` gesetzt. Antwort `202` mit dem Stand wie bei `GET`.
 
 - `GET /api/v1/update` (nur Admins): `{ "installed_version", "pending": null | {"version", "state": "waiting" | "installing", "requested_at"}, "last_result": null | {"version", "ok", "message", "finished_at"} }`.
 - `DELETE /api/v1/update` (nur Admins): nur im Zustand `waiting`; entfernt `staged/` und `state.json` und setzt den Server-Worker auf `server_worker_status` zurück, Antwort wie bei `GET`. Sonst `409` „Kein Update wartet“ beziehungsweise „Update wird bereits installiert“.
@@ -86,7 +110,7 @@ Geschützt bleiben `.data`, `.venv`, `.tools`, `.cert`, `.build`, `.git`, `.mona
 1. Manifest und SHA-256 aller Dateien in `staged/` erneut prüfen.
 2. Sicherung nach `.data/update/backup/` (ersetzt die vorige): Programmstand nach `program/`, Kopie von `.venv` nach `venv/`, Datenbank per `pg_dump -Fc` nach `db.dump`.
 3. Programmstand ersetzen: alle nicht geschützten Einträge entfernen, `staged/app/` hineinkopieren.
-4. Mit dem neuen Stand `python build.py --update-finish --wheels <staged/wheels>` ausführen: Pakete ohne Internet (`PIP_NO_INDEX=1`, `PIP_FIND_LINKS`), Datenbank-Migrationen, Worker-Client neu bauen (nur unter Windows, sonst Hinweis „Worker-Client nur unter Windows, übersprungen“).
+4. Mit dem neuen Stand `python build.py --update-finish --wheels <staged/wheels>` ausführen: Pakete ohne Internet (`PIP_NO_INDEX=1`, `PIP_FIND_LINKS`), Datenbank-Migrationen, Worker-Client übernehmen (siehe „Worker-Client für Prod“).
 5. Erfolg: `.data/update/result.json` mit `version`, `ok = true`, `message` „Update auf {version} installiert“, `finished_at` und `server_worker_status`; `staged/` und `state.json` werden entfernt.
 6. Fehler: Scheitert die Sicherung, bleibt alles unverändert (keine Wiederherstellung). Hat Schritt 3 begonnen, wird der Programmstand aus der Sicherung zurückgeholt; hat Schritt 4 begonnen, zusätzlich `.venv` und die Datenbank (`pg_restore --clean --if-exists`). Ergebnis `ok = false`, `message` „Update auf {version} fehlgeschlagen, Version {alt} wiederhergestellt: {fehler}“ beziehungsweise vor Schritt 3 „Update auf {version} fehlgeschlagen: {fehler}“; scheitert die Wiederherstellung selbst: „Update auf {version} fehlgeschlagen, Wiederherstellung von Version {alt} fehlgeschlagen: {fehler} – Sicherung unter .data/update/backup“. `staged/` und `state.json` werden entfernt. Lässt sich `result.json` nicht schreiben, bleibt `state.json` stehen (der Server meldet beim Start „wurde nicht installiert“ und setzt den Server-Worker zurück) und der Updater endet mit Exit-Code 1.
 
