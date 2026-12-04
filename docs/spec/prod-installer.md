@@ -134,10 +134,10 @@ Befehle (mit sudo):
 
 1. Entpackt in den Installationsordner und Python nach `.tools/python`.
 2. Führt `build.py --install` aus.
-3. Erststart für das Stammzertifikat: `run.py` läuft, bis `.cert/caddy/pki/authorities/local/root.crt` existiert (höchstens 120 s), erhält dann `stop` und muss innerhalb von 120 s enden. Endet `run.py` vorher oder wird ein Zeitlimit überschritten, gilt die Installation als gescheitert. Windows fragt dabei nach dem Firewall-Zugriff für Caddy; die Freigabe braucht Admin-Rechte.
+3. Erststart für das Stammzertifikat: `python -m marathon.prod.windows --first-start` mit dem installierten Python startet `run.serve()` im eigenen Prozess, bis `.cert/caddy/pki/authorities/local/root.crt` existiert (höchstens 120 s), und beendet es dann über das Stopp-Ereignis (höchstens 120 s). Endet der Server vorher oder wird ein Zeitlimit überschritten, gilt die Installation als gescheitert; der äußere Aufruf hat ein Zeitlimit von 300 s. Windows fragt dabei nach dem Firewall-Zugriff für Caddy; die Freigabe braucht Admin-Rechte.
 4. Baut den Worker-Client (`build.py --client`).
 5. Autostart: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, Wert `MarathonServer` = `"<ordner>\.tools\python\pythonw.exe" "<ordner>\run.py" --tray`. Startet den Tray sofort.
-6. Meldet „Marathon läuft: {public_url}“ und „Admin-Code: {ordner}\marathon.cmd admin-code“ und wartet vor dem Schließen auf Enter („Enter zum Schließen“), auch nach einem Fehler oder Abbruch.
+6. Wartet wie unter Linux bis zu 120 s auf die Health-Antwort. Erfolg: „Marathon läuft: {public_url}“ und „Admin-Code: {ordner}\marathon.cmd admin-code“; sonst „Tray gestartet, Server noch nicht erreichbar – Log: {ordner}\.data\run.log“, ohne Rückbau. Vor dem Schließen wartet der Installer auf Enter („Enter zum Schließen“), auch nach einem Fehler oder Abbruch.
 
 Rückbau: Autostart-Wert entfernen, laufendes PostgreSQL mit `pg_ctl stop -m fast` beenden, Installationsordner entfernen (nur wenn der Installer ihn angelegt oder leer vorgefunden hat).
 
