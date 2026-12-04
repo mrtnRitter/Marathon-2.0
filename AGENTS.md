@@ -4,7 +4,7 @@ Leitfaden für Co-Agenten. Vertrag: Einstieg `docs/spec/index.md`. Fahrplan: `do
 
 ## Zweck
 
-Workflow-Engine als Webanwendung: Ein FastAPI-Server mit PostgreSQL verteilt Jobs an Worker; die Oberfläche ist React/Vite. Worker sind der eingebaute Server-Worker und Windows-Rechner mit dem Worker-Client.
+Workflow-Engine als Webanwendung: Ein FastAPI-Server mit PostgreSQL verteilt Jobs an Worker; die Oberfläche ist React/Vite. Prod läuft unter Windows oder unter Linux mit systemd. Worker sind der eingebaute Server-Worker und Windows-Rechner mit dem Worker-Client.
 
 ## Setup
 
@@ -47,10 +47,14 @@ Der Repo-Snapshot enthält kein `.git`. Basis ist der Snapshot, so wie er ankomm
 ## Ordnerkarte
 
 ```
-build.py, run.py            Einrichten/Bauen, Starten (Konsole: stop, restart, admin-code, test-dummy-code, help)
+build.py                    Einrichten/Bauen; `--install` richtet Prod offline ein, `--prod-installer` baut den Prod-Installer
+run.py                       Starten (Konsole: stop, restart, admin-code, test-dummy-code, help); `--tray` startet den Tray unter Windows
 config/marathon.toml        Konfiguration
 requirements/               server.txt, client.txt, client-build.txt, test.txt
 marathon/common/            Version (app_name, app_version)
+marathon/common/marathon.ico Symbol für Prod-Installer und Tray
+marathon/prod/                setup.py, linux.py, windows.py, tray.py, bundle.py
+marathon.cmd                  Windows-Befehle für Marathon
 marathon/packaging.py       Update-Pakete (Signatur und Prüfung)
 marathon/updater.py         Updater (nur Standardbibliothek)
 marathon/modules/           Bausteine (je Ordner ein Modultyp; _job.py Ausführungsvertrag, _files.py Datei-Helfer)
@@ -73,7 +77,8 @@ docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (
 | Bereich | Testdateien |
 |---|---|
 | Einrichten, Bauen, Starten | `test_build_*.py`, `test_run*.py` |
-| Dev/Prod und Updates | `test_packaging.py`, `test_updater.py`, `test_api_update.py`, `test_update_waiter.py`, `test_dev_role.py`, `test_build_update_package.py` |
+| Dev/Prod und Updates | `test_packaging.py`, `test_updater.py`, `test_api_update.py`, `test_update_waiter.py`, `test_dev_role.py`, `test_build_update_package.py`, `test_update_e2e.py` |
+| Prod-Installer | `test_prod_*.py`, `test_build_install.py`, `test_run_service.py` |
 | Konfiguration, Einstellungen, Mail, Proxy | `test_server_config.py`, `test_settings_validation.py`, `test_api_settings.py`, `test_api_smtp_settings.py`, `test_mail.py`, `test_proxy.py`, `test_app_proxy.py` |
 | Datenbank, Migrationen, Live-Kanal | `test_db_migrations.py`, `test_db_seed.py`, `test_live.py`, `test_live_notify.py` |
 | Zugang, Nutzer | `test_api_auth.py`, `test_api_admin_code.py`, `test_auth_*.py`, `test_api_users.py` |
@@ -92,6 +97,7 @@ docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (
 - Keine echten Zugangsdaten in Code, Tests oder Ausgaben; keine Zugriffe nach außen außer den Downloads von `build.py --test`.
 - `build.py` und `marathon/updater.py` dürfen nichts aus `.venv` importieren.
 - Nie gegen Produktivsysteme testen; `.data/`, `.cert/` und `config/marathon.toml` nicht für Tests verändern.
-- Teile für Windows (Client-Bau, Tray, Installer) laufen in den Tests nur mit Ersatzobjekten.
+- Windows-Teile (Tray, Registry, PyInstaller) und systemd-Teile laufen in Tests nur mit Ersatzobjekten.
+- `marathon/prod/setup.py`, `linux.py`, `windows.py` und `bundle.py` importieren nur die Standardbibliothek, `marathon.server.config` (selbst nur Standardbibliothek) und `marathon.prod.*`, nichts aus `.venv`.
 - `ui/package.json` kann nicht geliefert werden (Download gesperrt); nötige Änderungen daran nennst Du im Bericht.
 - Dateien vollständig unter ihrem Repo-Pfad liefern, LF, keine Suffix-Kopien, nie `.pyc` oder Caches.

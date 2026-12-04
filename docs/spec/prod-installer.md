@@ -165,7 +165,7 @@ Getrackte Datei im Programmstand mit genau einer Zeile: `@"%~dp0.tools\python\py
 ## Grenzen
 
 - Keine Pfadzuordnung je Worker, kein Deinstallieren, keine unbeaufsichtigte Installation, keine Änderung an Firewalls.
-- Worker-Client für einen Linux-Prod: offen (siehe Mission-Log).
+- Worker-Client für einen Linux-Prod: offen (Mission-Log, „Nacharbeit Worker-Client & Steuerung“).
 
 ## Abnahme
 

@@ -26,7 +26,8 @@ def test_help_lists_dev_option(capsys):
     assert error.value.code == 0
     output = capsys.readouterr().out
     assert "--dev" in output
-    assert set(re.findall(r"--[a-z][a-z-]*", output)) == {"--help", "--dev", "--trust"}
+    assert "Server mit Tray-Symbol starten (nur Windows)" in output
+    assert set(re.findall(r"--[a-z][a-z-]*", output)) == {"--help", "--dev", "--trust", "--tray"}
 
 
 def test_main_routes_test_dummy_code_through_database_command(monkeypatch):

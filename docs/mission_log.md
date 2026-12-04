@@ -5,16 +5,15 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 - Ein Release ist ein kleiner, lauffähiger Schritt.
 - `[ ]` offen. Umgesetzte Punkte werden gestrichen, nicht abgehakt; die Historie liegt in Git.
 - Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
-- Abgleich mit dem Code: Stand Release Dev & Prod, 03.12.2026
+- Abgleich mit dem Code: Stand Release Prod-Installer, 04.12.2026
 
 ---
 
 ## Fahrplan
 
-1. **Prod-Installer – Windows und Linux**
-2. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
-3. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
-4. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
+1. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
+2. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
+3. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
 
 Der Prüfplan läuft nebenher; kein Punkt darin hält einen Release auf.
 
@@ -28,9 +27,15 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
   - Server und mindestens ein Worker-Client auf getrennten Rechnern, ein langer Kopierjob. Den Worker-Client im Task-Manager beenden, später den Server neu starten.
   - Erwartet: Es geht nichts verloren. Das Asset läuft weiter oder steht nach drei Abbrüchen am selben Modul mit Log auf *Fehlgeschlagen*. Der Server läuft weiter.
 - [ ] **P4 Dev & Prod und Update** – *Muss vor dem Prod-Betrieb, zusammen mit P1*
-  - Prod einmalig per Git und `python build.py` aufsetzen; in `config/marathon.local.toml` `role = "prod"`, den Schlüssel aus `python build.py --package-key` (Dev) unter `trusted_keys` und alle Werte nur für Prod eintragen. `python run.py` mit System-Python starten.
+  - Prod mit dem Prod-Installer einrichten (P5); den Schlüssel aus `python build.py --package-key` (Dev) gibst Du bei der Einrichtung an.
   - Erwartet: Nur Dev zeigt den roten Banner. Ein Prod-Client, der per hosts-Eintrag auf Dev zeigt, arbeitet nicht und nach Rücknahme wieder für Prod.
   - In Dev `app_version` erhöhen, committen, `python build.py --update-package`; in Prod unter Einstellungen → „Update“ einspielen, während ein Worker-Client einen langen Kopierjob bearbeitet. Erwartet: Der Job läuft durch, Prod startet neu, die Clients aktualisieren sich nach dem Ende ihrer Jobs.
+- [ ] **P5 Prod-Installer** – *Muss vor dem Prod-Betrieb, zusammen mit P4*
+  - In Dev committen und `python build.py --prod-installer` ausführen; Ergebnis unter `.data/packages/out/`.
+  - Windows: `MarathonServer-Setup-<version>.exe` auf einem Rechner ohne Internet ausführen. Nach einer Neuanmeldung startet der Tray; ausprobieren: „Admin-Code anzeigen“, „Neu starten“, „Log öffnen“, „Beenden“ und `marathon.cmd admin-code`. Die Firewall-Abfrage für Caddy braucht einmal Admin-Rechte.
+  - Linux: `sudo sh marathon-prod-<version>-linux-x64.run` in einer x86_64-VM mit systemd ohne Internet. Nach einem Neustart der VM läuft der Dienst; ausprobieren: `sudo marathon admin-code`, `sudo marathon restart`, `sudo marathon logs`.
+  - Ein Update-Paket aus Dev in beiden Installationen einspielen.
+  - Worauf achten: Sind Fragen und Meldungen verständlich? Passen Exe- und Tray-Symbol?
 - [ ] **P2 Freigaben & Besitz aus Sicht einer zweiten Person** – *Kann, jederzeit*
   - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Palette, Asset-Detail, Bearbeitungssperre, Besitzer; unter „Presets“ sieht er nur seine eigenen.
   - Worauf achten: Ist der Teilen-Dialog verständlich? Sind die Sperrhinweise klar?
@@ -44,21 +49,7 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt.
 
-### Nächster Release: Prod-Installer – Windows und Linux
-
-Baut auf dem Update-Paket des Releases Dev & Prod auf.
-
-- [ ] Installer für Prod, in Dev gebaut und einmalig auf dem Prod-Rechner ausgeführt; je eine einzelne Datei für Windows und für Linux, mit dem Marathon-Logo als Symbol (Martin)
-  - Vertrag: `docs/spec/prod-installer.md`
-  - Entschieden: Vollständig offline, mit Python, PostgreSQL, Caddy, allen Wheels und gebauter Oberfläche – Martin
-  - Entschieden: Prod läuft unter Windows und Linux; der Linux-Betrieb kommt mit diesem Release, die Pfadzuordnung je Worker nicht (braucht der Installer nicht) – Martin, Umfang CodeZilla
-  - Entschieden: Der Installer fragt öffentliche Adresse und Update-Schlüssel ab und schreibt `config/marathon.local.toml` mit `role = "prod"` – Martin
-  - Entschieden: Windows mit Autostart und Tray-Icon wie der Client; Linux als systemd-Dienst `marathon` unter dem Nutzer `marathon` in `/opt/marathon`, Konsolenbefehle über `sudo marathon <befehl>` (Windows: `marathon.cmd` und Tray) – Martin, 04.12.2026
-  - Entschieden: Python aus python-build-standalone (CPython 3.13) in `.tools/python`; Linux-Datei `.run` statt `.deb`/`.rpm`; Linux-Installer wird auf dem Windows-Dev gebaut; Update-Pakete enthalten Wheels für beide Systeme; erneuter Aufruf auf einer bestehenden Installation bricht ab; Linux-Datei ohne Symbol – CodeZilla, abgenommen von Martin
-  - Offen: Worker-Client für einen Linux-Prod – der Client wird bisher auf dem Prod gebaut (nur Windows)
-  - Abnahme: Windows- und Linux-Installer auf je einem Rechner ohne Internet; Autostart nach Neuanmeldung bzw. Neustart; Admin-Code; ein Update-Paket aus Dev läuft in beiden durch
-
-### Release Workflow-Steuerung – Pause, Stopp, Original-Ausgang
+### Nächster Release: Workflow-Steuerung – Pause, Stopp, Original-Ausgang
 
 Ändert den Vertrag in `docs/spec/engine.md` (Zustände) und `docs/spec/workflows.md` (Workflowzustand): Heute bricht „Pausieren“ laufende Jobs ab, und die Assets gehen zurück.
 
@@ -197,6 +188,8 @@ Aus der Abnahme des Releases Worker-Client & Steuerung.
 - [ ] Client: installation zertificat: braucht es dass auch für den firmen reverse-proxy? Wenn ja, wird cert immer mit installiert, wenn nein, soll es optional im Installer sein (Marathon arbeitet mit einem Proxy - eigenen Proxy verwenden oder Proxy von Marathon (installaliert Zertifikat)). (Martin)
 - [ ] Etwas unklar, was jetz die Staus bereit, online und verfügbar darstellen - lässt sich das reduzieren? Verfügbar stellen war als grünen Punkt dar statt "ja" (Martin)
 - [ ] Client Installer mit Marathon-M als Icon - beachte alle Icon-Größen (16x16 bis 256x256 oder was auch immer der Standard ist) (Martin)
+- [ ] Worker-Client für einen Linux-Prod: Der Client wird bisher auf dem Prod gebaut (nur Windows) (Release Prod-Installer)
+  - Offen: A) Dev baut den Client für den Linux-Prod (Prod-Adresse und Stammzertifikat einmalig in Dev hinterlegen, Client kommt mit dem Update-Paket; Vorschlag), B) allgemeiner Client aus Dev, Prod ergänzt Adresse und Zertifikat beim Download (ohne Signatur), C) Linux-Prod vorerst nur mit Server-Worker
 - [ ] Workereinstellungen UI überarbeiten und Rangfolge der Bedingungen klären (Martin)
   - [ ] Tray-Icon updated sich zu langsam
   - [ ] Starten, Pause und Stopp direkt über das Tray-Menü (Namen siehe Release Workflow-Steuerung)

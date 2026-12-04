@@ -153,27 +153,72 @@ Oberfläche öffnen: http://127.0.0.1:5173
 
 ### Dev und Prod
 
-Dev und Prod laufen auf getrennten Rechnern. Die optionale `config/marathon.local.toml` liegt neben `config/marathon.toml` und überlagert die Hauptdatei. Standard ist `role = "dev"`. Setze Prod-spezifische Werte ausschließlich in `config/marathon.local.toml`; ein Update ersetzt `config/marathon.toml`. Beispiel für Prod:
-
-```toml
-[instance]
-role = "prod"
-
-[packages]
-trusted_keys = [] # öffentliche Schlüssel aus Dev eintragen
-```
-
 Nur Dev zeigt den Banner **Dev-Server**. Dev weist Worker-Clients ab; dort arbeitet nur der eingebaute Server-Worker.
 
 #### Update-Paket bauen (Dev)
 
 Erzeuge den Signierschlüssel bei Bedarf mit `python build.py --package-key` und trage den ausgegebenen öffentlichen Schlüssel in Prod unter `[packages] trusted_keys` ein. Vor dem Paketbau müssen die Änderungen committet und `app_version` in `marathon/common/version.py` erhöht sein. Baue das signierte Paket mit `python build.py --update-package`; es liegt danach unter `.data/packages/out/marathon-<version>.mpkg`.
 
-#### Update einspielen (Prod)
+### Prod einrichten
 
-Öffne **Einstellungen → Update**, wähle das `.mpkg`-Paket und bestätige das Einspielen. Marathon wartet, bis der Server-Worker seine laufenden Jobs beendet hat; Worker-Clients arbeiten weiter. Solange das Update wartet, kannst Du es mit **Update abbrechen** zurücknehmen. Danach wird der Server beendet, das Update mit Sicherung eingespielt und Marathon neu gestartet. Scheitert das Einspielen, stellt der Updater den vorherigen Programmstand automatisch wieder her. Update-Ablage, Sicherung und Ergebnisdateien liegen unter `.data/update/`; das Protokoll steht in `.data/update/update.log`.
+#### Installer in Dev bauen
 
-Starte `run.py` mit dem System-Python (zum Beispiel `python run.py`), nicht mit dem Python aus `.venv`; der Updater bricht sonst ab.
+Führe die Schritte in Dev in dieser Reihenfolge aus:
+
+1. `python build.py --package-key` – den ausgegebenen öffentlichen Schlüssel beim Einrichten in Prod eingeben.
+2. Die Änderungen committen.
+3. `python build.py --prod-installer`.
+
+Die Dateien liegen unter `.data/packages/out/`:
+
+- `marathon-prod-<version>-linux-x64.run` – wird immer gebaut.
+- `MarathonServer-Setup-<version>.exe` – wird nur unter Windows gebaut. Auf anderen Systemen erscheint „Windows-Installer nur unter Windows, übersprungen“.
+
+#### Windows
+
+Starte `MarathonServer-Setup-<version>.exe` in einer Konsole. Der Installer braucht keine Admin-Rechte. Er fragt nacheinander:
+
+1. `Installationsordner [C:\Marathon]:` – leer lassen für den Standardordner.
+2. `Öffentliche Adresse (z. B. https://marathon.firma.de):`
+3. `Update-Schlüssel aus Dev (python build.py --package-key):`
+4. Die Werte prüfen und mit `Installation starten? [j/N]` bestätigen. Nur `j` oder `ja` (Groß-/Kleinschreibung egal) startet; sonst wird abgebrochen.
+
+Nach der Einrichtung startet der Tray sofort und danach bei jeder Anmeldung des Windows-Benutzers. Das Tray-Menü enthält „Marathon öffnen“, „Admin-Code anzeigen“, „Test-Dummy-Code anzeigen“, „Neu starten“, „Log öffnen“ und „Beenden“ sowie die Statuszeile „Status: {zustand}“.
+
+Für Befehle wie `marathon.cmd admin-code`, `marathon.cmd test-dummy-code`, `marathon.cmd mail-test <adresse>` und `marathon.cmd --help` nutze `marathon.cmd` im Installationsordner. Stoppen und Neustarten erfolgen über das Tray-Menü.
+
+Der Installer ändert keine Firewall-Regeln. Windows fragt nach einer Freigabe für Caddy; dafür sind Admin-Rechte nötig. Gib den in `public_url` verwendeten Port frei (Standard: 443).
+
+#### Linux
+
+Voraussetzung ist x86_64-Linux mit systemd. Starte den Installer als root:
+
+```bash
+sudo sh marathon-prod-<version>-linux-x64.run
+```
+
+Der Installer fragt nach `Öffentliche Adresse (z. B. https://marathon.firma.de):` und `Update-Schlüssel aus Dev (python build.py --package-key):`; danach prüfst Du die Zusammenfassung und bestätigst mit `Installation starten? [j/N]`. Nur `j` oder `ja` (Groß-/Kleinschreibung egal) startet die Einrichtung.
+
+Außer `help` benötigen die Befehle root. `sudo marathon help` zeigt diese Übersicht:
+
+```text
+Befehle (mit sudo):
+  status               Zustand des Dienstes anzeigen
+  start                Dienst starten
+  stop                 Server und Datenbank beenden
+  restart              Server sauber neu starten; die Datenbank läuft weiter
+  logs                 Laufende Ausgabe des Dienstes anzeigen
+  admin-code           Einmal-Code für die Admin-Anmeldung ausgeben (15 Minuten gültig)
+  test-dummy-code      Einmal-Code für den Test-Dummy ausgeben (15 Minuten gültig)
+  mail-test <adresse>  Testmail senden
+  help                 Diese Übersicht anzeigen
+```
+
+Der Installer ändert keine Firewall-Regeln. Gib den in `public_url` verwendeten Port frei (Standard: 443).
+
+#### Updates
+
+Updates spielst Du wie bisher über **Einstellungen → „Update“** ein: Wähle das `.mpkg`-Paket aus und bestätige das Einspielen. Marathon installiert das Update und startet danach neu.
 
 ### Konsolenbefehle
 
@@ -188,6 +233,7 @@ Starte `run.py` mit dem System-Python (zum Beispiel `python run.py`), nicht mit 
 | `python run.py` | Datenbank und Server starten |
 | `python run.py --dev` | Datenbank, Server und Live-Vorschau starten |
 | `python run.py --trust` | Stammzertifikat des mitgelieferten Proxys für den angemeldeten Benutzer importieren (Windows); unter Linux Pfad und Vorgehen anzeigen |
+| `python run.py --tray` | Server und Datenbank mit Tray-Symbol starten (nur Windows); Log: `.data/run.log`, vorheriges Log: `.data/run.log.1` |
 | `restart` + Enter (während `python run.py` läuft) | Server sauber neu starten; die Datenbank läuft weiter |
 | `admin-code` + Enter (während `python run.py` läuft) | Admin-Code für den festen Notfallzugang ausgeben; keine Adresse angeben |
 | `python run.py admin-code` | Admin-Code ausgeben; startet die Datenbank bei Bedarf und stoppt sie danach wieder, wenn dieser Befehl sie gestartet hat |

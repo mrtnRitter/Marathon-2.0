@@ -39,6 +39,7 @@ from marathon.server.config import (
 app_name = "marathon-run"
 app_version = "2.0.0"
 update_timeout_s = 7200.0
+child_output: TextIO | None = None
 
 setup_hint = "Zuerst python build.py ausführen."
 stop_command = "stop"
@@ -54,13 +55,23 @@ console_help_text = """Befehle:
   admin-code       Einmal-Code für die Admin-Anmeldung ausgeben (15 Minuten gültig)
   test-dummy-code  Einmal-Code für den Test-Dummy ausgeben (15 Minuten gültig)
   help             Diese Übersicht anzeigen"""
+_default_console_stream = object()
 
 
 # FUNC
-def _run_command(command: list[str], timeout: int) -> CompletedProcess:
+def set_child_output(stream: TextIO | None) -> None:
+    """Set the output stream inherited by runner child processes."""
+    global child_output
+    child_output = stream
+
+
+def _run_command(command: list[str], timeout: int, **kwargs) -> CompletedProcess:
     """Run a finite local command with a bounded wait."""
     try:
-        return subprocess.run(command, cwd=root_dir, timeout=timeout, check=False)
+        output_kwargs = {}
+        if child_output is not None and "capture_output" not in kwargs:
+            output_kwargs.update(stdout=child_output, stderr=subprocess.STDOUT)
+        return subprocess.run(command, cwd=root_dir, timeout=timeout, check=False, **output_kwargs, **kwargs)
     except subprocess.TimeoutExpired as error:
         command_name = Path(command[0]).name
         raise BuildError(f"Zeitlimit für Befehl überschritten: {command_name}") from error
@@ -267,6 +278,9 @@ def stop_database() -> None:
 def _start_child(command: list[str], **kwargs) -> subprocess.Popen:
     """Start a child with isolated console input and, on Windows, a signalable process group."""
     kwargs["stdin"] = subprocess.DEVNULL
+    if child_output is not None:
+        kwargs["stdout"] = child_output
+        kwargs["stderr"] = subprocess.STDOUT
     if os.name == "nt":
         kwargs["creationflags"] = kwargs.get("creationflags", 0) | subprocess.CREATE_NEW_PROCESS_GROUP
     else:
@@ -413,6 +427,16 @@ def _watch_console(
     return thread
 
 
+def console_attached(stream: TextIO | None | object = _default_console_stream) -> bool:
+    """Return whether the stream has an interactive terminal."""
+    if stream is _default_console_stream:
+        stream = sys.stdin
+    try:
+        return stream is not None and stream.isatty() is True
+    except Exception:
+        return False
+
+
 def _child_name(process: subprocess.Popen) -> str:
     args = getattr(process, "args", None)
     command = args[0] if isinstance(args, (list, tuple)) and args else str(args or "Server")
@@ -546,12 +570,13 @@ def start_dev(config: ServerConfig, venv: Path) -> int:
         except OSError as error:
             raise BuildError(f"Live-Vorschau konnte nicht gestartet werden: {error}") from error
 
-        print("Beenden mit „stop“, Neustart mit „restart“ und Enter")
         stop_event = threading.Event()
-        admin_code_jobs = _ConsoleAdminCodeJobs()
-        stop_event._admin_code_jobs = admin_code_jobs
         restart_event = threading.Event()
-        _watch_console(stop_event, restart_event=restart_event)
+        if console_attached():
+            print("Beenden mit „stop“, Neustart mit „restart“ und Enter")
+            admin_code_jobs = _ConsoleAdminCodeJobs()
+            stop_event._admin_code_jobs = admin_code_jobs
+            _watch_console(stop_event, restart_event=restart_event)
         try:
             while True:
                 exit_code, reason = _wait_for_dev_end(server, vite, stop_event, restart_event)
@@ -591,8 +616,11 @@ def start_dev(config: ServerConfig, venv: Path) -> int:
 def _run_updater(stop_event: threading.Event, timeout_s: float = update_timeout_s) -> int:
     """Run the local updater with a bounded wait, preserving stop requests."""
     command = [sys.executable, "-m", "marathon.updater"]
+    process_kwargs = {}
+    if child_output is not None:
+        process_kwargs.update(stdout=child_output, stderr=subprocess.STDOUT)
     try:
-        process = subprocess.Popen(command, cwd=root_dir)
+        process = subprocess.Popen(command, cwd=root_dir, **process_kwargs)
     except OSError as error:
         print(f"Fehler: Updater konnte nicht gestartet werden: {error}", file=sys.stderr)
         return 1
@@ -630,15 +658,21 @@ def _run_updater(stop_event: threading.Event, timeout_s: float = update_timeout_
     return 1
 
 
-def start_server(venv: Path) -> int:
+def start_server(
+    venv: Path,
+    stop_event: threading.Event | None = None,
+    restart_event: threading.Event | None = None,
+) -> int:
     """Run the configured Marathon server in the foreground."""
     command = [str(venv), "-m", "marathon.server"]
-    stop_event = threading.Event()
-    admin_code_jobs = _ConsoleAdminCodeJobs()
-    stop_event._admin_code_jobs = admin_code_jobs
-    restart_event = threading.Event()
-    print("Beenden mit „stop“, Neustart mit „restart“ und Enter")
-    _watch_console(stop_event, restart_event=restart_event)
+    stop_event = stop_event or threading.Event()
+    restart_event = restart_event or threading.Event()
+    admin_code_jobs = None
+    if console_attached():
+        admin_code_jobs = _ConsoleAdminCodeJobs()
+        stop_event._admin_code_jobs = admin_code_jobs
+        print("Beenden mit „stop“, Neustart mit „restart“ und Enter")
+        _watch_console(stop_event, restart_event=restart_event)
 
     try:
         while True:
@@ -659,6 +693,7 @@ def start_server(venv: Path) -> int:
                 _run_updater(stop_event, timeout_s=update_timeout_s)
                 if stop_event.is_set():
                     return 0
+                restart_event.clear()
                 print("Server wird neu gestartet …")
                 continue
             if restart_event.is_set() or exit_code == restart_exit_code:
@@ -667,7 +702,83 @@ def start_server(venv: Path) -> int:
                 continue
             return exit_code
     finally:
-        admin_code_jobs.cancel()
+        if admin_code_jobs is not None:
+            admin_code_jobs.cancel()
+
+
+def serve(
+    stop_event: threading.Event | None = None,
+    restart_event: threading.Event | None = None,
+) -> int:
+    """Run the production database and server lifecycle without signal handling."""
+    stop_event = stop_event or threading.Event()
+    restart_event = restart_event or threading.Event()
+    exit_code = 0
+    database_started = False
+    try:
+        _validate_prerequisites(False)
+        try:
+            config = load_server_config()
+        except ConfigError as error:
+            raise BuildError(str(error)) from error
+
+        venv = venv_python()
+        try:
+            start_database(config)
+        except KeyboardInterrupt:
+            database_started = True
+            raise
+        database_started = True
+        _run_database_command(venv, "upgrade")
+        exit_code = start_server(venv, stop_event=stop_event, restart_event=restart_event)
+        if stop_event.is_set():
+            exit_code = 0
+    except KeyboardInterrupt:
+        exit_code = 0
+    except BuildError as error:
+        print(f"Fehler: {error}", file=sys.stderr)
+        exit_code = 1
+    finally:
+        if database_started:
+            try:
+                stop_database()
+            except KeyboardInterrupt:
+                # A second interrupt during cleanup is handled as a forced stop.
+                try:
+                    _force_stop_database()
+                except (BuildError, KeyboardInterrupt) as error:
+                    message = str(error) if isinstance(error, BuildError) else (
+                        "Datenbankstopp nach wiederholter Unterbrechung nicht bestätigt."
+                    )
+                    print(f"Fehler: {message}", file=sys.stderr)
+                    exit_code = 1
+            except BuildError as error:
+                print(f"Fehler: {error}", file=sys.stderr)
+                exit_code = 1
+    return exit_code
+
+
+def _install_signal_handlers(
+    stop_event: threading.Event,
+    restart_event: threading.Event,
+    dev: bool,
+) -> dict[int, object]:
+    """Install POSIX lifecycle handlers when called from the main thread."""
+    if os.name == "nt" or threading.current_thread() is not threading.main_thread():
+        return {}
+    previous = {signal.SIGTERM: signal.signal(signal.SIGTERM, signal.default_int_handler)}
+    if not dev and hasattr(signal, "SIGHUP"):
+        def restart_on_hangup(signum, frame) -> None:
+            if not stop_event.is_set():
+                restart_event.set()
+
+        previous[signal.SIGHUP] = signal.signal(signal.SIGHUP, restart_on_hangup)
+    return previous
+
+
+def _restore_signal_handlers(previous: dict[int, object]) -> None:
+    for signum, handler in previous.items():
+        signal.signal(signum, handler)
 
 
 def _run_single_database_command(command_runner: Callable[[], int]) -> int:
@@ -699,9 +810,29 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--dev", action="store_true", help="Live-Vorschau der Oberfläche starten")
     parser.add_argument("--trust", action="store_true", help="Stammzertifikat des mitgelieferten Proxys für diesen Benutzer importieren")
+    parser.add_argument("--tray", action="store_true", help="Server mit Tray-Symbol starten (nur Windows)")
     parser.add_argument("command", nargs="?", choices=["mail-test", "admin-code", "test-dummy-code"])
     parser.add_argument("address", nargs="?")
     args = parser.parse_args(argv)
+    if args.tray:
+        if args.dev or args.trust or args.command is not None or args.address is not None:
+            parser.error("--tray kann nicht mit --dev, --trust oder Einzelbefehlen kombiniert werden")
+        if not is_windows:
+            print("--tray gibt es nur unter Windows", file=sys.stderr)
+            return 2
+        tray_path = str(root_dir / ".tools" / "tray")
+        if tray_path in sys.path:
+            sys.path.remove(tray_path)
+        sys.path.insert(0, tray_path)
+        from marathon.prod.tray import run_tray
+
+        code_command = lambda command: [str(venv_python()), "-m", "marathon.server.auth", command]
+        return run_tray(
+            serve=serve,
+            code_command=code_command,
+            root=root_dir,
+            set_child_output=set_child_output,
+        )
     if args.command in ("mail-test", "admin-code", "test-dummy-code"):
         if args.command == "mail-test":
             if not args.address:
@@ -727,47 +858,56 @@ def main(argv: list[str] | None = None) -> int:
     if args.trust:
         return trust_certificate()
 
-    exit_code = 0
-    database_started = False
+    stop_event = threading.Event()
+    restart_event = threading.Event()
+    previous_handlers = _install_signal_handlers(stop_event, restart_event, args.dev)
     try:
-        _validate_prerequisites(args.dev)
-        try:
-            config = load_server_config()
-        except ConfigError as error:
-            raise BuildError(str(error)) from error
+        if not args.dev:
+            return serve(stop_event=stop_event, restart_event=restart_event)
 
-        venv = venv_python()
-        try:
-            start_database(config)
-        except KeyboardInterrupt:
-            database_started = True
-            raise
-        database_started = True
-        _run_database_command(venv, "upgrade")
-        exit_code = start_dev(config, venv) if args.dev else start_server(venv)
-    except KeyboardInterrupt:
         exit_code = 0
-    except BuildError as error:
-        print(f"Fehler: {error}", file=sys.stderr)
-        exit_code = 1
-    finally:
-        if database_started:
+        database_started = False
+        try:
+            _validate_prerequisites(True)
             try:
-                stop_database()
+                config = load_server_config()
+            except ConfigError as error:
+                raise BuildError(str(error)) from error
+
+            venv = venv_python()
+            try:
+                start_database(config)
             except KeyboardInterrupt:
-                # A second interrupt during cleanup is handled as a forced stop.
+                database_started = True
+                raise
+            database_started = True
+            _run_database_command(venv, "upgrade")
+            exit_code = start_dev(config, venv)
+        except KeyboardInterrupt:
+            exit_code = 0
+        except BuildError as error:
+            print(f"Fehler: {error}", file=sys.stderr)
+            exit_code = 1
+        finally:
+            if database_started:
                 try:
-                    _force_stop_database()
-                except (BuildError, KeyboardInterrupt) as error:
-                    message = str(error) if isinstance(error, BuildError) else (
-                        "Datenbankstopp nach wiederholter Unterbrechung nicht bestätigt."
-                    )
-                    print(f"Fehler: {message}", file=sys.stderr)
+                    stop_database()
+                except KeyboardInterrupt:
+                    # A second interrupt during cleanup is handled as a forced stop.
+                    try:
+                        _force_stop_database()
+                    except (BuildError, KeyboardInterrupt) as error:
+                        message = str(error) if isinstance(error, BuildError) else (
+                            "Datenbankstopp nach wiederholter Unterbrechung nicht bestätigt."
+                        )
+                        print(f"Fehler: {message}", file=sys.stderr)
+                        exit_code = 1
+                except BuildError as error:
+                    print(f"Fehler: {error}", file=sys.stderr)
                     exit_code = 1
-            except BuildError as error:
-                print(f"Fehler: {error}", file=sys.stderr)
-                exit_code = 1
-    return exit_code
+        return exit_code
+    finally:
+        _restore_signal_handlers(previous_handlers)
 
 
 # EXEC

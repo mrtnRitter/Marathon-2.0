@@ -15,6 +15,7 @@ import tempfile
 import urllib.request
 import zipfile
 from pathlib import Path
+from urllib.parse import quote
 
 from marathon.common.version import app_version as release_version
 from marathon.server.config import (
@@ -51,6 +52,20 @@ pg_packages = {
     ("linux", "x64"): ("linux-amd64", "008ee189eaa7ca2b58bd01dd950291e638b998392cf982297acd4779ec898ac1"),
     ("win", "x64"): ("windows-amd64", "b7ef2d03588e0439f0d0a2250f43905f7464f1e96ace47703ceaf79094198150"),
 }
+python_version = "3.13.18"
+python_release = "20261201"
+python_release_url = f"https://github.com/astral-sh/python-build-standalone/releases/download/{python_release}"
+python_packages = {
+    ("win", "x64"): (
+        f"cpython-{python_version}+{python_release}-x86_64-pc-windows-msvc-install_only.tar.gz",
+        "f8d22ea1ca7274e0f48910911c0082b5b0562b1dd254d1aafa56887a2b4eee10",
+    ),
+    ("linux", "x64"): (
+        f"cpython-{python_version}+{python_release}-x86_64-unknown-linux-gnu-install_only.tar.gz",
+        "74476ed07c13f985dec8d55715c71154c1b2e88c9bcd0ef3c3ed39e8e14fef0c",
+    ),
+}
+target_keys = (("win", "x64"), ("linux", "x64"))
 
 root_dir = Path(__file__).resolve().parent
 venv_dir = root_dir / ".venv"
@@ -58,6 +73,8 @@ tools_dir = root_dir / ".tools"
 node_dir = tools_dir / "node"
 build_dir = root_dir / ".build"
 download_dir = build_dir / "downloads"
+installed_wheels_dir = build_dir / "wheels"
+tray_dir = tools_dir / "tray"
 requirements_file = root_dir / "requirements" / "server.txt"
 test_requirements_file = root_dir / "requirements" / "test.txt"
 server_config_file = root_dir / "config" / "marathon.toml"
@@ -76,6 +93,7 @@ update_build_dir = build_dir / "update"
 
 required_files = (requirements_file, server_config_file, ui_package_file, ui_lock_file)
 is_windows = os.name == "nt"
+_offline = False
 
 ui_cli_paths = {
     "typescript": Path("typescript/bin/tsc"),
@@ -221,6 +239,66 @@ def download(url: str, target: Path) -> None:
         raise
 
 
+def _fetch_archive(archive_name: str, expected_hash: str, url: str) -> Path:
+    archive = download_dir / archive_name
+    valid = False
+    if archive.is_file():
+        try:
+            valid = file_hash(archive) == expected_hash
+        except OSError:
+            pass
+    if valid:
+        return archive
+    if _offline:
+        raise BuildError(f"{archive_name} fehlt im Installer")
+
+    print(f"  lade {archive_name}")
+    download(url, archive)
+    try:
+        valid = archive.is_file() and file_hash(archive) == expected_hash
+    except OSError:
+        valid = False
+    if not valid:
+        archive.unlink(missing_ok=True)
+        raise BuildError(f"Prüfsumme von {archive_name} stimmt nicht, Download verworfen")
+    return archive
+
+
+def fetch_python_archive(key: tuple[str, str]) -> Path:
+    """Fetch the pinned standalone Python archive for a target platform."""
+    package = python_packages.get(key)
+    if package is None:
+        raise BuildError(f"Keine Python-Version für dieses System hinterlegt: {key}")
+    archive_name, expected_hash = package
+    url = f"{python_release_url}/{quote(archive_name, safe='')}"
+    return _fetch_archive(archive_name, expected_hash, url)
+
+
+def fetch_postgres_archive(key: tuple[str, str]) -> Path:
+    """Fetch the pinned PostgreSQL archive for a target platform."""
+    package = pg_packages.get(key)
+    if package is None:
+        machine = platform.machine().lower()
+        raise BuildError(f"Keine PostgreSQL-Version für dieses System hinterlegt: {sys.platform}/{machine}")
+    package_name, expected_hash = package
+    artifact = f"embedded-postgres-binaries-{package_name}"
+    archive_name = f"{artifact}-{pg_version}.jar"
+    url = f"{pg_maven_url}/{artifact}/{pg_version}/{archive_name}"
+    return _fetch_archive(archive_name, expected_hash, url)
+
+
+def fetch_caddy_archive(key: tuple[str, str]) -> Path:
+    """Fetch the pinned Caddy archive for a target platform."""
+    package = caddy_packages.get(key)
+    if package is None:
+        raise BuildError(
+            f"Keine Caddy-Version für dieses System hinterlegt: {sys.platform}/{platform.machine().lower()}"
+        )
+    suffix, expected_hash = package
+    archive_name = f"caddy_{caddy_version}_{suffix}"
+    return _fetch_archive(archive_name, expected_hash, f"{caddy_release_url}/{archive_name}")
+
+
 def expected_node_hash(archive_name: str) -> str:
     sums_file = download_dir / f"node-v{node_version}-SHASUMS256.txt"
     download(f"{node_dist_url}/SHASUMS256.txt", sums_file)
@@ -290,24 +368,7 @@ def install_postgres() -> None:
         print(f"  PostgreSQL {pg_version} vorhanden, übersprungen")
         return
     write_stamp("postgres", "")
-    key = platform_key()
-    package = pg_packages.get(key)
-    if package is None:
-        machine = platform.machine().lower()
-        raise BuildError(f"Keine PostgreSQL-Version für dieses System hinterlegt: {sys.platform}/{machine}")
-    package_name, expected_hash = package
-    artifact = f"embedded-postgres-binaries-{package_name}"
-    archive_name = f"{artifact}-{pg_version}.jar"
-    archive = download_dir / archive_name
-    try:
-        if not archive.is_file() or file_hash(archive) != expected_hash:
-            print(f"  lade {archive_name}")
-            download(f"{pg_maven_url}/{artifact}/{pg_version}/{archive_name}", archive)
-        if file_hash(archive) != expected_hash:
-            archive.unlink(missing_ok=True)
-            raise BuildError(f"Prüfsumme von {archive_name} stimmt nicht, Download verworfen")
-    except OSError as error:
-        raise BuildError(f"PostgreSQL-Archiv konnte nicht geprüft werden: {error}") from error
+    archive = fetch_postgres_archive(platform_key())
     try:
         tools_dir.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="postgres-unpack-", dir=tools_dir, ignore_cleanup_errors=True) as temporary_dir:
@@ -354,24 +415,10 @@ def install_caddy() -> None:
         raise BuildError(
             f"Keine Caddy-Version für dieses System hinterlegt: {sys.platform}/{platform.machine().lower()}"
         ) from error
-    package = caddy_packages.get(key)
-    if package is None:
-        raise BuildError(
-            f"Keine Caddy-Version für dieses System hinterlegt: {sys.platform}/{platform.machine().lower()}"
-        )
-    suffix, expected_hash = package
-    archive_name = f"caddy_{caddy_version}_{suffix}"
-    archive = download_dir / archive_name
+    archive = fetch_caddy_archive(key)
     try:
-        if not archive.is_file() or file_hash(archive) != expected_hash:
-            print(f"  lade {archive_name}")
-            download(f"{caddy_release_url}/{archive_name}", archive)
-        if file_hash(archive) != expected_hash:
-            archive.unlink()
-            raise BuildError(f"Prüfsumme von {archive_name} stimmt nicht, Download verworfen")
-
         caddy_dir.mkdir(parents=True, exist_ok=True)
-        if suffix.endswith(".zip"):
+        if archive.name.endswith(".zip"):
             with zipfile.ZipFile(archive) as package_file:
                 member = next(
                     (item for item in package_file.infolist() if item.filename == caddy_exe.name and not item.is_dir()),
@@ -682,6 +729,31 @@ def _update_package_files() -> list[str]:
     return sorted(paths)
 
 
+def download_wheels(target_dir: Path, key: tuple[str, str]) -> None:
+    """Download binary wheels for one supported Python 3.13 target."""
+    if key == ("win", "x64"):
+        platform_args = ["--platform", "win_amd64"]
+        requirement_paths = (requirements_file, client_requirements_file, client_build_requirements_file)
+    elif key == ("linux", "x64"):
+        platform_args = [
+            "--platform", "manylinux2014_x86_64",
+            "--platform", "manylinux_2_17_x86_64",
+            "--platform", "manylinux_2_28_x86_64",
+        ]
+        requirement_paths = (requirements_file,)
+    else:
+        raise BuildError(f"Keine Wheels für dieses System hinterlegt: {key}")
+
+    target_dir.mkdir(parents=True, exist_ok=True)
+    requirements = [argument for path in requirement_paths for argument in ("-r", str(path))]
+    run([
+        str(venv_python()), "-m", "pip", "download", "--disable-pip-version-check", "-q",
+        "--only-binary=:all:", "--implementation", "cp", "--python-version", "3.13",
+        "--abi", "cp313", "--abi", "abi3", "--abi", "none",
+        *platform_args, "-d", str(target_dir), *requirements,
+    ])
+
+
 def update_package() -> None:
     """Build and sign a package containing the committed app and current UI."""
     if load_server_config().instance.role == "prod":
@@ -700,12 +772,8 @@ def update_package() -> None:
         shutil.rmtree(update_build_dir)
     wheels_dir = update_build_dir / "wheels"
     wheels_dir.mkdir(parents=True)
-    run([
-        str(venv_python()), "-m", "pip", "download", "--disable-pip-version-check", "-q",
-        "--only-binary=:all:", "-d", str(wheels_dir),
-        "-r", str(requirements_file), "-r", str(client_requirements_file),
-        "-r", str(client_build_requirements_file),
-    ])
+    for key in target_keys:
+        download_wheels(wheels_dir, key)
     files_file = update_build_dir / "files.txt"
     files_file.write_text("\n".join(_update_package_files()) + "\n", encoding="utf-8")
     run([
@@ -714,6 +782,71 @@ def update_package() -> None:
         "--files", str(files_file), "--wheels", str(wheels_dir),
         "--key", str(signing_key_file), "--out", str(package_out_dir),
     ])
+
+
+def prod_installer() -> None:
+    """Build the offline Linux installer and, on Windows, its setup executable."""
+    from marathon.prod import bundle, linux
+
+    if load_server_config().instance.role == "prod":
+        raise BuildError("Installer werden nur im Dev-Server gebaut")
+    status = run(
+        ["git", "status", "--porcelain", "--untracked-files=no"],
+        capture_output=True,
+    ).stdout
+    if status.strip():
+        raise BuildError("Nicht committete Änderungen – zuerst committen")
+    run(["git", "rev-parse", "HEAD"], capture_output=True)
+
+    setup_venv()
+    build_ui()
+    installer_dir = build_dir / "installer"
+    if installer_dir.exists():
+        shutil.rmtree(installer_dir)
+    installer_dir.mkdir(parents=True)
+    package_out_dir.mkdir(parents=True, exist_ok=True)
+    outputs = []
+    files = _update_package_files()
+
+    linux_key = ("linux", "x64")
+    linux_wheels = installer_dir / "linux" / "wheels"
+    download_wheels(linux_wheels, linux_key)
+    linux_archives = [fetch_postgres_archive(linux_key), fetch_caddy_archive(linux_key)]
+    linux_python = fetch_python_archive(linux_key)
+    linux_entries = bundle.payload_entries(root_dir, files, linux_wheels, linux_archives, linux_python)
+    linux_output = package_out_dir / f"marathon-prod-{release_version}-linux-x64.run"
+    bundle.write_linux_installer(linux_entries, linux_output, linux.installer_header())
+    outputs.append(linux_output)
+
+    if is_windows:
+        windows_key = ("win", "x64")
+        windows_wheels = installer_dir / "windows" / "wheels"
+        download_wheels(windows_wheels, windows_key)
+        windows_archives = [fetch_postgres_archive(windows_key), fetch_caddy_archive(windows_key)]
+        windows_python = fetch_python_archive(windows_key)
+        windows_entries = bundle.payload_entries(root_dir, files, windows_wheels, windows_archives, windows_python)
+        windows_payload = installer_dir / "windows" / "payload.zip"
+        bundle.write_windows_payload(windows_entries, windows_payload)
+        setup_client_venv()
+        windows_name = f"MarathonServer-Setup-{release_version}"
+        windows_work = installer_dir / "windows" / "work"
+        windows_dist = installer_dir / "windows" / "dist"
+        command = bundle.pyinstaller_command(
+            client_venv_python(), root_dir, windows_payload,
+            root_dir / "marathon" / "common" / "marathon.ico", windows_work, windows_dist, windows_name,
+        )
+        run(command)
+        exe_path = windows_dist / f"{windows_name}.exe"
+        if not exe_path.is_file():
+            raise BuildError(f"PyInstaller hat keine Exe in {exe_path} erzeugt")
+        windows_output = package_out_dir / f"{windows_name}.exe"
+        shutil.copyfile(exe_path, windows_output)
+        outputs.append(windows_output)
+    else:
+        print("Windows-Installer nur unter Windows, übersprungen")
+
+    for output in outputs:
+        print(f"  {output.relative_to(root_dir).as_posix()}")
 
 
 def update_finish(wheels_dir: Path) -> None:
@@ -728,6 +861,62 @@ def update_finish(wheels_dir: Path) -> None:
         build_client(strict=True)
     else:
         print("  Worker-Client nur unter Windows, übersprungen")
+
+
+def install_tray_libraries() -> None:
+    """Install the pinned tray dependencies using only local wheels."""
+    pins = {}
+    for line in client_requirements_file.read_text(encoding="utf-8").splitlines():
+        name, separator, version = line.partition("==")
+        name = name.strip().casefold()
+        version = version.strip()
+        if separator and version and name in {"pystray", "pillow"}:
+            pins[name] = version
+    if "pystray" not in pins or "pillow" not in pins:
+        raise BuildError("requirements/client.txt braucht Pins für pystray und Pillow")
+
+    stamp_value = f"pystray=={pins['pystray']}\nPillow=={pins['pillow']}"
+    if stamp_matches("tray-libraries", stamp_value):
+        print("  Tray-Bibliotheken aktuell, übersprungen")
+        return
+    run([
+        sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q",
+        "--no-index", "--find-links", str(installed_wheels_dir), "--target", str(tray_dir),
+        f"pystray=={pins['pystray']}", f"Pillow=={pins['pillow']}",
+    ])
+    write_stamp("tray-libraries", stamp_value)
+
+
+def install() -> None:
+    """Set up a production installation without accessing the network."""
+    global _offline
+    try:
+        role = load_server_config().instance.role
+    except ConfigError as error:
+        raise BuildError(str(error)) from error
+    if role != "prod":
+        raise BuildError('--install ist nur für Prod (role = "prod")')
+    if not installed_wheels_dir.is_dir():
+        raise BuildError(f"Wheels-Ordner fehlt: {installed_wheels_dir}")
+
+    os.environ["PIP_NO_INDEX"] = "1"
+    os.environ["PIP_FIND_LINKS"] = str(installed_wheels_dir)
+    previous_offline = _offline
+    _offline = True
+    install_steps = [
+        ("Python-Umgebung (.venv)", setup_venv),
+        (f"PostgreSQL {pg_version} (.tools/postgres)", install_postgres),
+        (f"Caddy {caddy_version} (.tools/caddy)", install_caddy),
+        ("Datenordner (.data/postgres)", init_database),
+    ]
+    if is_windows:
+        install_steps.append(("Tray (.tools/tray)", install_tray_libraries))
+    try:
+        for number, (title, step) in enumerate(install_steps, 1):
+            print(f"[{number}/{len(install_steps)}] {title}")
+            step()
+    finally:
+        _offline = previous_offline
 
 
 # MAIN
@@ -771,12 +960,14 @@ def main() -> int:
     )
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--client", action="store_true", help="Nur den Worker-Client bauen (nur Windows)")
+    modes.add_argument("--install", action="store_true", help="Prod offline einrichten (Installer)")
     modes.add_argument(
         "--test", action="store_true",
         help="Nur die Testumgebung einrichten: Python-Umgebung mit Testpaketen, Node.js, PostgreSQL, Caddy, UI-Bibliotheken",
     )
     modes.add_argument("--package-key", action="store_true", help="Schlüssel für Update-Pakete anlegen")
     modes.add_argument("--update-package", action="store_true", help="Signiertes Update-Paket bauen (nur Dev)")
+    modes.add_argument("--prod-installer", action="store_true", help="Prod-Installer für Windows und Linux bauen (nur Dev)")
     modes.add_argument("--update-finish", action="store_true", help="Update offline abschließen")
     parser.add_argument("--wheels", type=Path, help="Lokaler Wheels-Ordner für --update-finish")
     arguments = parser.parse_args()
@@ -792,9 +983,14 @@ def main() -> int:
         elif arguments.update_package:
             print("[1/1] Update-Paket (.data/packages/out)")
             update_package()
+        elif arguments.prod_installer:
+            print("[1/1] Prod-Installer (.data/packages/out)")
+            prod_installer()
         elif arguments.update_finish:
             print("[1/1] Update abschließen (offline)")
             update_finish(arguments.wheels)
+        elif arguments.install:
+            install()
         elif arguments.client:
             print("[1/1] Worker-Client (.data/client)")
             build_client(strict=True)

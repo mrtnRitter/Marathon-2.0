@@ -98,19 +98,15 @@ def test_update_package_downloads_wheels_filters_files_and_builds_package(update
     monkeypatch.setattr(build, "load_server_config", lambda: SimpleNamespace(instance=SimpleNamespace(role="dev")))
     monkeypatch.setattr(build, "venv_python", lambda: paths.root / ".venv" / "bin" / "python")
     monkeypatch.setattr(build, "release_version", "9.8.7")
+    wheel_calls = []
+    monkeypatch.setattr(build, "download_wheels", lambda target, key: wheel_calls.append((target, key)), raising=False)
     paths.update_dir.mkdir(parents=True)
     (paths.update_dir / "old.txt").write_text("old", encoding="utf-8")
 
     build.update_package()
 
     assert calls == ["setup_venv", "build_ui"]
-    pip_command = next(command for command, _ in commands if "download" in command)
-    assert pip_command == [
-        str(paths.root / ".venv" / "bin" / "python"), "-m", "pip", "download",
-        "--disable-pip-version-check", "-q", "--only-binary=:all:", "-d", str(paths.update_dir / "wheels"),
-        "-r", str(paths.requirement_files[0]), "-r", str(paths.requirement_files[1]),
-        "-r", str(paths.requirement_files[2]),
-    ]
+    assert wheel_calls == [(paths.update_dir / "wheels", key) for key in build.target_keys]
     files = (paths.update_dir / "files.txt").read_text(encoding="utf-8").splitlines()
     assert files == ["build.py", "marathon/server/app.py", "marathon/server/static/index.html", "marathon/server/static/untracked.js"]
     package_command = next(command for command, _ in commands if "marathon.packaging" in command and "build" in command)

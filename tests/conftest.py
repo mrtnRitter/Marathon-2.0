@@ -18,6 +18,15 @@ from marathon.server.config import DatabaseConfig, pg_bin_dir
 
 
 # FUNC
+@pytest.fixture(autouse=True)
+def _attach_console_for_run_tests(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    test_file = request.node.path.name
+    if test_file.startswith("test_run") and test_file != "test_run_service.py":
+        import run
+
+        monkeypatch.setattr(run, "console_attached", lambda *args, **kwargs: True)
+
+
 def _run(command: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
     """Run a local PostgreSQL utility with a bounded wait."""
     return subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=True)
