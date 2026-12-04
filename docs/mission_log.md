@@ -49,10 +49,10 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 Baut auf dem Update-Paket des Releases Dev & Prod auf.
 
 - [ ] Installer für Prod, in Dev gebaut und einmalig auf dem Prod-Rechner ausgeführt; je eine einzelne Datei für Windows und für Linux, mit dem Marathon-Logo als Symbol (Martin)
-  - Offen: Inhalt – vollständig ohne Internet (Python, PostgreSQL, Caddy, Wheels, gebaute Oberfläche) oder Nachladen bei der Installation?
-  - Offen: Linux – Prod läuft bisher nur unter Windows (Linux-Betrieb und Pfadzuordnung im Backlog); kommt der Linux-Betrieb mit diesem Release?
-  - Offen: Ersteinrichtung – fragt der Installer öffentliche Adresse, `trusted_keys` und `role = "prod"` ab und schreibt `config/marathon.local.toml`?
-  - Offen: Start – Konsole wie `python run.py` oder Dienst (Windows-Dienst / systemd)?
+  - Offen: Inhalt – vollständig ohne Internet (Python, PostgreSQL, Caddy, Wheels, gebaute Oberfläche) oder Nachladen bei der Installation? --- komplett als Offline-Installer mit allen Packeten, die es braucht
+  - Offen: Linux – Prod läuft bisher nur unter Windows (Linux-Betrieb und Pfadzuordnung im Backlog); kommt der Linux-Betrieb mit diesem Release? -- wir müssen beides haben, der Prod soll unter Windows und Linux laufen können - aktuell ist prod noch nicht gebaut und dev läuft unter windows. Wenn wir den Linux-Release für den Iinux-Installer brauchen, denn inkludiert dieses Paket nun auch den Linux-Release
+  - Offen: Ersteinrichtung – fragt der Installer öffentliche Adresse, `trusted_keys` und `role = "prod"` ab und schreibt `config/marathon.local.toml`? -- ja
+  - Offen: Start – Konsole wie `python run.py` oder Dienst (Windows-Dienst / systemd)? -- unter windows machen wir es über einen autostart mit tray-icon, analog zum client, unter linux als dienst -- wichtige anmerkung zu linux: hier kenne ich nicht alle möglichkeiten und kann nicht genau sagen, ob systemd die richtige ist - der server soll unter linux automatisch mit dem rechner starten, braucht aber kein ui, kein tray, da der server ohnehin ohne gui betrieben wird - wähle die beste option dafür und bedenke, dass der Server consolenbefehle hat, die man eingeben können muss oder andersweitig aufrufen können muss - das gilt auch für Windows.
 
 ### Release Workflow-Steuerung – Pause, Stopp, Original-Ausgang
 
