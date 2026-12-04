@@ -65,9 +65,9 @@ Aufruf: `sudo sh marathon-prod-<version>-linux-x64.run`.
 2. Entpackt nach `/opt/marathon-setup.XXXXXX` und Python nach `.tools/python` darin, startet die Ersteinrichtung mit diesem Python. Der temporäre Ordner wird bei Abbruch oder Fehler entfernt.
 3. Legt den Systemnutzer `marathon` an, falls er fehlt (Home `/opt/marathon`, ohne Home-Ordner, Shell `/usr/sbin/nologin`), verschiebt den Ordner nach `/opt/marathon`, setzt den Besitz `marathon:marathon` und führt `build.py --install` als `marathon` aus.
 4. Schreibt `/etc/systemd/system/marathon.service` (`0644`) und `/usr/local/bin/marathon` (`0755`), dann `systemctl daemon-reload` und `systemctl enable --now marathon`.
-5. Wartet bis zu 120 s auf `GET http://127.0.0.1:<server.port>/api/v1/health` (alle 2 s, je 3 s Zeitlimit). Erfolg: „Marathon läuft: {public_url}“ und „Admin-Code: sudo marathon admin-code“. Sonst „Dienst gestartet, aber noch nicht erreichbar – sudo marathon logs“, ohne Rückbau.
+5. Wartet bis zu 120 s auf `GET http://<server.host>:<server.port>/api/v1/health` (`127.0.0.1` bei leerem Host, `0.0.0.0` oder `::`; alle 2 s, je 3 s Zeitlimit). Erfolg: „Marathon läuft: {public_url}“ und „Admin-Code: sudo marathon admin-code“. Sonst „Dienst gestartet, aber noch nicht erreichbar – sudo marathon logs“, ohne Rückbau.
 
-Rückbau in umgekehrter Reihenfolge: Dienst deaktivieren und stoppen, Unit und Befehl entfernen, `systemctl daemon-reload`, `/opt/marathon` entfernen, den Nutzer `marathon` nur entfernen, wenn der Installer ihn angelegt hat.
+Rückbau in umgekehrter Reihenfolge, nur für tatsächlich Ausgeführtes (auch bei Strg+C): Dienst deaktivieren und stoppen, Unit und Befehl entfernen, `systemctl daemon-reload`, `/opt/marathon` entfernen, den Nutzer `marathon` nur entfernen, wenn der Installer ihn angelegt hat.
 
 ### Dienst
 
@@ -160,7 +160,7 @@ Getrackte Datei im Programmstand mit genau einer Zeile: `@"%~dp0.tools\python\py
 ## run.py ohne Terminal
 
 - Konsolenbefehle und der Hinweis „Beenden mit „stop“, Neustart mit „restart“ und Enter“ nur, wenn die Standardeingabe ein Terminal ist.
-- Unter Linux und macOS: `SIGHUP` wirkt wie `restart`, `SIGTERM` wie Strg+C.
+- Unter Linux und macOS: `SIGTERM` wirkt wie Strg+C; im Serverbetrieb (ohne `--dev`) wirkt `SIGHUP` wie `restart`.
 
 ## Grenzen
 
