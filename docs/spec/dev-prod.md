@@ -107,7 +107,7 @@ Die Konsole von `python run.py` versteht `help` (alle Befehle mit je einer Zeile
 - Kein Einspielen einzelner Bausteine im laufenden Betrieb; Bausteine kommen mit dem Update.
 - PostgreSQL, Caddy, Node.js und Python selbst werden nicht über Pakete aktualisiert, sondern über `build.py`.
 - Kein manuelles Zurück auf eine ältere Version; nur der automatische Rückfall bei einem fehlgeschlagenen Update. Fehler werden mit einem neuen Paket behoben.
-- Linux-Betrieb und Pfadzuordnung folgen später.
+- Ersteinrichtung und Linux-Betrieb: [prod-installer.md](prod-installer.md). Die Pfadzuordnung je Worker folgt später.
 
 ## Abnahme
 

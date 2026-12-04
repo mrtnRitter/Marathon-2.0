@@ -9,7 +9,7 @@ Geplante Releases, offene Punkte und Abnahmen stehen in [`docs/mission_log.md`](
 - Workflow-Engine als Webanwendung im lokalen Netz; ein Server liefert die Weboberfläche aus, steuert Workflows und hält die PostgreSQL-Datenbank.
 - Worker-Rechner führen einen installierten Worker-Client aus, der ausschließlich ausgehende Verbindungen zum Server aufbaut.
 - Die Oberfläche bietet einen Node-Editor im Browser. Der Kern bleibt schlank; neue Modultypen kommen unter `marathon/modules/` hinzu, ohne den Engine-Kern zu ändern.
-- Startbetrieb auf Windows 11; der Code ist von Anfang an plattformunabhängig.
+- Dev läuft auf Windows 11; Prod auf Windows 11 oder x86_64-Linux mit systemd ([prod-installer.md](prod-installer.md)). Der Code ist plattformunabhängig.
 - Nutzerkonten und Worker-Rechner sind getrennt. Nutzer erhalten über ihr Konto Zugriff auf Workflows; Worker authentifizieren sich als eigenständige Geräte mit einem individuellen Token.
 - Fachlicher Dauerzustand liegt in PostgreSQL, nicht im Server-RAM. Zustandsänderung und Verlauf werden in derselben Transaktion gespeichert.
 - Server, Worker und Oberfläche verwenden versionierte Schnittstellen unter `/api/v1/`; Schemaänderungen erfolgen über Alembic-Migrationen in `marathon/server/db/migrations/versions/`.
@@ -53,5 +53,6 @@ Der Server entscheidet, der Worker führt aus. Ein Worker kennt keinen Workflow,
 | Oberfläche | [ui.md](ui.md) | umgesetzt | — |
 | Presets | [presets.md](presets.md) | umgesetzt | `0002_presets` |
 | Dev und Prod | [dev-prod.md](dev-prod.md) | umgesetzt | keine Migration; Worker-Protokoll 3 mit optionalem `client_update` |
+| Prod-Installer | [prod-installer.md](prod-installer.md) | geplant | keine Migration; Protokoll unverändert |
 | Lokale Watchfolder und Rechnerwechsel | [local-watchfolder.md](local-watchfolder.md) | geplant | Worker-Protokoll 3 |
 | Datei- und Ordner-Dialog | [file-dialog.md](file-dialog.md) | geplant | — |

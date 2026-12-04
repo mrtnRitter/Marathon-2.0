@@ -49,10 +49,14 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 Baut auf dem Update-Paket des Releases Dev & Prod auf.
 
 - [ ] Installer für Prod, in Dev gebaut und einmalig auf dem Prod-Rechner ausgeführt; je eine einzelne Datei für Windows und für Linux, mit dem Marathon-Logo als Symbol (Martin)
-  - Offen: Inhalt – vollständig ohne Internet (Python, PostgreSQL, Caddy, Wheels, gebaute Oberfläche) oder Nachladen bei der Installation? --- komplett als Offline-Installer mit allen Packeten, die es braucht
-  - Offen: Linux – Prod läuft bisher nur unter Windows (Linux-Betrieb und Pfadzuordnung im Backlog); kommt der Linux-Betrieb mit diesem Release? -- wir müssen beides haben, der Prod soll unter Windows und Linux laufen können - aktuell ist prod noch nicht gebaut und dev läuft unter windows. Wenn wir den Linux-Release für den Iinux-Installer brauchen, denn inkludiert dieses Paket nun auch den Linux-Release
-  - Offen: Ersteinrichtung – fragt der Installer öffentliche Adresse, `trusted_keys` und `role = "prod"` ab und schreibt `config/marathon.local.toml`? -- ja
-  - Offen: Start – Konsole wie `python run.py` oder Dienst (Windows-Dienst / systemd)? -- unter windows machen wir es über einen autostart mit tray-icon, analog zum client, unter linux als dienst -- wichtige anmerkung zu linux: hier kenne ich nicht alle möglichkeiten und kann nicht genau sagen, ob systemd die richtige ist - der server soll unter linux automatisch mit dem rechner starten, braucht aber kein ui, kein tray, da der server ohnehin ohne gui betrieben wird - wähle die beste option dafür und bedenke, dass der Server consolenbefehle hat, die man eingeben können muss oder andersweitig aufrufen können muss - das gilt auch für Windows.
+  - Vertrag: `docs/spec/prod-installer.md`
+  - Entschieden: Vollständig offline, mit Python, PostgreSQL, Caddy, allen Wheels und gebauter Oberfläche – Martin
+  - Entschieden: Prod läuft unter Windows und Linux; der Linux-Betrieb kommt mit diesem Release, die Pfadzuordnung je Worker nicht (braucht der Installer nicht) – Martin, Umfang CodeZilla
+  - Entschieden: Der Installer fragt öffentliche Adresse und Update-Schlüssel ab und schreibt `config/marathon.local.toml` mit `role = "prod"` – Martin
+  - Entschieden: Windows mit Autostart und Tray-Icon wie der Client; Linux als systemd-Dienst `marathon` unter dem Nutzer `marathon` in `/opt/marathon`, Konsolenbefehle über `sudo marathon <befehl>` (Windows: `marathon.cmd` und Tray) – Martin, 04.12.2026
+  - Entschieden: Python aus python-build-standalone (CPython 3.13) in `.tools/python`; Linux-Datei `.run` statt `.deb`/`.rpm`; Linux-Installer wird auf dem Windows-Dev gebaut; Update-Pakete enthalten Wheels für beide Systeme; erneuter Aufruf auf einer bestehenden Installation bricht ab; Linux-Datei ohne Symbol – CodeZilla, abgenommen von Martin
+  - Offen: Worker-Client für einen Linux-Prod – der Client wird bisher auf dem Prod gebaut (nur Windows)
+  - Abnahme: Windows- und Linux-Installer auf je einem Rechner ohne Internet; Autostart nach Neuanmeldung bzw. Neustart; Admin-Code; ein Update-Paket aus Dev läuft in beiden durch
 
 ### Release Workflow-Steuerung – Pause, Stopp, Original-Ausgang
 
@@ -245,7 +249,7 @@ Vertrag: `docs/spec/local-watchfolder.md`, `docs/spec/file-dialog.md` (Quelle `D
 
 ### Engine und Worker
 
-- [ ] Umstieg auf Linux & Pfadzuordnung je Worker (Server-Worker sieht `/mnt/...` statt `\\server\freigabe`); dazu Prod als Linux-Dienst – Prod läuft bis dahin auf Windows
+- [ ] Pfadzuordnung je Worker (Server-Worker unter Linux sieht `/mnt/...` statt `\\server\freigabe`); Linux-Betrieb als Dienst kommt mit dem Release Prod-Installer
 - [ ] Erreichbare Speicherorte je Worker: Jobs nur an Worker, die die Pfade erreichen – zusammen mit der Pfadzuordnung
 - [ ] Synthetisches Testprogramm für den Server: Martin beendet parallel von Hand den Worker, um das Verhalten zu prüfen (Martin; ergänzt P1)
 
