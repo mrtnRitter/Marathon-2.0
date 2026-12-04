@@ -159,6 +159,30 @@ Nur Dev zeigt den Banner **Dev-Server**. Dev weist Worker-Clients ab; dort arbei
 
 Erzeuge den Signierschlüssel bei Bedarf mit `python build.py --package-key` und trage den ausgegebenen öffentlichen Schlüssel in Prod unter `[packages] trusted_keys` ein. Vor dem Paketbau müssen die Änderungen committet und `app_version` in `marathon/common/version.py` erhöht sein. Baue das signierte Paket mit `python build.py --update-package`; es liegt danach unter `.data/packages/out/marathon-<version>.mpkg`.
 
+#### Worker-Client für Prod
+
+Richte den Worker-Client für Prod einmalig in Dev ein:
+
+1. Wenn Prod den mitgelieferten Proxy nutzt, gib in Prod das Stammzertifikat in eine Datei aus und kopiere sie nach Dev, zum Beispiel nach `.data/prod-root.crt`: Linux: `sudo marathon root-ca > prod-root.crt`; Windows: `marathon.cmd root-ca > prod-root.crt`.
+2. Trage in Dev in `config/marathon.local.toml` die Adresse und den Pfad zum Zertifikat ein:
+
+   ```toml
+   [prod_client]
+   public_url = "https://marathon.firma.de"
+   root_ca_file = ".data/prod-root.crt"
+   ```
+
+   Nutzt Prod einen eigenen Proxy, setze `root_ca_file = ""`.
+3. Ist `public_url` gesetzt, baue das Update-Paket in Dev unter Windows mit `python build.py --update-package`. Die Ausgabe lautet „  Worker-Client für {public_url} im Paket“. Spiele das Paket in Prod ein und wähle danach auf der Worker-Seite „Client herunterladen“.
+
+Beim Einspielen gelten diese Hinweise:
+
+- Ein beschädigter Worker-Client führt zu „Worker-Client im Update-Paket ist beschädigt“; das Update schlägt fehl und wird zurückgerollt.
+- Passt die Adresse nicht, wird der Client nicht übernommen: „  Hinweis: Worker-Client im Paket ist für {server_url}, dieser Server ist {public_url} – nicht übernommen“.
+- Nur mit mitgeliefertem Proxy muss das Stammzertifikat dieses Servers vorhanden sein und passen: „  Hinweis: Stammzertifikat dieses Servers fehlt – Worker-Client nicht übernommen“ bzw. „  Hinweis: Worker-Client im Paket hat ein anderes Stammzertifikat als dieser Server – nicht übernommen“.
+- Wird kein passender Worker-Client übernommen, baut Windows-Prod ihn wie bisher selbst; Linux-Prod behält den vorhandenen: „  Kein passender Worker-Client im Update-Paket, vorhandener bleibt“.
+- Ein Linux-Prod erhält seinen ersten Client mit dem ersten Update-Paket nach der Einrichtung (höhere `app_version` nötig). Windows-Prod baut ihn bei der Ersteinrichtung und als Rückfall selbst.
+
 ### Prod einrichten
 
 #### Installer in Dev bauen
@@ -185,7 +209,7 @@ Starte `MarathonServer-Setup-<version>.exe` in einer Konsole. Der Installer brau
 
 Nach der Einrichtung startet der Tray sofort und danach bei jeder Anmeldung des Windows-Benutzers. Das Tray-Menü enthält „Marathon öffnen“, „Admin-Code anzeigen“, „Test-Dummy-Code anzeigen“, „Neu starten“, „Log öffnen“ und „Beenden“ sowie die Statuszeile „Status: {zustand}“.
 
-Für Befehle wie `marathon.cmd admin-code`, `marathon.cmd test-dummy-code`, `marathon.cmd mail-test <adresse>` und `marathon.cmd --help` nutze `marathon.cmd` im Installationsordner. Stoppen und Neustarten erfolgen über das Tray-Menü.
+Für Befehle wie `marathon.cmd admin-code`, `marathon.cmd test-dummy-code`, `marathon.cmd root-ca`, `marathon.cmd mail-test <adresse>` und `marathon.cmd --help` nutze `marathon.cmd` im Installationsordner. Stoppen und Neustarten erfolgen über das Tray-Menü.
 
 Der Installer ändert keine Firewall-Regeln. Windows fragt nach einer Freigabe für Caddy; dafür sind Admin-Rechte nötig. Gib den in `public_url` verwendeten Port frei (Standard: 443).
 
@@ -210,6 +234,7 @@ Befehle (mit sudo):
   logs                 Laufende Ausgabe des Dienstes anzeigen
   admin-code           Einmal-Code für die Admin-Anmeldung ausgeben (15 Minuten gültig)
   test-dummy-code      Einmal-Code für den Test-Dummy ausgeben (15 Minuten gültig)
+  root-ca              Stammzertifikat des mitgelieferten Proxys ausgeben (für [prod_client] in Dev)
   mail-test <adresse>  Testmail senden
   help                 Diese Übersicht anzeigen
 ```
@@ -228,7 +253,7 @@ Updates spielst Du wie bisher über **Einstellungen → „Update“** ein: Wäh
 | `python build.py --test` | Nur die Testumgebung einrichten und die Testbefehle ausgeben |
 | `python build.py --client` | Nur den Worker-Client bauen (nur Windows); am besten bei laufendem Server, damit die aktuelle öffentliche Adresse eingebettet wird |
 | `python build.py --package-key` | Signierschlüssel für Update-Pakete anlegen oder anzeigen; den öffentlichen Schlüssel in Prod vertrauen |
-| `python build.py --update-package` | Signiertes Update-Paket aus dem committeten Dev-Stand bauen |
+| `python build.py --update-package` | Signiertes Update-Paket aus dem committeten Dev-Stand bauen; mit gesetztem `[prod_client] public_url` den Worker-Client für Prod beilegen (nur Windows) |
 | `python build.py --update-finish --wheels <PFAD>` | Update offline abschließen; wird vom Updater aufgerufen |
 | `python run.py` | Datenbank und Server starten |
 | `python run.py --dev` | Datenbank, Server und Live-Vorschau starten |
@@ -241,6 +266,7 @@ Updates spielst Du wie bisher über **Einstellungen → „Update“** ein: Wäh
 | `help` + Enter (während `python run.py` läuft) | Konsolenbefehle anzeigen |
 | `python run.py test-dummy-code` | Test-Dummy-Code ausgeben; startet die Datenbank bei Bedarf und stoppt sie danach wieder, wenn dieser Befehl sie gestartet hat |
 | `python run.py mail-test <adresse>` | Testmail senden; startet die Datenbank bei Bedarf und stoppt sie danach wieder, wenn dieser Befehl sie gestartet hat |
+| `python run.py root-ca` | Stammzertifikat des mitgelieferten Proxys für `[prod_client]` in Dev ausgeben; startet die Datenbank nicht |
 | `python build.py --help` / `python run.py --help` | Hilfe anzeigen |
 
 ### Datenbank zurücksetzen
@@ -249,7 +275,7 @@ Löscht alle Daten: Server beenden, Ordner `.data` löschen, `python build.py` a
 
 ## Konfiguration
 
-Datei `config/marathon.toml`:
+Datei `config/marathon.toml`; `[prod_client]` gilt nur in Dev und wird in `config/marathon.local.toml` gesetzt:
 
 | Eintrag | Bedeutung | Standard |
 |---|---|---|
@@ -272,6 +298,8 @@ Datei `config/marathon.toml`:
 | `[proxy] trusted_proxies` | IP-Adressen externer Reverse-Proxys; bei `builtin = true` gilt `127.0.0.1` automatisch | `[]` |
 | `[worker_client] require_admin_approval` | `true` = einen neu angemeldeten Worker-Client muss ein Admin einmal mit „Zulassen“ freigeben; `false` = sofort zugelassen | `true` |
 | `[worker_client] control_session_hours` | So lange gilt die Worker-Einstellungsseite nach „Worker-Einstellungen öffnen“ (1–168 Stunden) | `12` |
+| `[prod_client] public_url` | Öffentliche Adresse von Prod für den Worker-Client im Update-Paket; leer = kein Client im Paket (nur Dev in `config/marathon.local.toml`) | `""` |
+| `[prod_client] root_ca_file` | Pfad zum Stammzertifikat des mitgelieferten Proxys von Prod; leer = Prod nutzt einen eigenen Proxy (nur Dev in `config/marathon.local.toml`) | `""` |
 | `[edit_lock] ttl_s` | Bearbeitungssperre verfällt nach so vielen Sekunden ohne Lebenszeichen (30–3600) | `120` |
 | `[client_build] sign_command` | Befehl zum Signieren der Worker-Client-Exe als Liste, `{file}` = Pfad der Exe; leer = nicht signieren | `[]` |
 
@@ -339,7 +367,9 @@ Der Worker-Client macht einen Windows-Rechner zum Worker. Er ist eine einzelne E
 ### Worker-Client bauen und signieren
 
 - `python build.py --client` (nur unter Windows) baut `.data/client/MarathonWorker.exe`. Server-Adresse und Stammzertifikat des mitgelieferten Proxys werden in die Exe eingebettet. Läuft der Server, gilt die öffentliche Adresse aus der Datenbank, sonst der Startwert `[proxy] public_url` aus `config/marathon.toml`.
-- Nach einer Änderung der öffentlichen Adresse den Client neu bauen: Ein Client für eine andere Adresse wird nicht zum Download angeboten.
+- Der Worker-Client für Prod kommt aus Dev mit dem Update-Paket; Windows-Prod baut ihn bei der Ersteinrichtung und als Rückfall selbst.
+- Nach einer Änderung der öffentlichen Server-Adresse muss ein passender Worker-Client gebaut werden; ein Client für eine andere Adresse wird nicht zum Download angeboten.
+- Ändert sich die öffentliche Adresse von Prod, passe in Dev `[prod_client] public_url` an und baue ein neues Update-Paket mit `python build.py --update-package`.
 - Signieren: In `config/marathon.toml` unter `[client_build] sign_command` den Signierbefehl als Liste eintragen, `{file}` steht für die Exe. Beispiel mit Azure Artifact Signing:
 
   ```toml

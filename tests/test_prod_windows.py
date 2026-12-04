@@ -328,7 +328,7 @@ def test_tray_command_and_marathon_cmd_match_contract(tmp_path: Path) -> None:
     expected = f'"{win_target / ".tools" / "python" / "pythonw.exe"}" "{win_target / "run.py"}" --tray'
     assert windows.tray_command(target) == expected
     command_file = Path(__file__).parents[1] / "marathon.cmd"
-    assert command_file.read_bytes() == b'@"%~dp0.tools\\python\\python.exe" "%~dp0run.py" %*\n'
+    assert command_file.read_text(encoding="utf-8").splitlines() == ['@"%~dp0.tools\\python\\python.exe" "%~dp0run.py" %*']
 
 
 def test_main_first_start_uses_current_working_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

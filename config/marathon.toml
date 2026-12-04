@@ -42,3 +42,7 @@ role = "dev"           # "dev" = Entwicklung (nur Server-Worker), "prod" = Betri
 
 [packages]
 trusted_keys = []      # Öffentliche Schlüssel (Base64) der Dev-Server, deren Update-Pakete angenommen werden; in Prod in config/marathon.local.toml eintragen
+
+[prod_client]
+public_url = ""        # Nur Dev: öffentliche Adresse von Prod; gesetzt = --update-package legt den Worker-Client für Prod ins Paket
+root_ca_file = ""      # Nur Dev: Stammzertifikat des mitgelieferten Proxys von Prod (Ausgabe von „marathon root-ca“); leer = Prod nutzt eigenen Proxy

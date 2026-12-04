@@ -7,6 +7,7 @@ from marathon.server.config import (
     EditLockConfig,
     EngineConfig,
     ProxyConfig,
+    ProdClientConfig,
     ServerWorkerConfig,
     WorkerClientConfig,
     ClientBuildConfig,
@@ -44,6 +45,7 @@ def test_repo_config_file_loads():
     assert config.engine.poll_timeout_s == 25.0
     assert config.engine.tick_interval_s == 0.5
     assert config.server_worker.enabled is True
+    assert config.prod_client == ProdClientConfig("", "")
     assert not hasattr(config.server_worker, "max_parallel")
     assert not hasattr(config.server_worker, "last" + "_choice")
 
@@ -472,3 +474,59 @@ def test_instance_and_packages_sections_must_be_tables(tmp_path, section, main_v
         load_server_config(config_file)
 
     assert str(error.value) == f"[{section}] in {source_file} muss eine Tabelle sein"
+
+
+
+def test_prod_client_defaults_without_section(tmp_path):
+    config_file = tmp_path / "marathon.toml"
+    config_file.write_text('host = "localhost"\n', encoding="utf-8")
+
+    assert load_server_config(config_file).prod_client == ProdClientConfig("", "")
+
+
+def test_prod_client_local_values_are_normalized(tmp_path):
+    config_file = tmp_path / "marathon.toml"
+    config_file.write_text("", encoding="utf-8")
+    local_file = tmp_path / "marathon.local.toml"
+    local_file.write_text(
+        '[prod_client]\npublic_url = " https://Prod.Firma.de:443/ "\nroot_ca_file = "  prod-root.crt  "\n',
+        encoding="utf-8",
+    )
+
+    assert load_server_config(config_file).prod_client == ProdClientConfig(
+        "https://prod.firma.de", "prod-root.crt"
+    )
+
+
+def test_invalid_prod_client_public_url_names_local_file(tmp_path):
+    config_file = tmp_path / "marathon.toml"
+    config_file.write_text("", encoding="utf-8")
+    local_file = tmp_path / "marathon.local.toml"
+    local_file.write_text('[prod_client]\npublic_url = "http://prod.firma.de"\n', encoding="utf-8")
+
+    with pytest.raises(ConfigError) as error:
+        load_server_config(config_file)
+
+    assert str(error.value) == f"[prod_client] public_url in {local_file}: {server_config.public_url_error}"
+
+
+def test_invalid_prod_client_root_ca_file_type(tmp_path):
+    config_file = tmp_path / "marathon.toml"
+    config_file.write_text("", encoding="utf-8")
+    local_file = tmp_path / "marathon.local.toml"
+    local_file.write_text("[prod_client]\nroot_ca_file = 5\n", encoding="utf-8")
+
+    with pytest.raises(ConfigError) as error:
+        load_server_config(config_file)
+
+    assert str(error.value) == f"[prod_client] root_ca_file in {local_file} muss ein Text sein"
+
+
+def test_prod_client_section_must_be_a_table(tmp_path):
+    config_file = tmp_path / "marathon.toml"
+    config_file.write_text("prod_client = 5\n", encoding="utf-8")
+
+    with pytest.raises(ConfigError) as error:
+        load_server_config(config_file)
+
+    assert str(error.value) == f"[prod_client] in {config_file} muss eine Tabelle sein"

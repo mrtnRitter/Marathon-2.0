@@ -52,6 +52,7 @@ HELP_TEXT = """Befehle (mit sudo):
   logs                 Laufende Ausgabe des Dienstes anzeigen
   admin-code           Einmal-Code für die Admin-Anmeldung ausgeben (15 Minuten gültig)
   test-dummy-code      Einmal-Code für den Test-Dummy ausgeben (15 Minuten gültig)
+  root-ca              Stammzertifikat des mitgelieferten Proxys ausgeben (für [prod_client] in Dev)
   mail-test <adresse>  Testmail senden
   help                 Diese Übersicht anzeigen
 """
@@ -138,6 +139,7 @@ def test_cli_runs_documented_commands_and_handles_help_unknown_and_non_root(tmp_
         "logs": f"journalctl|-u marathon -f|{cli_root}",
         "admin-code": f"runuser|-u marathon -- {cli_root}/.tools/python/bin/python3 {cli_root}/run.py admin-code|{cli_root}",
         "test-dummy-code": f"runuser|-u marathon -- {cli_root}/.tools/python/bin/python3 {cli_root}/run.py test-dummy-code|{cli_root}",
+        "root-ca": f"runuser|-u marathon -- {cli_root}/.tools/python/bin/python3 {cli_root}/run.py root-ca|{cli_root}",
         "mail-test person@example.com": f"runuser|-u marathon -- {cli_root}/.tools/python/bin/python3 {cli_root}/run.py mail-test person@example.com|{cli_root}",
     }
     for command, expected_line in expected.items():

@@ -60,6 +60,7 @@ _help_text = """Befehle (mit sudo):
   logs                 Laufende Ausgabe des Dienstes anzeigen
   admin-code           Einmal-Code für die Admin-Anmeldung ausgeben (15 Minuten gültig)
   test-dummy-code      Einmal-Code für den Test-Dummy ausgeben (15 Minuten gültig)
+  root-ca              Stammzertifikat des mitgelieferten Proxys ausgeben (für [prod_client] in Dev)
   mail-test <adresse>  Testmail senden
   help                 Diese Übersicht anzeigen
 """
@@ -109,7 +110,7 @@ case "$command" in
     logs)
         exec journalctl -u marathon -f
         ;;
-    admin-code|test-dummy-code)
+    admin-code|test-dummy-code|root-ca)
         exec runuser -u marathon -- {python} {run_file} "$command"
         ;;
     mail-test)

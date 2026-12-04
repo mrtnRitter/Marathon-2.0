@@ -376,3 +376,90 @@ def test_result_write_failure_keeps_state_and_returns_main_failure(tmp_path, mon
     assert not staged.exists()
     assert (update_dir / "state.json").is_file()
     assert not (update_dir / "result.json").exists()
+
+
+def test_staged_client_is_validated_but_not_installed(tmp_path, monkeypatch):
+    root, _, staged = make_update(tmp_path, monkeypatch)
+    client_dir = staged / 'client'
+    client_dir.mkdir()
+    (client_dir / 'MarathonWorker.exe').write_bytes(b'client exe')
+    (client_dir / 'client.json').write_text('{}', encoding='utf-8')
+    manifest = json.loads((staged / 'manifest.json').read_text(encoding='utf-8'))
+    for path in sorted(client_dir.iterdir()):
+        contents = path.read_bytes()
+        manifest['files'].append({
+            'path': f'client/{path.name}', 'size': len(contents),
+            'sha256': hashlib.sha256(contents).hexdigest(),
+        })
+    manifest['files'].sort(key=lambda record: record['path'])
+    (staged / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+
+    assert len(updater._load_manifest(staged)) == 5
+    result = updater.apply_update(root, python='python', runner=fake_runner([]))
+
+    assert result['ok'] is True
+    assert not (root / 'client').exists()
+
+
+@pytest.mark.parametrize(
+    ('mutate', 'expected'),
+    [
+        ('hash', 'Update-Ablage beschädigt: client/MarathonWorker.exe'),
+        ('unknown', 'Update-Ablage beschädigt: client/extra.bin'),
+    ],
+)
+def test_staged_client_integrity_and_paths_are_checked(tmp_path, monkeypatch, mutate, expected):
+    _, _, staged = make_update(tmp_path, monkeypatch)
+    client_dir = staged / 'client'
+    client_dir.mkdir()
+    exe = client_dir / 'MarathonWorker.exe'
+    config = client_dir / 'client.json'
+    exe.write_bytes(b'client exe')
+    config.write_text('{}', encoding='utf-8')
+    manifest = json.loads((staged / 'manifest.json').read_text(encoding='utf-8'))
+    for path in (exe, config):
+        contents = path.read_bytes()
+        manifest['files'].append({
+            'path': f'client/{path.name}', 'size': len(contents),
+            'sha256': hashlib.sha256(contents).hexdigest(),
+        })
+    manifest['files'].sort(key=lambda record: record['path'])
+    (staged / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+    if mutate == 'hash':
+        exe.write_bytes(b'changed')
+    else:
+        (client_dir / 'extra.bin').write_bytes(b'extra')
+
+    with pytest.raises(ValueError, match='^' + expected.replace('/', r'\/') + '$'):
+        updater._load_manifest(staged)
+
+
+def test_staged_client_requires_both_manifest_paths(tmp_path, monkeypatch):
+    _, _, staged = make_update(tmp_path, monkeypatch)
+    client_dir = staged / 'client'
+    client_dir.mkdir()
+    exe = client_dir / 'MarathonWorker.exe'
+    exe.write_bytes(b'client exe')
+    manifest = json.loads((staged / 'manifest.json').read_text(encoding='utf-8'))
+    manifest['files'].append({
+        'path': 'client/MarathonWorker.exe', 'size': len(exe.read_bytes()),
+        'sha256': hashlib.sha256(exe.read_bytes()).hexdigest(),
+    })
+    manifest['files'].sort(key=lambda record: record['path'])
+    (staged / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+
+    with pytest.raises(ValueError, match=r'^Update-Ablage beschädigt: client/client\.json$'):
+        updater._load_manifest(staged)
+
+
+def test_staged_client_directory_must_not_be_a_symlink(tmp_path, monkeypatch):
+    _, _, staged = make_update(tmp_path, monkeypatch)
+    outside = tmp_path / 'outside-client'
+    outside.mkdir()
+    try:
+        (staged / 'client').symlink_to(outside, target_is_directory=True)
+    except OSError as error:
+        pytest.skip(f'cannot create directory symlink: {error}')
+
+    with pytest.raises(ValueError, match='^Update-Ablage beschädigt: client$'):
+        updater._load_manifest(staged)

@@ -8,12 +8,14 @@ import os
 import platform
 import secrets
 import shutil
+import ssl
 import subprocess
 import sys
 import tarfile
 import tempfile
 import urllib.request
 import zipfile
+from collections.abc import Sequence
 from pathlib import Path
 from urllib.parse import quote
 
@@ -84,6 +86,7 @@ ui_lock_file = ui_dir / "package-lock.json"
 ui_modules_dir = ui_dir / "node_modules"
 client_venv_dir = build_dir / "client-venv"
 client_build_dir = build_dir / "client"
+prod_client_build_dir = build_dir / "prod-client"
 client_requirements_file = root_dir / "requirements" / "client.txt"
 client_build_requirements_file = root_dir / "requirements" / "client-build.txt"
 static_dir = root_dir / "marathon" / "server" / "static"
@@ -578,8 +581,14 @@ def client_proxy_settings(config) -> tuple[str, bool]:
         return config.proxy.public_url, config.proxy.builtin
 
 
+def root_ca_sha256(root_ca_pem: str) -> str:
+    if not root_ca_pem:
+        return ""
+    return hashlib.sha256(ssl.PEM_cert_to_DER_cert(root_ca_pem)).hexdigest()
+
+
 def write_client_version_info(path: Path) -> None:
-    version = tuple(int(part) for part in app_version.split("."))
+    version = tuple(int(part) for part in release_version.split("."))
     version_tuple = (*version, 0)
     content = f'''VSVersionInfo(
   ffi=FixedFileInfo(filevers={version_tuple}, prodvers={version_tuple}, mask=0x3f, flags=0x0, OS=0x4, fileType=0x1, subtype=0x0, date=(0, 0)),
@@ -588,8 +597,8 @@ def write_client_version_info(path: Path) -> None:
       StringStruct('CompanyName', 'Marathon'),
       StringStruct('ProductName', 'Marathon-Worker'),
       StringStruct('FileDescription', 'Marathon-Worker'),
-      StringStruct('FileVersion', '{app_version}'),
-      StringStruct('ProductVersion', '{app_version}'),
+      StringStruct('FileVersion', '{release_version}'),
+      StringStruct('ProductVersion', '{release_version}'),
       StringStruct('OriginalFilename', 'MarathonWorker.exe'),
     ])]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])]),
@@ -603,13 +612,22 @@ def write_client_bootstrap(path: Path, server_url: str, root_ca_pem: str) -> Non
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="\n") as output:
         json.dump(
-            {"server_url": server_url, "root_ca_pem": root_ca_pem, "client_version": app_version},
+            {"server_url": server_url, "root_ca_pem": root_ca_pem, "client_version": release_version},
             output, ensure_ascii=False, indent=2,
         )
         output.write("\n")
 
 
-def publish_client(exe_path: Path, server_url: str) -> None:
+def client_manifest(exe_path: Path, server_url: str, root_ca_pem: str) -> dict[str, str]:
+    return {
+        "version": release_version,
+        "sha256": file_hash(exe_path),
+        "server_url": server_url,
+        "root_ca_sha256": root_ca_sha256(root_ca_pem),
+    }
+
+
+def _publish_client_files(exe_path: Path, manifest: dict[str, str]) -> None:
     client_package_dir.mkdir(parents=True, exist_ok=True)
     target_exe = client_package_dir / "MarathonWorker.exe"
     temporary_exe = client_package_dir / ".MarathonWorker.exe.tmp"
@@ -617,11 +635,6 @@ def publish_client(exe_path: Path, server_url: str) -> None:
     try:
         shutil.copyfile(exe_path, temporary_exe)
         os.replace(temporary_exe, target_exe)
-        manifest = {
-            "version": app_version,
-            "sha256": file_hash(target_exe),
-            "server_url": server_url,
-        }
         with temporary_manifest.open("w", encoding="utf-8", newline="\n") as output:
             json.dump(manifest, output, ensure_ascii=False, indent=2)
             output.write("\n")
@@ -629,6 +642,87 @@ def publish_client(exe_path: Path, server_url: str) -> None:
     finally:
         temporary_exe.unlink(missing_ok=True)
         temporary_manifest.unlink(missing_ok=True)
+
+
+def publish_client(exe_path: Path, server_url: str, root_ca_pem: str) -> None:
+    _publish_client_files(exe_path, client_manifest(exe_path, server_url, root_ca_pem))
+
+
+def _build_client_exe(
+    server_url: str, root_ca_pem: str, sign_command: Sequence[str], work_dir: Path,
+) -> Path:
+    setup_client_venv()
+    work_dir.mkdir(parents=True, exist_ok=True)
+    bootstrap_path = work_dir / "client_bootstrap.json"
+    version_info_path = work_dir / "version_info.txt"
+    write_client_bootstrap(bootstrap_path, server_url, root_ca_pem)
+    write_client_version_info(version_info_path)
+
+    command = [
+        str(client_venv_python()), "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
+        "--name", "MarathonWorker", "--distpath", str(work_dir / "dist"),
+        "--workpath", str(work_dir / "work"), "--specpath", str(work_dir),
+        "--add-data", f"{bootstrap_path}{os.pathsep}.", "--paths", str(root_dir),
+        "--collect-submodules", "marathon.modules", "--hidden-import", "pystray._win32",
+        "--version-file", str(version_info_path), str(root_dir / "marathon" / "client" / "__main__.py"),
+    ]
+    run(command)
+    exe_path = work_dir / "dist" / "MarathonWorker.exe"
+    if not exe_path.is_file():
+        raise BuildError(f"PyInstaller hat keine Exe in {exe_path} erzeugt")
+
+    if sign_command:
+        command = [part.replace("{file}", str(exe_path)) for part in sign_command]
+        try:
+            run(command)
+        except BuildError as error:
+            raise BuildError(f"Signieren fehlgeschlagen: {error}") from error
+    else:
+        print("  Hinweis: Worker-Client ist nicht signiert ([client_build] sign_command leer); Windows zeigt beim Start eine Warnung.")
+    return exe_path
+
+
+def prod_client_root_ca(config) -> str | None:
+    prod_client = getattr(config, "prod_client", None)
+    if prod_client is None or not prod_client.public_url:
+        return None
+    public_url = prod_client.public_url
+    if not is_windows:
+        raise BuildError(
+            "Worker-Client für Prod lässt sich nur unter Windows bauen – "
+            "[prod_client] public_url leeren oder unter Windows bauen"
+        )
+    root_ca_file = prod_client.root_ca_file
+    if not root_ca_file:
+        return ""
+    path = Path(root_ca_file)
+    if not path.is_absolute():
+        path = root_dir / path
+    if not path.is_file():
+        raise BuildError(f"Stammzertifikat für Prod fehlt: {path} – in Prod mit marathon root-ca ausgeben")
+    root_ca_pem = path.read_text(encoding="utf-8")
+    if not root_ca_pem.strip():
+        raise BuildError(f"Stammzertifikat für Prod ist ungültig: {path}")
+    try:
+        root_ca_sha256(root_ca_pem)
+    except ValueError as error:
+        raise BuildError(f"Stammzertifikat für Prod ist ungültig: {path}") from error
+    return root_ca_pem
+
+
+def build_prod_client(config, root_ca_pem: str, target_dir: Path) -> None:
+    server_url = config.prod_client.public_url
+    exe_path = _build_client_exe(
+        server_url, root_ca_pem, config.client_build.sign_command, prod_client_build_dir,
+    )
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target_exe = target_dir / "MarathonWorker.exe"
+    shutil.copyfile(exe_path, target_exe)
+    manifest = client_manifest(target_exe, server_url, root_ca_pem)
+    with (target_dir / "client.json").open("w", encoding="utf-8", newline="\n") as output:
+        json.dump(manifest, output, ensure_ascii=False, indent=2)
+        output.write("\n")
+    print(f"  Worker-Client für {server_url} im Paket")
 
 
 def build_client(*, strict: bool = False) -> None:
@@ -669,36 +763,8 @@ def build_client(*, strict: bool = False) -> None:
         print("  Worker-Client aktuell, übersprungen")
         return
 
-    setup_client_venv()
-    client_build_dir.mkdir(parents=True, exist_ok=True)
-    bootstrap_path = client_build_dir / "client_bootstrap.json"
-    version_info_path = client_build_dir / "version_info.txt"
-    write_client_bootstrap(bootstrap_path, server_url, root_ca_pem)
-    write_client_version_info(version_info_path)
-
-    command = [
-        str(client_venv_python()), "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
-        "--name", "MarathonWorker", "--distpath", str(client_build_dir / "dist"),
-        "--workpath", str(client_build_dir / "work"), "--specpath", str(client_build_dir),
-        "--add-data", f"{bootstrap_path}{os.pathsep}.", "--paths", str(root_dir),
-        "--collect-submodules", "marathon.modules", "--hidden-import", "pystray._win32",
-        "--version-file", str(version_info_path), str(root_dir / "marathon" / "client" / "__main__.py"),
-    ]
-    run(command)
-    exe_path = client_build_dir / "dist" / "MarathonWorker.exe"
-    if not exe_path.is_file():
-        raise BuildError(f"PyInstaller hat keine Exe in {exe_path} erzeugt")
-
-    if config.client_build.sign_command:
-        sign_command = [part.replace("{file}", str(exe_path)) for part in config.client_build.sign_command]
-        try:
-            run(sign_command)
-        except BuildError as error:
-            raise BuildError(f"Signieren fehlgeschlagen: {error}") from error
-    else:
-        print("  Hinweis: Worker-Client ist nicht signiert ([client_build] sign_command leer); Windows zeigt beim Start eine Warnung.")
-
-    publish_client(exe_path, server_url)
+    exe_path = _build_client_exe(server_url, root_ca_pem, config.client_build.sign_command, client_build_dir)
+    publish_client(exe_path, server_url, root_ca_pem)
     write_stamp("client", value)
     print("  Worker-Client bereit: .data/client/MarathonWorker.exe")
 
@@ -756,7 +822,8 @@ def download_wheels(target_dir: Path, key: tuple[str, str]) -> None:
 
 def update_package() -> None:
     """Build and sign a package containing the committed app and current UI."""
-    if load_server_config().instance.role == "prod":
+    config = load_server_config()
+    if config.instance.role == "prod":
         raise BuildError("Update-Pakete werden nur im Dev-Server gebaut")
     status = run(
         ["git", "status", "--porcelain", "--untracked-files=no"],
@@ -765,6 +832,7 @@ def update_package() -> None:
     if status.strip():
         raise BuildError("Nicht committete Änderungen – zuerst committen")
     commit = run(["git", "rev-parse", "HEAD"], capture_output=True).stdout.strip()
+    root_ca_pem = prod_client_root_ca(config)
 
     setup_venv()
     build_ui()
@@ -776,12 +844,20 @@ def update_package() -> None:
         download_wheels(wheels_dir, key)
     files_file = update_build_dir / "files.txt"
     files_file.write_text("\n".join(_update_package_files()) + "\n", encoding="utf-8")
-    run([
+    package_command = [
         str(venv_python()), "-m", "marathon.packaging", "build",
         "--version", release_version, "--commit", commit, "--root", str(root_dir),
         "--files", str(files_file), "--wheels", str(wheels_dir),
         "--key", str(signing_key_file), "--out", str(package_out_dir),
-    ])
+    ]
+    if root_ca_pem is None:
+        print("  Hinweis: Kein Worker-Client im Paket ([prod_client] public_url leer)")
+    else:
+        client_dir = update_build_dir / "client"
+        build_prod_client(config, root_ca_pem, client_dir)
+        package_command.extend(["--client", str(client_dir)])
+    run(package_command)
+
 
 
 def prod_installer() -> None:
@@ -849,6 +925,43 @@ def prod_installer() -> None:
         print(f"  {output.relative_to(root_dir).as_posix()}")
 
 
+def install_packaged_client(client_dir: Path, config) -> bool:
+    """Install a packaged worker client when its server settings match this server."""
+    manifest_path = client_dir / "client.json"
+    exe_path = client_dir / "MarathonWorker.exe"
+    fields = ("version", "sha256", "server_url", "root_ca_sha256")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(manifest, dict) or any(not isinstance(manifest.get(field), str) for field in fields):
+            raise BuildError("Worker-Client im Update-Paket ist beschädigt")
+        if not exe_path.is_file() or file_hash(exe_path).casefold() != manifest["sha256"].casefold():
+            raise BuildError("Worker-Client im Update-Paket ist beschädigt")
+    except (OSError, UnicodeError, ValueError) as error:
+        raise BuildError("Worker-Client im Update-Paket ist beschädigt") from error
+
+    public_url, builtin = client_proxy_settings(config)
+    server_url = manifest["server_url"]
+    if server_url.rstrip("/").casefold() != public_url.rstrip("/").casefold():
+        print(f"  Hinweis: Worker-Client im Paket ist für {server_url}, dieser Server ist {public_url} – nicht übernommen")
+        return False
+
+    if builtin:
+        if not caddy_root_cert.is_file():
+            print("  Hinweis: Stammzertifikat dieses Servers fehlt – Worker-Client nicht übernommen")
+            return False
+        try:
+            server_root_ca_sha256 = root_ca_sha256(caddy_root_cert.read_text(encoding="utf-8"))
+        except ValueError:
+            server_root_ca_sha256 = None
+        if server_root_ca_sha256 != manifest["root_ca_sha256"]:
+            print("  Hinweis: Worker-Client im Paket hat ein anderes Stammzertifikat als dieser Server – nicht übernommen")
+            return False
+
+    _publish_client_files(exe_path, {field: manifest[field] for field in fields})
+    print(f"  Worker-Client {manifest['version']} aus dem Update-Paket übernommen")
+    return True
+
+
 def update_finish(wheels_dir: Path) -> None:
     """Finish an installed update using only its supplied wheels."""
     if not wheels_dir.is_dir():
@@ -857,10 +970,18 @@ def update_finish(wheels_dir: Path) -> None:
     os.environ["PIP_FIND_LINKS"] = str(wheels_dir)
     setup_venv()
     run([str(venv_python()), "-m", "marathon.server.db", "upgrade"])
+    try:
+        config = load_server_config()
+    except ConfigError as error:
+        raise BuildError(str(error)) from error
+    client_dir = wheels_dir.parent / "client"
+    installed = client_dir.is_dir() and install_packaged_client(client_dir, config)
+    if installed:
+        return
     if is_windows:
         build_client(strict=True)
     else:
-        print("  Worker-Client nur unter Windows, übersprungen")
+        print("  Kein passender Worker-Client im Update-Paket, vorhandener bleibt")
 
 
 def install_tray_libraries() -> None:

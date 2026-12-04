@@ -108,6 +108,19 @@ def trust_certificate() -> int:
     return 0
 
 
+def root_ca() -> int:
+    """Write the bundled proxy root certificate to standard output."""
+    if not caddy_root_cert.is_file():
+        print(
+            f"Fehler: Stammzertifikat fehlt ({caddy_root_cert}). Zuerst Marathon einmal starten.",
+            file=sys.stderr,
+        )
+        return 1
+    sys.stdout.buffer.write(caddy_root_cert.read_bytes())
+    sys.stdout.buffer.flush()
+    return 0
+
+
 def _validate_prerequisites(dev: bool) -> None:
     required = {
         venv_python(): venv_python().is_file(),
@@ -811,7 +824,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dev", action="store_true", help="Live-Vorschau der Oberfläche starten")
     parser.add_argument("--trust", action="store_true", help="Stammzertifikat des mitgelieferten Proxys für diesen Benutzer importieren")
     parser.add_argument("--tray", action="store_true", help="Server mit Tray-Symbol starten (nur Windows)")
-    parser.add_argument("command", nargs="?", choices=["mail-test", "admin-code", "test-dummy-code"])
+    parser.add_argument("command", nargs="?", choices=["mail-test", "admin-code", "test-dummy-code", "root-ca"])
     parser.add_argument("address", nargs="?")
     args = parser.parse_args(argv)
     if args.tray:
@@ -833,6 +846,10 @@ def main(argv: list[str] | None = None) -> int:
             root=root_dir,
             set_child_output=set_child_output,
         )
+    if args.command == "root-ca":
+        if args.address is not None:
+            parser.error("root-ca erwartet keine Adresse")
+        return root_ca()
     if args.command in ("mail-test", "admin-code", "test-dummy-code"):
         if args.command == "mail-test":
             if not args.address:

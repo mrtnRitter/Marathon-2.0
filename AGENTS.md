@@ -47,8 +47,8 @@ Der Repo-Snapshot enthält kein `.git`. Basis ist der Snapshot, so wie er ankomm
 ## Ordnerkarte
 
 ```
-build.py                    Einrichten/Bauen; `--install` richtet Prod offline ein, `--prod-installer` baut den Prod-Installer
-run.py                       Starten (Konsole: stop, restart, admin-code, test-dummy-code, help); `--tray` startet den Tray unter Windows
+build.py                    Einrichten/Bauen; `--install` richtet Prod offline ein, `--prod-installer` baut den Prod-Installer, `--update-package` legt den Worker-Client für Prod bei, wenn `[prod_client] public_url` gesetzt ist
+run.py                       Starten (Konsole: stop, restart, help; Einzelbefehle: admin-code, test-dummy-code, root-ca, mail-test); `--tray` startet den Tray unter Windows
 config/marathon.toml        Konfiguration
 requirements/               server.txt, client.txt, client-build.txt, test.txt
 marathon/common/            Version (app_name, app_version)

@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from auth_helpers import sign_in
 from marathon.common.version import app_version
-from marathon.packaging import build_package, load_or_create_signing_key
+from marathon.packaging import build_package, load_or_create_signing_key, runtime_platform
 from marathon.server.app import create_app
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.updates import UpdateWaiter, recover_on_start
@@ -56,6 +56,7 @@ def _create_package(tmp_path: Path, version: str) -> tuple[Path, str]:
         key_path,
         tmp_path / "packages",
         datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc),
+        python=runtime_platform()[0], platforms=(runtime_platform()[1],),
     )
     return package_path, public_key
 

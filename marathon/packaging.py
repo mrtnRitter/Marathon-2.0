@@ -28,6 +28,9 @@ app_name = "marathon-packaging"
 app_version = "1.0"
 package_format = 1
 package_kind = "core"
+package_python = "3.13"
+package_platforms = ("linux_x86_64", "win_amd64")
+client_file_names = ("MarathonWorker.exe", "client.json")
 max_package_bytes = 500 * 1024 * 1024
 _manifest_max_bytes = 10 * 1024 * 1024
 _signature_max_bytes = 1024
@@ -92,10 +95,14 @@ def runtime_platform() -> tuple[str, str]:
 
 
 def _valid_package_path(path: str) -> bool:
-    if not path.startswith(("app/", "wheels/")) or "\\" in path:
+    if "\\" in path:
         return False
     parts = path.split("/")
     if any(part in ("", "..") for part in parts):
+        return False
+    if parts[0] == "client":
+        return len(parts) == 2 and parts[1] in client_file_names
+    if not path.startswith(("app/", "wheels/")):
         return False
     return not path.startswith("wheels/") or (len(parts) == 2 and path.endswith(".whl"))
 
@@ -133,12 +140,17 @@ def _write_archive_file(archive: zipfile.ZipFile, archive_path: str, source_path
 
 def build_package(app_files: Mapping[str, Path], wheel_files: Sequence[Path], version: str,
                   commit: str, key_path: Path, out_dir: Path,
-                  created_at: datetime | None = None) -> Path:
+                  created_at: datetime | None = None, *,
+                  client_files: Mapping[str, Path] | None = None,
+                  python: str = package_python,
+                  platforms: Sequence[str] = package_platforms) -> Path:
     """Create a signed update ZIP at out_dir and return its path."""
     if not isinstance(version, str) or _version_pattern.fullmatch(version) is None:
         raise PackageError("Version muss dem Format X.Y.Z entsprechen")
     if not isinstance(commit, str) or _commit_pattern.fullmatch(commit) is None:
         raise PackageError("Commit muss aus 40 Hexzeichen bestehen")
+    if client_files is not None and set(client_files) != set(client_file_names):
+        raise PackageError("Worker-Client braucht MarathonWorker.exe und client.json")
 
     payload_files: dict[str, Path] = {}
     for repo_path, source_path in app_files.items():
@@ -154,6 +166,10 @@ def build_package(app_files: Mapping[str, Path], wheel_files: Sequence[Path], ve
         if package_path in payload_files:
             raise PackageError(f"Paketdatei ist doppelt: {package_path}")
         payload_files[package_path] = wheel_path
+    if client_files is not None:
+        for name in client_file_names:
+            package_path = f"client/{name}"
+            payload_files[package_path] = Path(client_files[name])
 
     out_dir = Path(out_dir)
     package_path = out_dir / f"marathon-{version}.mpkg"
@@ -173,7 +189,6 @@ def build_package(app_files: Mapping[str, Path], wheel_files: Sequence[Path], ve
     if timestamp.tzinfo is None:
         timestamp = timestamp.replace(tzinfo=timezone.utc)
     timestamp = timestamp.astimezone(timezone.utc).replace(microsecond=0)
-    python, platform = runtime_platform()
     manifest = {
         "format": package_format,
         "kind": package_kind,
@@ -182,7 +197,7 @@ def build_package(app_files: Mapping[str, Path], wheel_files: Sequence[Path], ve
         "commit": commit,
         "key_id": public_key_id(public_key),
         "python": python,
-        "platform": platform,
+        "platforms": sorted(set(platforms)),
         "files": file_records,
     }
     manifest_bytes = json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False).encode("utf-8")
@@ -221,7 +236,7 @@ def _manifest_is_valid(manifest: Any) -> bool:
         "commit": str,
         "key_id": str,
         "python": str,
-        "platform": str,
+        "platforms": list,
         "files": list,
     }
     for name, value_type in required.items():
@@ -230,6 +245,8 @@ def _manifest_is_valid(manifest: Any) -> bool:
     if isinstance(manifest["format"], bool) or manifest["format"] != package_format:
         return False
     if manifest["kind"] != package_kind or _version_pattern.fullmatch(manifest["version"]) is None:
+        return False
+    if not manifest["platforms"] or any(not isinstance(item, str) or not item for item in manifest["platforms"]):
         return False
     if _commit_pattern.fullmatch(manifest["commit"]) is None:
         return False
@@ -283,6 +300,11 @@ def _validate_archive_layout(archive: zipfile.ZipFile, manifest: Mapping[str, An
     if paths != sorted(paths):
         first_out_of_order = next(path for index, path in enumerate(paths) if index and paths[index - 1] > path)
         raise _damage_path(first_out_of_order)
+    client_paths = {path for path in paths if path.startswith("client/")}
+    if len(client_paths) == 1:
+        included_path = next(iter(client_paths))
+        missing_name = next(name for name in client_file_names if f"client/{name}" != included_path)
+        raise _damage_path(f"client/{missing_name}")
 
     infos = archive.infolist()
     by_name: dict[str, zipfile.ZipInfo] = {}
@@ -386,7 +408,7 @@ def check_compatibility(manifest: Mapping[str, Any], installed_version: str,
     python = current_python if python is None else python
     platform = current_platform if platform is None else platform
     version = manifest["version"]
-    if manifest["python"] != python or manifest["platform"] != platform:
+    if manifest["python"] != python or platform not in manifest["platforms"]:
         raise PackageError(f"Paket passt nicht zu diesem Server: Python {python} / {platform}")
     if _version_tuple(version) <= _version_tuple(installed_version):
         raise PackageError(f"Version {version} ist nicht neuer als {installed_version}")
@@ -464,6 +486,7 @@ def _parser() -> argparse.ArgumentParser:
     build_parser.add_argument("--root", type=Path, required=True)
     build_parser.add_argument("--files", type=Path, required=True)
     build_parser.add_argument("--wheels", type=Path, required=True)
+    build_parser.add_argument("--client", type=Path)
     build_parser.add_argument("--key", type=Path, required=True)
     build_parser.add_argument("--out", type=Path, required=True)
     return parser
@@ -485,6 +508,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             (path for path in arguments.wheels.iterdir() if path.is_file() and path.suffix == ".whl"),
             key=lambda path: path.name,
         )
+        client_files = None if arguments.client is None else {
+            name: arguments.client / name for name in client_file_names
+        }
         package_path = build_package(
             app_files,
             wheel_files,
@@ -492,6 +518,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             arguments.commit,
             arguments.key,
             arguments.out,
+            client_files=client_files,
         )
         print(f"Update-Paket: {package_path}")
         return 0

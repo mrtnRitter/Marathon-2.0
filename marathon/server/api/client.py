@@ -19,8 +19,8 @@ tools_router = APIRouter(
 )
 _client_file_name = "MarathonWorker-Setup.exe"
 _client_executable = "MarathonWorker.exe"
-_client_build_message = "Worker-Client noch nicht gebaut. Auf dem Server python build.py --client ausführen."
-_client_address_message = "Worker-Client passt nicht zur Server-Adresse. Auf dem Server python build.py --client ausführen."
+_client_build_message = "Worker-Client fehlt. Er kommt mit dem nächsten Update-Paket aus Dev (dort [prod_client] einrichten)."
+_client_address_message = "Worker-Client passt nicht zur Server-Adresse. In Dev [prod_client] public_url anpassen und ein neues Update-Paket einspielen."
 _tool_missing_message = "Zusatzprogramm nicht gefunden"
 _client_media_type = "application/vnd.microsoft.portable-executable"
 

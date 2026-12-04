@@ -24,6 +24,7 @@ protected_paths = (
 _protected_path_names = frozenset(path.casefold() for path in protected_paths)
 _version_pattern = re.compile(r'^\s*app_version\s*=\s*["\'](\d+\.\d+\.\d+)["\']\s*$', re.MULTILINE)
 _sha256_pattern = re.compile(r"^[0-9a-fA-F]{64}$")
+_client_file_names = ("MarathonWorker.exe", "client.json")
 
 
 # FUNC
@@ -132,19 +133,35 @@ def _load_manifest(staged: Path) -> list[dict]:
             or package_path.as_posix() != relative
             or "\\" in relative
             or len(package_path.parts) < 2
-            or package_path.parts[0] not in ("app", "wheels")
+            or package_path.parts[0] not in ("app", "wheels", "client")
             or any(part in ("", ".", "..") for part in package_path.parts)
+            or (package_path.parts[0] == "client" and (
+                len(package_path.parts) != 2 or package_path.parts[1] not in _client_file_names
+            ))
             or relative in records
         ):
             raise ValueError(f"Update-Ablage beschädigt: {relative}")
         records[relative] = (size, digest)
 
+    client_paths = {path for path in records if path.startswith("client/")}
+    if len(client_paths) == 1:
+        included_path = next(iter(client_paths))
+        missing_name = next(name for name in _client_file_names if f"client/{name}" != included_path)
+        raise ValueError(f"Update-Ablage beschädigt: client/{missing_name}")
+
     for directory in (staged / "app", staged / "wheels"):
         if not directory.is_dir() or directory.is_symlink():
             raise ValueError(f"Update-Ablage beschädigt: {directory.name}")
+    client_dir = staged / "client"
+    if (client_dir.exists() or client_dir.is_symlink()) and (
+        not client_dir.is_dir() or client_dir.is_symlink()
+    ):
+        raise ValueError("Update-Ablage beschädigt: client")
     actual = set()
-    for directory_name in ("app", "wheels"):
+    for directory_name in ("app", "wheels", "client"):
         directory = staged / directory_name
+        if directory_name == "client" and not directory.exists():
+            continue
         for path in directory.rglob("*"):
             relative = path.relative_to(staged).as_posix()
             if path.is_symlink():

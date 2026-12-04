@@ -3,7 +3,6 @@ import hashlib
 import json
 import os
 import stat
-import sys
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,7 +19,6 @@ from marathon.packaging import (
     load_or_create_signing_key,
     main,
     public_key_id,
-    runtime_platform,
     verify_package,
 )
 
@@ -81,8 +79,9 @@ def test_build_and_verify_round_trip(package_inputs):
     assert manifest['commit'] == 'a' * 40
     assert manifest['created_at'] == '2026-01-02T03:04:05Z'
     assert manifest['key_id'] == public_key_id(public_key)
-    assert manifest['python'] == f'{sys.version_info.major}.{sys.version_info.minor}'
-    assert manifest['platform'] == runtime_platform()[1]
+    assert manifest['python'] == '3.13'
+    assert manifest['platforms'] == ['linux_x86_64', 'win_amd64']
+    assert 'platform' not in manifest
     assert [item['path'] for item in manifest['files']] == [
         'app/marathon/main.py',
         'wheels/example-1.0-py3-none-any.whl',
@@ -235,8 +234,18 @@ def test_python_and_platform_mismatch_is_rejected(package_inputs):
     _, _, public_key, package_path = package_inputs
     manifest = verify_package(package_path, [public_key])
 
-    with pytest.raises(PackageError, match=r'^Paket passt nicht zu diesem Server: Python 0\.0 / other$'):
-        check_compatibility(manifest, '1.0.0', python='0.0', platform='other')
+    with pytest.raises(PackageError, match=r'^Paket passt nicht zu diesem Server: Python 0\.0 / linux_x86_64$'):
+        check_compatibility(manifest, '1.0.0', python='0.0', platform='linux_x86_64')
+    with pytest.raises(PackageError, match=r'^Paket passt nicht zu diesem Server: Python 3\.13 / other$'):
+        check_compatibility(manifest, '1.0.0', python='3.13', platform='other')
+
+
+@pytest.mark.parametrize('platform', ['linux_x86_64', 'win_amd64'])
+def test_compatibility_accepts_each_package_platform(package_inputs, platform):
+    _, _, public_key, package_path = package_inputs
+    manifest = verify_package(package_path, [public_key])
+
+    assert check_compatibility(manifest, '1.0.0', python='3.13', platform=platform) is None
 
 
 def test_version_comparison_uses_integer_components(package_inputs):
@@ -244,7 +253,7 @@ def test_version_comparison_uses_integer_components(package_inputs):
     manifest = verify_package(package_path, [public_key])
     manifest['version'] = '1.10.0'
 
-    assert check_compatibility(manifest, '1.9.0', python=manifest['python'], platform=manifest['platform']) is None
+    assert check_compatibility(manifest, '1.9.0', python=manifest['python'], platform=manifest['platforms'][0]) is None
 
 
 def test_installed_version_must_be_older(package_inputs):
@@ -252,7 +261,7 @@ def test_installed_version_must_be_older(package_inputs):
     manifest = verify_package(package_path, [public_key])
 
     with pytest.raises(PackageError, match=r'^Version 1\.2\.3 ist nicht neuer als 1\.2\.3$'):
-        check_compatibility(manifest, '1.2.3', python=manifest['python'], platform=manifest['platform'])
+        check_compatibility(manifest, '1.2.3', python=manifest['python'], platform=manifest['platforms'][0])
 
 
 @pytest.mark.parametrize(("version", "commit"), [("1.2", "a" * 40), ("1.2.3", "x" * 40)])
@@ -290,6 +299,7 @@ def test_extract_creates_layout_and_refuses_existing_target(package_inputs, tmp_
     assert (target_dir / 'manifest.json').is_file()
     assert (target_dir / 'app' / 'marathon' / 'main.py').read_text(encoding='utf-8') == 'print("Marathon")\n'
     assert (target_dir / 'wheels' / 'example-1.0-py3-none-any.whl').read_bytes() == b'wheel bytes'
+    assert not (target_dir / 'client').exists()
     with pytest.raises(PackageError, match='^Update-Ablage existiert bereits$'):
         extract_package(package_path, manifest, target_dir)
 
@@ -311,9 +321,102 @@ def test_cli_key_and_build(package_inputs, tmp_path, capsys):
     wheels.mkdir()
     (wheels / 'demo.whl').write_bytes(b'wheel')
     out_dir = tmp_path / 'cli-out'
+    client_dir = tmp_path / 'cli-client'
+    client_dir.mkdir()
+    (client_dir / 'MarathonWorker.exe').write_bytes(b'client exe')
+    (client_dir / 'client.json').write_text('{}', encoding='utf-8')
 
     assert main([
         'build', '--version', '2.3.4', '--commit', 'b' * 40, '--root', str(root),
         '--files', str(files_list), '--wheels', str(wheels), '--key', str(key_path), '--out', str(out_dir),
+        '--client', str(client_dir),
     ]) == 0
     assert capsys.readouterr().out.strip() == f'Update-Paket: {out_dir / "marathon-2.3.4.mpkg"}'
+    cli_manifest = verify_package(out_dir / 'marathon-2.3.4.mpkg', [load_or_create_signing_key(key_path)])
+    assert [item['path'] for item in cli_manifest['files'] if item['path'].startswith('client/')] == [
+        'client/MarathonWorker.exe', 'client/client.json',
+    ]
+
+
+def test_client_files_are_verified_and_extracted(package_inputs, tmp_path):
+    _, key_path, public_key, _ = package_inputs
+    client_dir = tmp_path / 'client-input'
+    client_dir.mkdir()
+    exe = client_dir / 'MarathonWorker.exe'
+    config = client_dir / 'client.json'
+    exe.write_bytes(b'worker executable')
+    config.write_text('{"version":"1.2.3"}\n', encoding='utf-8')
+    package_path = build_package(
+        {'marathon/main.py': tmp_path / 'source' / 'main.py'}, [], '1.2.4', 'b' * 40,
+        key_path, tmp_path / 'client-package', client_files={exe.name: exe, config.name: config},
+    )
+
+    manifest = verify_package(package_path, [public_key])
+    target = tmp_path / 'staged-client'
+    extract_package(package_path, manifest, target)
+
+    assert (target / 'client' / 'MarathonWorker.exe').read_bytes() == b'worker executable'
+    assert (target / 'client' / 'client.json').read_text(encoding='utf-8') == '{"version":"1.2.3"}\n'
+
+
+def test_build_rejects_incomplete_client_files(package_inputs, tmp_path):
+    _, key_path, _, _ = package_inputs
+    exe = tmp_path / 'MarathonWorker.exe'
+    exe.write_bytes(b'worker executable')
+
+    with pytest.raises(PackageError, match='^Worker-Client braucht MarathonWorker.exe und client.json$'):
+        build_package({}, [], '1.2.4', 'b' * 40, key_path, tmp_path / 'bad-client', client_files={exe.name: exe})
+
+
+def test_archive_rejects_unpaired_client_file(package_inputs, tmp_path):
+    _, key_path, public_key, _ = package_inputs
+    client_dir = tmp_path / 'client-input'
+    client_dir.mkdir()
+    exe = client_dir / 'MarathonWorker.exe'
+    config = client_dir / 'client.json'
+    exe.write_bytes(b'worker executable')
+    config.write_text('{}', encoding='utf-8')
+    package_path = build_package(
+        {}, [], '1.2.4', 'b' * 40, key_path, tmp_path / 'paired-client',
+        client_files={exe.name: exe, config.name: config},
+    )
+    entries = [pair for pair in _entries(package_path) if pair[0].filename != 'payload/client/client.json']
+    broken_path = _write_package(tmp_path / 'unpaired.mpkg', entries)
+
+    with pytest.raises(PackageError, match=r'^Paket ist beschädigt: client/client\.json$'):
+        verify_package(broken_path, [public_key])
+
+
+def test_archive_rejects_unknown_client_path(package_inputs, tmp_path):
+    _, _, public_key, package_path = package_inputs
+    entries = _entries(package_path)
+    entries.append((zipfile.ZipInfo('payload/client/x'), b'unknown'))
+    broken_path = _write_package(tmp_path / 'unknown-client.mpkg', entries)
+
+    with pytest.raises(PackageError, match=r'^Paket ist beschädigt: client/x$'):
+        verify_package(broken_path, [public_key])
+
+
+@pytest.mark.parametrize('platforms', [[], [''], ['linux_x86_64', 1]])
+def test_manifest_rejects_empty_or_invalid_platforms(package_inputs, tmp_path, platforms):
+    _, key_path, public_key, package_path = package_inputs
+    broken_path = _rewrite_signed_manifest(
+        package_path, key_path, public_key, tmp_path, f'invalid-platforms-{len(platforms)}.mpkg',
+        {'platforms': platforms},
+    )
+
+    with pytest.raises(PackageError, match='^Paket ist beschädigt$'):
+        verify_package(broken_path, [public_key])
+
+
+def test_old_platform_manifest_is_invalid(package_inputs, tmp_path):
+    _, _, public_key, package_path = package_inputs
+    entries = _entries(package_path)
+    manifest = json.loads(entries[0][1])
+    manifest.pop('platforms', None)
+    manifest['platform'] = 'linux_x86_64'
+    entries[0] = (entries[0][0], json.dumps(manifest).encode('utf-8'))
+    broken_path = _write_package(tmp_path / 'old-platform.mpkg', entries)
+
+    with pytest.raises(PackageError, match='^Paket ist beschädigt$'):
+        verify_package(broken_path, [public_key])

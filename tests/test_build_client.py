@@ -1,14 +1,36 @@
 import hashlib
 import json
+import ssl
 import sys
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
 from sqlalchemy import text
 
 import build
 from marathon.server.db.__main__ import main as db_main
+
+
+def _test_certificate_pem():
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Marathon test root")])
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(1)
+        .not_valid_before(datetime(2025, 1, 1))
+        .not_valid_after(datetime(2035, 1, 1))
+        .sign(key, hashes.SHA256())
+    )
+    return certificate.public_bytes(serialization.Encoding.PEM).decode("ascii")
 
 
 def _patch_paths(tmp_path, monkeypatch):
@@ -142,7 +164,8 @@ def test_missing_builtin_certificate_skips_or_fails_by_mode(tmp_path, monkeypatc
 def test_proxy_info_failure_uses_config_fallback(tmp_path, monkeypatch, capsys):
     paths = _patch_paths(tmp_path, monkeypatch)
     paths.cert_file.parent.mkdir(parents=True)
-    paths.cert_file.write_text("root certificate\n", encoding="utf-8")
+    root_ca_pem = _test_certificate_pem()
+    paths.cert_file.write_text(root_ca_pem, encoding="utf-8")
     monkeypatch.setattr(build, "load_server_config", lambda: _config(builtin=True))
     _fake_client_run(paths, monkeypatch, proxy_info=build.BuildError("database unavailable"))
 
@@ -151,8 +174,8 @@ def test_proxy_info_failure_uses_config_fallback(tmp_path, monkeypatch, capsys):
     bootstrap = json.loads((paths.client_build_dir / "client_bootstrap.json").read_text(encoding="utf-8"))
     assert bootstrap == {
         "server_url": "https://workers.example.test",
-        "root_ca_pem": "root certificate\n",
-        "client_version": build.app_version,
+        "root_ca_pem": root_ca_pem,
+        "client_version": build.release_version,
     }
     assert "Server-Adresse aus config/marathon.toml (Datenbank nicht erreichbar)" in capsys.readouterr().out
 
@@ -160,9 +183,12 @@ def test_proxy_info_failure_uses_config_fallback(tmp_path, monkeypatch, capsys):
 def test_pyinstaller_command_bootstrap_signing_and_manifest(tmp_path, monkeypatch, capsys):
     paths = _patch_paths(tmp_path, monkeypatch)
     paths.cert_file.parent.mkdir(parents=True)
-    paths.cert_file.write_text("root certificate\n", encoding="utf-8")
+    root_ca_pem = _test_certificate_pem()
+    paths.cert_file.write_text(root_ca_pem, encoding="utf-8")
     monkeypatch.setattr(build, "load_server_config", lambda: _config(builtin=True, sign_command=("sign-tool", "--input", "{file}")))
-    commands = _fake_client_run(paths, monkeypatch)
+    commands = _fake_client_run(
+        paths, monkeypatch, proxy_info={"public_url": "https://db.example.test", "builtin": True},
+    )
 
     build.build_client()
 
@@ -180,8 +206,8 @@ def test_pyinstaller_command_bootstrap_signing_and_manifest(tmp_path, monkeypatc
     version_info = (paths.client_build_dir / "version_info.txt").read_text(encoding="utf-8")
     for value in ("StringStruct('CompanyName', 'Marathon')", "StringStruct('ProductName', 'Marathon-Worker')",
                   "StringStruct('FileDescription', 'Marathon-Worker')",
-                  f"StringStruct('FileVersion', '{build.app_version}')",
-                  f"StringStruct('ProductVersion', '{build.app_version}')",
+                  f"StringStruct('FileVersion', '{build.release_version}')",
+                  f"StringStruct('ProductVersion', '{build.release_version}')",
                   "StringStruct('OriginalFilename', 'MarathonWorker.exe')"):
         assert value in version_info
     assert "Worker-Client bereit: .data/client/MarathonWorker.exe" in capsys.readouterr().out
@@ -189,9 +215,10 @@ def test_pyinstaller_command_bootstrap_signing_and_manifest(tmp_path, monkeypatc
     assert exe.read_bytes() == b"test executable"
     manifest = json.loads((paths.client_package_dir / "client.json").read_text(encoding="utf-8"))
     assert manifest == {
-        "version": build.app_version,
+        "version": build.release_version,
         "sha256": hashlib.sha256(exe.read_bytes()).hexdigest(),
         "server_url": "https://db.example.test",
+        "root_ca_sha256": build.root_ca_sha256(root_ca_pem),
     }
 
 
@@ -339,3 +366,36 @@ def test_client_hash_ignores_source_enumeration_order(tmp_path, monkeypatch):
     natural_hash = build.client_build_hash("https://workers.example.test", "", [])
 
     assert reversed_hash == natural_hash
+
+
+def test_root_ca_sha256_normalizes_line_endings_and_rejects_invalid_pem():
+    pem = _test_certificate_pem()
+
+    assert build.root_ca_sha256(pem) == build.root_ca_sha256(pem.replace("\n", "\r\n"))
+    assert build.root_ca_sha256("") == ""
+    with pytest.raises(ValueError):
+        build.root_ca_sha256("not a certificate")
+
+
+def test_release_version_is_used_for_bootstrap_version_info_and_manifest(tmp_path, monkeypatch):
+    version = "9.8.7"
+    monkeypatch.setattr(build, "release_version", version)
+    bootstrap_path = tmp_path / "client_bootstrap.json"
+    version_path = tmp_path / "version_info.txt"
+    exe_path = tmp_path / "MarathonWorker.exe"
+    exe_path.write_bytes(b"exe")
+
+    build.write_client_bootstrap(bootstrap_path, "https://prod.example.test", "")
+    build.write_client_version_info(version_path)
+    manifest = build.client_manifest(exe_path, "https://prod.example.test", "")
+    package_dir = tmp_path / "package"
+    monkeypatch.setattr(build, "client_package_dir", package_dir)
+    build.publish_client(exe_path, "https://prod.example.test", "")
+
+    assert json.loads(bootstrap_path.read_text(encoding="utf-8"))["client_version"] == version
+    version_info = version_path.read_text(encoding="utf-8")
+    assert "filevers=(9, 8, 7, 0)" in version_info
+    assert f"StringStruct('FileVersion', '{version}')" in version_info
+    assert f"StringStruct('ProductVersion', '{version}')" in version_info
+    assert manifest["version"] == version
+    assert json.loads((package_dir / "client.json").read_text(encoding="utf-8"))["version"] == version

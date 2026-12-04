@@ -48,6 +48,44 @@ def test_main_test_dummy_code_rejects_address(capsys):
     assert "test-dummy-code erwartet keine Adresse" in capsys.readouterr().err
 
 
+def test_root_ca_prints_contents_without_starting_database(tmp_path, monkeypatch, capsys):
+    cert = tmp_path / "root.crt"
+    contents = "-----BEGIN CERTIFICATE-----\ncertificate-data\n-----END CERTIFICATE-----\n"
+    cert.write_text(contents, encoding="utf-8")
+    monkeypatch.setattr(run, "caddy_root_cert", cert)
+    monkeypatch.setattr(
+        run,
+        "_run_single_database_command",
+        lambda *_args, **_kwargs: pytest.fail("database command must not run"),
+    )
+
+    assert run.main(["root-ca"]) == 0
+    assert capsys.readouterr().out == contents
+
+
+def test_root_ca_missing_certificate_reports_error_without_starting_database(tmp_path, monkeypatch, capsys):
+    cert = tmp_path / "missing.crt"
+    monkeypatch.setattr(run, "caddy_root_cert", cert)
+    monkeypatch.setattr(
+        run,
+        "_run_single_database_command",
+        lambda *_args, **_kwargs: pytest.fail("database command must not run"),
+    )
+
+    assert run.main(["root-ca"]) == 1
+    assert capsys.readouterr().err == (
+        f"Fehler: Stammzertifikat fehlt ({cert}). Zuerst Marathon einmal starten.\n"
+    )
+
+
+def test_main_root_ca_rejects_address(capsys):
+    with pytest.raises(SystemExit) as error:
+        run.main(["root-ca", "x"])
+
+    assert error.value.code == 2
+    assert "root-ca erwartet keine Adresse" in capsys.readouterr().err
+
+
 def test_trust_missing_certificate(tmp_path, monkeypatch, capsys):
     cert = tmp_path / "fehlt.crt"
     monkeypatch.setattr(run, "caddy_root_cert", cert)
@@ -246,3 +284,13 @@ def test_single_command_keyboard_interrupt_during_database_start_cleans_up(ready
 
     assert run.main(["admin-code"]) == 0
     assert calls == ["status", "start", "stop"]
+
+
+def test_root_ca_preserves_certificate_bytes(tmp_path, monkeypatch, capsysbinary):
+    cert = tmp_path / "root.crt"
+    contents = b"-----BEGIN CERTIFICATE-----\r\ncertificate-data\r\n-----END CERTIFICATE-----\r\n"
+    cert.write_bytes(contents)
+    monkeypatch.setattr(run, "caddy_root_cert", cert)
+
+    assert run.main(["root-ca"]) == 0
+    assert capsysbinary.readouterr().out == contents

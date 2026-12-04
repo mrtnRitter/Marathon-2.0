@@ -238,6 +238,12 @@ class PackagesConfig:
 
 
 @dataclass(frozen=True)
+class ProdClientConfig:
+    public_url: str = ""
+    root_ca_file: str = ""
+
+
+@dataclass(frozen=True)
 class ServerConfig:
     host: str = "127.0.0.1"
     port: int = 8080
@@ -251,6 +257,7 @@ class ServerConfig:
     edit_lock: EditLockConfig = field(default_factory=EditLockConfig)
     instance: InstanceConfig = field(default_factory=InstanceConfig)
     packages: PackagesConfig = field(default_factory=PackagesConfig)
+    prod_client: ProdClientConfig = field(default_factory=ProdClientConfig)
 
 
 def _validated_value(
@@ -472,6 +479,26 @@ def load_server_config(config_file: Path = default_config_file) -> ServerConfig:
         ) from error
     packages = PackagesConfig(trusted_keys=normalized_trusted_keys)
 
+    prod_client_data = data.get("prod_client", {})
+    if not isinstance(prod_client_data, dict):
+        raise ConfigError(f"[prod_client] in {source_file('prod_client', 'prod_client')} muss eine Tabelle sein")
+    public_url_value = prod_client_data.get("public_url", "")
+    if isinstance(public_url_value, str) and not public_url_value.strip():
+        public_url = ""
+    else:
+        try:
+            public_url = normalize_public_url(public_url_value)
+        except ValueError as error:
+            raise ConfigError(
+                f"[prod_client] public_url in {source_file('prod_client', 'public_url')}: {error}"
+            ) from error
+    root_ca_file_value = prod_client_data.get("root_ca_file", "")
+    if not isinstance(root_ca_file_value, str):
+        raise ConfigError(
+            f"[prod_client] root_ca_file in {source_file('prod_client', 'root_ca_file')} muss ein Text sein"
+        )
+    prod_client = ProdClientConfig(public_url, root_ca_file_value.strip())
+
     return ServerConfig(
         config.host,
         config.port,
@@ -485,4 +512,5 @@ def load_server_config(config_file: Path = default_config_file) -> ServerConfig:
         edit_lock,
         instance,
         packages,
+        prod_client,
     )

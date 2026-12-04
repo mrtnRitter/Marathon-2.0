@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from auth_helpers import sign_in
 from marathon.common.version import app_version
-from marathon.packaging import build_package, load_or_create_signing_key
+from marathon.packaging import build_package, load_or_create_signing_key, runtime_platform
 from marathon.server.app import create_app
 from marathon.server.auth.sessions import AuthUser
 
@@ -38,6 +38,7 @@ def package_factory(tmp_path):
             signing_key,
             tmp_path / f"packages-{version}",
             datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc),
+            python=runtime_platform()[0], platforms=(runtime_platform()[1],),
         )
 
     return build, public_key

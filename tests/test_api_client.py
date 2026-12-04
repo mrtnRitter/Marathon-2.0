@@ -56,7 +56,7 @@ def test_client_is_public_and_reports_missing_package(api_client):
         "available": False,
         "version": None,
         "file_name": "MarathonWorker-Setup.exe",
-        "detail": "Worker-Client noch nicht gebaut. Auf dem Server python build.py --client ausführen.",
+        "detail": "Worker-Client fehlt. Er kommt mit dem nächsten Update-Paket aus Dev (dort [prod_client] einrichten).",
     }
     assert client.get("/api/v1/client/download").status_code == 404
 
@@ -90,7 +90,7 @@ def test_client_download_rejects_a_different_proxy_address(api_client):
         "available": False,
         "version": "1.2.3",
         "file_name": "MarathonWorker-Setup.exe",
-        "detail": "Worker-Client passt nicht zur Server-Adresse. Auf dem Server python build.py --client ausführen.",
+        "detail": "Worker-Client passt nicht zur Server-Adresse. In Dev [prod_client] public_url anpassen und ein neues Update-Paket einspielen.",
     }
     assert client.get("https://worker.example/api/v1/client/download").status_code == 409
 
