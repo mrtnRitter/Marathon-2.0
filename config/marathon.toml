@@ -16,7 +16,7 @@ pickup_timeout_s = 10   # Abhol-Frist für zugeteilte Jobs (1–600)
 max_attempts = 3        # Unterbrochene Versuche je Asset und Modul (1–10)
 
 [folder_dialog]
-server_address = ""     # Standard für die Server-Adresse im Ordner-Dialog (Rechnername oder IP, z. B. 10.0.77.11); danach gilt der Wert aus der Oberfläche
+servers = []         # Dateiserver für den Datei-Dialog, z. B. [{ name = "Filer", address = "10.0.77.11" }]; danach gilt der Wert aus der Oberfläche
 
 [server_worker]
 enabled = true                                      # Server-Worker mit dem Server starten

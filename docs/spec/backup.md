@@ -86,7 +86,7 @@ Dann schreibt er `.data/restore/state.json` (`state = "restarting"`, `restore_se
 
 ### Ausführen `python -m marathon.restore`
 
-`run.py` startet nach Exit-Code `77` mit seinem eigenen Python `python -m marathon.restore` (nur Standardbibliothek; Export und Import der Datenbank über das `.venv`-Python `-m marathon.server.db export|import`, je Zeitlimit 1800 s; Gesamtzeitlimit 3600 s, Ausgabe auf der Konsole und in `.data/restore/restore.log`) und danach den Server wie bei `restart`; die Datenbank läuft weiter. Das gilt auch für `python run.py --dev`.
+`run.py` startet nach Exit-Code `77` mit seinem eigenen Python `python -m marathon.restore` (nur Standardbibliothek; Export und Import der Datenbank über das `.venv`-Python `-m marathon.server.db export|import`, je Zeitlimit 1800 s; Gesamtzeitlimit 3600 s, Ausgabe auf der Konsole und in `.data/restore/restore.log`) und danach den Server wie bei `restart`; die Datenbank läuft weiter. Das gilt auch für `python run.py --dev`. Eine Eingabe `stop` während des Einspielens wirkt erst danach, wie beim Update.
 
 1. `state.json` und `staged/manifest.json` lesen, SHA-256 aller Einträge erneut prüfen.
 2. Sicherung nach `.data/restore/before/` (ersetzt die vorige): Datenbank per Export nach `db.dump`; bei „Einstellungen“ die betroffenen Dateien nach `files/` in derselben Struktur wie im Backup.

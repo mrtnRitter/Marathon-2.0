@@ -2,7 +2,7 @@
 
 # IMPORTS
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
@@ -15,6 +15,7 @@ from marathon.server.config import (
     check_proxy,
     normalize_email,
     normalize_domains,
+    normalize_file_servers,
     normalize_public_url,
     normalize_trusted_proxies,
     trusted_proxies_error,
@@ -22,12 +23,11 @@ from marathon.server.config import (
 
 
 # CONFIG
-_setting_key = "folder_dialog.server_address"
+_setting_key = "folder_dialog.servers"
 _proxy_setting_keys = ("proxy.public_url", "proxy.builtin", "proxy.trusted_proxies")
 _auth_setting_key = "auth.allowed_domains"
 _smtp_setting_key = "smtp"
 _smtp_host_pattern = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
-_server_address_pattern = re.compile(r"^[A-Za-z0-9._-]{1,253}$")
 
 
 class SettingsValidationError(ValueError):
@@ -60,17 +60,29 @@ def get_proxy_config(connection: Connection) -> ProxyConfig:
     return ProxyConfig(public_url, builtin, trusted_proxies)
 
 
-def get_settings(connection: Connection) -> dict:
-    """Return folder-dialog, proxy, and authentication settings, using defaults when unset."""
-    server_address = connection.execute(
+def get_file_servers(connection: Connection) -> list[dict[str, str]]:
+    """Return normalized file-server settings, defaulting to an empty list."""
+    value = connection.execute(
         text("SELECT value FROM settings WHERE key = :key"), {"key": _setting_key}
     ).scalar_one_or_none()
+    if value is None:
+        return []
+    try:
+        servers = normalize_file_servers(value)
+    except ValueError as error:
+        raise ValueError("Einstellung folder_dialog.servers ist ungültig") from error
+    return [{"name": server.name, "address": server.address} for server in servers]
+
+
+def get_settings(connection: Connection) -> dict:
+    """Return folder-dialog, proxy, and authentication settings, using defaults when unset."""
+    file_servers = get_file_servers(connection)
     proxy = get_proxy_config(connection)
     allowed_domains = connection.execute(
         text("SELECT value FROM settings WHERE key = :key"), {"key": _auth_setting_key}
     ).scalar_one_or_none()
     return {
-        "folder_dialog": {"server_address": server_address or ""},
+        "folder_dialog": {"servers": file_servers},
         "proxy": {
             "public_url": proxy.public_url,
             "builtin": proxy.builtin,
@@ -82,20 +94,23 @@ def get_settings(connection: Connection) -> dict:
 
 def save_settings(
     connection: Connection,
-    server_address: str,
+    servers: Sequence[Mapping[str, object]],
     *,
     public_url: str,
     builtin: bool,
     trusted_proxies: Sequence[str],
     allowed_domains: Sequence[str] = (),
 ) -> dict:
-    """Validate and upsert folder-dialog, proxy, and authentication settings."""
-    server_address = server_address.strip()
-    if server_address and not _server_address_pattern.fullmatch(server_address):
-        raise SettingsValidationError(
-            "Server-Adresse: nur Rechnername oder IP-Adresse, z. B. 10.0.77.11"
+    """Validate and upsert file-server, proxy, and authentication settings."""
+    try:
+        file_servers = normalize_file_servers(list(servers))
+    except (TypeError, ValueError) as error:
+        message = (
+            str(error)
+            if isinstance(error, ValueError)
+            else "Dateiserver: Liste von Einträgen mit name und address erwartet"
         )
-
+        raise SettingsValidationError(message) from error
     try:
         public_url = normalize_public_url(public_url)
     except ValueError as error:
@@ -113,8 +128,12 @@ def save_settings(
     except ValueError as error:
         raise SettingsValidationError(str(error)) from error
 
+    normalized_servers = [
+        {"name": server.name, "address": server.address}
+        for server in file_servers
+    ]
     values = {
-        _setting_key: server_address,
+        _setting_key: normalized_servers,
         _proxy_setting_keys[0]: public_url,
         _proxy_setting_keys[1]: builtin,
         _proxy_setting_keys[2]: list(trusted_proxies),
@@ -128,7 +147,7 @@ def save_settings(
         connection.execute(statement, {"key": key, "value": value})
 
     return {
-        "folder_dialog": {"server_address": server_address},
+        "folder_dialog": {"servers": normalized_servers},
         "proxy": {
             "public_url": public_url,
             "builtin": builtin,
@@ -136,6 +155,7 @@ def save_settings(
         },
         "auth": {"allowed_domains": list(allowed_domains)},
     }
+
 
 
 def get_smtp_config(connection: Connection) -> SmtpConfig:

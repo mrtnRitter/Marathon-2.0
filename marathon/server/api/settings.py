@@ -17,10 +17,17 @@ from marathon.server.db.settings_writes import (
 )
 
 
+class FileServerInput(BaseModel):
+    """A file server supplied by the client."""
+
+    name: str
+    address: str
+
+
 class FolderDialogInput(BaseModel):
     """Folder-dialog settings supplied by the client."""
 
-    server_address: str
+    servers: list[FileServerInput]
 
 
 class ProxyInput(BaseModel):
@@ -84,7 +91,7 @@ def put_settings(
         with engine.begin() as connection:
             return save_settings(
                 connection,
-                payload.folder_dialog.server_address,
+                [server.model_dump() for server in payload.folder_dialog.servers],
                 public_url=payload.proxy.public_url,
                 builtin=payload.proxy.builtin,
                 trusted_proxies=payload.proxy.trusted_proxies,

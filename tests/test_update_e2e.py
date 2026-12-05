@@ -104,11 +104,10 @@ def _worker_status(db_engine) -> str | None:
 def _fake_runner(calls: list, finish_code: int):
     def runner(command, **kwargs):
         calls.append((list(command), kwargs.copy()))
-        executable = Path(command[0]).name
-        if executable.startswith("pg_dump"):
-            Path(command[command.index("-f") + 1]).write_bytes(b"database dump")
+        if command[1:4] == ["-m", "marathon.server.db", "export"]:
+            Path(command[4]).write_bytes(b"database dump")
             return SimpleNamespace(returncode=0)
-        if executable.startswith("pg_restore"):
+        if command[1:4] == ["-m", "marathon.server.db", "import"]:
             return SimpleNamespace(returncode=0)
         if "--update-finish" in command:
             return SimpleNamespace(returncode=finish_code)
@@ -172,12 +171,12 @@ def test_update_e2e_stages_installs_recovers_and_rolls_back(
     assert json.loads((update_dir / "result.json").read_text(encoding="utf-8")) == result
     assert not (update_dir / "staged").exists()
     assert not (update_dir / "state.json").exists()
-    assert any(Path(command[0]).name.startswith("pg_dump") for command, _ in calls)
+    assert calls[0][0][1:4] == ["-m", "marathon.server.db", "export"]
     if expected_ok:
         assert result["message"] == f"Update auf {version} installiert"
         assert (root / "marathon/new_module.py").read_text(encoding="utf-8") == "new app\n"
         assert not (root / "obsolete.txt").exists()
-        assert not any(Path(command[0]).name.startswith("pg_restore") for command, _ in calls)
+        assert not any(command[1:4] == ["-m", "marathon.server.db", "import"] for command, _ in calls)
     else:
         assert result["message"] == (
             f"Update auf {version} fehlgeschlagen, Version {app_version} wiederhergestellt: "
@@ -186,7 +185,7 @@ def test_update_e2e_stages_installs_recovers_and_rolls_back(
         assert (root / "run.py").read_text(encoding="utf-8") == "old runner\n"
         assert (root / "obsolete.txt").read_text(encoding="utf-8") == "old app\n"
         assert not (root / "marathon/new_module.py").exists()
-        assert any(Path(command[0]).name.startswith("pg_restore") for command, _ in calls)
+        assert any(command[1:4] == ["-m", "marathon.server.db", "import"] for command, _ in calls)
 
     recover_on_start(db_engine, update_dir, datetime(2026, 12, 3, 12, 1, tzinfo=timezone.utc))
     recovered = json.loads((update_dir / "result.json").read_text(encoding="utf-8"))

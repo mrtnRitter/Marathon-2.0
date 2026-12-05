@@ -1,19 +1,21 @@
+import json
+
 from sqlalchemy import text
 
 from marathon.server.config import load_server_config
 
 
-def _server_config(tmp_path, address="10.0.77.11"):
+def _server_config(tmp_path, servers='[{ name = "Filer", address = "10.0.77.11" }]'):
     config_file = tmp_path / "marathon.toml"
     config_file.write_text(
-        f'[folder_dialog]\nserver_address = "{address}"\n\n[server_worker]\nskills = ["move_file", "copy_file"]\n\n'
+        f'[folder_dialog]\nservers = {servers}\n\n[server_worker]\nskills = ["move_file", "copy_file"]\n\n'
         '[proxy]\npublic_url = "https://seed-host"\nbuiltin = false\ntrusted_proxies = ["10.0.0.1"]\n',
         encoding="utf-8",
     )
     return load_server_config(config_file)
 
 
-def test_seed_defaults_inserts_proxy_once(db_engine, tmp_path):
+def test_seed_defaults_inserts_servers_and_proxy_once(db_engine, tmp_path):
     from marathon.server.db.seed import seed_defaults
 
     config = _server_config(tmp_path)
@@ -21,8 +23,11 @@ def test_seed_defaults_inserts_proxy_once(db_engine, tmp_path):
         seed_defaults(connection, config)
         seed_defaults(connection, config)
         settings = connection.execute(
-            text("SELECT key, value, updated_at FROM settings WHERE key = 'folder_dialog.server_address'")
+            text("SELECT key, value, updated_at FROM settings WHERE key = 'folder_dialog.servers'")
         ).mappings().all()
+        legacy_count = connection.execute(
+            text("SELECT count(*) FROM settings WHERE key = 'folder_dialog.server_address'")
+        ).scalar_one()
         proxy = connection.execute(
             text("SELECT key, value FROM settings WHERE key LIKE 'proxy.%' ORDER BY key")
         ).mappings().all()
@@ -34,8 +39,9 @@ def test_seed_defaults_inserts_proxy_once(db_engine, tmp_path):
         ).scalar_one()
 
     assert len(settings) == 1
-    assert settings[0]["value"] == "10.0.77.11"
+    assert settings[0]["value"] == [{"name": "Filer", "address": "10.0.77.11"}]
     assert settings[0]["updated_at"] is not None
+    assert legacy_count == 0
     assert {row["key"]: row["value"] for row in proxy} == {
         "proxy.public_url": "https://seed-host",
         "proxy.builtin": False,
@@ -53,19 +59,25 @@ def test_seed_defaults_inserts_proxy_once(db_engine, tmp_path):
     }
 
 
-def test_seed_defaults_preserves_existing_proxy_values(db_engine, tmp_path):
+def test_seed_defaults_uses_legacy_address_and_preserves_existing_values(db_engine, tmp_path):
     from marathon.server.db.seed import seed_defaults
 
     config = _server_config(tmp_path)
     with db_engine.begin() as connection:
-        connection.execute(text("INSERT INTO settings (key, value) VALUES ('folder_dialog.server_address', '\"existing\"'::jsonb)"))
+        connection.execute(
+            text("INSERT INTO settings (key, value) VALUES ('folder_dialog.server_address', CAST(:value AS jsonb))"),
+            {"value": json.dumps("  existing  ")},
+        )
         connection.execute(text("INSERT INTO settings (key, value) VALUES ('proxy.public_url', '\"https://existing\"'::jsonb)"))
         connection.execute(
             text("INSERT INTO workers (id, name, status, skills) VALUES ('server-worker', 'Existing', 'stopped', '[\"move_file\"]'::jsonb)")
         )
         seed_defaults(connection, config)
-        setting = connection.execute(
-            text("SELECT value = '\"existing\"'::jsonb FROM settings WHERE key = 'folder_dialog.server_address'")
+        legacy = connection.execute(
+            text("SELECT value FROM settings WHERE key = 'folder_dialog.server_address'")
+        ).scalar_one()
+        servers = connection.execute(
+            text("SELECT value FROM settings WHERE key = 'folder_dialog.servers'")
         ).scalar_one()
         proxy_url = connection.execute(
             text("SELECT value FROM settings WHERE key = 'proxy.public_url'")
@@ -74,9 +86,43 @@ def test_seed_defaults_preserves_existing_proxy_values(db_engine, tmp_path):
             text("SELECT name, status, skills FROM workers WHERE id = 'server-worker'")
         ).mappings().one()
 
-    assert setting is True
+    assert legacy == "  existing  "
+    assert servers == [{"name": "existing", "address": "existing"}]
     assert proxy_url == "https://existing"
     assert worker == {"name": "Existing", "status": "stopped", "skills": ["move_file"]}
+
+
+def test_seed_defaults_preserves_existing_server_list(db_engine, tmp_path):
+    from marathon.server.db.seed import seed_defaults
+
+    config = _server_config(tmp_path)
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO settings (key, value) VALUES ('folder_dialog.servers', '[{\"name\":\"Saved\",\"address\":\"saved-host\"}]'::jsonb)")
+        )
+        seed_defaults(connection, config)
+        servers = connection.execute(
+            text("SELECT value FROM settings WHERE key = 'folder_dialog.servers'")
+        ).scalar_one()
+
+    assert servers == [{"name": "Saved", "address": "saved-host"}]
+
+
+def test_seed_defaults_falls_back_to_config_for_blank_legacy_address(db_engine, tmp_path):
+    from marathon.server.db.seed import seed_defaults
+
+    config = _server_config(tmp_path)
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO settings (key, value) VALUES ('folder_dialog.server_address', :value)"),
+            {"value": json.dumps("   ")},
+        )
+        seed_defaults(connection, config)
+        servers = connection.execute(
+            text("SELECT value FROM settings WHERE key = 'folder_dialog.servers'")
+        ).scalar_one()
+
+    assert servers == [{"name": "Filer", "address": "10.0.77.11"}]
 
 
 def test_seed_skips_auth_and_smtp(db_engine):
@@ -88,7 +134,11 @@ def test_seed_skips_auth_and_smtp(db_engine):
         auth_or_smtp_settings = connection.execute(
             text("SELECT count(*) FROM settings WHERE key IN ('smtp', 'auth.allowed_domains')")
         ).scalar_one()
+        legacy_setting_count = connection.execute(
+            text("SELECT count(*) FROM settings WHERE key = 'folder_dialog.server_address'")
+        ).scalar_one()
         user_count = connection.execute(text("SELECT count(*) FROM users")).scalar_one()
 
     assert auth_or_smtp_settings == 0
+    assert legacy_setting_count == 0
     assert user_count == 0

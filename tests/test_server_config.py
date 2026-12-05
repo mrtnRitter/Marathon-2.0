@@ -5,6 +5,7 @@ from marathon.server import config as server_config
 from marathon.server.config import (
     ConfigError,
     EditLockConfig,
+    FileServerConfig,
     EngineConfig,
     ProxyConfig,
     ProdClientConfig,
@@ -13,6 +14,7 @@ from marathon.server.config import (
     ClientBuildConfig,
     check_proxy,
     load_server_config,
+    normalize_file_servers,
     normalize_domains,
     normalize_email,
     normalize_public_url,
@@ -35,7 +37,7 @@ def test_defaults_without_sections(tmp_path):
     assert config.server_worker == ServerWorkerConfig()
     assert config.worker_client == WorkerClientConfig()
     assert config.client_build == ClientBuildConfig()
-    assert config.folder_dialog.server_address == ""
+    assert config.folder_dialog.servers == ()
     assert config.server_worker.skills == ("copy_file", "move_file", "rename_file")
 
 
@@ -102,11 +104,82 @@ def test_invalid_folder_dialog_server_address(tmp_path):
     )
 
 
-def test_valid_folder_dialog_server_address(tmp_path):
+def test_folder_dialog_servers_and_legacy_fallback(tmp_path):
     config_file = tmp_path / "marathon.toml"
-    config_file.write_text('[folder_dialog]\nserver_address = "10.0.77.11"\n', encoding="utf-8")
+    config_file.write_text(
+        '[folder_dialog]\nservers = []\nserver_address = "10.0.77.11"\n', encoding="utf-8"
+    )
 
-    assert load_server_config(config_file).folder_dialog.server_address == "10.0.77.11"
+    assert load_server_config(config_file).folder_dialog.servers == (
+        FileServerConfig("10.0.77.11", "10.0.77.11"),
+    )
+
+
+def test_folder_dialog_servers_from_toml_are_normalized_in_order(tmp_path):
+    config_file = tmp_path / "marathon.toml"
+    config_file.write_text(
+        '[[folder_dialog.servers]]\nname = " Filer "\naddress = " 10.0.77.11 "\n'
+        '\n[[folder_dialog.servers]]\nname = "Backup"\naddress = "backup-host"\n',
+        encoding="utf-8",
+    )
+
+    assert load_server_config(config_file).folder_dialog.servers == (
+        FileServerConfig("Filer", "10.0.77.11"),
+        FileServerConfig("Backup", "backup-host"),
+    )
+
+
+def test_invalid_folder_dialog_servers_include_source_file(tmp_path):
+    config_file = tmp_path / "marathon.toml"
+    config_file.write_text('[folder_dialog]\nservers = "invalid"\n', encoding="utf-8")
+
+    with pytest.raises(ConfigError) as error:
+        load_server_config(config_file)
+
+    assert str(error.value) == (
+        f"[folder_dialog] servers in {config_file}: "
+        "Dateiserver: Liste von Einträgen mit name und address erwartet"
+    )
+
+
+def test_normalize_file_servers_trims_and_preserves_order():
+    assert normalize_file_servers([
+        {"name": " Filer ", "address": " 10.0.77.11 "},
+        {"name": "Backup", "address": "backup-host"},
+    ]) == (
+        FileServerConfig("Filer", "10.0.77.11"),
+        FileServerConfig("Backup", "backup-host"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("values", "message"),
+    [
+        (None, "Dateiserver: Liste von Einträgen mit name und address erwartet"),
+        ([None], "Dateiserver: Liste von Einträgen mit name und address erwartet"),
+        ([{"name": "Filer"}], "Dateiserver: Liste von Einträgen mit name und address erwartet"),
+        ([{"name": 1, "address": "host"}], "Dateiserver: Liste von Einträgen mit name und address erwartet"),
+        ([{"name": "  ", "address": "host"}], "Dateiserver: Name fehlt"),
+        ([{"name": "x" * 65, "address": "host"}], "Dateiserver: Name zu lang (max. 64 Zeichen)"),
+        ([{"name": "Alpha", "address": "host"}, {"name": " alpha ", "address": "host"}], "Dateiserver: Name doppelt: alpha"),
+        ([{"name": "Filer", "address": "a\\b"}], "Dateiserver Filer: nur Rechnername oder IP-Adresse, z. B. 10.0.77.11"),
+        ([{"name": "Filer", "address": ""}], "Dateiserver Filer: nur Rechnername oder IP-Adresse, z. B. 10.0.77.11"),
+    ],
+)
+def test_normalize_file_servers_rejects_invalid_values(values, message):
+    with pytest.raises(ValueError) as error:
+        normalize_file_servers(values)
+
+    assert str(error.value) == message
+
+
+def test_normalize_file_servers_checks_limit_before_entries():
+    values = [{"name": "", "address": ""}] * 21
+
+    with pytest.raises(ValueError) as error:
+        normalize_file_servers(values)
+
+    assert str(error.value) == "Dateiserver: höchstens 20 Einträge"
 
 
 @pytest.mark.parametrize(

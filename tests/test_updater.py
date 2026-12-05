@@ -54,16 +54,21 @@ def make_update(tmp_path, monkeypatch):
     return root, update_dir, staged
 
 
-def fake_runner(calls, *, finish_code=0, dump_error=None, finish_error=None):
+def fake_runner(
+    calls, *, finish_code=0, export_code=0, export_error=None, import_code=0,
+    import_error=None, finish_error=None,
+):
     def runner(command, **kwargs):
         calls.append((list(command), kwargs.copy()))
-        if Path(command[0]).name.startswith("pg_dump"):
-            if dump_error:
-                raise dump_error
-            Path(command[command.index("-f") + 1]).write_bytes(b"database dump")
-            return SimpleNamespace(returncode=0)
-        if Path(command[0]).name.startswith("pg_restore"):
-            return SimpleNamespace(returncode=0)
+        if command[1:4] == ["-m", "marathon.server.db", "export"]:
+            if export_error:
+                raise export_error
+            Path(command[4]).write_bytes(b"database dump")
+            return SimpleNamespace(returncode=export_code)
+        if command[1:4] == ["-m", "marathon.server.db", "import"]:
+            if import_error:
+                raise import_error
+            return SimpleNamespace(returncode=import_code)
         if "--update-finish" in command:
             if finish_error:
                 raise finish_error
@@ -94,9 +99,11 @@ def test_apply_update_installs_and_preserves_protected_paths(tmp_path, monkeypat
     assert not (update_dir / "state.json").exists()
     assert "Update auf 2.3.4 installiert" in capsys.readouterr().out
     assert "Update auf 2.3.4 installiert" in (update_dir / "update.log").read_text(encoding="utf-8")
-    assert calls[0][0][1:] == ["-Fc", "-h", "127.0.0.1", "-p", "5544", "-U", "local_user", "-d", "local_db", "-f", str(update_dir / "backup" / "db.dump")]
+    venv = root / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    assert calls[0][0] == [str(venv), "-m", "marathon.server.db", "export", str(update_dir / "backup" / "db.dump")]
     assert calls[0][1]["timeout"] == 900
-    assert calls[0][1]["env"]["PGPASSWORD"] == "test-password"
+    assert calls[0][1]["cwd"] == root
+    assert "env" not in calls[0][1]
     assert calls[1][0] == ["system-python", "build.py", "--update-finish", "--wheels", str(staged / "wheels")]
     assert calls[1][1]["timeout"] == 1500
     assert calls[1][1]["cwd"] == root
@@ -111,23 +118,41 @@ def test_finish_failure_restores_app_venv_and_database(tmp_path, monkeypatch):
     assert result["message"] == "Update auf 2.3.4 fehlgeschlagen, Version 1.2.3 wiederhergestellt: build.py --update-finish fehlgeschlagen (Exit-Code 1)"
     assert (root / "obsolete.txt").read_text(encoding="utf-8") == "old app\n"
     assert (root / ".venv" / "old.txt").read_text(encoding="utf-8") == "old venv\n"
-    assert any(Path(command[0]).name.startswith("pg_restore") for command, _ in calls)
+    venv = root / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    assert calls[2][0] == [str(venv), "-m", "marathon.server.db", "import", str(update_dir / "backup" / "db.dump")]
+    assert calls[2][1]["timeout"] == 900
+    assert calls[2][1]["cwd"] == root
     assert not (update_dir / "state.json").exists()
     assert not (update_dir / "staged").exists()
 
 
-def test_dump_failure_skips_database_restore_and_keeps_program(tmp_path, monkeypatch):
+def test_export_failure_skips_database_restore_and_keeps_program(tmp_path, monkeypatch):
     root, update_dir, _ = make_update(tmp_path, monkeypatch)
     calls = []
-    runner = fake_runner(calls, dump_error=OSError("dump unavailable"))
+    runner = fake_runner(calls, export_code=7)
     result = updater.apply_update(root, python="python", runner=runner)
 
     assert result["ok"] is False
-    assert "dump unavailable" in result["message"]
+    assert result["message"] == "Update auf 2.3.4 fehlgeschlagen: Datenbank-Export fehlgeschlagen (Exit-Code 7)"
     assert (root / "obsolete.txt").read_text(encoding="utf-8") == "old app\n"
     assert (root / ".venv" / "old.txt").read_text(encoding="utf-8") == "old venv\n"
-    assert not any(Path(command[0]).name.startswith("pg_restore") for command, _ in calls)
+    assert len(calls) == 1
+    assert not any(command[1:4] == ["-m", "marathon.server.db", "import"] for command, _ in calls)
     assert not (update_dir / "state.json").exists()
+    assert not (update_dir / "staged").exists()
+
+
+def test_export_timeout_uses_database_command_name_and_skips_restore(tmp_path, monkeypatch):
+    root, update_dir, _ = make_update(tmp_path, monkeypatch)
+    calls = []
+    timeout = subprocess.TimeoutExpired("export", 900)
+    result = updater.apply_update(root, python="python", runner=fake_runner(calls, export_error=timeout))
+
+    assert result["ok"] is False
+    assert result["message"] == "Update auf 2.3.4 fehlgeschlagen: Zeitlimit überschritten: marathon.server.db export"
+    assert len(calls) == 1
+    assert not any(command[1:4] == ["-m", "marathon.server.db", "import"] for command, _ in calls)
+    assert (root / "obsolete.txt").read_text(encoding="utf-8") == "old app\n"
     assert not (update_dir / "staged").exists()
 
 
@@ -170,7 +195,7 @@ def test_finish_timeout_rolls_back(tmp_path, monkeypatch):
     assert result["ok"] is False
     assert "Zeitlimit" in result["message"]
     assert (root / "obsolete.txt").read_text(encoding="utf-8") == "old app\n"
-    assert any(Path(command[0]).name.startswith("pg_restore") for command, _ in calls)
+    assert calls[2][0][1:4] == ["-m", "marathon.server.db", "import"]
     assert not (update_dir / "state.json").exists()
     assert not (update_dir / "staged").exists()
 
@@ -225,11 +250,10 @@ def test_restore_failure_is_reported_at_the_end(tmp_path, monkeypatch):
 
     def runner(command, **kwargs):
         calls.append((list(command), kwargs.copy()))
-        name = Path(command[0]).name
-        if name.startswith("pg_dump"):
-            Path(command[command.index("-f") + 1]).write_bytes(b"dump")
+        if command[1:4] == ["-m", "marathon.server.db", "export"]:
+            Path(command[4]).write_bytes(b"dump")
             return SimpleNamespace(returncode=0)
-        if name.startswith("pg_restore"):
+        if command[1:4] == ["-m", "marathon.server.db", "import"]:
             return SimpleNamespace(returncode=2)
         if "--update-finish" in command:
             return SimpleNamespace(returncode=1)
@@ -239,9 +263,36 @@ def test_restore_failure_is_reported_at_the_end(tmp_path, monkeypatch):
 
     assert result["message"] == (
         "Update auf 2.3.4 fehlgeschlagen, Wiederherstellung von Version 1.2.3 fehlgeschlagen: "
-        "build.py --update-finish fehlgeschlagen (Exit-Code 1); pg_restore fehlgeschlagen (Exit-Code 2) "
+        "build.py --update-finish fehlgeschlagen (Exit-Code 1); Datenbank-Import fehlgeschlagen (Exit-Code 2) "
         "– Sicherung unter .data/update/backup"
     )
+
+
+def test_restore_skips_database_import_when_venv_restore_fails(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    backup = root / ".data" / "update" / "backup"
+    (backup / "program").mkdir(parents=True)
+    calls = []
+
+    monkeypatch.setattr(updater, "_remove_unprotected", lambda *_args: None)
+    monkeypatch.setattr(updater, "_copy_contents", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(updater, "_remove_path", lambda *_args: None)
+
+    def fail_venv_restore(*_args, **_kwargs):
+        raise OSError("venv restore failed")
+
+    monkeypatch.setattr(updater.shutil, "copytree", fail_venv_restore)
+
+    with pytest.raises(ValueError, match="venv restore failed"):
+        updater._restore(
+            root,
+            backup,
+            lambda command, **kwargs: calls.append(command) or SimpleNamespace(returncode=0),
+            root / ".data" / "update",
+            restore_runtime=True,
+        )
+
+    assert calls == []
 
 
 def test_remove_readonly_retries_permission_error(tmp_path, monkeypatch):
@@ -352,8 +403,8 @@ def test_step3_failure_restores_only_program_stand(tmp_path, monkeypatch):
     assert (root / "obsolete.txt").read_text(encoding="utf-8") == "old app\n"
     assert (root / ".venv" / "old.txt").read_text(encoding="utf-8") == "old venv\n"
     assert len(calls) == 1
-    assert Path(calls[0][0][0]).name.startswith("pg_dump")
-    assert not any(Path(command[0]).name.startswith("pg_restore") for command, _ in calls)
+    assert calls[0][0][1:4] == ["-m", "marathon.server.db", "export"]
+    assert not any(command[1:4] == ["-m", "marathon.server.db", "import"] for command, _ in calls)
     assert not staged.exists()
     assert not (update_dir / "state.json").exists()
 

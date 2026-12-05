@@ -13,8 +13,6 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Callable
 
-from marathon.server.config import load_server_config
-
 
 # CONFIG
 protected_paths = (
@@ -191,6 +189,10 @@ def _load_manifest(staged: Path) -> list[dict]:
 def _run_name(command: list[str]) -> str:
     if "--update-finish" in command:
         return "build.py --update-finish"
+    if "marathon.server.db" in command:
+        operation_index = command.index("marathon.server.db") + 1
+        if operation_index < len(command) and command[operation_index] in ("export", "import"):
+            return f"marathon.server.db {command[operation_index]}"
     return Path(str(command[0])).name
 
 
@@ -233,15 +235,6 @@ def _emit(message: str, update_dir: Path) -> None:
         pass
 
 
-def _database_command(root: Path, config_path: Path, password_path: Path, tool_name: str) -> tuple[list[str], dict]:
-    database = load_server_config(config_path).database
-    executable = root / ".tools" / "postgres" / "bin" / (tool_name + (".exe" if os.name == "nt" else ""))
-    environment = os.environ.copy()
-    environment["PGPASSWORD"] = password_path.read_text(encoding="utf-8").rstrip("\r\n")
-    common = ["-h", database.host, "-p", str(database.port), "-U", database.user, "-d", database.name]
-    return [str(executable), *common], environment
-
-
 def _backup(root: Path, backup: Path, runner: Callable[..., subprocess.CompletedProcess], update_dir: Path) -> None:
     if backup.exists() or backup.is_symlink():
         _remove_path(backup)
@@ -249,14 +242,11 @@ def _backup(root: Path, backup: Path, runner: Callable[..., subprocess.Completed
     program_backup.mkdir(parents=True)
     _copy_contents(root, program_backup)
     shutil.copytree(root / ".venv", backup / "venv", symlinks=True)
-    command, environment = _database_command(
-        root, root / "config" / "marathon.toml", root / ".data" / "postgres.pass", "pg_dump"
-    )
-    command[1:1] = ["-Fc"]
-    command.extend(["-f", str(backup / "db.dump")])
-    result = _run_command(runner, command, timeout=900, env=environment, update_dir=update_dir)
+    venv = root / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    command = [str(venv), "-m", "marathon.server.db", "export", str(backup / "db.dump")]
+    result = _run_command(runner, command, timeout=900, cwd=root, update_dir=update_dir)
     if result.returncode:
-        raise ValueError(f"pg_dump fehlgeschlagen (Exit-Code {result.returncode})")
+        raise ValueError(f"Datenbank-Export fehlgeschlagen (Exit-Code {result.returncode})")
 
 
 def _restore(
@@ -270,22 +260,22 @@ def _restore(
     except Exception as error:
         errors.append(str(error))
     if restore_runtime:
+        runtime_restored = False
         try:
             _remove_path(root / ".venv")
             shutil.copytree(backup / "venv", root / ".venv", symlinks=True)
+            runtime_restored = True
         except Exception as error:
             errors.append(str(error))
-        try:
-            command, environment = _database_command(
-                root, root / "config" / "marathon.toml", root / ".data" / "postgres.pass", "pg_restore"
-            )
-            command[1:1] = ["--clean", "--if-exists"]
-            command.append(str(backup / "db.dump"))
-            result = _run_command(runner, command, timeout=900, env=environment, update_dir=update_dir)
-            if result.returncode:
-                raise ValueError(f"pg_restore fehlgeschlagen (Exit-Code {result.returncode})")
-        except Exception as error:
-            errors.append(str(error))
+        if runtime_restored:
+            try:
+                venv = root / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+                command = [str(venv), "-m", "marathon.server.db", "import", str(backup / "db.dump")]
+                result = _run_command(runner, command, timeout=900, cwd=root, update_dir=update_dir)
+                if result.returncode:
+                    raise ValueError(f"Datenbank-Import fehlgeschlagen (Exit-Code {result.returncode})")
+            except Exception as error:
+                errors.append(str(error))
     if errors:
         raise ValueError("; ".join(errors))
 

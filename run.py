@@ -39,6 +39,7 @@ from marathon.server.config import (
 app_name = "marathon-run"
 app_version = "2.0.0"
 update_timeout_s = 7200.0
+restore_timeout_s = 3600.0
 child_output: TextIO | None = None
 
 setup_hint = "Zuerst python build.py ausführen."
@@ -46,6 +47,7 @@ stop_command = "stop"
 restart_command = "restart"
 restart_exit_code = 75
 update_exit_code = 76
+restore_exit_code = 77
 console_admin_code_timeout_s = 30.0
 console_admin_code_poll_interval_s = 0.1
 console_admin_code_stop_timeout_s = 5.0
@@ -597,6 +599,16 @@ def start_dev(config: ServerConfig, venv: Path) -> int:
                     return 0
                 if reason == "vite":
                     return exit_code if exit_code is not None else 0
+                if exit_code == restore_exit_code:
+                    print("Backup wird eingespielt …")
+                    _run_restore(stop_event, timeout_s=restore_timeout_s)
+                    if stop_event.is_set():
+                        return 0
+                    _run_database_command(venv, "upgrade")
+                    restart_event.clear()
+                    print("Server wird neu gestartet …")
+                    server = start_server_child()
+                    continue
                 if restart_event.is_set() or exit_code == restart_exit_code:
                     restart_event.clear()
                     print("Server wird neu gestartet …")
@@ -671,6 +683,51 @@ def _run_updater(stop_event: threading.Event, timeout_s: float = update_timeout_
     return 1
 
 
+def _run_restore(stop_event: threading.Event, timeout_s: float = restore_timeout_s) -> int:
+    """Run local backup restoration with a bounded wait."""
+    command = [sys.executable, "-m", "marathon.restore"]
+    process_kwargs = {}
+    if child_output is not None:
+        process_kwargs.update(stdout=child_output, stderr=subprocess.STDOUT)
+    try:
+        process = subprocess.Popen(command, cwd=root_dir, **process_kwargs)
+    except OSError as error:
+        print(f"Fehler: Einspielen konnte nicht gestartet werden: {error}", file=sys.stderr)
+        return 1
+
+    deadline = time.monotonic() + timeout_s
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            return process.wait(timeout=remaining)
+        except KeyboardInterrupt:
+            stop_event.set()
+        except subprocess.TimeoutExpired:
+            break
+
+    try:
+        process.kill()
+    except OSError:
+        pass
+
+    cleanup_deadline = time.monotonic() + 5.0
+    while True:
+        remaining = cleanup_deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            process.wait(timeout=remaining)
+            break
+        except KeyboardInterrupt:
+            stop_event.set()
+        except subprocess.TimeoutExpired:
+            break
+    print("Fehler: Einspielen überschritt das Zeitlimit", file=sys.stderr)
+    return 1
+
+
 def start_server(
     venv: Path,
     stop_event: threading.Event | None = None,
@@ -706,6 +763,15 @@ def start_server(
                 _run_updater(stop_event, timeout_s=update_timeout_s)
                 if stop_event.is_set():
                     return 0
+                restart_event.clear()
+                print("Server wird neu gestartet …")
+                continue
+            if exit_code == restore_exit_code:
+                print("Backup wird eingespielt …")
+                _run_restore(stop_event, timeout_s=restore_timeout_s)
+                if stop_event.is_set():
+                    return 0
+                _run_database_command(venv, "upgrade")
                 restart_event.clear()
                 print("Server wird neu gestartet …")
                 continue

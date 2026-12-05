@@ -34,26 +34,25 @@ def api_client(db_engine, tmp_path):
         yield client
 
 
-def settings(folder_address="", proxy=None, auth=None):
+def settings(servers=None, proxy=None, auth=None):
     return {
-        "folder_dialog": {"server_address": folder_address},
+        "folder_dialog": {"servers": [] if servers is None else servers},
         "proxy": default_proxy if proxy is None else proxy,
         "auth": {"allowed_domains": []} if auth is None else auth,
     }
 
 
-def put_settings(api_client, folder_address="", proxy=None, allowed_domains=None):
+def put_settings(api_client, servers=None, proxy=None, allowed_domains=None):
     return api_client.put(
         "/api/v1/settings",
         json={
-            "folder_dialog": {"server_address": folder_address},
+            "folder_dialog": {"servers": [] if servers is None else servers},
             "proxy": default_proxy if proxy is None else proxy,
             "auth": {"allowed_domains": [] if allowed_domains is None else allowed_domains},
         },
     )
 
-
-def test_get_settings_without_row_returns_empty_address(api_client):
+def test_get_settings_without_row_returns_empty_servers(api_client):
     response = api_client.get("/api/v1/settings")
 
     assert response.status_code == 200
@@ -80,12 +79,12 @@ def test_settings_auth_roundtrip(api_client):
 
 
 def test_settings_auth_invalid_domain(api_client):
-    put_settings(api_client, "host-1")
+    put_settings(api_client, [{"name": "host-1", "address": "host-1"}])
     before = api_client.get("/api/v1/settings").json()
 
     response = put_settings(
         api_client,
-        "changed",
+        [{"name": "changed", "address": "changed"}],
         proxy={
             "public_url": "https://changed-host",
             "builtin": True,
@@ -102,67 +101,82 @@ def test_settings_auth_invalid_domain(api_client):
 def test_settings_auth_missing_section(api_client):
     response = api_client.put(
         "/api/v1/settings",
-        json={"folder_dialog": {"server_address": ""}, "proxy": default_proxy},
+        json={"folder_dialog": {"servers": []}, "proxy": default_proxy},
     )
 
     assert response.status_code == 422
 
 
-def test_put_settings_trims_and_persists_address(api_client, db_engine):
-    response = put_settings(api_client, " 10.0.77.11 ")
+def test_put_settings_trims_and_persists_servers(api_client, db_engine):
+    response = put_settings(
+        api_client,
+        [
+            {"name": " Filer ", "address": " 10.0.77.11 "},
+            {"name": "Backup", "address": "backup-host"},
+        ],
+    )
 
-    expected = settings("10.0.77.11")
+    expected = settings([
+        {"name": "Filer", "address": "10.0.77.11"},
+        {"name": "Backup", "address": "backup-host"},
+    ])
     assert response.status_code == 200
     assert response.json() == expected
     assert api_client.get("/api/v1/settings").json() == expected
     with db_engine.connect() as connection:
         row = connection.execute(
-            text("SELECT value FROM settings WHERE key = 'folder_dialog.server_address'")
-        ).mappings().one()
-    assert row["value"] == "10.0.77.11"
+            text("SELECT value FROM settings WHERE key = 'folder_dialog.servers'")
+        ).scalar_one()
+    assert row == expected["folder_dialog"]["servers"]
 
 
-def test_put_empty_address(api_client):
+def test_put_empty_servers(api_client):
     response = put_settings(api_client)
 
     assert response.status_code == 200
     assert response.json() == settings()
 
 
-@pytest.mark.parametrize("server_address", ["\\\\server", "a b"])
-def test_invalid_address_is_rejected_without_changing_value(api_client, server_address):
-    put_settings(api_client, "host-1")
+@pytest.mark.parametrize(
+    ("servers", "error"),
+    [
+        ([{"name": "Filer", "address": "\\server"}], "Dateiserver Filer: nur Rechnername oder IP-Adresse, z. B. 10.0.77.11"),
+        ([{"name": " ", "address": "host"}], "Dateiserver: Name fehlt"),
+        ([{"name": "Filer", "address": "host"}, {"name": " filer ", "address": "host"}], "Dateiserver: Name doppelt: filer"),
+    ],
+)
+def test_invalid_servers_are_rejected_without_changing_settings(api_client, servers, error):
+    saved_servers = [{"name": "Existing", "address": "existing-host"}]
+    put_settings(api_client, saved_servers)
+    before = api_client.get("/api/v1/settings").json()
 
-    response = put_settings(api_client, server_address)
+    response = put_settings(
+        api_client,
+        servers,
+        proxy={"public_url": "https://changed-host", "builtin": True, "trusted_proxies": []},
+    )
 
     assert response.status_code == 422
-    assert response.json() == {
-        "detail": "Server-Adresse: nur Rechnername oder IP-Adresse, z. B. 10.0.77.11"
-    }
-    assert api_client.get("/api/v1/settings").json() == settings("host-1")
+    assert response.json() == {"detail": error}
+    assert api_client.get("/api/v1/settings").json() == before
 
-
-def test_put_updates_updated_at(api_client, db_engine):
-    put_settings(api_client, "host-1")
+def test_put_settings_leaves_legacy_row_untouched(api_client, db_engine):
     old_updated_at = datetime(2000, 1, 1, tzinfo=timezone.utc)
     with db_engine.begin() as connection:
         connection.execute(
-            text(
-                "UPDATE settings SET updated_at = :updated_at "
-                "WHERE key = 'folder_dialog.server_address'"
-            ),
+            text("INSERT INTO settings (key, value, updated_at) VALUES ('folder_dialog.server_address', '\"legacy\"'::jsonb, :updated_at)"),
             {"updated_at": old_updated_at},
         )
 
-    response = put_settings(api_client, "host-1")
+    response = put_settings(api_client, [{"name": "Filer", "address": "host-1"}])
 
     assert response.status_code == 200
     with db_engine.connect() as connection:
-        updated_at = connection.execute(
-            text("SELECT updated_at FROM settings WHERE key = 'folder_dialog.server_address'")
-        ).scalar_one()
-    assert updated_at != old_updated_at
-
+        row = connection.execute(
+            text("SELECT value, updated_at FROM settings WHERE key = 'folder_dialog.server_address'")
+        ).mappings().one()
+    assert row["value"] == "legacy"
+    assert row["updated_at"] == old_updated_at
 
 def test_put_proxy_normalizes_and_persists(api_client, db_engine):
     response = put_settings(
@@ -202,10 +216,10 @@ def test_put_proxy_normalizes_and_persists(api_client, db_engine):
     ],
 )
 def test_put_invalid_proxy_rejected_without_changes(api_client, proxy, error):
-    put_settings(api_client, "host-1")
+    put_settings(api_client, [{"name": "host-1", "address": "host-1"}])
     before = api_client.get("/api/v1/settings").json()
 
-    response = put_settings(api_client, "changed", proxy)
+    response = put_settings(api_client, [{"name": "changed", "address": "changed"}], proxy)
 
     assert response.status_code == 422
     assert response.json() == {"detail": error}
@@ -215,7 +229,7 @@ def test_put_invalid_proxy_rejected_without_changes(api_client, proxy, error):
 def test_put_without_proxy_section_is_rejected(api_client):
     before = api_client.get("/api/v1/settings").json()
 
-    response = api_client.put("/api/v1/settings", json={"folder_dialog": {"server_address": "changed"}})
+    response = api_client.put("/api/v1/settings", json={"folder_dialog": {"servers": []}})
 
     assert response.status_code == 422
     assert api_client.get("/api/v1/settings").json() == before
@@ -237,7 +251,7 @@ def test_get_proxy_config(db_engine):
         assert get_proxy_config(connection) == ProxyConfig()
         assert save_settings(
             connection,
-            "",
+            [],
             public_url="https://laptop-martin-r",
             builtin=False,
             trusted_proxies=["10.0.77.20"],

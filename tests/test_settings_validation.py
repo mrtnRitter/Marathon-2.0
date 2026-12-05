@@ -13,7 +13,7 @@ from marathon.modules import load_catalog
 from marathon.server.app import create_app
 from marathon.server.config import domains_error
 from marathon.server.db.catalog_writes import sync_module_types
-from marathon.server.db.settings_writes import SettingsValidationError, save_settings
+from marathon.server.db.settings_writes import SettingsValidationError, get_file_servers, save_settings
 
 
 # FIXTURES
@@ -54,12 +54,35 @@ def _save_watchfolder_settings(api_client, settings, locked_workflow):
 
 
 # TESTS
+
+
+def test_get_file_servers_defaults_and_normalizes(db_engine):
+    with db_engine.begin() as connection:
+        assert get_file_servers(connection) == []
+        connection.execute(
+            text("INSERT INTO settings (key, value) VALUES ('folder_dialog.servers', CAST(:value AS jsonb))"),
+            {"value": json.dumps([{ "name": " Filer ", "address": " host " }])},
+        )
+        assert get_file_servers(connection) == [{"name": "Filer", "address": "host"}]
+
+
+def test_get_file_servers_rejects_invalid_saved_value(db_engine):
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO settings (key, value) VALUES ('folder_dialog.servers', CAST(:value AS jsonb))"),
+            {"value": json.dumps({"name": "Filer"})},
+        )
+        with pytest.raises(ValueError) as error:
+            get_file_servers(connection)
+
+    assert str(error.value) == "Einstellung folder_dialog.servers ist ungültig"
+
 def test_save_settings_rejects_invalid_allowed_domain(db_engine):
     with db_engine.begin() as connection:
         with pytest.raises(SettingsValidationError) as error:
             save_settings(
                 connection,
-                "",
+                [],
                 public_url="https://localhost",
                 builtin=True,
                 trusted_proxies=[],

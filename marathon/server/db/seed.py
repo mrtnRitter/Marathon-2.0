@@ -12,8 +12,19 @@ from marathon.server.config import ServerConfig
 # FUNC
 def seed_defaults(connection: Connection, config: ServerConfig) -> None:
     """Insert database defaults without replacing existing values."""
+    legacy_server_address = connection.execute(
+        text("SELECT value FROM settings WHERE key = 'folder_dialog.server_address'")
+    ).scalar_one_or_none()
+    if isinstance(legacy_server_address, str) and legacy_server_address.strip():
+        address = legacy_server_address.strip()
+        file_servers = [{"name": address, "address": address}]
+    else:
+        file_servers = [
+            {"name": server.name, "address": server.address}
+            for server in config.folder_dialog.servers
+        ]
     defaults = {
-        "folder_dialog.server_address": config.folder_dialog.server_address,
+        "folder_dialog.servers": file_servers,
         "proxy.public_url": config.proxy.public_url,
         "proxy.builtin": config.proxy.builtin,
         "proxy.trusted_proxies": list(config.proxy.trusted_proxies),

@@ -7,6 +7,7 @@ import ipaddress
 import os
 import re
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -94,6 +95,41 @@ def normalize_trusted_keys(values: object) -> tuple[str, ...]:
     return tuple(normalized)
 
 
+def normalize_file_servers(values: object) -> tuple[FileServerConfig, ...]:
+    """Validate and normalize the ordered file-server list."""
+    list_error = "Dateiserver: Liste von Einträgen mit name und address erwartet"
+    if not isinstance(values, list):
+        raise ValueError(list_error)
+    if len(values) > 20:
+        raise ValueError("Dateiserver: höchstens 20 Einträge")
+
+    normalized = []
+    names = set()
+    for value in values:
+        if (
+            not isinstance(value, Mapping)
+            or not isinstance(value.get("name"), str)
+            or not isinstance(value.get("address"), str)
+        ):
+            raise ValueError(list_error)
+        name = value["name"].strip()
+        if not name:
+            raise ValueError("Dateiserver: Name fehlt")
+        if len(name) > 64:
+            raise ValueError("Dateiserver: Name zu lang (max. 64 Zeichen)")
+        folded_name = name.casefold()
+        if folded_name in names:
+            raise ValueError(f"Dateiserver: Name doppelt: {name}")
+        names.add(folded_name)
+        address = value["address"].strip()
+        if not _server_address_pattern.fullmatch(address):
+            raise ValueError(
+                f"Dateiserver {name}: nur Rechnername oder IP-Adresse, z. B. 10.0.77.11"
+            )
+        normalized.append(FileServerConfig(name, address))
+    return tuple(normalized)
+
+
 def normalize_trusted_proxies(values: object) -> tuple[str, ...]:
     """Validate and deduplicate trusted proxy IP addresses in input order."""
     if not isinstance(values, (list, tuple)):
@@ -157,6 +193,12 @@ class ConfigError(Exception):
 
 
 @dataclass(frozen=True)
+class FileServerConfig:
+    name: str
+    address: str
+
+
+@dataclass(frozen=True)
 class DatabaseConfig:
     host: str = "127.0.0.1"
     port: int = 5433
@@ -175,7 +217,7 @@ class EngineConfig:
 
 @dataclass(frozen=True)
 class FolderDialogConfig:
-    server_address: str = ""
+    servers: tuple[FileServerConfig, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -365,7 +407,15 @@ def load_server_config(config_file: Path = default_config_file) -> ServerConfig:
         raise ConfigError(
             f"[folder_dialog] server_address in {source_file('folder_dialog', 'server_address')} muss ein Rechnername oder eine IP-Adresse sein"
         )
-    folder_dialog = FolderDialogConfig(server_address)
+    try:
+        servers = normalize_file_servers(folder_dialog_data.get("servers", []))
+    except ValueError as error:
+        raise ConfigError(
+            f"[folder_dialog] servers in {source_file('folder_dialog', 'servers')}: {error}"
+        ) from error
+    if not servers and server_address:
+        servers = (FileServerConfig(server_address, server_address),)
+    folder_dialog = FolderDialogConfig(servers)
 
     worker_data = data.get("server_worker", {})
     if not isinstance(worker_data, dict):
