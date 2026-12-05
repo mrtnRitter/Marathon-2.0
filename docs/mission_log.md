@@ -73,7 +73,7 @@ Ziel: Fällt der Rechner von Marathon aus, richtet Martin einen neuen Rechner mi
 - [ ] Einspielen: Datei im Dialog wählen (Datei-Modus, Start im Backup-Ordner), Passwort mit der Frage, ob es für künftige Backups gelten soll, Auswahl „Einstellungen“ und/oder „Daten“ (beide an), Bestätigung; Marathon startet neu und spielt ein wie beim Update; vorher lokale Sicherung des aktuellen Stands, bei Fehler Rückfall (Martin)
   - Nur Backups derselben Rolle; nur in dieselbe oder eine neuere Version, sonst Hinweis „zuerst Update einspielen“
 - [ ] Worker-Clients wechseln ohne Neuinstallation auf den neuen Server; Maßstab 5.000 Clients (Martin)
-  - Entschieden: fester Dienstname für Prod (`marathon.filma.de`), intern auf die richtige IP verwiesen; mit Stammzertifikat und Worker-Anmeldungen aus dem Backup verbinden sich die Clients von selbst wieder (Martin)
+  - Entschieden: fester Dienstname für Prod (Beispiel `marathon.filma.de`; der endgültige Name wird bei der Einrichtung von Prod eingetragen und danach nicht mehr geändert), intern auf die richtige IP verwiesen; mit Stammzertifikat und Worker-Anmeldungen aus dem Backup verbinden sich die Clients von selbst wieder (Martin)
 - [ ] Heute mitgelieferter Proxy (Caddy), später der Proxy der Firma – beides ohne Neuausrollen der Clients: Der Client vertraut zusätzlich dem Zertifikatsspeicher von Windows (heute nur dem eingebauten Stammzertifikat); das Client-Update dafür kommt automatisch mit dem nächsten Update-Paket, vor dem Wechsel des Proxys (Martin)
 
 #### Datei- und Ordner-Dialog
