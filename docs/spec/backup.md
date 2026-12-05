@@ -90,11 +90,11 @@ Dann schreibt er `.data/restore/state.json` (`state = "restarting"`, `restore_se
 
 1. `state.json` und `staged/manifest.json` lesen, SHA-256 aller Einträge erneut prüfen.
 2. Sicherung nach `.data/restore/before/` (ersetzt die vorige): Datenbank per `pg_dump -Fc` nach `db.dump`; bei „Einstellungen“ die betroffenen Dateien nach `files/` in derselben Struktur wie im Backup.
-3. „Daten“: `pg_restore --clean --if-exists` aus `staged/db.dump`, Aufruf wie im Updater. Migrationen führt `run.py` beim Start aus.
+3. „Daten“: Schema `public` leeren (`psql -v ON_ERROR_STOP=1 -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"`), damit Tabellen einer neueren Version nicht stehen bleiben; dann `pg_restore --clean --if-exists` aus `staged/db.dump`. Verbindung, Passwort und Programme aus `.tools/postgres/bin` wie im Updater. Danach führt `run.py` die Migrationen aus (`marathon.server.db upgrade`) und startet den Server.
 4. „Einstellungen“: Dateien aus `staged/files/` an ihre Orte; Ordner (`.cert/caddy`, `.data/client`) werden ganz ersetzt. Fehlt eine Datei im Backup, bleibt die vorhandene.
 5. `staged/apply_settings.json` nach `.data/restore/apply_settings.json` und `staged/backup.pass` nach `.data/backup.pass` verschieben, falls vorhanden.
 6. Erfolg: `.data/restore/result.json` mit `ok = true`, `message` „Backup vom {backup_created_at} eingespielt: {teile}“ (`Einstellungen und Daten`, `Einstellungen`, `Daten`), `finished_at`; `staged/` und `state.json` entfernen.
-7. Fehler: Hat Schritt 3 begonnen, Datenbank aus `before/db.dump` zurückholen; hat Schritt 4 begonnen, zusätzlich die Dateien; `.data/restore/apply_settings.json` entfernen. Meldung „Einspielen fehlgeschlagen, vorheriger Stand wiederhergestellt: {fehler}“, vor Schritt 3 „Einspielen fehlgeschlagen: {fehler}“, scheitert die Wiederherstellung „Einspielen fehlgeschlagen, Wiederherstellung fehlgeschlagen: {fehler} – Sicherung unter .data/restore/before“. `staged/` und `state.json` entfernen.
+7. Fehler: Hat Schritt 3 begonnen, Datenbank aus `before/db.dump` wie in Schritt 3 zurückholen; hat Schritt 4 begonnen, zusätzlich die Dateien; `.data/restore/apply_settings.json` entfernen. Meldung „Einspielen fehlgeschlagen, vorheriger Stand wiederhergestellt: {fehler}“, vor Schritt 3 „Einspielen fehlgeschlagen: {fehler}“, scheitert die Wiederherstellung „Einspielen fehlgeschlagen, Wiederherstellung fehlgeschlagen: {fehler} – Sicherung unter .data/restore/before“. `staged/` und `state.json` entfernen.
 
 ### Start nach dem Einspielen
 
