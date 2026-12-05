@@ -24,7 +24,7 @@ enabled = true
 skills = ["copy_file", "move_file", "rename_file"]
 
 [folder_dialog]
-server_address = ""
+servers = []
 
 [worker_client]
 require_admin_approval = true
@@ -62,7 +62,7 @@ Die optionale `config/marathon.local.toml` liegt neben `config/marathon.toml` un
 
 `tick_interval_s` ist die Engine-Taktzeit in Sekunden (0,05–10); `poll_timeout_s` hält eine Worker-Anfrage höchstens 1–60 Sekunden offen; `worker_timeout_s` bestimmt nach 10–600 Sekunden ohne Meldung den Ausfall; `pickup_timeout_s` ist die Abholfrist für zugeteilte Jobs (1–600); `max_attempts` ist die Höchstzahl unterbrochener Versuche je Asset und Modul (Ganzzahl 1–10).
 
-Der Server-Worker startet standardmäßig mit dem Server. `skills` ist eine Liste eindeutiger Modultyp-IDs in Prioritätsreihenfolge. Jede ID entspricht `^[a-z0-9_]{1,64}$`. `folder_dialog.server_address` ist leer oder ein Rechnername beziehungsweise eine IP-Adresse passend zu `^[A-Za-z0-9._-]{1,253}$`.
+Der Server-Worker startet standardmäßig mit dem Server. `skills` ist eine Liste eindeutiger Modultyp-IDs in Prioritätsreihenfolge. Jede ID entspricht `^[a-z0-9_]{1,64}$`. `folder_dialog.servers` ist eine Liste von Dateiservern `{ name = "…", address = "…" }`; Prüfung, Übernahme des bisherigen `server_address` und Einstellung in der Datenbank stehen in [file-dialog.md](file-dialog.md).
 
 Zahlen akzeptieren `int` oder `float`, aber kein `bool`; `max_attempts` verlangt eine Ganzzahl. Ungültige Werte führen zu `ConfigError` mit Abschnitt und Schlüssel. Unbekannte Schlüssel werden ignoriert. `host` bleibt reine Serverkonfiguration und ist nicht über die Oberfläche änderbar.
 
@@ -74,9 +74,9 @@ Zahlen akzeptieren `int` oder `float`, aber kein `bool`; `max_attempts` verlangt
 
 Proxy-Einstellungen stehen in `[proxy]`: `public_url` muss eine HTTPS-Adresse ohne Pfad sein; standardmäßig `https://localhost`. Hostnamen werden kleingeschrieben, Port 443 wird weggelassen. `builtin` ist standardmäßig `true`. `trusted_proxies` ist eine Liste von IPv4- oder IPv6-Adressen; Leerraum und Duplikate werden entfernt, die Reihenfolge bleibt erhalten. Wenn `builtin = false`, muss die Liste mindestens eine Adresse enthalten. Die Einzelheiten zu Einstellungen und Weiterleitung stehen in [https.md](https.md).
 
-Die Werte `proxy.public_url`, `proxy.builtin` und `proxy.trusted_proxies` werden als Startwerte in `settings` angelegt, falls sie fehlen. Danach gelten die Datenbankwerte. Der Server liest sie beim Start; Änderungen werden nach einem Neustart wirksam. `GET` und `PUT /api/v1/settings` lesen beziehungsweise speichern die normalisierten Werte. `PUT` prüft alle übermittelten Werte vor dem Speichern; Fehler ergeben `422`, ohne eine Änderung zu speichern. Das Objekt enthält `folder_dialog.server_address` und `proxy.public_url`, `proxy.builtin` sowie `proxy.trusted_proxies`. Prüffehler lauten „Öffentliche Adresse: nur https://-Adresse ohne Pfad, z. B. https://laptop-martin-r“, „Proxy-Adressen: nur IP-Adressen, z. B. 10.0.77.20“ und bei deaktiviertem mitgeliefertem Proxy ohne Adresse „Proxy-Adressen: mindestens eine Adresse eintragen, wenn der mitgelieferte Proxy aus ist“.
+Die Werte `proxy.public_url`, `proxy.builtin` und `proxy.trusted_proxies` werden als Startwerte in `settings` angelegt, falls sie fehlen. Danach gelten die Datenbankwerte. Der Server liest sie beim Start; Änderungen werden nach einem Neustart wirksam. `GET` und `PUT /api/v1/settings` lesen beziehungsweise speichern die normalisierten Werte. `PUT` prüft alle übermittelten Werte vor dem Speichern; Fehler ergeben `422`, ohne eine Änderung zu speichern. Das Objekt enthält `folder_dialog.servers` und `proxy.public_url`, `proxy.builtin` sowie `proxy.trusted_proxies`. Prüffehler lauten „Öffentliche Adresse: nur https://-Adresse ohne Pfad, z. B. https://laptop-martin-r“, „Proxy-Adressen: nur IP-Adressen, z. B. 10.0.77.20“ und bei deaktiviertem mitgeliefertem Proxy ohne Adresse „Proxy-Adressen: mindestens eine Adresse eintragen, wenn der mitgelieferte Proxy aus ist“.
 
-Die Oberfläche zeigt den Abschnitt „Proxy & HTTPS“ nach „Ordner-Dialog“: „Öffentliche Adresse“ mit Platzhalter `https://laptop-martin-r` und Hilfe „Adresse, unter der Marathon erreichbar ist (nur https://, ohne Pfad)“; den Schalter „Proxy verwenden“ (aus = mitgelieferter Proxy, an = externer Proxy); sowie „Proxy“ mit Platzhalter `0.0.0.0` für kommagetrennte IP-Adressen externer Proxys, bearbeitbar nur bei externem Proxy. Der Hinweis lautet „Änderungen in diesem Abschnitt gelten nach einem Neustart des Servers.“
+Die Oberfläche zeigt den Abschnitt „Proxy & HTTPS“ nach „Dateiserver“: „Öffentliche Adresse“ mit Platzhalter `https://laptop-martin-r` und Hilfe „Adresse, unter der Marathon erreichbar ist (nur https://, ohne Pfad)“; den Schalter „Proxy verwenden“ (aus = mitgelieferter Proxy, an = externer Proxy); sowie „Proxy“ mit Platzhalter `0.0.0.0` für kommagetrennte IP-Adressen externer Proxys, bearbeitbar nur bei externem Proxy. Der Hinweis lautet „Änderungen in diesem Abschnitt gelten nach einem Neustart des Servers.“
 
 ## Anmeldung und Mail
 

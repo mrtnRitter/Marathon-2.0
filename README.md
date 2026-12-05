@@ -188,7 +188,7 @@ Beim Einspielen gelten diese Hinweise:
 #### Ablauf
 
 1. Baue den Prod-Installer in Dev neu (siehe „Installer in Dev bauen“). Ein Prod aus einem älteren Installer nimmt aktuelle Update-Pakete nicht an.
-2. Richte Prod ein (siehe „Windows“ bzw. „Linux“).
+2. Richte Prod ein (siehe „Windows“ bzw. „Linux“). Gib als öffentliche Adresse den festen Dienstnamen an (z. B. `https://marathon.filma.de`), nie den Rechnernamen: Nur so finden die Worker-Clients Prod nach einem Rechnerwechsel wieder.
 3. Gib in Prod das Stammzertifikat aus und kopiere die Datei nach Dev, z. B. als `.data/prod-root.crt`: Linux: `sudo marathon root-ca > prod-root.crt`; Windows: `marathon.cmd root-ca > prod-root.crt`.
 4. Trage in Dev in `config/marathon.local.toml` unter `[prod_client]` die `public_url` von Prod und `root_ca_file = ".data/prod-root.crt"` ein (siehe „Worker-Client für Prod“).
 5. Erhöhe in Dev `app_version`, committe und baue das Paket mit `python build.py --update-package`.

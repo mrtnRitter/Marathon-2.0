@@ -12,9 +12,10 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 ## Fahrplan
 
 1. **Server-Backup & Datei-/Ordner-Dialog**
-2. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
-3. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
-4. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
+2. **Lokale Watchfolder & Rechnerwechsel** (zuerst „Dieser Rechner“ im Dialog)
+3. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
+4. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
+5. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
 
 Der Prüfplan läuft nebenher; kein Punkt darin hält einen Release auf.
 
@@ -55,7 +56,7 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 
 ### Nächster Release: Server-Backup & Datei-/Ordner-Dialog
 
-Ziel: Fällt der Rechner von Marathon aus, richtet Martin einen neuen Rechner mit dem Installer ein, spielt das letzte Backup ein und arbeitet mit allen Workflows, Zuständen, Assets, Einstellungen und Worker-Clients weiter. Vertrag folgt in `docs/spec/backup.md`; `docs/spec/file-dialog.md` wird angepasst.
+Ziel: Fällt der Rechner von Marathon aus, richtet Martin einen neuen Rechner mit dem Installer ein, spielt das letzte Backup ein und arbeitet mit allen Workflows, Zuständen, Assets, Einstellungen und Worker-Clients weiter. Vertrag: `docs/spec/backup.md`, `docs/spec/file-dialog.md`.
 
 #### Backup
 
@@ -63,15 +64,17 @@ Ziel: Fällt der Rechner von Marathon aus, richtet Martin einen neuen Rechner mi
 - [ ] Ohne Backup-Ordner werden keine Backups angelegt, auch keine manuellen (Martin)
 - [ ] Immer sichtbar: Auto-Backup aktiv oder aus (mit Grund), letzte Ausführung mit Ergebnis, nächste Ausführung (Martin)
 - [ ] Eine Datei je Backup, im laufenden Betrieb ohne Stopp: Datenbank-Export, Einstellungen als eigener Teil, Manifest mit Version, Schema-Stand, Rolle und Zeitpunkt
-  - Einstellungen: Tabelle `settings`, `config/marathon.local.toml`, `.data/smtp.pass`, Backup-Passwort, `.cert/caddy` (Stammzertifikat und Schlüssel), `.data/client`; nur Dev: `.data/signing` und `[prod_client] root_ca_file`
+  - Einstellungen: Tabelle `settings`, `config/marathon.local.toml`, `.data/smtp.pass`, `.cert/caddy` (Stammzertifikat und Schlüssel), `.data/client`; nur Dev: `.data/signing` und `[prod_client] root_ca_file`
   - Daten: alle übrigen Tabellen; Nutzer und Worker-Anmeldungen gehören zu den Daten (Besitz und Freigaben verweisen darauf)
   - Nicht enthalten: Programmstand, Mediendateien auf den Freigaben, Logdateien
-- [ ] Die ganze Datei ist mit dem Backup-Passwort verschlüsselt; der Server speichert es lokal für die Auto-Backups; Martin bewahrt es zusätzlich außerhalb von Marathon auf (Martin)
+- [ ] Alle Passwörter und Schlüssel für den Betrieb kommen mit dem Backup zurück; die ganze Datei ist mit dem Backup-Passwort verschlüsselt, das außerhalb in einem Tresor liegt (Martin)
+- [ ] Backup-Passwort jederzeit neu eingeben; der Server speichert es lokal für die Auto-Backups; ein neues Passwort gilt für künftige Backups (Martin)
 - [ ] „Aufbewahren“: Standard 14 automatische Backups, ältere automatische werden gelöscht, manuelle nie
-- [ ] Einspielen: Datei im Dialog wählen (Datei-Modus, Start im Backup-Ordner), Passwort, Auswahl „Einstellungen“ und/oder „Daten“ (beide an), Bestätigung; Marathon startet neu und spielt ein wie beim Update; vorher lokale Sicherung des aktuellen Stands, bei Fehler Rückfall (Martin)
+- [ ] Einspielen: Datei im Dialog wählen (Datei-Modus, Start im Backup-Ordner), Passwort mit der Frage, ob es für künftige Backups gelten soll, Auswahl „Einstellungen“ und/oder „Daten“ (beide an), Bestätigung; Marathon startet neu und spielt ein wie beim Update; vorher lokale Sicherung des aktuellen Stands, bei Fehler Rückfall (Martin)
   - Nur Backups derselben Rolle; nur in dieselbe oder eine neuere Version, sonst Hinweis „zuerst Update einspielen“
 - [ ] Worker-Clients wechseln ohne Neuinstallation auf den neuen Server; Maßstab 5.000 Clients (Martin)
-  - Offen: Weg. Vorschlag: fester Dienstname für Prod (z. B. `marathon.firma.de`, nie der Rechnername), beim Wechsel zeigt der Name auf den neuen Rechner; mit Stammzertifikat und Worker-Anmeldungen aus dem Backup verbinden sich die Clients von selbst wieder
+  - Entschieden: fester Dienstname für Prod (`marathon.filma.de`), intern auf die richtige IP verwiesen; mit Stammzertifikat und Worker-Anmeldungen aus dem Backup verbinden sich die Clients von selbst wieder (Martin)
+- [ ] Heute mitgelieferter Proxy (Caddy), später der Proxy der Firma – beides ohne Neuausrollen der Clients: Der Client vertraut zusätzlich dem Zertifikatsspeicher von Windows (heute nur dem eingebauten Stammzertifikat); das Client-Update dafür kommt automatisch mit dem nächsten Update-Paket, vor dem Wechsel des Proxys (Martin)
 
 #### Datei- und Ordner-Dialog
 
@@ -84,8 +87,51 @@ Ziel: Fällt der Rechner von Marathon aus, richtet Martin einen neuen Rechner mi
 - [ ] Kopfzeile wie im Windows Explorer: Zurück, Vor, Nach oben, Aktualisieren, anklickbare Pfadleiste mit Editiermodus und Vorschlägen (`↓`/`↑` wählen, `Tab` ergänzen, `Enter` betreten), Filterfeld (Teilstring, Endungen wie `.mp4`, Wildcards)
 - [ ] Ansichten „Liste“ und „Details“ (Name, Änderungsdatum, Typ, Größe; Ordner zuerst) mit Icons aus `lucide-react`
 - [ ] Große Ordner: bis 10.000 Einträge mit Hinweis bei Kappung, Virtualisierung mit `@tanstack/react-virtual` (Martin)
-- [ ] Lokale Laufwerke: Marathon fragt den Client auf dem Rechner des Nutzers (Martin)
-  - Offen: jetzt mitbauen oder direkt danach mit dem Release Lokale Watchfolder? Vorschlag: danach – es braucht Rechner-Erkennung, Client-Update und eine Migration, und Dev nimmt keine Worker-Clients an (nur in Prod prüfbar)
+- Entschieden: Lokale Laufwerke („Dieser Rechner“) – Marathon fragt den Client auf dem Rechner des Nutzers – kommen direkt nach diesem Release mit dem Release Lokale Watchfolder (Martin)
+
+### Release Lokale Watchfolder & Rechnerwechsel
+
+Vertrag: `docs/spec/local-watchfolder.md`, `docs/spec/file-dialog.md` (Quelle `Dieser Rechner`); offene Punkte unten gehen vor
+
+#### Rechner-Erkennung im Browser
+
+- [ ] Lokale Rechner-Erkennung im Browser über einen Loopback-only-Endpunkt (`127.0.0.1`) mit strenger `Origin`-Prüfung und kurzlebigem Anwesenheits-Ticket (`presence_token`, plus Tray-Fallback-Link), damit Marathon weiß, an welchem Rechner der Nutzer gerade sitzt – ohne User↔Worker-Bindung und ohne Zugriff auf fremde Rechner übers Netz; setzt Release HTTPS voraus
+  - Offen: Browser fragen beim ersten Zugriff auf `127.0.0.1` um Erlaubnis („Loopback-Netzwerk“); die Abfrage darf nur nach einem Klick starten. Wo in der Oberfläche löst der Nutzer sie aus, und was zeigt Marathon bei verweigerter Erlaubnis? Vorschlag: Klick auf „Dieser Rechner“ im Dialog löst sie aus; bei Ablehnung „Dein Browser erlaubt keinen Zugriff auf diesen Rechner“ mit Weg zur Browser-Einstellung und dem Tray-Link als Ausweg
+  - Offen: Der veraltete Header `Access-Control-Allow-Private-Network` aus der Spec entfällt. Vorschlag: streichen, nur `Access-Control-Allow-Origin` und `targetAddressSpace: "loopback"` im Browser
+  - Offen: Tray-Fallback-Link: Wie wird das Cookie `marathon_local_worker` geprüft (eigener Token-Zweck, Tabelle) und wie lange gilt es? Vorschlag: Tray-Menü „Mit diesem Browser verbinden“ öffnet einen Einmal-Link (60 s, neuer Zweck `local_link` in `worker_ephemeral_tokens`); das Cookie gilt `control_session_hours` und nur für diesen Worker
+  - Offen: Hauptweg Loopback und Tray-Link als Rückfall – oder beide gleichwertig? Vorschlag: Loopback als Hauptweg, Tray-Link als Rückfall
+- [ ] Anfragen an Worker (Ordnerauflistung, Pfadprüfung) laufen über den ausgehenden Long-Poll des Workers und werden in der Datenbank gehalten, nicht im Server-Speicher
+  - Offen: Tabelle für diese Anfragen fehlt in Migration `0010` (Aufbau, Zeitlimit, Aufräumen). Vorschlag: neue Migration mit `worker_fs_requests` (`id`, `worker_id`, `path`, `include_files`, `created_at`, `expires_at`, `result` JSONB, `error`); Zeitlimit 10 s; Anfragen älter als 1 Minute entfernt die Engine
+
+#### Watchfolder auf Workern
+
+- [ ] Watchfolder wird eine Fähigkeit der Worker (ab Werk oberste Prio) und ersetzt den Server-Hintergrunddienst (`watcher.py`); ist kein passender Worker verfügbar, wartet der Scan mit Eintrag im Modul-Log
+  - Offen: Scan als Job oder als kurze Nebenanfrage wie die Ordnerauflistung? Ein Job braucht heute mindestens ein Asset, und ein Worker macht nur einen Job – ein langer Kopierjob würde alle Scans dieses Workers anhalten. Vorschlag: Nebenanfrage; der Worker liefert nur die Dateiliste, der Server wertet sie mit `plan_scan`/`apply_scan` aus
+  - Offen: „Ab Werk oberste Prio“ bewirkt nichts, weil der Rang nur zwischen Workern wählt, nicht zwischen Jobs eines Workers. Streichen oder anders fassen?
+  - Offen: Wer scannt Netzwerkpfade – nur der Server-Worker (Mission Log) oder der beste Worker nach Rang (Spec)? Bei Rang entscheidet unter gleich hohen Workern der Name
+  - Offen: Update bestehender Installationen: `watchfolder` in die Fähigkeiten aller bestehenden Worker (inkl. Server-Worker) und in `[server_worker] skills` aufnehmen, sonst scannt nach dem Update niemand mehr
+- [ ] Strukturiertes Pfadmodell `{ scope: "network" | "local", worker_id, path }` statt Worker-Name im Pfad-String; in der UI lesbar als Chip `[Worker-Name] D:\Ingest`; Netzwerkpfade scannt der Server-Worker, lokale Pfade ausschließlich die gewählte `worker_id`
+  - Offen: Feldname einheitlich `scope` oder `path_scope` (Mission Log und Dialog vs. Spec §3.5)
+  - Offen: Bestehende lokale Pfade (heute Laufwerke des Servers) würden „unvollständig“. Vorschlag: bei der Migration `worker_id = server-worker`
+  - Offen: Gilt das Pfadmodell auch für Ziele von Kopieren und Verschieben?
+  - Offen: Gemappte Laufwerke (z. B. `Z:\`) gelten als lokal, nur `\\…` als Netzwerk – so gewollt?
+- [ ] Nahtloser Rechnerwechsel (Rechner 1 → Rechner 2): Beim Anlegen lokaler Pfade wird der aktuell erkannte lokale Rechner vorgeschlagen; öffnet der Nutzer den Workflow an einem anderen Rechner, bietet Marathon per 1-Klick-Umschaltung (und beim Starten eines gestoppten Workflows) an, den Workflow auf den aktuellen Rechner umzustellen – inkl. Live-Prüfung, ob der lokale Pfad dort existiert
+  - Offen: Was passiert mit Assets, die noch an Rechner 1 gebunden sind, wenn der Workflow auf Rechner 2 umgestellt wird?
+- [ ] Sticky Locality: lokal erfasste Assets bleiben an ihre `worker_id` gebunden, bis ein Modul die Datei auf einen Netzwerkpfad schreibt; danach normale Verteilung nach Fähigkeiten-Rang
+  - Offen: Lokales Ziel auf Worker X bei einem Asset, das an Worker Y gebunden ist – verbieten (Prüfung beim Speichern) oder umbinden?
+  - Offen: Gebundener Worker wird gelöscht. Vorschlag: Asset *Fehlgeschlagen* statt freigeben (der lokale Pfad existiert anderswo nicht)
+  - Offen: Gebundener Worker lange nicht verfügbar – nur warten oder Hinweis am Asset?
+- [ ] Kontextsensitive Fehlermeldungen direkt am Watchfolder-Modul: kein Worker-Client auf dem aktuellen Rechner erkannt → Link zum Client-Download; zugewiesener Worker ist ein anderer Rechner → 1-Klick-Umstellung auf diesen Rechner; zugewiesener Worker ist offline, gestoppt oder nicht verfügbar → Grund + Link zu den Worker-Einstellungen
+  - Entschieden (Release Zugang & Nutzer): Normale Nutzer sehen alle Worker lesend; der Client-Download ist für alle angemeldeten Nutzer da
+- [ ] Watchfolder-Spalten auf `neu` (links, Funde des laufenden Scans; danach → `erfasst`) und `erfasst` (rechts) umgestellt, `wartet` entfällt; gefundene Assets gehen direkt weiter
+  - Offen: Was steht in `neu` – Dateien, die noch auf Stabilität warten, oder Assets, die der laufende Scan gerade angelegt hat?
+- [ ] Warten-Modul zeigt Assets während der Wartezeit in der Spalte `wartet`, danach `erledigt` über Ausgang `Erfolg`
+  - Offen: Im Release Worker-Steuerung wurde `wartet` gerade entfernt. Bewusst zurück oder Punkt streichen?
+
+#### Datei-Dialog: Quelle „Dieser Rechner“
+
+- [ ] Quelle `Dieser Rechner` (Live-Listing über den ausgehenden Long-Poll des lokal erkannten Workers, abgesichert über `presence_token`; Admins dürfen zusätzlich beliebige Online-Worker wählen; Hinweis + Download-Link falls lokal kein Client läuft)
+  - Offen: Verhalten, wenn der Worker gerade nicht antwortet (Zeitlimit 10 s, Meldungstext). Vorschlag: „Dieser Rechner antwortet nicht – läuft der Marathon-Client?“ mit „Erneut versuchen“
 
 ### Release Workflow-Steuerung – Pause, Stopp, Original-Ausgang
 
@@ -214,50 +260,6 @@ Aus der Abnahme des Releases Worker-Client & Steuerung.
 - [ ] Workereinstellungen UI überarbeiten und Rangfolge der Bedingungen klären (Martin)
   - [ ] Tray-Icon updated sich zu langsam
   - [ ] Starten, Pause und Stopp direkt über das Tray-Menü (Namen siehe Release Workflow-Steuerung)
-
-### Release Lokale Watchfolder & Rechnerwechsel
-
-Vertrag: `docs/spec/local-watchfolder.md`, `docs/spec/file-dialog.md` (Quelle `Dieser Rechner`); offene Punkte unten gehen vor
-
-#### Rechner-Erkennung im Browser
-
-- [ ] Lokale Rechner-Erkennung im Browser über einen Loopback-only-Endpunkt (`127.0.0.1`) mit strenger `Origin`-Prüfung und kurzlebigem Anwesenheits-Ticket (`presence_token`, plus Tray-Fallback-Link), damit Marathon weiß, an welchem Rechner der Nutzer gerade sitzt – ohne User↔Worker-Bindung und ohne Zugriff auf fremde Rechner übers Netz; setzt Release HTTPS voraus
-  - Offen: Browser fragen beim ersten Zugriff auf `127.0.0.1` um Erlaubnis („Loopback-Netzwerk“); die Abfrage darf nur nach einem Klick starten. Wo in der Oberfläche löst der Nutzer sie aus, und was zeigt Marathon bei verweigerter Erlaubnis? Vorschlag: Klick auf „Dieser Rechner“ im Dialog löst sie aus; bei Ablehnung „Dein Browser erlaubt keinen Zugriff auf diesen Rechner“ mit Weg zur Browser-Einstellung und dem Tray-Link als Ausweg
-  - Offen: Der veraltete Header `Access-Control-Allow-Private-Network` aus der Spec entfällt. Vorschlag: streichen, nur `Access-Control-Allow-Origin` und `targetAddressSpace: "loopback"` im Browser
-  - Offen: Tray-Fallback-Link: Wie wird das Cookie `marathon_local_worker` geprüft (eigener Token-Zweck, Tabelle) und wie lange gilt es? Vorschlag: Tray-Menü „Mit diesem Browser verbinden“ öffnet einen Einmal-Link (60 s, neuer Zweck `local_link` in `worker_ephemeral_tokens`); das Cookie gilt `control_session_hours` und nur für diesen Worker
-  - Offen: Hauptweg Loopback und Tray-Link als Rückfall – oder beide gleichwertig? Vorschlag: Loopback als Hauptweg, Tray-Link als Rückfall
-- [ ] Anfragen an Worker (Ordnerauflistung, Pfadprüfung) laufen über den ausgehenden Long-Poll des Workers und werden in der Datenbank gehalten, nicht im Server-Speicher
-  - Offen: Tabelle für diese Anfragen fehlt in Migration `0010` (Aufbau, Zeitlimit, Aufräumen). Vorschlag: neue Migration mit `worker_fs_requests` (`id`, `worker_id`, `path`, `include_files`, `created_at`, `expires_at`, `result` JSONB, `error`); Zeitlimit 10 s; Anfragen älter als 1 Minute entfernt die Engine
-
-#### Watchfolder auf Workern
-
-- [ ] Watchfolder wird eine Fähigkeit der Worker (ab Werk oberste Prio) und ersetzt den Server-Hintergrunddienst (`watcher.py`); ist kein passender Worker verfügbar, wartet der Scan mit Eintrag im Modul-Log
-  - Offen: Scan als Job oder als kurze Nebenanfrage wie die Ordnerauflistung? Ein Job braucht heute mindestens ein Asset, und ein Worker macht nur einen Job – ein langer Kopierjob würde alle Scans dieses Workers anhalten. Vorschlag: Nebenanfrage; der Worker liefert nur die Dateiliste, der Server wertet sie mit `plan_scan`/`apply_scan` aus
-  - Offen: „Ab Werk oberste Prio“ bewirkt nichts, weil der Rang nur zwischen Workern wählt, nicht zwischen Jobs eines Workers. Streichen oder anders fassen?
-  - Offen: Wer scannt Netzwerkpfade – nur der Server-Worker (Mission Log) oder der beste Worker nach Rang (Spec)? Bei Rang entscheidet unter gleich hohen Workern der Name
-  - Offen: Update bestehender Installationen: `watchfolder` in die Fähigkeiten aller bestehenden Worker (inkl. Server-Worker) und in `[server_worker] skills` aufnehmen, sonst scannt nach dem Update niemand mehr
-- [ ] Strukturiertes Pfadmodell `{ scope: "network" | "local", worker_id, path }` statt Worker-Name im Pfad-String; in der UI lesbar als Chip `[Worker-Name] D:\Ingest`; Netzwerkpfade scannt der Server-Worker, lokale Pfade ausschließlich die gewählte `worker_id`
-  - Offen: Feldname einheitlich `scope` oder `path_scope` (Mission Log und Dialog vs. Spec §3.5)
-  - Offen: Bestehende lokale Pfade (heute Laufwerke des Servers) würden „unvollständig“. Vorschlag: bei der Migration `worker_id = server-worker`
-  - Offen: Gilt das Pfadmodell auch für Ziele von Kopieren und Verschieben?
-  - Offen: Gemappte Laufwerke (z. B. `Z:\`) gelten als lokal, nur `\\…` als Netzwerk – so gewollt?
-- [ ] Nahtloser Rechnerwechsel (Rechner 1 → Rechner 2): Beim Anlegen lokaler Pfade wird der aktuell erkannte lokale Rechner vorgeschlagen; öffnet der Nutzer den Workflow an einem anderen Rechner, bietet Marathon per 1-Klick-Umschaltung (und beim Starten eines gestoppten Workflows) an, den Workflow auf den aktuellen Rechner umzustellen – inkl. Live-Prüfung, ob der lokale Pfad dort existiert
-  - Offen: Was passiert mit Assets, die noch an Rechner 1 gebunden sind, wenn der Workflow auf Rechner 2 umgestellt wird?
-- [ ] Sticky Locality: lokal erfasste Assets bleiben an ihre `worker_id` gebunden, bis ein Modul die Datei auf einen Netzwerkpfad schreibt; danach normale Verteilung nach Fähigkeiten-Rang
-  - Offen: Lokales Ziel auf Worker X bei einem Asset, das an Worker Y gebunden ist – verbieten (Prüfung beim Speichern) oder umbinden?
-  - Offen: Gebundener Worker wird gelöscht. Vorschlag: Asset *Fehlgeschlagen* statt freigeben (der lokale Pfad existiert anderswo nicht)
-  - Offen: Gebundener Worker lange nicht verfügbar – nur warten oder Hinweis am Asset?
-- [ ] Kontextsensitive Fehlermeldungen direkt am Watchfolder-Modul: kein Worker-Client auf dem aktuellen Rechner erkannt → Link zum Client-Download; zugewiesener Worker ist ein anderer Rechner → 1-Klick-Umstellung auf diesen Rechner; zugewiesener Worker ist offline, gestoppt oder nicht verfügbar → Grund + Link zu den Worker-Einstellungen
-  - Entschieden (Release Zugang & Nutzer): Normale Nutzer sehen alle Worker lesend; der Client-Download ist für alle angemeldeten Nutzer da
-- [ ] Watchfolder-Spalten auf `neu` (links, Funde des laufenden Scans; danach → `erfasst`) und `erfasst` (rechts) umgestellt, `wartet` entfällt; gefundene Assets gehen direkt weiter
-  - Offen: Was steht in `neu` – Dateien, die noch auf Stabilität warten, oder Assets, die der laufende Scan gerade angelegt hat?
-- [ ] Warten-Modul zeigt Assets während der Wartezeit in der Spalte `wartet`, danach `erledigt` über Ausgang `Erfolg`
-  - Offen: Im Release Worker-Steuerung wurde `wartet` gerade entfernt. Bewusst zurück oder Punkt streichen?
-
-#### Datei-Dialog: Quelle „Dieser Rechner“
-
-- [ ] Quelle `Dieser Rechner` (Live-Listing über den ausgehenden Long-Poll des lokal erkannten Workers, abgesichert über `presence_token`; Admins dürfen zusätzlich beliebige Online-Worker wählen; Hinweis + Download-Link falls lokal kein Client läuft)
-  - Offen: Verhalten, wenn der Worker gerade nicht antwortet (Zeitlimit 10 s, Meldungstext). Vorschlag: „Dieser Rechner antwortet nicht – läuft der Marathon-Client?“ mit „Erneut versuchen“
 
 ## Backlog
 
