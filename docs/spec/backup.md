@@ -11,7 +11,7 @@ Eine Datei je Backup im Backup-Ordner: `marathon-backup-<rolle>-<YYYYMMDDTHHMMSS
 | Eintrag | Inhalt | Teil |
 |---|---|---|
 | `manifest.json` | `format = 1`, `kind = "marathon-backup"`, `version` (`app_version`), `schema` (Alembic-Revision der Datenbank), `role`, `created_at` (UTC, `YYYY-MM-DDTHH:MM:SSZ`), `trigger` (`auto` oder `manual`), `prod_root_ca` (relativer POSIX-Pfad der Datei hinter `files/prod-root.crt` im Projektordner oder `null`), `files` (nach `path` sortiert: `path`, `size`, `sha256` aller übrigen Einträge) | – |
-| `db.dump` | `pg_dump -Fc` der ganzen Datenbank | Daten |
+| `db.dump` | Export der ganzen Datenbank ([database.md](database.md), „Export und Import“) | Daten |
 | `settings.json` | alle Zeilen der Tabelle `settings` als Objekt `{key: value}` | Einstellungen |
 | `files/local.toml` | `config/marathon.local.toml` | Einstellungen |
 | `files/smtp.pass` | `.data/smtp.pass` | Einstellungen |
@@ -49,12 +49,12 @@ Der Zustand der Läufe liegt in `.data/backup/state.json` (`last_result`), nicht
 `BackupRunner` in `marathon/server/backup.py` läuft als Hintergrunddienst mit dem Server. Er berechnet `next_run_at` beim Start und nach jeder Änderung der Einstellungen neu (erster Termin nach jetzt; verpasste Termine werden nicht nachgeholt), wartet bis zum Termin, auf eine Änderung, „Jetzt sichern“ oder den Stopp, und berechnet nach einem Lauf den nächsten Termin nach dem Ende des Laufs. Es läuft immer höchstens ein Backup.
 
 1. Eigene `.part`-Dateien der Rolle im Backup-Ordner entfernen.
-2. `pg_dump -Fc` nach `.data/backup/work/db.dump` (Zeitlimit 1800 s; der Arbeitsordner wird vorher geleert, danach entfernt).
+2. Datenbank-Export (`export_database`) nach `.data/backup/work/db.dump` (Zeitlimit 1800 s; der Arbeitsordner wird vorher geleert, danach entfernt).
 3. ZIP mit allen Einträgen schreiben und dabei verschlüsseln, direkt nach `<path>/<name>.mbak.part`; danach umbenennen in `<name>.mbak`.
 4. Aufbewahren: automatische Backups der eigenen Rolle (`marathon-backup-<rolle>-*-auto.mbak`) nach Namen sortieren und alle bis auf die neuesten `keep` löschen. Manuelle Backups werden nie gelöscht.
 5. Ergebnis speichern: Erfolg „Backup erstellt: {datei} ({größe})“; scheitert nur Schritt 4, zusätzlich „ – alte Backups nicht gelöscht: {fehler}“; sonst „Backup fehlgeschlagen: {fehler}“ und `.part` entfernen. `last_result`: `trigger`, `ok`, `message`, `file` (oder `null`), `size` (Byte oder `null`), `started_at`, `finished_at`.
 
-Ein Stopp bricht `pg_dump` und das Schreiben zwischen zwei Blöcken ab, entfernt `.part` und den Arbeitsordner und speichert „Backup fehlgeschlagen: abgebrochen“. `stop()` wartet höchstens 5 s. Das Backup läuft im laufenden Betrieb; Jobs laufen weiter.
+Ein Stopp bricht den Export und das Schreiben zwischen zwei Blöcken ab, entfernt `.part` und den Arbeitsordner und speichert „Backup fehlgeschlagen: abgebrochen“. `stop()` wartet höchstens 5 s. Das Backup läuft im laufenden Betrieb; Jobs laufen weiter.
 
 ## API
 
@@ -86,11 +86,11 @@ Dann schreibt er `.data/restore/state.json` (`state = "restarting"`, `restore_se
 
 ### Ausführen `python -m marathon.restore`
 
-`run.py` startet nach Exit-Code `77` mit seinem eigenen Python `python -m marathon.restore` (nur Standardbibliothek, Zeitlimit 3600 s, Ausgabe auf der Konsole und in `.data/restore/restore.log`) und danach den Server wie bei `restart`; die Datenbank läuft weiter. Das gilt auch für `python run.py --dev`.
+`run.py` startet nach Exit-Code `77` mit seinem eigenen Python `python -m marathon.restore` (nur Standardbibliothek; Export und Import der Datenbank über das `.venv`-Python `-m marathon.server.db export|import`, je Zeitlimit 1800 s; Gesamtzeitlimit 3600 s, Ausgabe auf der Konsole und in `.data/restore/restore.log`) und danach den Server wie bei `restart`; die Datenbank läuft weiter. Das gilt auch für `python run.py --dev`.
 
 1. `state.json` und `staged/manifest.json` lesen, SHA-256 aller Einträge erneut prüfen.
-2. Sicherung nach `.data/restore/before/` (ersetzt die vorige): Datenbank per `pg_dump -Fc` nach `db.dump`; bei „Einstellungen“ die betroffenen Dateien nach `files/` in derselben Struktur wie im Backup.
-3. „Daten“: Schema `public` leeren (`psql -v ON_ERROR_STOP=1 -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"`), damit Tabellen einer neueren Version nicht stehen bleiben; dann `pg_restore --clean --if-exists` aus `staged/db.dump`. Verbindung, Passwort und Programme aus `.tools/postgres/bin` wie im Updater. Danach führt `run.py` die Migrationen aus (`marathon.server.db upgrade`) und startet den Server.
+2. Sicherung nach `.data/restore/before/` (ersetzt die vorige): Datenbank per Export nach `db.dump`; bei „Einstellungen“ die betroffenen Dateien nach `files/` in derselben Struktur wie im Backup.
+3. „Daten“: Import aus `staged/db.dump`. Danach führt `run.py` die Migrationen aus (`marathon.server.db upgrade`) und startet den Server.
 4. „Einstellungen“: Dateien aus `staged/files/` an ihre Orte; Ordner (`.cert/caddy`, `.data/client`) werden ganz ersetzt. Fehlt eine Datei im Backup, bleibt die vorhandene.
 5. `staged/apply_settings.json` nach `.data/restore/apply_settings.json` und `staged/backup.pass` nach `.data/backup.pass` verschieben, falls vorhanden.
 6. Erfolg: `.data/restore/result.json` mit `ok = true`, `message` „Backup vom {backup_created_at} eingespielt: {teile}“ (`Einstellungen und Daten`, `Einstellungen`, `Daten`), `finished_at`; `staged/` und `state.json` entfernen.

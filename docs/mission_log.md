@@ -67,6 +67,7 @@ Ziel: Fällt der Rechner von Marathon aus, richtet Martin einen neuen Rechner mi
   - Einstellungen: Tabelle `settings`, `config/marathon.local.toml`, `.data/smtp.pass`, `.cert/caddy` (Stammzertifikat und Schlüssel), `.data/client`; nur Dev: `.data/signing` und `[prod_client] root_ca_file`
   - Daten: alle übrigen Tabellen; Nutzer und Worker-Anmeldungen gehören zu den Daten (Besitz und Freigaben verweisen darauf)
   - Nicht enthalten: Programmstand, Mediendateien auf den Freigaben, Logdateien
+  - Entschieden: Datenbank-Export und -Import über die normale Datenbankverbindung, ohne PostgreSQL-Programme (die mitgelieferte Datenbank enthält keine); gilt auch für die Sicherung vor Updates (Martin)
 - [ ] Alle Passwörter und Schlüssel für den Betrieb kommen mit dem Backup zurück; die ganze Datei ist mit dem Backup-Passwort verschlüsselt, das außerhalb in einem Tresor liegt (Martin)
 - [ ] Backup-Passwort jederzeit neu eingeben; der Server speichert es lokal für die Auto-Backups; ein neues Passwort gilt für künftige Backups (Martin)
 - [ ] „Aufbewahren“: Standard 14 automatische Backups, ältere automatische werden gelöscht, manuelle nie
