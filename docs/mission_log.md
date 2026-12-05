@@ -11,7 +11,8 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 
 ## Fahrplan
 
-1. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
+1. Server Backup
+2. Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
 2. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
 3. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
 
@@ -179,15 +180,16 @@ Quellen: `PROGRESS-MAM/ES-Restore`, `ES-ARK-API`, altes Marathon (`core/restore.
 Vertrag: `docs/spec/file-dialog.md` (nur Quelle `Server`); offene Punkte unten gehen vor
 
 - [ ] Ausbau von `FolderDialog` zum vollwertigen Datei-/Ordner-Dialog (`mode: "folder" | "file"`) ohne Favoritenspalte links; Dateien im Ordner-Modus zur Orientierung sichtbar
-  - Offen: Rückgabe als `{ scope, worker_id, path }` kommt erst mit dem Pfadmodell (Release Lokale Watchfolder & Rechnerwechsel). Vorschlag: bis dahin Pfad als Text, Schnittstelle so anlegen, dass sie später erweitert wird
+  - Offen: Rückgabe als `{ scope, worker_id, path }` kommt erst mit dem Pfadmodell (Release Lokale Watchfolder & Rechnerwechsel). Vorschlag: bis dahin Pfad als Text, Schnittstelle so anlegen, dass sie später erweitert wird -- Rückfrage Martin: würden andere Dialoge nicht einfach nur den Pfad als path zurückgeben und alles andere der Caller handeln - warum machen wir es nicht auch so?
 - [ ] Quelle `Server` (Laufwerke des Servers und Freigaben von `\\<Server-Adresse>`); Quelle `Dieser Rechner` folgt im Release Lokale Watchfolder & Rechnerwechsel
-  - Offen: Dürfen normale Nutzer die Laufwerke des Servers sehen oder nur die Freigaben?
-  - Offen: Bleibt der Umschalter „Laufwerke“ | „Server“ aus dem Release Worker-Steuerung, oder wird beides zu `Server` zusammengefasst?
-  - Offen: `GET /api/v1/fs/dirs` als Alias behalten oder entfernen?
+  - [ ] Anmerkung Marten: wir haben keine Umschalter für Quellen mehr - die Dialog soll sich an dem von Windwos orientieren, es gibt eine linke Seitenleiste mit den lokalen Laufwerken und "Server" - der oder die Server werden in der Toml eingetragen, bzw. in den Settings im UI mit IP und Namen
+    - Offen: Dürfen normale Nutzer die Laufwerke des Servers sehen oder nur die Freigaben? - nein, serverlaufwerke sind nie zu sehen, auch nicht für admin - nutzer mit marathon-client könnten über den client die lokalen laufwerke sehen (server fragt client nach lokalen laufwerken und inhalt, oder ordner-dialog kommt gleich ganz vom client? - das müssen wir vorhab klären!
+    - Offen: Bleibt der Umschalter „Laufwerke“ | „Server“ aus dem Release Worker-Steuerung, oder wird beides zu `Server` zusammengefasst? - habe ich schon geschrieben
+    - Offen: `GET /api/v1/fs/dirs` als Alias behalten oder entfernen? - ich weiß nicht, was damit gemeint ist
 - [ ] Kopfzeile wie Windows Explorer: Zurück, Vor, Nach oben, Aktualisieren, anklickbare Breadcrumb-Pfadleiste mit Editiermodus und Autocomplete-Dropdown (`↓`/`↑` wählen, `Tab` ergänzen, `Enter` betreten), clientseitiges Filterfeld (Teilstring, Endungen wie `.mp4`, Wildcards)
 - [ ] Ansichten `Liste` (mehrspaltig vertikal fließend, Icon + Name) und `Details` (sortierbare Tabelle: Name, Änderungsdatum, Typ, Größe; Ordner zuerst) mit Dateigruppen-Icons (`lucide-react`)
 - [ ] Performance für große Ordner (5.000+ Dateien): Backend-Limit von 1.000 auf 10.000 angehoben (Hinweis bei Kappung) und virtualisiertes Rendering im Frontend
-  - Offen: Virtualisierung selbst bauen (Spec: ohne externe Bibliothek) oder eine kleine Bibliothek zulassen?
+  - Offen: Virtualisierung selbst bauen (Spec: ohne externe Bibliothek) oder eine kleine Bibliothek zulassen? - für die Entscheidung brauche ich mehr infos!
 
 ### Nacharbeit Worker-Client & Steuerung (später)
 
