@@ -11,10 +11,10 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 
 ## Fahrplan
 
-1. Server Backup
-2. Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
-2. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
-3. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
+1. **Server-Backup & Datei-/Ordner-Dialog**
+2. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
+3. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
+4. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
 
 Der Prüfplan läuft nebenher; kein Punkt darin hält einen Release auf.
 
@@ -27,6 +27,8 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 - [ ] **P1 Echtbetrieb auf Windows** – *Muss vor dem Prod-Betrieb, passt zur Abnahme von Dev & Prod*
   - Server und mindestens ein Worker-Client auf getrennten Rechnern, ein langer Kopierjob. Den Worker-Client im Task-Manager beenden, später den Server neu starten.
   - Erwartet: Es geht nichts verloren. Das Asset läuft weiter oder steht nach drei Abbrüchen am selben Modul mit Log auf *Fehlgeschlagen*. Der Server läuft weiter.
+- [ ] **P6 Prod bauen** – *Muss vor dem Prod-Betrieb, vor P4 und P5*
+  - Ablauf siehe README, „Prod einrichten“ → „Ablauf“.
 - [ ] **P4 Dev & Prod und Update** – *Muss vor dem Prod-Betrieb, zusammen mit P1*
   - Prod mit dem Prod-Installer einrichten (P5); den Schlüssel aus `python build.py --package-key` (Dev) gibst Du bei der Einrichtung an.
   - Erwartet: Nur Dev zeigt den roten Banner. Ein Prod-Client, der per hosts-Eintrag auf Dev zeigt, arbeitet nicht und nach Rücknahme wieder für Prod.
@@ -45,23 +47,47 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
   - Seitenleiste → „Presets“ (unter „Workflows“): Liste, „Neues Preset“.
   - Worauf achten: Passt die Seite in Aufbau und Wortwahl zur Seite „Workflows“?
 
-### Prod bauen:
-Nächste Schritte für Dich
-
-Baue den Prod-Installer mit python build.py --prod-installer neu, bevor Du Prod einrichtest. Ein Prod aus dem bisherigen Installer nimmt die neuen Update-Pakete nicht an.
-Nach der Einrichtung gibst Du in Prod das Stammzertifikat aus:
-Linux: sudo marathon root-ca > prod-root.crt
-Windows: marathon.cmd root-ca > prod-root.crt
-Kopiere die Datei nach Dev, z. B. als .data/prod-root.crt.
-Trage in der config/marathon.local.toml von Dev [prod_client] ein: public_url von Prod und root_ca_file = ".data/prod-root.crt".
-Erhöhe app_version, committe und baue das Paket mit python build.py --update-package. Spiel es in Prod ein; danach bietet auch Linux-Prod „Client herunterladen“ an.
 ---
 
 ## Geplant
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt.
 
-### Nächster Release: Workflow-Steuerung – Pause, Stopp, Original-Ausgang
+### Nächster Release: Server-Backup & Datei-/Ordner-Dialog
+
+Ziel: Fällt der Rechner von Marathon aus, richtet Martin einen neuen Rechner mit dem Installer ein, spielt das letzte Backup ein und arbeitet mit allen Workflows, Zuständen, Assets, Einstellungen und Worker-Clients weiter. Vertrag folgt in `docs/spec/backup.md`; `docs/spec/file-dialog.md` wird angepasst.
+
+#### Backup
+
+- [ ] Einstellungen → Abschnitt „Backup“ (nur Admins): Backup-Ordner (Textfeld und „Durchsuchen …“), Zeitplan „alle {x} {Einheit} ab {Start}“ wie die Zeitsteuerung der Workflows, „Aufbewahren“, Backup-Passwort, „Jetzt sichern“ (Martin)
+- [ ] Ohne Backup-Ordner werden keine Backups angelegt, auch keine manuellen (Martin)
+- [ ] Immer sichtbar: Auto-Backup aktiv oder aus (mit Grund), letzte Ausführung mit Ergebnis, nächste Ausführung (Martin)
+- [ ] Eine Datei je Backup, im laufenden Betrieb ohne Stopp: Datenbank-Export, Einstellungen als eigener Teil, Manifest mit Version, Schema-Stand, Rolle und Zeitpunkt
+  - Einstellungen: Tabelle `settings`, `config/marathon.local.toml`, `.data/smtp.pass`, Backup-Passwort, `.cert/caddy` (Stammzertifikat und Schlüssel), `.data/client`; nur Dev: `.data/signing` und `[prod_client] root_ca_file`
+  - Daten: alle übrigen Tabellen; Nutzer und Worker-Anmeldungen gehören zu den Daten (Besitz und Freigaben verweisen darauf)
+  - Nicht enthalten: Programmstand, Mediendateien auf den Freigaben, Logdateien
+- [ ] Die ganze Datei ist mit dem Backup-Passwort verschlüsselt; der Server speichert es lokal für die Auto-Backups; Martin bewahrt es zusätzlich außerhalb von Marathon auf (Martin)
+- [ ] „Aufbewahren“: Standard 14 automatische Backups, ältere automatische werden gelöscht, manuelle nie
+- [ ] Einspielen: Datei im Dialog wählen (Datei-Modus, Start im Backup-Ordner), Passwort, Auswahl „Einstellungen“ und/oder „Daten“ (beide an), Bestätigung; Marathon startet neu und spielt ein wie beim Update; vorher lokale Sicherung des aktuellen Stands, bei Fehler Rückfall (Martin)
+  - Nur Backups derselben Rolle; nur in dieselbe oder eine neuere Version, sonst Hinweis „zuerst Update einspielen“
+- [ ] Worker-Clients wechseln ohne Neuinstallation auf den neuen Server; Maßstab 5.000 Clients (Martin)
+  - Offen: Weg. Vorschlag: fester Dienstname für Prod (z. B. `marathon.firma.de`, nie der Rechnername), beim Wechsel zeigt der Name auf den neuen Rechner; mit Stammzertifikat und Worker-Anmeldungen aus dem Backup verbinden sich die Clients von selbst wieder
+
+#### Datei- und Ordner-Dialog
+
+- [ ] Ein einheitlicher Dialog (`mode: "folder" | "file"`, `accept_extensions`) für das Backup und alle Module mit Datei- oder Ordnerauswahl; ohne Favoritenspalte; Dateien im Ordner-Modus sichtbar, gedimmt
+- [ ] Rückgabe nur `path`; der Rechner kommt später als zusätzliches Feld (Martin)
+- [ ] Linke Seitenleiste wie unter Windows, keine Umschalter für Quellen (Martin): Einträge unter „Server“ sind Dateiserver mit Name und Adresse, Startwerte in der TOML, Pflege in den Einstellungen; eine Liste statt `folder_dialog.server_address`, der bisherige Eintrag wird übernommen; angezeigt wird nur der Name, Tooltips neutral
+- [ ] Laufwerke des Marathon-Servers sind nie zu sehen, auch nicht für Admins (Martin)
+- [ ] Freigaben lassen sich nur auf einem Windows-Server auflisten; Linux-Prod zeigt einen Hinweis, der Backup-Ordner wird dort als eingehängter Pfad eingetragen
+- [ ] `GET /api/v1/fs/entries` ersetzt `GET /api/v1/fs/dirs`; kein Alias, alle Aufrufer werden umgestellt
+- [ ] Kopfzeile wie im Windows Explorer: Zurück, Vor, Nach oben, Aktualisieren, anklickbare Pfadleiste mit Editiermodus und Vorschlägen (`↓`/`↑` wählen, `Tab` ergänzen, `Enter` betreten), Filterfeld (Teilstring, Endungen wie `.mp4`, Wildcards)
+- [ ] Ansichten „Liste“ und „Details“ (Name, Änderungsdatum, Typ, Größe; Ordner zuerst) mit Icons aus `lucide-react`
+- [ ] Große Ordner: bis 10.000 Einträge mit Hinweis bei Kappung, Virtualisierung mit `@tanstack/react-virtual` (Martin)
+- [ ] Lokale Laufwerke: Marathon fragt den Client auf dem Rechner des Nutzers (Martin)
+  - Offen: jetzt mitbauen oder direkt danach mit dem Release Lokale Watchfolder? Vorschlag: danach – es braucht Rechner-Erkennung, Client-Update und eine Migration, und Dev nimmt keine Worker-Clients an (nur in Prod prüfbar)
+
+### Release Workflow-Steuerung – Pause, Stopp, Original-Ausgang
 
 Ändert den Vertrag in `docs/spec/engine.md` (Zustände) und `docs/spec/workflows.md` (Workflowzustand): Heute bricht „Pausieren“ laufende Jobs ab, und die Assets gehen zurück.
 
@@ -175,22 +201,6 @@ Quellen: `PROGRESS-MAM/ES-Restore`, `ES-ARK-API`, altes Marathon (`core/restore.
   - Offen: Höchstzahl gleichzeitiger Jobs je Modul (alt `[limits]`: große und kleine Restore-Jobs) – im Kern nötig, oder reicht die Zahl der Worker mit der Fähigkeit?
 - [ ] Speicherreserve, Stillstand und gesperrte Bänder regelt der Baustein wie ES-Restore heute
 
-### Release Datei- und Ordner-Dialog
-
-Vertrag: `docs/spec/file-dialog.md` (nur Quelle `Server`); offene Punkte unten gehen vor
-
-- [ ] Ausbau von `FolderDialog` zum vollwertigen Datei-/Ordner-Dialog (`mode: "folder" | "file"`) ohne Favoritenspalte links; Dateien im Ordner-Modus zur Orientierung sichtbar
-  - Offen: Rückgabe als `{ scope, worker_id, path }` kommt erst mit dem Pfadmodell (Release Lokale Watchfolder & Rechnerwechsel). Vorschlag: bis dahin Pfad als Text, Schnittstelle so anlegen, dass sie später erweitert wird -- Rückfrage Martin: würden andere Dialoge nicht einfach nur den Pfad als path zurückgeben und alles andere der Caller handeln - warum machen wir es nicht auch so?
-- [ ] Quelle `Server` (Laufwerke des Servers und Freigaben von `\\<Server-Adresse>`); Quelle `Dieser Rechner` folgt im Release Lokale Watchfolder & Rechnerwechsel
-  - [ ] Anmerkung Marten: wir haben keine Umschalter für Quellen mehr - die Dialog soll sich an dem von Windwos orientieren, es gibt eine linke Seitenleiste mit den lokalen Laufwerken und "Server" - der oder die Server werden in der Toml eingetragen, bzw. in den Settings im UI mit IP und Namen
-    - Offen: Dürfen normale Nutzer die Laufwerke des Servers sehen oder nur die Freigaben? - nein, serverlaufwerke sind nie zu sehen, auch nicht für admin - nutzer mit marathon-client könnten über den client die lokalen laufwerke sehen (server fragt client nach lokalen laufwerken und inhalt, oder ordner-dialog kommt gleich ganz vom client? - das müssen wir vorhab klären!
-    - Offen: Bleibt der Umschalter „Laufwerke“ | „Server“ aus dem Release Worker-Steuerung, oder wird beides zu `Server` zusammengefasst? - habe ich schon geschrieben
-    - Offen: `GET /api/v1/fs/dirs` als Alias behalten oder entfernen? - ich weiß nicht, was damit gemeint ist
-- [ ] Kopfzeile wie Windows Explorer: Zurück, Vor, Nach oben, Aktualisieren, anklickbare Breadcrumb-Pfadleiste mit Editiermodus und Autocomplete-Dropdown (`↓`/`↑` wählen, `Tab` ergänzen, `Enter` betreten), clientseitiges Filterfeld (Teilstring, Endungen wie `.mp4`, Wildcards)
-- [ ] Ansichten `Liste` (mehrspaltig vertikal fließend, Icon + Name) und `Details` (sortierbare Tabelle: Name, Änderungsdatum, Typ, Größe; Ordner zuerst) mit Dateigruppen-Icons (`lucide-react`)
-- [ ] Performance für große Ordner (5.000+ Dateien): Backend-Limit von 1.000 auf 10.000 angehoben (Hinweis bei Kappung) und virtualisiertes Rendering im Frontend
-  - Offen: Virtualisierung selbst bauen (Spec: ohne externe Bibliothek) oder eine kleine Bibliothek zulassen? - für die Entscheidung brauche ich mehr infos!
-
 ### Nacharbeit Worker-Client & Steuerung (später)
 
 Aus der Abnahme des Releases Worker-Client & Steuerung.
@@ -212,12 +222,12 @@ Vertrag: `docs/spec/local-watchfolder.md`, `docs/spec/file-dialog.md` (Quelle `D
 #### Rechner-Erkennung im Browser
 
 - [ ] Lokale Rechner-Erkennung im Browser über einen Loopback-only-Endpunkt (`127.0.0.1`) mit strenger `Origin`-Prüfung und kurzlebigem Anwesenheits-Ticket (`presence_token`, plus Tray-Fallback-Link), damit Marathon weiß, an welchem Rechner der Nutzer gerade sitzt – ohne User↔Worker-Bindung und ohne Zugriff auf fremde Rechner übers Netz; setzt Release HTTPS voraus
-  - Offen: Browser fragen beim ersten Zugriff auf `127.0.0.1` um Erlaubnis („Loopback-Netzwerk“); die Abfrage darf nur nach einem Klick starten. Wo in der Oberfläche löst der Nutzer sie aus, und was zeigt Marathon bei verweigerter Erlaubnis?
+  - Offen: Browser fragen beim ersten Zugriff auf `127.0.0.1` um Erlaubnis („Loopback-Netzwerk“); die Abfrage darf nur nach einem Klick starten. Wo in der Oberfläche löst der Nutzer sie aus, und was zeigt Marathon bei verweigerter Erlaubnis? Vorschlag: Klick auf „Dieser Rechner“ im Dialog löst sie aus; bei Ablehnung „Dein Browser erlaubt keinen Zugriff auf diesen Rechner“ mit Weg zur Browser-Einstellung und dem Tray-Link als Ausweg
   - Offen: Der veraltete Header `Access-Control-Allow-Private-Network` aus der Spec entfällt. Vorschlag: streichen, nur `Access-Control-Allow-Origin` und `targetAddressSpace: "loopback"` im Browser
-  - Offen: Tray-Fallback-Link: Wie wird das Cookie `marathon_local_worker` geprüft (eigener Token-Zweck, Tabelle) und wie lange gilt es?
-  - Offen: Hauptweg Loopback und Tray-Link als Rückfall – oder beide gleichwertig?
+  - Offen: Tray-Fallback-Link: Wie wird das Cookie `marathon_local_worker` geprüft (eigener Token-Zweck, Tabelle) und wie lange gilt es? Vorschlag: Tray-Menü „Mit diesem Browser verbinden“ öffnet einen Einmal-Link (60 s, neuer Zweck `local_link` in `worker_ephemeral_tokens`); das Cookie gilt `control_session_hours` und nur für diesen Worker
+  - Offen: Hauptweg Loopback und Tray-Link als Rückfall – oder beide gleichwertig? Vorschlag: Loopback als Hauptweg, Tray-Link als Rückfall
 - [ ] Anfragen an Worker (Ordnerauflistung, Pfadprüfung) laufen über den ausgehenden Long-Poll des Workers und werden in der Datenbank gehalten, nicht im Server-Speicher
-  - Offen: Tabelle für diese Anfragen fehlt in Migration `0010` (Aufbau, Zeitlimit, Aufräumen)
+  - Offen: Tabelle für diese Anfragen fehlt in Migration `0010` (Aufbau, Zeitlimit, Aufräumen). Vorschlag: neue Migration mit `worker_fs_requests` (`id`, `worker_id`, `path`, `include_files`, `created_at`, `expires_at`, `result` JSONB, `error`); Zeitlimit 10 s; Anfragen älter als 1 Minute entfernt die Engine
 
 #### Watchfolder auf Workern
 
@@ -247,7 +257,7 @@ Vertrag: `docs/spec/local-watchfolder.md`, `docs/spec/file-dialog.md` (Quelle `D
 #### Datei-Dialog: Quelle „Dieser Rechner“
 
 - [ ] Quelle `Dieser Rechner` (Live-Listing über den ausgehenden Long-Poll des lokal erkannten Workers, abgesichert über `presence_token`; Admins dürfen zusätzlich beliebige Online-Worker wählen; Hinweis + Download-Link falls lokal kein Client läuft)
-  - Offen: Verhalten, wenn der Worker gerade nicht antwortet (Zeitlimit 10 s, Meldungstext)
+  - Offen: Verhalten, wenn der Worker gerade nicht antwortet (Zeitlimit 10 s, Meldungstext). Vorschlag: „Dieser Rechner antwortet nicht – läuft der Marathon-Client?“ mit „Erneut versuchen“
 
 ## Backlog
 
