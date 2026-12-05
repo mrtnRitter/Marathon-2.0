@@ -44,6 +44,16 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
   - Seitenleiste → „Presets“ (unter „Workflows“): Liste, „Neues Preset“.
   - Worauf achten: Passt die Seite in Aufbau und Wortwahl zur Seite „Workflows“?
 
+### Prod bauen:
+Nächste Schritte für Dich
+
+Baue den Prod-Installer mit python build.py --prod-installer neu, bevor Du Prod einrichtest. Ein Prod aus dem bisherigen Installer nimmt die neuen Update-Pakete nicht an.
+Nach der Einrichtung gibst Du in Prod das Stammzertifikat aus:
+Linux: sudo marathon root-ca > prod-root.crt
+Windows: marathon.cmd root-ca > prod-root.crt
+Kopiere die Datei nach Dev, z. B. als .data/prod-root.crt.
+Trage in der config/marathon.local.toml von Dev [prod_client] ein: public_url von Prod und root_ca_file = ".data/prod-root.crt".
+Erhöhe app_version, committe und baue das Paket mit python build.py --update-package. Spiel es in Prod ein; danach bietet auch Linux-Prod „Client herunterladen“ an.
 ---
 
 ## Geplant
