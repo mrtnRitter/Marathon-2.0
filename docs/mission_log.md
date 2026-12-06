@@ -5,7 +5,7 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 - Ein Release ist ein kleiner, lauffähiger Schritt.
 - `[ ]` offen. Umgesetzte Punkte werden gestrichen, nicht abgehakt; die Historie liegt in Git.
 - Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
-- Abgleich mit dem Code: Stand Worker-Client für Prod aus Dev, 04.12.2026
+- Abgleich mit dem Code: Stand Server-Backup Teil 1 (Backup-Datei, Einspielen, Dateiserver, Datenbank-Export), 06.12.2026
 
 ---
 
@@ -41,6 +41,16 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
   - Linux: `sudo sh marathon-prod-<version>-linux-x64.run` in einer x86_64-VM mit systemd ohne Internet. Nach einem Neustart der VM läuft der Dienst; ausprobieren: `sudo marathon admin-code`, `sudo marathon restart`, `sudo marathon logs`.
   - Ein Update-Paket aus Dev in beiden Installationen einspielen. Danach in Linux-Prod auf der Worker-Seite „Client herunterladen“, den Client auf einem Windows-Rechner installieren; er arbeitet für Linux-Prod.
   - Worauf achten: Sind Fragen und Meldungen verständlich? Passen Exe- und Tray-Symbol?
+- [ ] **P7 Backup komplett einmal durchspielen** – *Muss vor dem Prod-Betrieb, nach dem Release Server-Backup* (Martin)
+  - Prod mit festem Dienstnamen, mindestens einem Worker-Client und einem Workflow mit Assets. Backup anlegen, Prod-Rechner abschalten, einen neuen Rechner mit dem Prod-Installer einrichten, den Dienstnamen auf ihn umstellen, das Backup einspielen.
+  - Erwartet: Workflows, Assets, Zustände, Nutzer und Einstellungen sind da, der Mailversand funktioniert, der Worker-Client arbeitet ohne Neuinstallation weiter.
+  - Worauf achten: Sind Fragen und Meldungen beim Sichern und Einspielen verständlich?
+- [ ] **P8 Klären: Wie finden die Worker-Clients den neuen Server?** – *vor P7* (Martin)
+  - Frage: Wie finden die Worker einen Server, der umzieht oder nach einem Ausfall neu aufgesetzt wird?
+  - Stand heute: fester Dienstname in `public_url`, den die IT auf den neuen Rechner zeigen lässt; Stammzertifikat und Worker-Anmeldungen kommen mit dem Backup zurück (`docs/spec/backup.md`). Ein Weg ohne festen Dienstnamen ist nicht vorgesehen.
+- [ ] **P9 Klären: Backup (`.mbak`) und Datenbank-Export (ZIP)** – *Kann, jederzeit* (Martin)
+  - Frage: Das Backup ist eine `.mbak`, der Datenbank-Export ein ZIP – wie hängt das zusammen?
+  - Stand heute: Die `.mbak` ist das ganze Backup, mit dem Backup-Passwort verschlüsselt; entschlüsselt ist sie ein ZIP mit Manifest, Einstellungsdateien und `db.dump`. `db.dump` ist der Datenbank-Export, ein unverschlüsseltes ZIP. Allein nutzt Marathon den Export nur lokal: für die Sicherung vor einem Update und vor dem Einspielen.
 - [ ] **P2 Freigaben & Besitz aus Sicht einer zweiten Person** – *Kann, jederzeit*
   - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Palette, Asset-Detail, Bearbeitungssperre, Besitzer; unter „Presets“ sieht er nur seine eigenen.
   - Worauf achten: Ist der Teilen-Dialog verständlich? Sind die Sperrhinweise klar?
@@ -325,6 +335,3 @@ Aus der Abnahme des Releases Worker-Client & Steuerung.
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
-. klären: wie finden worker neuen server, wenn dieser umzieht oder nach desaster neu aufgesetzt wird?
-. datenbank backup is mbak, datenbank export ist zip? bitte erklären
-    . dazu: backupprozedur in prüfplan aufnehmen - komplett roundtrip einmal testen
