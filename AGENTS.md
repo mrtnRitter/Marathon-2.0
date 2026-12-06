@@ -63,13 +63,17 @@ marathon/modules/           Bausteine (je Ordner ein Modultyp; _job.py Ausführu
 marathon/worker/            Worker-Laufzeit (python -m marathon.worker)
 marathon/client/            Worker-Client für Windows (Tray, Installation, Verfügbarkeit, Zusatzprogramme, Update)
 marathon/server/            Server: app.py, config.py, live.py, watcher.py, scheduler.py, worker_supervisor.py, updates.py
-  api/                      Router unter /api/v1 (Registrierung in api/__init__.py); api/update.py = Updates
+  backup_settings.py        Backup-Einstellungen, Backup-Passwort
+  backup.py                 Backup-Lauf, BackupRunner
+  restore_prepare.py        Einspielen vorbereiten, Start nach dem Einspielen
+  api/                      Router unter /api/v1 (Registrierung in api/__init__.py); api/update.py = Updates, api/backup.py = Backup und Einspielen
   auth/                     Anmeldung, Codes, Sitzungen
   db/                       Abfragen und Schreibzugriffe; object_access.py = Freigaben, edit_locks.py = Sperren; dump.py = Datenbank-Export/-Import (python -m marathon.server.db export|import)
   db/migrations/versions/   Alembic; Basis 0001_initial.py, neue Migrationen bauen darauf auf
   engine/                   Weiterleiten (flow), Jobs, Takt (tick), Worker-Protokoll
 ui/src/                     app/ (Rahmen, navigation.ts, routes.tsx), components/, data/ (api.ts, types.ts, live.ts),
                             lib/ (reine Logik; Tests unter ui/tests), pages/, features/, theme/
+ui/src/features/settings/   Abschnitte der Einstellungen
 tests/                      pytest; conftest.py, auth_helpers.py, records.py
 docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (Fahrplan)
 ```
@@ -91,7 +95,7 @@ docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (
 | Bausteine, Watchfolder | `test_module_*.py`, `test_watchfolder_*.py`, `test_watcher.py`, `test_watch_writes.py` |
 | Worker-Protokoll, Worker-Laufzeit, Worker-Seite | `test_api_worker.py`, `test_api_worker_polling.py`, `test_api_worker_results.py`, `test_worker_*.py`, `test_api_workers.py`, `test_availability_rules.py` |
 | Worker-Client | `test_client_*.py`, `test_api_client.py` |
-| Backup, Einspielen | `test_backup_archive.py`, `test_restore.py`, `test_run_restore.py` |
+| Backup, Einspielen | `test_backup_archive.py`, `test_backup_settings.py`, `test_backup_service.py`, `test_backup_e2e.py`, `test_api_backup.py`, `test_restore_prepare.py`, `test_api_restore.py`, `test_restore.py`, `test_run_restore.py` |
 | Ordner-Dialog, Neustart | `test_api_fs.py`, `test_api_restart.py` |
 | Oberfläche | `ui/tests/*.test.mjs` (Logik aus `ui/src/lib` und `ui/src/features`) |
 

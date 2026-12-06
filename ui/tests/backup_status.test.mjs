@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { format_datetime } from '../src/lib/format.ts'
+import {
+  auto_text,
+  create_backup_poller,
+  default_use_password,
+  keep_help_text,
+  last_backup_text,
+  last_restore_text,
+  next_backup_text,
+  password_mismatch,
+  poll_interval_ms,
+  restore_confirm_text,
+  restore_text,
+  run_disabled_reason,
+  running_text,
+} from '../src/lib/backup_status.ts'
+
+const empty_status = {
+  settings: { path: '', every: null, unit: null, start: null, keep: 14 },
+  password_set: false,
+  auto: { active: false, reason: 'kein Backup-Ordner eingetragen' },
+  next_run_at: null,
+  running: null,
+  last_result: null,
+  restore: null,
+  last_restore: null,
+}
+
+test('auto_text reports active and inactive backup schedules', () => {
+  assert.equal(auto_text({ ...empty_status, auto: { active: true, reason: null } }), 'Auto-Backup aktiv')
+  assert.equal(auto_text(empty_status), 'Auto-Backup aus – kein Backup-Ordner eingetragen')
+})
+
+test('last_backup_text reports no result or formats the finish time', () => {
+  assert.equal(last_backup_text(empty_status), 'Letztes Backup: noch keins')
+  const status = { ...empty_status, last_result: { trigger: 'manual', ok: true, message: 'Backup erstellt: file.mbak (1 MB)', file: 'file.mbak', size: 1048576, started_at: '2026-12-03T10:00:00Z', finished_at: '2026-12-03T10:12:34Z' } }
+  assert.equal(last_backup_text(status), `Letztes Backup: ${format_datetime('2026-12-03T10:12:34Z')} – Backup erstellt: file.mbak (1 MB)`)
+})
+
+test('next_backup_text formats the next run or shows a dash', () => {
+  assert.equal(next_backup_text(empty_status), 'Nächstes Backup: –')
+  assert.equal(next_backup_text({ ...empty_status, next_run_at: '2026-12-03T10:12:34Z' }), `Nächstes Backup: ${format_datetime('2026-12-03T10:12:34Z')}`)
+})
+
+test('running_text includes the start time only while a backup runs', () => {
+  assert.equal(running_text(empty_status), null)
+  assert.equal(running_text({ ...empty_status, running: { trigger: 'auto', started_at: '2026-12-03T10:00:00Z' } }), `Backup läuft seit ${format_datetime('2026-12-03T10:00:00Z')}`)
+})
+
+test('poll_interval_ms is short during backup or restore and long otherwise', () => {
+  assert.equal(poll_interval_ms(empty_status), 30000)
+  assert.equal(poll_interval_ms({ ...empty_status, running: { trigger: 'manual', started_at: '2026-12-03T10:00:00Z' } }), 2000)
+  assert.equal(poll_interval_ms({ ...empty_status, restore: { state: 'preparing', requested_at: '2026-12-03T10:00:00Z' } }), 2000)
+})
+
+test('run_disabled_reason checks folder before password', () => {
+  assert.equal(run_disabled_reason(empty_status), 'Kein Backup-Ordner eingetragen')
+  assert.equal(run_disabled_reason({ ...empty_status, settings: { ...empty_status.settings, path: '/backups' } }), 'Kein Backup-Passwort gesetzt')
+  assert.equal(run_disabled_reason({ ...empty_status, settings: { ...empty_status.settings, path: '/backups' }, password_set: true }), null)
+})
+
+test('password_mismatch only reports unequal passwords', () => {
+  assert.equal(password_mismatch('secret', 'secret'), null)
+  assert.equal(password_mismatch('secret', 'other'), 'Passwörter stimmen nicht überein')
+})
+
+test('restore_text describes both restore phases', () => {
+  assert.equal(restore_text(empty_status), null)
+  assert.equal(restore_text({ ...empty_status, restore: { state: 'preparing', requested_at: '2026-12-03T10:00:00Z' } }), 'Backup wird vorbereitet …')
+  assert.equal(restore_text({ ...empty_status, restore: { state: 'restarting', requested_at: '2026-12-03T10:00:00Z' } }), 'Backup wird eingespielt – Marathon startet neu')
+})
+
+test('last_restore_text formats the last restore finish time', () => {
+  assert.equal(last_restore_text(empty_status), null)
+  assert.equal(last_restore_text({ ...empty_status, last_restore: { ok: true, message: 'Einstellungen und Daten', finished_at: '2026-12-03T10:12:34Z' } }), `Letztes Einspielen: Einstellungen und Daten (${format_datetime('2026-12-03T10:12:34Z')})`)
+})
+
+test('default password choice and fixed help texts follow the specification', () => {
+  assert.equal(default_use_password(false), true)
+  assert.equal(default_use_password(true), false)
+  assert.equal(restore_confirm_text, 'Backup einspielen? Die gewählten Teile werden ersetzt, Marathon startet danach neu. Laufende Jobs des Server-Workers werden abgebrochen.')
+  assert.equal(keep_help_text, 'Automatische Backups; ältere werden gelöscht, manuelle bleiben')
+})
+
+
+function fake_timers() {
+  let next_id = 0
+  const timers = new Map()
+  return {
+    set_timeout(callback, delay_ms) {
+      const timer_id = next_id++
+      timers.set(timer_id, { callback, delay_ms })
+      return timer_id
+    },
+    clear_timeout(timer_id) {
+      timers.delete(timer_id)
+    },
+    delays() {
+      return [...timers.values()].map(({ delay_ms }) => delay_ms)
+    },
+    run_next() {
+      const [timer_id, timer] = timers.entries().next().value
+      timers.delete(timer_id)
+      timer.callback()
+    },
+  }
+}
+
+const running_status = {
+  ...empty_status,
+  running: { trigger: 'manual', started_at: '2026-12-03T10:00:00Z' },
+}
+
+test('backup poller retries failed reads and chooses the interval from the next status', async () => {
+  const timers = fake_timers()
+  const errors = []
+  const statuses = []
+  let requests = 0
+  const poller = create_backup_poller({
+    get_status: async () => {
+      requests += 1
+      if (requests === 1) throw new Error('temporary failure')
+      return running_status
+    },
+    on_status: status => statuses.push(status),
+    on_error: error => errors.push(error.message),
+    set_timeout: timers.set_timeout,
+    clear_timeout: timers.clear_timeout,
+  })
+
+  poller.start()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(errors, ['temporary failure'])
+  assert.deepEqual(timers.delays(), [30000])
+  timers.run_next()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(statuses, [running_status])
+  assert.deepEqual(timers.delays(), [2000])
+  poller.stop()
+  assert.deepEqual(timers.delays(), [])
+})
+
+test('backup poller ignores a delayed response made stale by an action', async () => {
+  const timers = fake_timers()
+  const statuses = []
+  let resolve_first
+  let first_signal
+  let requests = 0
+  const poller = create_backup_poller({
+    get_status: async (_ignored, signal) => {
+      requests += 1
+      if (requests === 1) {
+        first_signal = signal
+        return new Promise(resolve => { resolve_first = resolve })
+      }
+      return running_status
+    },
+    on_status: status => statuses.push(status),
+    on_error: error => { throw error },
+    set_timeout: timers.set_timeout,
+    clear_timeout: timers.clear_timeout,
+  })
+
+  poller.start()
+  poller.schedule(running_status)
+  assert.equal(first_signal.aborted, true)
+  resolve_first(empty_status)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(statuses, [])
+  assert.deepEqual(timers.delays(), [2000])
+  timers.run_next()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(statuses, [running_status])
+  poller.stop()
+})
+
+test('stopping backup polling aborts a never-ending request and ignores its late result', async () => {
+  const timers = fake_timers()
+  const statuses = []
+  let resolve_request
+  let request_signal
+  const poller = create_backup_poller({
+    get_status: async (_ignored, signal) => {
+      request_signal = signal
+      return new Promise(resolve => { resolve_request = resolve })
+    },
+    on_status: status => statuses.push(status),
+    on_error: error => { throw error },
+    set_timeout: timers.set_timeout,
+    clear_timeout: timers.clear_timeout,
+  })
+
+  poller.start()
+  poller.stop()
+  assert.equal(request_signal.aborted, true)
+  assert.deepEqual(timers.delays(), [])
+  resolve_request(empty_status)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(statuses, [])
+  assert.deepEqual(timers.delays(), [])
+})

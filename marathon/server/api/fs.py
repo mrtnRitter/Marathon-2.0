@@ -1,39 +1,72 @@
-"""Server-side directory browser API."""
+"""Server-side file-server entries API."""
 
 # IMPORTS
 from collections.abc import Iterable
-from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FutureTimeout, wait
-from os import path as os_path
+from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FutureTimeout
+from datetime import datetime, timezone
 import os
 import re
-from string import ascii_uppercase
-from time import monotonic
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.engine import Engine
 
 from marathon.modules.watchfolder.rules import validate_path
+from marathon.server.api.deps import get_engine
+from marathon.server.db.settings_writes import get_file_servers
+
 
 # CONFIG
 router = APIRouter(tags=["fs"])
 list_timeout_s = 10.0
-max_entries = 1000
+max_entries = 10000
 os_name = os.name
 _executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="marathon-fs")
+_invalid_server_path = "Nur Freigaben der eingetragenen Dateiserver"
+_non_windows_server = "Freigaben lassen sich nur auf einem Windows-Server anzeigen"
+_unc_path_pattern = re.compile(r"^\\\\([^\\]+)(?:\\([^\\]+(?:\\[^\\]+)*))?$")
+
 
 # FUNC
-def _list_dirs(p: str) -> tuple[list[dict[str, str]], bool]:
-    """Return sorted child directories and whether the result was truncated."""
-    dirs = []
-    with os.scandir(p) as entries:
-        for entry in entries:
+def _native_path(path: str) -> str:
+    """Return a native path, allowing tests to map UNC paths to local folders."""
+    return path
+
+
+def _parse_unc_path(path: str) -> tuple[str, list[str]] | None:
+    """Return the server address and path components for a valid UNC path."""
+    match = _unc_path_pattern.fullmatch(path)
+    if match is None:
+        return None
+    address, remainder = match.groups()
+    return address, remainder.split("\\") if remainder else []
+
+
+def _list_entries(path: str, include_files: bool) -> list[dict[str, Any]]:
+    """Return child entry metadata, skipping entries that cannot be read."""
+    entries = []
+    with os.scandir(_native_path(path)) as scanned:
+        for entry in scanned:
             try:
-                if entry.is_dir():
-                    dirs.append({"name": entry.name, "path": os.path.join(p, entry.name)})
+                is_dir = entry.is_dir(follow_symlinks=False)
+                if not is_dir and not include_files:
+                    continue
+                stat = entry.stat(follow_symlinks=False)
+                modified_at = datetime.fromtimestamp(stat.st_mtime, timezone.utc).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ"
+                )
             except OSError:
                 continue
-    dirs.sort(key=lambda item: item["name"].casefold())
-    return dirs[:max_entries], len(dirs) > max_entries
+            entries.append(
+                {
+                    "name": entry.name,
+                    "is_dir": is_dir,
+                    "size": None if is_dir else stat.st_size,
+                    "modified_at": modified_at,
+                    "ext": "" if is_dir else os.path.splitext(entry.name)[1].lower(),
+                }
+            )
+    return entries
 
 
 def _visible_shares(entries: Iterable[tuple[str, int]], host: str) -> list[dict[str, str]]:
@@ -48,7 +81,7 @@ def _visible_shares(entries: Iterable[tuple[str, int]], host: str) -> list[dict[
 
 
 def _list_shares(host: str) -> tuple[list[dict[str, str]], bool]:
-    """Return remote disk shares and whether the result was truncated."""
+    """Return remote disk shares and whether the result exceeds the response limit."""
     if os_name != "nt":
         raise OSError("NetShareEnum requires Windows")
 
@@ -116,116 +149,125 @@ def _list_shares(host: str) -> tuple[list[dict[str, str]], bool]:
             break
 
     shares = _visible_shares(entries, host)
-    return shares[:max_entries], len(shares) > max_entries
+    return shares, len(shares) > max_entries
 
 
-def _drive_exists(drive: str) -> bool:
-    """Return whether a Windows drive root is available."""
-    return os_path.isdir(f"{drive}:\\")
+def _cancel_future(future: Future[Any] | None) -> None:
+    """Cancel work that has not started after the request deadline expires."""
+    if future is not None:
+        future.cancel()
 
 
-def _is_root_path(p: str) -> bool:
-    """Return whether p denotes a filesystem, drive, or UNC share root."""
-    if p == "/":
-        return True
-    if len(p) >= 3 and p[0].isalpha() and p[1] == ":":
-        return not p[2:].strip("\\/")
-    return re.fullmatch(r"\\\\[^\\/]+[\\/][^\\/]+", p.rstrip("\\/")) is not None
-
-
-def _root_dirs() -> list[dict[str, str]]:
-    """Return available roots, omitting Windows drives that miss the deadline."""
-    if os_name != "nt":
-        future = _executor.submit(os_path.isdir, "/")
-        try:
-            future.result(timeout=list_timeout_s)
-        except FutureTimeout:
-            future.cancel()
-            raise HTTPException(status_code=504, detail="Ordner antwortet nicht: /") from None
-        except Exception as error:
-            raise HTTPException(status_code=502, detail="Ordner nicht lesbar: /") from error
-        return [{"name": "/", "path": "/"}]
-
-    try:
-        deadline = monotonic() + list_timeout_s
-        futures: dict[Future[bool], str] = {
-            _executor.submit(_drive_exists, drive): drive for drive in ascii_uppercase
-        }
-        done, pending = wait(futures, timeout=max(0.0, deadline - monotonic()))
-        for future in pending:
-            future.cancel()
-        drives = []
-        for future in done:
-            try:
-                if future.result():
-                    drives.append(futures[future])
-            except Exception:
-                continue
-    except Exception as error:
-        raise HTTPException(status_code=502, detail="Ordner nicht lesbar: /") from error
-    return [
-        {"name": f"{drive}:", "path": f"{drive}:\\"}
-        for drive in sorted(drives, key=str.casefold)
-    ]
+def _entry_result(path: str, entries: list[dict[str, Any]]) -> dict[str, Any]:
+    """Sort and cap file-system entries while preserving their full count."""
+    entries.sort(key=lambda entry: (not entry["is_dir"], entry["name"].casefold()))
+    total_count = len(entries)
+    limited = entries[:max_entries]
+    return {
+        "path": path,
+        "parent": None,
+        "entries": [
+            {
+                **entry,
+                "path": f"{path}\\{entry['name']}",
+            }
+            for entry in limited
+        ],
+        "total_count": total_count,
+        "truncated": total_count > max_entries,
+    }
 
 
 # ROUTES
-@router.get("/fs/dirs")
-def get_dirs(path: str | None = None) -> dict[str, Any]:
-    """List child directories for a server-side absolute path or filesystem roots."""
-    if path is None or not path.strip():
-        return {"path": None, "parent": None, "dirs": _root_dirs(), "truncated": False}
+@router.get("/fs/entries")
+def get_entries(
+    path: str,
+    include_files: bool = True,
+    engine: Engine = Depends(get_engine),
+) -> dict[str, Any]:
+    """List shares or entries below a registered file server."""
+    normalized_path = path.strip().replace("/", "\\").rstrip("\\")
+    parsed_path = _parse_unc_path(normalized_path)
+    if parsed_path is None:
+        raise HTTPException(status_code=422, detail=_invalid_server_path)
 
-    p = path.strip()
-    host_match = re.fullmatch(r"\\\\([^\\/]+)[\\/]?", p)
-    if host_match:
-        host = host_match.group(1)
-        if os_name != "nt":
-            raise HTTPException(
-                status_code=422,
-                detail="Freigaben eines Rechners lassen sich nur auf einem Windows-Server anzeigen",
-            )
-        host_path = f"\\\\{host}"
-        share_future: Future[tuple[list[dict[str, str]], bool]] | None = None
+    host, components = parsed_path
+    with engine.connect() as connection:
+        servers = get_file_servers(connection)
+    if host.casefold() not in {server["address"].casefold() for server in servers}:
+        raise HTTPException(status_code=422, detail=_invalid_server_path)
+    if any(component.rstrip(" .") in {"", ".", ".."} for component in components):
+        raise HTTPException(status_code=422, detail=_invalid_server_path)
+    if os_name != "nt":
+        raise HTTPException(status_code=422, detail=_non_windows_server)
+
+    if components:
+        validation_error = validate_path(normalized_path)
+        if validation_error:
+            raise HTTPException(status_code=422, detail=validation_error)
+        parent = f"\\\\{host}" if len(components) == 1 else normalized_path.rsplit("\\", 1)[0]
+        future: Future[list[dict[str, Any]]] | None = None
         try:
-            share_future = _executor.submit(_list_shares, host)
-            dirs, truncated = share_future.result(timeout=list_timeout_s)
+            future = _executor.submit(_list_entries, normalized_path, include_files)
+            entries = future.result(timeout=list_timeout_s)
         except FutureTimeout:
-            if share_future is not None:
-                share_future.cancel()
-            raise HTTPException(status_code=504, detail=f"Rechner antwortet nicht: {host_path}") from None
+            _cancel_future(future)
+            raise HTTPException(
+                status_code=504, detail=f"Ordner antwortet nicht: {normalized_path}"
+            ) from None
+        except (FileNotFoundError, NotADirectoryError) as error:
+            raise HTTPException(
+                status_code=404, detail=f"Ordner nicht gefunden: {normalized_path}"
+            ) from error
         except PermissionError as error:
-            raise HTTPException(status_code=403, detail=f"Kein Zugriff auf {host_path}") from error
-        except FileNotFoundError as error:
-            raise HTTPException(status_code=404, detail=f"Rechner nicht gefunden: {host_path}") from error
+            raise HTTPException(status_code=403, detail=f"Kein Zugriff auf {normalized_path}") from error
+        except OSError as error:
+            raise HTTPException(
+                status_code=502, detail=f"Ordner nicht lesbar: {normalized_path}"
+            ) from error
         except Exception as error:
-            raise HTTPException(status_code=502, detail=f"Freigaben nicht lesbar: {host_path}") from error
-        return {"path": host_path, "parent": None, "dirs": dirs, "truncated": truncated}
-
-    validation_error = validate_path(p)
-    if validation_error:
-        raise HTTPException(status_code=422, detail=validation_error)
+            raise HTTPException(
+                status_code=502, detail=f"Ordner nicht lesbar: {normalized_path}"
+            ) from error
+        result = _entry_result(normalized_path, entries)
+        result["parent"] = parent
+        return result
 
     future: Future[tuple[list[dict[str, str]], bool]] | None = None
     try:
-        future = _executor.submit(_list_dirs, p)
-        dirs, truncated = future.result(timeout=list_timeout_s)
+        future = _executor.submit(_list_shares, host)
+        shares, _ = future.result(timeout=list_timeout_s)
     except FutureTimeout:
-        if future is not None:
-            future.cancel()
-        raise HTTPException(status_code=504, detail=f"Ordner antwortet nicht: {p}") from None
-    except (FileNotFoundError, NotADirectoryError) as error:
-        raise HTTPException(status_code=404, detail=f"Ordner nicht gefunden: {p}") from error
+        _cancel_future(future)
+        raise HTTPException(status_code=504, detail=f"Rechner antwortet nicht: {normalized_path}") from None
     except PermissionError as error:
-        raise HTTPException(status_code=403, detail=f"Kein Zugriff auf {p}") from error
-    except OSError as error:
-        raise HTTPException(status_code=502, detail=f"Ordner nicht lesbar: {p}") from error
+        raise HTTPException(status_code=403, detail=f"Kein Zugriff auf {normalized_path}") from error
+    except FileNotFoundError as error:
+        raise HTTPException(
+            status_code=404, detail=f"Rechner nicht gefunden: {normalized_path}"
+        ) from error
     except Exception as error:
-        raise HTTPException(status_code=502, detail=f"Ordner nicht lesbar: {p}") from error
+        raise HTTPException(
+            status_code=502, detail=f"Freigaben nicht lesbar: {normalized_path}"
+        ) from error
 
-    share_root = re.fullmatch(r"\\\\([^\\/]+)[\\/][^\\/]+", p.rstrip("\\/"))
-    if os_name == "nt" and share_root:
-        parent = f"\\\\{share_root.group(1)}"
-    else:
-        parent = None if _is_root_path(p) else os.path.dirname(p.rstrip("\\/"))
-    return {"path": p, "parent": parent, "dirs": dirs, "truncated": truncated}
+    shares.sort(key=lambda share: share["name"].casefold())
+    share_entries = [
+        {
+            "name": share["name"],
+            "path": f"{normalized_path}\\{share['name']}",
+            "is_dir": True,
+            "size": None,
+            "modified_at": None,
+            "ext": "",
+        }
+        for share in shares
+    ]
+    total_count = len(share_entries)
+    return {
+        "path": normalized_path,
+        "parent": None,
+        "entries": share_entries[:max_entries],
+        "total_count": total_count,
+        "truncated": total_count > max_entries,
+    }

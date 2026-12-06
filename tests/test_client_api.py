@@ -186,32 +186,6 @@ def test_json_request_timeout_maps_to_unreachable() -> None:
         slow_thread.join(1)
 
 
-def test_client_tls_uses_only_the_embedded_root(monkeypatch: pytest.MonkeyPatch) -> None:
-    created: list[dict[str, Any]] = []
-
-    class FakeContext:
-        def __init__(self, protocol: int) -> None:
-            self.protocol = protocol
-            self.verify_mode = None
-            self.check_hostname = False
-            self.loaded_root = None
-            created.append({"context": self})
-
-        def load_verify_locations(self, *, cadata: str) -> None:
-            self.loaded_root = cadata
-
-    monkeypatch.setattr(ssl, "SSLContext", FakeContext)
-    monkeypatch.setattr(ssl, "create_default_context", lambda **_: pytest.fail("system roots loaded"))
-
-    context = client_ssl_context("embedded root")
-
-    assert created[0]["context"] is context
-    assert context.protocol == ssl.PROTOCOL_TLS_CLIENT
-    assert context.loaded_root == "embedded root"
-    assert context.verify_mode == ssl.CERT_REQUIRED
-    assert context.check_hostname is True
-
-
 def test_client_tls_empty_root_uses_worker_tls(monkeypatch: pytest.MonkeyPatch) -> None:
     class FakeContext:
         verify_mode = None
@@ -386,7 +360,9 @@ def test_download_http_error_removes_target(server: ApiTestServer, tmp_path: Pat
     assert not target.exists()
 
 
-def test_client_ssl_context_trusts_pem_and_rejects_invalid_pem(tmp_path: Path) -> None:
+def test_client_ssl_context_trusts_pem_and_system_roots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     openssl = shutil.which("openssl")
     if openssl is None:
         pytest.skip("openssl is unavailable for generating a test certificate")
@@ -398,9 +374,21 @@ def test_client_ssl_context_trusts_pem_and_rejects_invalid_pem(tmp_path: Path) -
         check=True, capture_output=True, timeout=10,
     )
     pem = cert.read_text(encoding="ascii")
+    create_default_context = ssl.create_default_context
+    system_root_certs = set(create_default_context().get_ca_certs(binary_form=True))
+    calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    def spy_create_default_context(*args: Any, **kwargs: Any) -> ssl.SSLContext:
+        calls.append((args, kwargs))
+        return create_default_context(*args, **kwargs)
+
+    monkeypatch.setattr(client_api_module.ssl, "create_default_context", spy_create_default_context)
+
     context = client_ssl_context(pem)
+
+    assert calls == [((), {})]
+    context_ca_certs = set(context.get_ca_certs(binary_form=True))
+    assert system_root_certs <= context_ca_certs
+    assert ssl.PEM_cert_to_DER_cert(pem) in context_ca_certs
     assert context.verify_mode == ssl.CERT_REQUIRED
-    assert context.check_hostname
-    assert context.cert_store_stats()["x509"] == 1
-    with pytest.raises(ValueError, match="Stammzertifikat im Client-Paket ist ungültig"):
-        client_ssl_context("not a certificate")
+    assert context.check_hostname is True

@@ -1,13 +1,16 @@
-"""Tests for the server-side directory browser API."""
+"""Tests for the registered file-server entries API."""
 
 # IMPORTS
+from datetime import datetime, timezone
+import json
 import os
-from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 from threading import Event
 from time import monotonic
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from auth_helpers import sign_in
 
@@ -15,165 +18,269 @@ from marathon.server.api import fs
 from marathon.server.app import create_app
 
 
+# CONFIG
+_invalid_path_detail = "Nur Freigaben der eingetragenen Dateiserver"
+_non_windows_detail = "Freigaben lassen sich nur auf einem Windows-Server anzeigen"
+
+
 # FIXTURES
 @pytest.fixture
-def api_client():
-    """Provide an API client without opening a database connection."""
-    _test_app = create_app()
-    sign_in(_test_app)
-    with TestClient(_test_app) as client:
+def api_client(db_engine):
+    """Provide an authenticated API client with one registered file server."""
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO settings (key, value) VALUES (:key, CAST(:value AS jsonb))"),
+            {
+                "key": "folder_dialog.servers",
+                "value": json.dumps([{"name": "Server", "address": "srv"}]),
+            },
+        )
+    app = create_app(engine=db_engine)
+    sign_in(app)
+    with TestClient(app) as client:
         yield client
 
 
 # TESTS
-def test_lists_only_dirs_sorted(api_client, tmp_path):
-    (tmp_path / "a").mkdir()
-    (tmp_path / "B").mkdir()
-    (tmp_path / "c.txt").write_text("file")
-
-    response = api_client.get("/api/v1/fs/dirs", params={"path": str(tmp_path)})
-
-    assert response.status_code == 200
-    body = response.json()
-    assert [entry["name"] for entry in body["dirs"]] == ["a", "B"]
-    assert [entry["path"] for entry in body["dirs"]] == [
-        os.path.join(str(tmp_path), "a"),
-        os.path.join(str(tmp_path), "B"),
-    ]
-    assert body["parent"] == str(tmp_path.parent)
-    assert body["truncated"] is False
-
-
-def test_missing_dir_404(api_client, tmp_path):
-    path = tmp_path / "missing"
-
-    response = api_client.get("/api/v1/fs/dirs", params={"path": str(path)})
-
-    assert response.status_code == 404
-    assert response.json()["detail"] == f"Ordner nicht gefunden: {path}"
-
-
-def test_relative_path_422(api_client):
-    response = api_client.get("/api/v1/fs/dirs", params={"path": "Ingest"})
-
-    assert response.status_code == 422
-    assert response.json()["detail"] == "Pfad muss absolut sein, z. B. D:\\Ingest oder \\\\server\\freigabe"
-
-
-def test_roots_posix(api_client, monkeypatch):
+@pytest.mark.parametrize(
+    "path",
+    [
+        r"\\other",
+        r"C:\\media",
+        r"\\?\C:\Windows",
+        r"\\?\UNC\srv\share",
+        "relative",
+        "/media",
+        "",
+        r"\\",
+        r"\\srv\\share",
+    ],
+)
+def test_rejects_unregistered_or_non_unc_paths_before_platform_check(api_client, monkeypatch, path):
     monkeypatch.setattr(fs, "os_name", "posix")
 
-    response = api_client.get("/api/v1/fs/dirs")
+    response = api_client.get("/api/v1/fs/entries", params={"path": path})
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == _invalid_path_detail
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        r"\\srv\share\..\secret",
+        "//srv/share/../secret",
+        r"\\srv\share\.. \secret",
+    ],
+)
+def test_rejects_paths_that_escape_registered_share(api_client, monkeypatch, path):
+    monkeypatch.setattr(fs, "os_name", "nt")
+    listed_paths = []
+    monkeypatch.setattr(fs, "_list_entries", lambda path, include_files: listed_paths.append(path) or [])
+
+    response = api_client.get("/api/v1/fs/entries", params={"path": path})
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == _invalid_path_detail
+    assert listed_paths == []
+
+
+def test_registered_server_requires_windows(api_client, monkeypatch):
+    monkeypatch.setattr(fs, "os_name", "posix")
+    monkeypatch.setattr(fs._executor, "submit", lambda *args, **kwargs: pytest.fail("executor must not start"))
+
+    response = api_client.get("/api/v1/fs/entries", params={"path": r"\\SRV"})
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == _non_windows_detail
+
+
+def test_lists_registered_server_shares_and_normalizes_path(api_client, monkeypatch):
+    monkeypatch.setattr(fs, "os_name", "nt")
+    monkeypatch.setattr(
+        fs,
+        "_list_shares",
+        lambda host: ([{"name": "Media"}, {"name": "Archive"}], False),
+    )
+
+    response = api_client.get("/api/v1/fs/entries", params={"path": "  //SRV///  "})
 
     assert response.status_code == 200
     assert response.json() == {
-        "path": None,
+        "path": r"\\SRV",
         "parent": None,
-        "dirs": [{"name": "/", "path": "/"}],
+        "entries": [
+            {
+                "name": "Archive",
+                "path": r"\\SRV\Archive",
+                "is_dir": True,
+                "size": None,
+                "modified_at": None,
+                "ext": "",
+            },
+            {
+                "name": "Media",
+                "path": r"\\SRV\Media",
+                "is_dir": True,
+                "size": None,
+                "modified_at": None,
+                "ext": "",
+            },
+        ],
+        "total_count": 2,
         "truncated": False,
     }
 
 
-def test_roots_windows(api_client, monkeypatch):
+def test_lists_entries_with_metadata_and_unc_parents(api_client, monkeypatch, tmp_path):
+    root = tmp_path / "media"
+    child = root / "child"
+    root.mkdir()
+    child.mkdir()
+    (root / "z.MP4").write_bytes(b"video")
+    (root / "A.txt").write_bytes(b"text")
+    (root / "B").mkdir()
+    file_path = root / "A.txt"
+    modified = 1_700_000_000
+    file_path.touch()
+    os.utime(file_path, (modified, modified))
+    native_paths = {
+        r"\\srv\media": root,
+        r"\\srv\media\child": child,
+    }
     monkeypatch.setattr(fs, "os_name", "nt")
-    monkeypatch.setattr(fs, "_drive_exists", lambda drive: drive in {"C", "Z"})
+    monkeypatch.setattr(fs, "_native_path", lambda path: str(native_paths[path]))
 
-    response = api_client.get("/api/v1/fs/dirs")
+    response = api_client.get("/api/v1/fs/entries", params={"path": r"\\srv\media"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["path"] == r"\\srv\media"
+    assert body["parent"] == r"\\srv"
+    assert [entry["name"] for entry in body["entries"]] == ["B", "child", "A.txt", "z.MP4"]
+    assert [entry["path"] for entry in body["entries"]] == [
+        r"\\srv\media\B",
+        r"\\srv\media\child",
+        r"\\srv\media\A.txt",
+        r"\\srv\media\z.MP4",
+    ]
+    assert body["entries"][0]["is_dir"] is True
+    assert body["entries"][0]["size"] is None
+    assert body["entries"][0]["modified_at"] is not None
+    assert body["entries"][0]["ext"] == ""
+    file_entry = body["entries"][2]
+    assert file_entry["is_dir"] is False
+    assert file_entry["size"] == 4
+    assert file_entry["modified_at"] == datetime.fromtimestamp(modified, timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+    assert file_entry["ext"] == ".txt"
+    assert body["entries"][3]["ext"] == ".mp4"
+    assert body["total_count"] == 4
+    assert body["truncated"] is False
+
+    deeper = api_client.get(
+        "/api/v1/fs/entries", params={"path": r"\\srv\media\child"}
+    )
+    assert deeper.status_code == 200
+    assert deeper.json()["parent"] == r"\\srv\media"
+
+
+def test_include_files_false_counts_only_directories(api_client, monkeypatch, tmp_path):
+    (tmp_path / "folder").mkdir()
+    (tmp_path / "document.txt").write_text("file", encoding="utf-8")
+    monkeypatch.setattr(fs, "os_name", "nt")
+    monkeypatch.setattr(fs, "_native_path", lambda path: str(tmp_path))
+
+    response = api_client.get(
+        "/api/v1/fs/entries",
+        params={"path": r"\\srv\media", "include_files": "false"},
+    )
 
     assert response.status_code == 200
-    assert [entry["name"] for entry in response.json()["dirs"]] == ["C:", "Z:"]
-    assert [entry["path"] for entry in response.json()["dirs"]] == ["C:\\", "Z:\\"]
+    assert [entry["name"] for entry in response.json()["entries"]] == ["folder"]
+    assert response.json()["total_count"] == 1
+    assert response.json()["truncated"] is False
 
 
-def test_roots_windows_skips_hanging_drive(api_client, monkeypatch):
-    release = Event()
+def test_listing_caps_sorted_entries_but_reports_full_count(api_client, monkeypatch, tmp_path):
+    (tmp_path / "b").mkdir()
+    (tmp_path / "a").mkdir()
+    (tmp_path / "c.txt").write_text("c", encoding="utf-8")
     monkeypatch.setattr(fs, "os_name", "nt")
-
-    def drive_exists(drive):
-        if drive == "Z":
-            release.wait()
-            return True
-        return drive == "C"
-
-    monkeypatch.setattr(fs, "_drive_exists", drive_exists)
-    monkeypatch.setattr(fs, "list_timeout_s", 0.2)
-    started = monotonic()
-    try:
-        response = api_client.get("/api/v1/fs/dirs")
-        elapsed = monotonic() - started
-        assert response.status_code == 200
-        assert [entry["name"] for entry in response.json()["dirs"]] == ["C:"]
-        assert elapsed < 2
-    finally:
-        release.set()
-
-
-def test_root_has_no_parent(api_client, monkeypatch):
-    monkeypatch.setattr(fs, "_list_dirs", lambda path: ([], False))
-
-    response = api_client.get("/api/v1/fs/dirs", params={"path": "/"})
-
-    assert response.status_code == 200
-    assert response.json()["parent"] is None
-
-
-def test_permission_error_403(api_client, monkeypatch, tmp_path):
-    def raise_permission_error(path):
-        raise PermissionError(path)
-
-    monkeypatch.setattr(fs, "_list_dirs", raise_permission_error)
-
-    response = api_client.get("/api/v1/fs/dirs", params={"path": str(tmp_path)})
-
-    assert response.status_code == 403
-    assert response.json()["detail"] == f"Kein Zugriff auf {tmp_path}"
-
-
-def test_truncated(api_client, monkeypatch, tmp_path):
-    for name in ("a", "b", "c"):
-        (tmp_path / name).mkdir()
+    monkeypatch.setattr(fs, "_native_path", lambda path: str(tmp_path))
     monkeypatch.setattr(fs, "max_entries", 2)
 
-    response = api_client.get("/api/v1/fs/dirs", params={"path": str(tmp_path)})
+    response = api_client.get("/api/v1/fs/entries", params={"path": r"\\srv\media"})
 
     assert response.status_code == 200
-    assert [entry["name"] for entry in response.json()["dirs"]] == ["a", "b"]
-    assert response.json()["truncated"] is True
+    body = response.json()
+    assert [entry["name"] for entry in body["entries"]] == ["a", "b"]
+    assert body["total_count"] == 3
+    assert body["truncated"] is True
 
 
-def test_hanging_listing_returns_504_quickly(api_client, monkeypatch, tmp_path):
-    release = Event()
-    monkeypatch.setattr(fs, "list_timeout_s", 0.2)
-    monkeypatch.setattr(fs, "_list_dirs", lambda path: (release.wait(), False))
+def test_hanging_listing_returns_504_within_timeout(api_client, monkeypatch):
+    never_set = Event()
+    monkeypatch.setattr(fs, "os_name", "nt")
+    monkeypatch.setattr(fs, "list_timeout_s", 0.05)
+    monkeypatch.setattr(fs, "_list_entries", lambda path, include_files: (never_set.wait(0.5), []))
     started = monotonic()
-    try:
-        response = api_client.get("/api/v1/fs/dirs", params={"path": str(tmp_path)})
-        assert response.status_code == 504
-        assert monotonic() - started < 2
-    finally:
-        release.set()
+
+    response = api_client.get("/api/v1/fs/entries", params={"path": r"\\srv\media"})
+
+    assert response.status_code == 504
+    assert response.json()["detail"] == r"Ordner antwortet nicht: \\srv\media"
+    assert monotonic() - started < 0.4
 
 
-def test_saturated_pool_still_times_out(api_client, monkeypatch, tmp_path):
-    release = Event()
-    monkeypatch.setattr(fs, "list_timeout_s", 0.2)
-    monkeypatch.setattr(fs, "_list_dirs", lambda path: (release.wait(), False))
-    started = monotonic()
-    try:
-        with ThreadPoolExecutor(max_workers=5) as callers:
-            responses = list(
-                callers.map(
-                    lambda _: api_client.get("/api/v1/fs/dirs", params={"path": str(tmp_path)}),
-                    range(5),
-                )
-            )
-        assert all(response.status_code == 504 for response in responses)
-        assert monotonic() - started < 2
-    finally:
-        release.set()
+def test_filesystem_and_share_errors_keep_status_and_messages(api_client, monkeypatch):
+    monkeypatch.setattr(fs, "os_name", "nt")
+    cases = (
+        (PermissionError("denied"), 403, r"Kein Zugriff auf \\srv\media"),
+        (FileNotFoundError("missing"), 404, r"Ordner nicht gefunden: \\srv\media"),
+        (OSError("failure"), 502, r"Ordner nicht lesbar: \\srv\media"),
+    )
+    for error, status, detail in cases:
+        def raise_error(path, include_files, error=error):
+            raise error
+
+        monkeypatch.setattr(fs, "_list_entries", raise_error)
+        response = api_client.get("/api/v1/fs/entries", params={"path": r"\\srv\media"})
+        assert response.status_code == status
+        assert response.json()["detail"] == detail
+
+    share_cases = (
+        (PermissionError("denied"), 403, r"Kein Zugriff auf \\srv"),
+        (FileNotFoundError("missing"), 404, r"Rechner nicht gefunden: \\srv"),
+        (OSError("failure"), 502, r"Freigaben nicht lesbar: \\srv"),
+    )
+    for error, status, detail in share_cases:
+        def raise_share_error(host, error=error):
+            raise error
+
+        monkeypatch.setattr(fs, "_list_shares", raise_share_error)
+        response = api_client.get("/api/v1/fs/entries", params={"path": r"\\srv"})
+        assert response.status_code == status
+        assert response.json()["detail"] == detail
 
 
-def test_visible_shares_filters_and_sorts():
+def test_path_is_required(api_client):
+    response = api_client.get("/api/v1/fs/entries")
+
+    assert response.status_code == 422
+
+
+def test_nested_path_keeps_watchfolder_validation(api_client, monkeypatch):
+    monkeypatch.setattr(fs, "os_name", "nt")
+    monkeypatch.setattr(fs, "validate_path", lambda path: "Pfadregel greift")
+
+    response = api_client.get("/api/v1/fs/entries", params={"path": r"\\srv\share"})
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Pfadregel greift"
+
+
+def test_visible_shares_excludes_special_shares_and_sorts():
     result = fs._visible_shares(
         [("Media", 0), ("C$", 0x80000000), ("print", 1), ("IPC$", 0x80000003), ("archiv", 0)],
         "srv",
@@ -185,70 +292,59 @@ def test_visible_shares_filters_and_sorts():
     ]
 
 
-def test_host_lists_shares(api_client, monkeypatch):
-    expected_dirs = [{"name": "Media", "path": r"\\srv\Media"}]
-    monkeypatch.setattr(fs, "os_name", "nt")
-    monkeypatch.setattr(fs, "_list_shares", lambda host: (expected_dirs, False), raising=False)
+def test_list_entries_does_not_follow_directory_symlinks(monkeypatch, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("secret", encoding="utf-8")
+    link = tmp_path / "linked"
+    link.symlink_to(outside, target_is_directory=True)
+    monkeypatch.setattr(fs, "_native_path", lambda path: str(tmp_path))
 
-    for path in (r"\\srv", "\\\\srv\\"):
-        response = api_client.get("/api/v1/fs/dirs", params={"path": path})
-        assert response.status_code == 200
-        assert response.json() == {
-            "path": r"\\srv",
-            "parent": None,
-            "dirs": expected_dirs,
-            "truncated": False,
-        }
+    entries = fs._list_entries(r"\\srv\share", True)
+
+    linked = next(entry for entry in entries if entry["name"] == "linked")
+    assert linked["is_dir"] is False
+    assert linked["size"] is not None
+    assert all(entry["name"] != "secret.txt" for entry in entries)
 
 
-def test_host_on_posix_422(api_client, monkeypatch):
-    monkeypatch.setattr(fs, "os_name", "posix")
-    monkeypatch.setattr(fs._executor, "submit", lambda *args, **kwargs: pytest.fail("executor must not start"))
+def test_list_entries_skips_unreadable_items(monkeypatch):
+    class Entry:
+        def __init__(self, name, *, is_directory=False, unreadable=False):
+            self.name = name
+            self.is_directory = is_directory
+            self.unreadable = unreadable
 
+        def is_dir(self, *, follow_symlinks):
+            assert follow_symlinks is False
+            if self.unreadable:
+                raise OSError("unreadable")
+            return self.is_directory
+
+        def stat(self, *, follow_symlinks):
+            assert follow_symlinks is False
+            if self.unreadable:
+                raise OSError("unreadable")
+            return SimpleNamespace(st_size=3, st_mtime=0)
+
+    class Scan:
+        def __enter__(self):
+            return iter((Entry("bad", unreadable=True), Entry("good.txt")))
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(fs, "_native_path", lambda path: "native")
+    monkeypatch.setattr(fs.os, "scandir", lambda path: Scan())
+
+    result = fs._list_entries(r"\srv\share", True)
+
+    assert [entry["name"] for entry in result] == ["good.txt"]
+    assert result[0]["size"] == 3
+    assert result[0]["ext"] == ".txt"
+
+
+def test_old_dirs_endpoint_is_removed(api_client):
     response = api_client.get("/api/v1/fs/dirs", params={"path": r"\\srv"})
 
-    assert response.status_code == 422
-    assert response.json()["detail"] == "Freigaben eines Rechners lassen sich nur auf einem Windows-Server anzeigen"
-
-
-def test_host_hanging_returns_504_quickly(api_client, monkeypatch):
-    release = Event()
-    monkeypatch.setattr(fs, "os_name", "nt")
-    monkeypatch.setattr(fs, "list_timeout_s", 0.2)
-    monkeypatch.setattr(fs, "_list_shares", lambda host: (release.wait(), False), raising=False)
-    started = monotonic()
-    try:
-        response = api_client.get("/api/v1/fs/dirs", params={"path": r"\\srv"})
-        assert response.status_code == 504
-        assert response.json()["detail"] == r"Rechner antwortet nicht: \\srv"
-        assert monotonic() - started < 2
-    finally:
-        release.set()
-
-
-def test_host_errors_map_status(api_client, monkeypatch):
-    monkeypatch.setattr(fs, "os_name", "nt")
-    cases = (
-        (PermissionError("denied"), 403, r"Kein Zugriff auf \\srv"),
-        (FileNotFoundError("missing"), 404, r"Rechner nicht gefunden: \\srv"),
-        (OSError("failure"), 502, r"Freigaben nicht lesbar: \\srv"),
-    )
-    for error, status_code, detail in cases:
-        def raise_error(host, error=error):
-            raise error
-
-        monkeypatch.setattr(fs, "_list_shares", raise_error, raising=False)
-        response = api_client.get("/api/v1/fs/dirs", params={"path": r"\\srv"})
-        assert response.status_code == status_code
-        assert response.json()["detail"] == detail
-
-
-def test_share_root_parent_is_host_on_windows(api_client, monkeypatch):
-    monkeypatch.setattr(fs, "os_name", "nt")
-    monkeypatch.setattr(fs, "_list_dirs", lambda path: ([], False))
-
-    response = api_client.get("/api/v1/fs/dirs", params={"path": r"\\srv\Media"})
-
-    assert response.status_code == 200
-    assert response.json()["path"] == r"\\srv\Media"
-    assert response.json()["parent"] == r"\\srv"
+    assert response.status_code == 404

@@ -15,7 +15,8 @@ from sqlalchemy.exc import OperationalError, TimeoutError as SQLAlchemyTimeoutEr
 
 from marathon.common.version import app_name, app_version
 from marathon.server.api import api_prefix, api_routers
-from marathon.server import updates
+from marathon.server import backup_settings, updates
+from marathon.server.restore_prepare import RestorePreparer, recover_on_start, restore_dir
 from marathon.server.api.deps import app_engine, current_user
 from marathon.server.config import (
     AuthConfig,
@@ -38,6 +39,7 @@ from marathon.server.proxy import ProxyMiddleware, caddyfile, proxy_settings, up
 from marathon.server.db.catalog_writes import sync_module_types
 from marathon.server.db.trash_writes import purge_trash
 from marathon.modules import load_catalog
+from marathon.server.backup import BackupRunner
 from marathon.server.engine.tick import EngineRunner
 from marathon.server.live import LiveHub, NotifyListener, open_listen_connection
 from marathon.server.scheduler import ScheduleRunner
@@ -61,7 +63,16 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     update_waiter = None
     proxy_supervisor = None
     listener = None
+    backup_runner = app.state.backup_runner
     try:
+        if app.state.recover_restore:
+            try:
+                recover_on_start(app_engine(app), restore_dir, datetime.now(timezone.utc))
+            except Exception as error:
+                _logger.warning(
+                    "Einspielergebnis konnte beim Start nicht wiederhergestellt werden (%s)",
+                    type(error).__name__,
+                )
         if app.state.load_proxy:
             try:
                 with app_engine(app).connect() as connection:
@@ -151,6 +162,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         if app.state.run_engine:
             engine_runner = EngineRunner(lambda: app_engine(app), app.state.engine_config)
             engine_runner.start()
+        if app.state.run_backup:
+            backup_runner.start()
         server_worker = app.state.server_worker
         worker_url = (
             app.state.proxy_settings.public_url if app.state.load_proxy else app.state.server_url
@@ -176,6 +189,16 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 _logger.warning("Server-Worker konnte nicht gestartet werden (%s)", type(error).__name__)
         yield
     finally:
+        try:
+            if not app.state.restore_preparer.stop(timeout_s=5.0):
+                _logger.warning("Einspiel-Vorbereitung konnte nicht gestoppt werden")
+        except Exception:
+            _logger.exception("Einspiel-Vorbereitung konnte nicht gestoppt werden")
+        try:
+            if not backup_runner.stop(timeout_s=5.0):
+                _logger.warning("Backup-Dienst konnte nicht gestoppt werden")
+        except Exception:
+            _logger.exception("Backup-Dienst konnte nicht gestoppt werden")
         if update_waiter is not None:
             try:
                 if not update_waiter.stop(timeout_s=2.5):
@@ -235,6 +258,11 @@ def create_app(
     instance_role: str = "prod",
     trusted_keys: Sequence[str] = (),
     update_dir: Path | None = None,
+    run_backup: bool = False,
+    backup_runner: BackupRunner | None = None,
+    prod_root_ca_file: str = "",
+    recover_restore: bool = False,
+    restore_preparer: RestorePreparer | None = None,
 ) -> FastAPI:
     """Build the versioned API and UI without opening a database connection."""
     app = FastAPI(
@@ -256,6 +284,22 @@ def create_app(
     app.state.instance_role = instance_role
     app.state.trusted_keys = tuple(trusted_keys)
     app.state.update_dir = update_dir if update_dir is not None else updates.update_dir
+    app.state.run_backup = run_backup
+    app.state.backup_runner = backup_runner if backup_runner is not None else BackupRunner(
+        lambda: app_engine(app),
+        instance_role,
+        password_file=backup_settings.backup_password_file,
+        prod_root_ca_file=prod_root_ca_file,
+    )
+    app.state.restore_preparer = restore_preparer if restore_preparer is not None else RestorePreparer(
+        lambda: app_engine(app),
+        instance_role,
+        app.state.backup_runner,
+        request_exit=lambda: app.state.request_restore()
+        if callable(app.state.request_restore) else None,
+        update_dir=app.state.update_dir,
+    )
+    app.state.recover_restore = recover_restore
     app.state.worker_client = worker_client if worker_client is not None else WorkerClientConfig()
     app.state.edit_lock = edit_lock if edit_lock is not None else EditLockConfig()
     app.state.run_engine = run_engine
@@ -273,6 +317,8 @@ def create_app(
         app.state.request_restart = None
     if not hasattr(app.state, "request_update"):
         app.state.request_update = None
+    if not hasattr(app.state, "request_restore"):
+        app.state.request_restore = None
 
     @app.exception_handler(OperationalError)
     @app.exception_handler(SQLAlchemyTimeoutError)

@@ -369,6 +369,19 @@ Die Seite „Einstellungen“ speichert in die Datenbank („Speichern“).
 
 Änderungen unter „Proxy & HTTPS“ gelten nach einem Neustart des Servers. Unter „Einstellungen“ → „Server“ startet die Schaltfläche „Server neu starten“ den Server neu.
 
+### Backup
+
+Admins richten das Backup unter **Einstellungen → Backup** ein.
+
+- **Backup-Ordner:** absoluten Pfad angeben, zum Beispiel `\\server\backup\marathon`; unter Linux den absoluten Pfad des eingehängten Ordners.
+- **Zeitplan und Aufbewahren:** Zeitplan festlegen und die Zahl der aufzubewahrenden automatischen Backups wählen. Ältere automatische Backups werden gelöscht; manuelle Backups bleiben erhalten.
+- **Backup-Passwort:** außerhalb von Marathon in einem Tresor aufbewahren. Jede Backup-Datei ist damit verschlüsselt; das Passwort selbst ist nicht enthalten.
+- **Jetzt sichern:** erstellt ein manuelles Backup im eingestellten Ordner.
+
+Die Dateien heißen `marathon-backup-<dev|prod>-<YYYYMMDDTHHMMSSZ>-<auto|manual>.mbak`. Sie enthalten die Datenbank mit Workflows, Assets, Zuständen, Nutzern, Sitzungen und Einstellungen sowie – sofern vorhanden – die lokale Konfiguration `config/marathon.local.toml`, das SMTP-Passwort, Proxy-Zertifikate und den Worker-Client. Bei Dev kommen vorhandene Update-Signierschlüssel und das konfigurierte Prod-Stammzertifikat hinzu. Nicht enthalten sind der Programmstand, `config/marathon.toml`, `.venv`, `.tools`, das Backup-Passwort, Logdateien, `.data/update/` und Mediendateien auf Freigaben.
+
+Zum Einspielen eine Backup-Datei wählen, **Einstellungen** und/oder **Daten** auswählen und das zugehörige Passwort eingeben. Nach der Bestätigung startet Marathon neu. Vorher sichert Marathon den aktuellen Datenbankstand und die betroffenen Einstellungsdateien unter `.data/restore/before/`; eine dortige frühere Sicherung wird ersetzt. Das Protokoll steht in `.data/restore/restore.log`. Für einen Rechnerwechsel muss der feste Dienstname in `public_url` erhalten bleiben und auf den neuen Rechner zeigen.
+
 ## Worker-Client
 
 Der Worker-Client macht einen Windows-Rechner zum Worker. Er ist eine einzelne Exe, läuft im Benutzerkontext mit Tray-Symbol und baut nur ausgehende Verbindungen zum Server auf. Er braucht weder einen Marathon-Nutzer noch Adminrechte.

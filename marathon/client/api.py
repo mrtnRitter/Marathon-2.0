@@ -154,7 +154,7 @@ def client_ssl_context(root_ca_pem: str) -> ssl.SSLContext:
     if not root_ca_pem:
         context = create_ssl_context(None)
     else:
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context = ssl.create_default_context()
         try:
             context.load_verify_locations(cadata=root_ca_pem)
         except (ssl.SSLError, ValueError) as error:

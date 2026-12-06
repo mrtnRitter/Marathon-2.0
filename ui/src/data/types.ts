@@ -24,6 +24,43 @@ export interface UpdateStatus {
   last_result: { version: string; ok: boolean; message: string; finished_at: string } | null
 }
 
+export interface BackupSettings {
+  path: string
+  every: number | null
+  unit: ScheduleUnit | null
+  start: string | null
+  keep: number
+}
+
+export interface BackupResult {
+  trigger: 'auto' | 'manual'
+  ok: boolean
+  message: string
+  file: string | null
+  size: number | null
+  started_at: string
+  finished_at: string
+}
+
+export interface BackupStatus {
+  settings: BackupSettings
+  password_set: boolean
+  auto: { active: boolean; reason: string | null }
+  next_run_at: string | null
+  running: { trigger: 'auto' | 'manual'; started_at: string } | null
+  last_result: BackupResult | null
+  restore: { state: 'preparing' | 'restarting'; requested_at: string } | null
+  last_restore: { ok: boolean; message: string; finished_at: string } | null
+}
+
+export interface BackupRestoreInput {
+  path: string
+  password: string
+  restore_settings: boolean
+  restore_data: boolean
+  use_password: boolean
+}
+
 export interface ClientInfo {
   available: boolean
   version: string | null

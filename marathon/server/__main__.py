@@ -13,6 +13,7 @@ from marathon.server.config import ConfigError, load_server_config
 from marathon.server.scheduler import tick_interval_s
 from marathon.server.ui import default_static_dir
 from marathon.server.updates import update_exit_code
+from marathon.server.restore_prepare import restore_exit_code
 
 
 restart_exit_code = 75
@@ -39,6 +40,7 @@ def serve(app: FastAPI, host: str, port: int) -> None:
     )
     app.state.restart_requested = False
     app.state.update_requested = False
+    app.state.restore_requested = False
     server = _LiveServer(config, lambda: _begin_shutdown(app))
 
     def request_restart() -> None:
@@ -51,8 +53,14 @@ def serve(app: FastAPI, host: str, port: int) -> None:
         _begin_shutdown(app)
         server.should_exit = True
 
+    def request_restore() -> None:
+        app.state.restore_requested = True
+        _begin_shutdown(app)
+        server.should_exit = True
+
     app.state.request_restart = request_restart
     app.state.request_update = request_update
+    app.state.request_restore = request_restore
     server.run()
 
 
@@ -94,12 +102,18 @@ def main() -> int:
         trusted_keys=config.packages.trusted_keys,
         load_proxy=True,
         listen=(config.host, config.port),
+        run_backup=True,
+        recover_restore=True,
+        prod_root_ca_file=getattr(getattr(config, "prod_client", None), "root_ca_file", ""),
     )
     app.state.restart_requested = False
     app.state.update_requested = False
+    app.state.restore_requested = False
     serve(app, config.host, config.port)
     if app.state.update_requested:
         return update_exit_code
+    if app.state.restore_requested:
+        return restore_exit_code
     return restart_exit_code if app.state.restart_requested else 0
 
 

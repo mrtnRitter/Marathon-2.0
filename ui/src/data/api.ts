@@ -1,6 +1,6 @@
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
-import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, ClientInfo, DashboardData, DirListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, Preset, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, Workflow, WorkflowGraph, WorkflowInput } from './types'
+import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, DirListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, Preset, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, Workflow, WorkflowGraph, WorkflowInput } from './types'
 
 export class ApiError extends Error {
   readonly status: number
@@ -17,8 +17,8 @@ export class ApiError extends Error {
 const api_base = '/api/v1'
 let login_redirect_started = false
 
-async function request<T>(path: string, options: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown; allow_404?: boolean; quiet?: boolean; headers?: Record<string, string> } = {}): Promise<T | null> {
-  const { method = 'GET', body, allow_404 = false, quiet = false, headers: extra_headers } = options
+async function request<T>(path: string, options: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown; allow_404?: boolean; quiet?: boolean; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<T | null> {
+  const { method = 'GET', body, allow_404 = false, quiet = false, headers: extra_headers, signal } = options
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   Object.assign(headers, extra_headers)
@@ -29,10 +29,10 @@ async function request<T>(path: string, options: { method?: 'GET' | 'POST' | 'PU
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(15_000),
+      signal: signal ? AbortSignal.any([AbortSignal.timeout(15_000), signal]) : AbortSignal.timeout(15_000),
     })
   } catch {
-    if (!quiet) notify('Server nicht erreichbar')
+    if (!quiet && !signal?.aborted) notify('Server nicht erreichbar')
     throw new Error('Server nicht erreichbar')
   }
 
@@ -149,6 +149,21 @@ export async function upload_update(file: File): Promise<UpdateStatus> {
 
 export const cancel_update = (): Promise<UpdateStatus> =>
   request<UpdateStatus>('/update', { method: 'DELETE' }).then(data => data!)
+
+export const get_backup = (quiet = false, signal?: AbortSignal): Promise<BackupStatus> =>
+  request<BackupStatus>('/backup', { quiet, signal }).then(data => data!)
+
+export const save_backup_settings = (input: BackupSettings): Promise<BackupStatus> =>
+  request<BackupStatus>('/backup/settings', { method: 'PUT', body: input }).then(data => data!)
+
+export const set_backup_password = (password: string): Promise<BackupStatus> =>
+  request<BackupStatus>('/backup/password', { method: 'PUT', body: { password } }).then(data => data!)
+
+export const run_backup = (): Promise<BackupStatus> =>
+  request<BackupStatus>('/backup/run', { method: 'POST' }).then(data => data!)
+
+export const restore_backup = (input: BackupRestoreInput): Promise<BackupStatus> =>
+  request<BackupStatus>('/backup/restore', { method: 'POST', body: input }).then(data => data!)
 
 export async function restart_server(): Promise<void> {
   await request<{ detail: string }>('/server/restart', { method: 'POST' })

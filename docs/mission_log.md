@@ -5,7 +5,7 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 - Ein Release ist ein kleiner, lauffähiger Schritt.
 - `[ ]` offen. Umgesetzte Punkte werden gestrichen, nicht abgehakt; die Historie liegt in Git.
 - Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
-- Abgleich mit dem Code: Stand Server-Backup Teil 1 (Backup-Datei, Einspielen, Dateiserver, Datenbank-Export), 06.12.2026
+- Abgleich mit dem Code: Stand Server-Backup komplett (ohne „Durchsuchen …“) und `fs/entries`, 06.12.2026
 
 ---
 
@@ -70,22 +70,7 @@ Ziel: Fällt der Rechner von Marathon aus, richtet Martin einen neuen Rechner mi
 
 #### Backup
 
-- [ ] Einstellungen → Abschnitt „Backup“ (nur Admins): Backup-Ordner (Textfeld und „Durchsuchen …“), Zeitplan „alle {x} {Einheit} ab {Start}“ wie die Zeitsteuerung der Workflows, „Aufbewahren“, Backup-Passwort, „Jetzt sichern“ (Martin)
-- [ ] Ohne Backup-Ordner werden keine Backups angelegt, auch keine manuellen (Martin)
-- [ ] Immer sichtbar: Auto-Backup aktiv oder aus (mit Grund), letzte Ausführung mit Ergebnis, nächste Ausführung (Martin)
-- [ ] Eine Datei je Backup, im laufenden Betrieb ohne Stopp: Datenbank-Export, Einstellungen als eigener Teil, Manifest mit Version, Schema-Stand, Rolle und Zeitpunkt
-  - Einstellungen: Tabelle `settings`, `config/marathon.local.toml`, `.data/smtp.pass`, `.cert/caddy` (Stammzertifikat und Schlüssel), `.data/client`; nur Dev: `.data/signing` und `[prod_client] root_ca_file`
-  - Daten: alle übrigen Tabellen; Nutzer und Worker-Anmeldungen gehören zu den Daten (Besitz und Freigaben verweisen darauf)
-  - Nicht enthalten: Programmstand, Mediendateien auf den Freigaben, Logdateien
-  - Entschieden: Datenbank-Export und -Import über die normale Datenbankverbindung, ohne PostgreSQL-Programme (die mitgelieferte Datenbank enthält keine); gilt auch für die Sicherung vor Updates (Martin)
-- [ ] Alle Passwörter und Schlüssel für den Betrieb kommen mit dem Backup zurück; die ganze Datei ist mit dem Backup-Passwort verschlüsselt, das außerhalb in einem Tresor liegt (Martin)
-- [ ] Backup-Passwort jederzeit neu eingeben; der Server speichert es lokal für die Auto-Backups; ein neues Passwort gilt für künftige Backups (Martin)
-- [ ] „Aufbewahren“: Standard 14 automatische Backups, ältere automatische werden gelöscht, manuelle nie
-- [ ] Einspielen: Datei im Dialog wählen (Datei-Modus, Start im Backup-Ordner), Passwort mit der Frage, ob es für künftige Backups gelten soll, Auswahl „Einstellungen“ und/oder „Daten“ (beide an), Bestätigung; Marathon startet neu und spielt ein wie beim Update; vorher lokale Sicherung des aktuellen Stands, bei Fehler Rückfall (Martin)
-  - Nur Backups derselben Rolle; nur in dieselbe oder eine neuere Version, sonst Hinweis „zuerst Update einspielen“
-- [ ] Worker-Clients wechseln ohne Neuinstallation auf den neuen Server; Maßstab 5.000 Clients (Martin)
-  - Entschieden: fester Dienstname für Prod (Beispiel `marathon.filma.de`; der endgültige Name wird bei der Einrichtung von Prod eingetragen und danach nicht mehr geändert), intern auf die richtige IP verwiesen; mit Stammzertifikat und Worker-Anmeldungen aus dem Backup verbinden sich die Clients von selbst wieder (Martin)
-- [ ] Heute mitgelieferter Proxy (Caddy), später der Proxy der Firma – beides ohne Neuausrollen der Clients: Der Client vertraut zusätzlich dem Zertifikatsspeicher von Windows (heute nur dem eingebauten Stammzertifikat); das Client-Update dafür kommt automatisch mit dem nächsten Update-Paket, vor dem Wechsel des Proxys (Martin)
+- [ ] „Durchsuchen …“ für Backup-Ordner und Backup-Datei im Abschnitt „Backup“ (Ordner- bzw. Datei-Modus, `.mbak`, Start im Backup-Ordner) – kommt mit dem Datei-Dialog
 
 #### Datei- und Ordner-Dialog
 
@@ -94,7 +79,7 @@ Ziel: Fällt der Rechner von Marathon aus, richtet Martin einen neuen Rechner mi
 - [ ] Linke Seitenleiste wie unter Windows, keine Umschalter für Quellen (Martin): Einträge unter „Server“ sind Dateiserver mit Name und Adresse, Startwerte in der TOML, Pflege in den Einstellungen; eine Liste statt `folder_dialog.server_address`, der bisherige Eintrag wird übernommen; angezeigt wird nur der Name, Tooltips neutral
 - [ ] Laufwerke des Marathon-Servers sind nie zu sehen, auch nicht für Admins (Martin)
 - [ ] Freigaben lassen sich nur auf einem Windows-Server auflisten; Linux-Prod zeigt einen Hinweis, der Backup-Ordner wird dort als eingehängter Pfad eingetragen
-- [ ] `GET /api/v1/fs/entries` ersetzt `GET /api/v1/fs/dirs`; kein Alias, alle Aufrufer werden umgestellt
+- [ ] Alle Aufrufer von `GET /api/v1/fs/dirs` auf `GET /api/v1/fs/entries` umstellen (der Server bietet nur noch `fs/entries`)
 - [ ] Kopfzeile wie im Windows Explorer: Zurück, Vor, Nach oben, Aktualisieren, anklickbare Pfadleiste mit Editiermodus und Vorschlägen (`↓`/`↑` wählen, `Tab` ergänzen, `Enter` betreten), Filterfeld (Teilstring, Endungen wie `.mp4`, Wildcards)
 - [ ] Ansichten „Liste“ und „Details“ (Name, Änderungsdatum, Typ, Größe; Ordner zuerst) mit Icons aus `lucide-react`
 - [ ] Große Ordner: bis 10.000 Einträge mit Hinweis bei Kappung, Virtualisierung mit `@tanstack/react-virtual` (Martin)

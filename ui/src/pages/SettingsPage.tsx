@@ -8,6 +8,7 @@ import { format_proxy_addresses, parse_proxy_addresses } from '../lib/proxy_sett
 import { format_time } from '../lib/format'
 import { last_update_text, pending_update_text } from '../lib/update_status'
 import { use_auth_user } from '../data/auth'
+import { BackupSection } from '../features/settings/BackupSection'
 import './SettingsPage.css'
 
 const server_address_help = String.raw`Rechnername oder IP-Adresse; „Server“ im Ordner-Dialog zeigt die Freigaben von \\<Adresse>`
@@ -443,6 +444,7 @@ export function SettingsPage() {
               </div>}
               {update_status?.last_result && <p>{last_update_text(update_status.last_result, format_time)}</p>}
             </FormSection>}
+            {is_admin && <BackupSection />}
           </div>
         </div>
       </div>
