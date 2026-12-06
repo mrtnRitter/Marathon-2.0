@@ -325,3 +325,6 @@ Aus der Abnahme des Releases Worker-Client & Steuerung.
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
+. klären: wie finden worker neuen server, wenn dieser umzieht oder nach desaster neu aufgesetzt wird?
+. datenbank backup is mbak, datenbank export ist zip? bitte erklären
+    . dazu: backupprozedur in prüfplan aufnehmen - komplett roundtrip einmal testen
