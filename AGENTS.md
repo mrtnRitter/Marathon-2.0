@@ -96,7 +96,7 @@ docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (
 | Worker-Protokoll, Worker-Laufzeit, Worker-Seite | `test_api_worker.py`, `test_api_worker_polling.py`, `test_api_worker_results.py`, `test_worker_*.py`, `test_api_workers.py`, `test_availability_rules.py` |
 | Worker-Client | `test_client_*.py`, `test_api_client.py` |
 | Backup, Einspielen | `test_backup_archive.py`, `test_backup_settings.py`, `test_backup_service.py`, `test_backup_e2e.py`, `test_api_backup.py`, `test_restore_prepare.py`, `test_api_restore.py`, `test_restore.py`, `test_run_restore.py` |
-| Ordner-Dialog, Neustart | `test_api_fs.py`, `test_api_restart.py` |
+| Datei-Dialog (fs/entries), Neustart | `test_api_fs.py`, `test_api_restart.py` |
 | Oberfläche | `ui/tests/*.test.mjs` (Logik aus `ui/src/lib` und `ui/src/features`) |
 
 ## Grenzen
@@ -106,5 +106,5 @@ docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (
 - Nie gegen Produktivsysteme testen; `.data/`, `.cert/` und `config/marathon.toml` nicht für Tests verändern.
 - Windows-Teile (Tray, Registry, PyInstaller) und systemd-Teile laufen in Tests nur mit Ersatzobjekten.
 - `marathon/prod/setup.py`, `linux.py`, `windows.py` und `bundle.py` importieren nur die Standardbibliothek, `marathon.server.config` (selbst nur Standardbibliothek) und `marathon.prod.*`, nichts aus `.venv`.
-- `ui/package.json` kann nicht geliefert werden (Download gesperrt); nötige Änderungen daran nennst Du im Bericht.
+- Änderungen an `ui/package.json` und `ui/package-lock.json` werden nicht über monarch geliefert; Martin nimmt sie lokal mit npm vor.
 - Dateien vollständig unter ihrem Repo-Pfad liefern, LF, keine Suffix-Kopien, nie `.pyc` oder Caches.

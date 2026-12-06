@@ -1,0 +1,103 @@
+.file-browser-path-bar {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.file-browser-path-segments {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.file-browser-path-segment {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-width: 0;
+  color: var(--text-muted);
+}
+
+.file-browser-path-segment button {
+  min-width: 0;
+  overflow: hidden;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  background: transparent;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.file-browser-path-segment button:hover {
+  background: var(--bg-hover);
+}
+
+.file-browser-path-chevron {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.file-browser-path-editing {
+  overflow: visible;
+}
+
+.file-browser-path-editing input {
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  background: var(--bg-panel);
+  font: inherit;
+  outline: none;
+}
+
+.file-browser-path-suggestions {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  left: 0;
+  max-height: 18rem;
+  overflow: auto;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-panel);
+}
+
+.file-browser-path-suggestion {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.file-browser-path-suggestion span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-browser-path-suggestion:hover,
+.file-browser-path-suggestion.highlighted {
+  background: var(--bg-hover);
+}
+
+.file-browser-path-suggestion.disabled {
+  color: var(--text-muted);
+  opacity: 0.65;
+}

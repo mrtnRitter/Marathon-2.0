@@ -1,0 +1,36 @@
+.file-browser-dialog-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 3vh 3vw; background: var(--bg-overlay); }
+.file-browser-dialog { display: flex; flex-direction: column; width: min(960px, 94vw); height: min(640px, 86vh); min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); color: var(--text); background: var(--bg-panel); box-shadow: 0 16px 48px #0008; outline: none; }
+.file-browser-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
+.file-browser-dialog-header h2 { margin: 0; font-size: var(--font-size-md); font-weight: 600; }
+.file-browser-dialog-close, .file-browser-dialog-navigation button, .file-browser-dialog-view-toggle button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--text-muted); background: transparent; cursor: pointer; }
+.file-browser-dialog-close:hover, .file-browser-dialog-navigation button:hover:not(:disabled), .file-browser-dialog-view-toggle button:hover { color: var(--text); background: var(--bg-hover); }
+.file-browser-dialog-navigation button:disabled { opacity: .45; cursor: default; }
+.file-browser-dialog-controls { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); }
+.file-browser-dialog-navigation { display: flex; flex: 0 0 auto; gap: 2px; }
+.file-browser-dialog-controls > .file-browser-path-bar { flex: 1; min-width: 100px; }
+.file-browser-dialog-filter { display: flex; align-items: center; gap: var(--space-2); flex: 0 0 220px; color: var(--text-muted); font-size: var(--font-size-sm); }
+.file-browser-dialog-filter input { width: 100%; min-width: 0; padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--text); background: var(--bg-app); font: inherit; }
+.file-browser-dialog-content { display: grid; grid-template-columns: 200px minmax(0, 1fr); flex: 1; min-height: 0; }
+.file-browser-dialog-sidebar { min-width: 0; overflow: auto; padding: var(--space-3); border-right: 1px solid var(--border); }
+.file-browser-dialog-sidebar h3 { margin: 0 0 var(--space-2); color: var(--text-muted); font-size: var(--font-size-sm); font-weight: 600; }
+.file-browser-dialog-sidebar > button { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; margin: 2px 0; padding: var(--space-2); overflow: hidden; border: 0; border-radius: var(--radius-sm); color: var(--text); background: transparent; text-align: left; cursor: pointer; }
+.file-browser-dialog-sidebar > button:hover, .file-browser-dialog-sidebar > button.active { background: var(--bg-hover); }
+.file-browser-dialog-sidebar > button.active { color: var(--accent); }
+.file-browser-dialog-sidebar > button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-browser-dialog-no-servers { display: grid; gap: var(--space-2); color: var(--text-muted); font-size: var(--font-size-sm); }
+.file-browser-dialog-no-servers p { margin: 0; }
+.file-browser-dialog-no-servers a { color: var(--accent); }
+.file-browser-dialog-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 52px; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); }
+.file-browser-dialog-footer-left { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.file-browser-dialog-status { overflow: hidden; color: var(--text-muted); font-size: var(--font-size-sm); text-overflow: ellipsis; white-space: nowrap; }
+.file-browser-dialog-view-toggle { display: flex; gap: 2px; }
+.file-browser-dialog-view-toggle button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+@media (max-width: 720px) {
+  .file-browser-dialog-backdrop { padding: 2vh 2vw; }
+  .file-browser-dialog { width: 96vw; height: 92vh; }
+  .file-browser-dialog-controls { flex-wrap: wrap; }
+  .file-browser-dialog-controls > .file-browser-path-bar { order: 1; flex-basis: calc(100% - 12px); }
+  .file-browser-dialog-filter { flex: 1 1 150px; }
+  .file-browser-dialog-content { grid-template-columns: 150px minmax(0, 1fr); }
+  .file-browser-dialog-status { max-width: 35vw; }
+}

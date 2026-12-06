@@ -1,4 +1,4 @@
-Geplant – Release „Server-Backup & Datei-/Ordner-Dialog“ in `docs/mission_log.md`
+Umgesetzt – Release „Server-Backup & Datei-/Ordner-Dialog“, 06.12.2026
 
 # Server-Backup
 

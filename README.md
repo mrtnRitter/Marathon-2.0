@@ -35,6 +35,7 @@ python3 build.py     # Linux
 8. Nur unter Windows: den Worker-Client bauen; das Ergebnis liegt in `.data/client` (siehe [Worker-Client bauen und signieren](#worker-client-bauen-und-signieren)). Unter Linux wird der Schritt übersprungen.
 
 Bereits erledigte Schritte werden übersprungen. `build.py` erneut ausführen nach jedem `git pull` und nach Änderungen am UI-Code.
+Änderungen an `ui/package.json` und `ui/package-lock.json` werden nicht über monarch geliefert; Martin nimmt sie lokal mit npm vor.
 
 ### Mailversand einrichten
 
@@ -301,7 +302,7 @@ Datei `config/marathon.toml`; `[prod_client]` gilt nur in Dev und wird in `confi
 | `[engine] max_attempts` | Unterbrochene Versuche je Asset und Modul (1–10) | `3` |
 | `[server_worker] enabled` | Server-Worker mit dem Server starten | `true` |
 | `[server_worker] skills` | Fähigkeiten des Server-Workers ab Werk, oben = höchste Prio (Modultyp-IDs, ohne Doppelte) | `["copy_file", "move_file", "rename_file"]` |
-| `[folder_dialog] server_address` | Server-Adresse für den Ordner-Dialog ab Werk (Rechnername oder IP, leer = keine) | `""` |
+| `[folder_dialog] servers` | Dateiserver für den Datei-Dialog ab Werk: Liste aus `{ name = "…", address = "…" }`, höchstens 20. Ist die Liste leer und die frühere `server_address`-Einstellung gesetzt, gilt sie als einzelner Eintrag (Name und Adresse entsprechen der Adresse). | `[]` |
 | `[proxy] public_url` | Adresse, unter der Marathon erreichbar ist (nur `https://`, ohne Pfad); bestimmt Zertifikat und Port des mitgelieferten Proxys | `"https://localhost"` |
 | `[proxy] builtin` | Mitgelieferten Proxy (Caddy) starten; `false` = externer Reverse-Proxy | `true` |
 | `[proxy] trusted_proxies` | IP-Adressen externer Reverse-Proxys; bei `builtin = true` gilt `127.0.0.1` automatisch | `[]` |
@@ -312,7 +313,7 @@ Datei `config/marathon.toml`; `[prod_client]` gilt nur in Dev und wird in `confi
 | `[edit_lock] ttl_s` | Bearbeitungssperre verfällt nach so vielen Sekunden ohne Lebenszeichen (30–3600) | `120` |
 | `[client_build] sign_command` | Befehl zum Signieren der Worker-Client-Exe als Liste, `{file}` = Pfad der Exe; leer = nicht signieren | `[]` |
 
-`[server_worker] skills`, `[folder_dialog] server_address` und die `[proxy]`-Einträge sind Standardwerte: Sie gehen beim Start mit `python run.py` in die Datenbank, solange dort noch kein Wert steht. Danach gilt die Datenbank, geändert wird in der Oberfläche (Worker-Seite bzw. Einstellungen). `host` und `port` gelten immer aus der Datei, ebenso `[worker_client]` und `[client_build]`.
+`[server_worker] skills`, `[folder_dialog] servers` und die `[proxy]`-Einträge sind Standardwerte: Sie gehen beim Start mit `python run.py` in die Datenbank, solange dort noch kein Wert steht. Danach gilt die Datenbank, geändert wird in der Oberfläche (Worker-Seite bzw. Einstellungen). `host` und `port` gelten immer aus der Datei, ebenso `[worker_client]` und `[client_build]`.
 
 `name` und `user` erlauben nur Kleinbuchstaben, Ziffern und `_`. Den Benutzer nach dem Einrichten nicht mehr ändern, sonst die Datenbank zurücksetzen.
 
@@ -353,7 +354,7 @@ Die Seite „Einstellungen“ speichert in die Datenbank („Speichern“).
 
 | Einstellung | Bedeutung | Standard |
 |---|---|---|
-| Ordner-Dialog: Server-Adresse | Rechnername oder IP-Adresse, z. B. `10.0.77.11`. „Server“ im Fenster „Ordner wählen“ zeigt die Freigaben von `\\<Adresse>`. | aus `[folder_dialog] server_address` |
+| Dateiserver | Je Server Name und Rechnername oder IP-Adresse, z. B. `10.0.77.11`; höchstens 20 Einträge. Der Datei-Dialog zeigt die Freigaben unter `\<Adresse>`; angezeigt wird nur der Name. | aus `[folder_dialog] servers` |
 | Proxy & HTTPS: Öffentliche Adresse | Adresse, unter der Marathon erreichbar ist (nur `https://`, ohne Pfad) | aus `[proxy] public_url` |
 | Proxy & HTTPS: Proxy verwenden | An: Ein externer Reverse-Proxy übernimmt HTTPS; aus: mitgelieferter Proxy | aus `[proxy] builtin` (umgekehrt) |
 | Proxy & HTTPS: Proxy | IP-Adressen externer Proxys, durch Komma getrennt | aus `[proxy] trusted_proxies` |
@@ -373,14 +374,14 @@ Die Seite „Einstellungen“ speichert in die Datenbank („Speichern“).
 
 Admins richten das Backup unter **Einstellungen → Backup** ein.
 
-- **Backup-Ordner:** absoluten Pfad angeben, zum Beispiel `\\server\backup\marathon`; unter Linux den absoluten Pfad des eingehängten Ordners.
+- **Backup-Ordner:** absoluten Pfad angeben, zum Beispiel `\\server\backup\marathon`; unter Linux den absoluten Pfad des eingehängten Ordners. Den Pfad direkt eingeben oder mit „Durchsuchen …“ auswählen.
 - **Zeitplan und Aufbewahren:** Zeitplan festlegen und die Zahl der aufzubewahrenden automatischen Backups wählen. Ältere automatische Backups werden gelöscht; manuelle Backups bleiben erhalten.
 - **Backup-Passwort:** außerhalb von Marathon in einem Tresor aufbewahren. Jede Backup-Datei ist damit verschlüsselt; das Passwort selbst ist nicht enthalten.
 - **Jetzt sichern:** erstellt ein manuelles Backup im eingestellten Ordner.
 
 Die Dateien heißen `marathon-backup-<dev|prod>-<YYYYMMDDTHHMMSSZ>-<auto|manual>.mbak`. Sie enthalten die Datenbank mit Workflows, Assets, Zuständen, Nutzern, Sitzungen und Einstellungen sowie – sofern vorhanden – die lokale Konfiguration `config/marathon.local.toml`, das SMTP-Passwort, Proxy-Zertifikate und den Worker-Client. Bei Dev kommen vorhandene Update-Signierschlüssel und das konfigurierte Prod-Stammzertifikat hinzu. Nicht enthalten sind der Programmstand, `config/marathon.toml`, `.venv`, `.tools`, das Backup-Passwort, Logdateien, `.data/update/` und Mediendateien auf Freigaben.
 
-Zum Einspielen eine Backup-Datei wählen, **Einstellungen** und/oder **Daten** auswählen und das zugehörige Passwort eingeben. Nach der Bestätigung startet Marathon neu. Vorher sichert Marathon den aktuellen Datenbankstand und die betroffenen Einstellungsdateien unter `.data/restore/before/`; eine dortige frühere Sicherung wird ersetzt. Das Protokoll steht in `.data/restore/restore.log`. Für einen Rechnerwechsel muss der feste Dienstname in `public_url` erhalten bleiben und auf den neuen Rechner zeigen.
+Zum Einspielen unter **Backup-Datei** „Durchsuchen …“ wählen. Die Auswahl zeigt `.mbak`-Dateien und startet im Backup-Ordner, sofern dieser auf einem eingetragenen Dateiserver liegt; andernfalls wähle links einen Dateiserver. Wähle anschließend **Einstellungen** und/oder **Daten** und gib das zugehörige Passwort ein. Nach der Bestätigung startet Marathon neu. Vorher sichert Marathon den aktuellen Datenbankstand und die betroffenen Einstellungsdateien unter `.data/restore/before/`; eine dortige frühere Sicherung wird ersetzt. Das Protokoll steht in `.data/restore/restore.log`. Für einen Rechnerwechsel muss der feste Dienstname in `public_url` erhalten bleiben und auf den neuen Rechner zeigen.
 
 ## Worker-Client
 
@@ -481,10 +482,18 @@ Die Workflow-Palette zeigt allen Nutzern alle Bausteine aus `marathon/modules/`:
 | Unterordner einbeziehen | Auch Dateien in Unterordnern übernehmen. | aus |
 
 - Pfade gelten aus Sicht des Servers. Das Konto, unter dem der Server läuft, braucht Lesezugriff auf den Ordner bzw. die Netzfreigabe.
-- Das Fenster „Ordner wählen“ zeigt nur Ordnernamen des Servers, keine Dateien. Die Eingabe `\\rechner` (z. B. `\\10.0.77.11`) zeigt die Freigaben dieses Rechners, von dort lässt sich weiter durchblättern (nur auf einem Windows-Server). Den Rechner selbst kann man nicht als Ordner wählen. Der Umschalter „Laufwerke“ | „Server“ wechselt zwischen den Laufwerken und den Freigaben der eingestellten Server-Adresse (siehe [Einstellungen](#einstellungen)); ohne Adresse erscheint „Keine Server-Adresse eingestellt (Einstellungen)“.
+- Der Datei-Dialog zeigt Ordner und Dateien. Links unter „Server“ stehen die eingetragenen Dateiserver; ein Klick öffnet `\<Adresse>` mit den Freigaben. Ohne Eintrag erscheint „Kein Dateiserver eingetragen“; Admins können von dort zu Einstellungen → „Dateiserver“ wechseln.
+- Laufwerke des Marathon-Servers werden nie angezeigt. Freigaben lassen sich nur anzeigen, wenn Marathon unter Windows läuft; unter Linux den Backup-Ordner als eingehängten Pfad eintragen.
+- Die Kopfzeile enthält „Zurück“ (`←`), „Vor“ (`→`), „Nach oben“ (`↑`) und „Aktualisieren“ (`↻`).
+- Die Pfadleiste zeigt klickbare Abschnitte; der erste zeigt den Dateiserver-Namen. Mit `Strg+L`, `Alt+D` oder einem Klick auf freie Fläche lässt sich der Pfad bearbeiten. Vorschläge können mit `↓` und `↑` ausgewählt, mit `Tab` übernommen, mit `Enter` geöffnet und mit `Esc` beendet werden.
+- Das Filterfeld findet Teilstrings, Endungen wie `.mp4` und Muster mit `*` und `?`.
+- Die Ansichten „Liste“ und „Details“ stehen zur Verfügung; die Detailansicht ist sortierbar. Die gewählte Ansicht bleibt im Browser gespeichert.
+- Im Ordner-Modus sind Dateien gedimmt. Die Übernahme wählt den markierten Unterordner oder, wenn keiner markiert ist, den geöffneten Ordner.
+- Im Datei-Modus übernimmt ein Doppelklick oder „Öffnen“ die Datei; nicht passende Dateien sind gedimmt.
+- Die Statuszeile zeigt die Zahl der Einträge. Bei mehr als 10.000 Einträgen erscheint ein Hinweis, dass nur die ersten 10.000 angezeigt werden.
 - Jede Datei wird je Pfad einmal übernommen. Eine unter gleichem Namen ersetzte Datei wird derzeit nicht erneut übernommen. Wird ein Asset gelöscht und liegt die Datei noch im Ordner, wird sie erneut übernommen.
 - Das Modul zeigt in „Überwachen“, wie viele Dateien es erfasst hat (Assets, die noch existieren) und wie viele warten.
-- Im Fenster „Ordner wählen“ filtert das Weitertippen im Adressfeld die Liste auf passende Ordner.
+- Der Dialog öffnet den vorgegebenen Startpfad, wenn dieser unter einem eingetragenen Dateiserver liegt; andernfalls bleibt zunächst kein Ordner geöffnet. Dieselbe Regel gilt für Pfadfelder der Module.
 - Ist der Ordner nicht erreichbar (oder antwortet er 60 s nicht), steht das einmal im Modul-Log; danach folgt „Ordner wieder erreichbar“.
 - In zeitgesteuerten Workflows scannt der Watchfolder nur während eines Laufs; Dateien, die in der Wartezeit ankommen, werden beim nächsten Lauf erfasst.
 
@@ -579,7 +588,7 @@ Die Datenbank-Tests starten eigene, temporäre PostgreSQL-Server mit den Program
 ```
 build.py               Einrichten und Bauen
 run.py                 Starten
-config/marathon.toml   Server-, Datenbank-, Engine-, Server-Worker-, Ordner-Dialog-, Proxy-, Worker-Client- und Client-Bau-Einstellungen
+config/marathon.toml   Server-, Datenbank-, Engine-, Server-Worker-, Dateiserver-, Proxy-, Worker-Client- und Client-Bau-Einstellungen
 requirements/          Python-Abhängigkeiten (server.txt, client.txt, client-build.txt)
 marathon/common/       Gemeinsame Grundlage (Version)
 marathon/worker/       Worker-Laufzeit (python -m marathon.worker)

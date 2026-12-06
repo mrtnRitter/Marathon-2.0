@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
-import { FolderDialog } from './FolderDialog'
-import { Icon } from './Icon'
 import { PrioListField } from './PrioListField'
+import { FileBrowserDialog } from './FileBrowserDialog'
+import { Icon } from './Icon'
 import type { FieldSpec, FieldValue, PrioEntry } from '../data/types'
 import './FormField.css'
 
@@ -25,7 +25,15 @@ export function FormField({ spec, value, on_change, disabled = false, error, add
     ? <PrioListField value={Array.isArray(current) ? current as PrioEntry[] : []} on_change={on_change} disabled={disabled} />
     : {
     text: <input id={id} className={control_class} aria-invalid={has_error || undefined} value={String(current)} disabled={disabled} onChange={event => on_change(event.target.value)} />,
-    path: <input id={id} className={control_class} aria-invalid={has_error || undefined} value={String(current)} disabled={disabled} onChange={event => on_change(event.target.value)} placeholder="D:\Ingest oder \\server\freigabe" />,
+    path: (
+      <>
+        <div className="form-field-row">
+          <input id={id} className={control_class} aria-invalid={has_error || undefined} value={String(current)} disabled={disabled} onChange={event => on_change(event.target.value)} placeholder="D:\Ingest oder \\server\freigabe" />
+          {!disabled && <button type="button" className="button" title="Ordner wählen" aria-label="Ordner wählen" onClick={() => set_folder_dialog_open(true)}><Icon name="folder-open" /></button>}
+        </div>
+        <FileBrowserDialog open={folder_dialog_open} mode="folder" initial_path={String(current)} on_select={path => on_change(path)} on_close={() => set_folder_dialog_open(false)} />
+      </>
+    ),
     extensions: <input id={id} className={control_class} aria-invalid={has_error || undefined} value={String(current)} disabled={disabled} onChange={event => on_change(event.target.value)} placeholder=".mxf, .mov" />,
     number: <input id={id} className={control_class} aria-invalid={has_error || undefined} type="number" min={spec.min} max={spec.max} value={current === '' ? '' : String(current)} disabled={disabled} onChange={event => on_change(event.target.value === '' ? '' : Number(event.target.value))} />,
     select: (
@@ -42,24 +50,17 @@ export function FormField({ spec, value, on_change, disabled = false, error, add
   }[spec.type]
   const unit = spec.type === 'number' ? spec.unit : undefined
   const has_addon = addon !== undefined && addon !== null && addon !== false
-  const folder_button = spec.type === 'path' && !disabled ? (
-    <button type="button" className="button" title="Ordner wählen" aria-label="Ordner wählen" onClick={() => set_folder_dialog_open(true)}>
-      <Icon name="folder-open" />
-    </button>
-  ) : null
   return (
     <div className="form-field">
       <label htmlFor={id} className="form-field-label">{spec.label}</label>
       <div className="form-field-control">
-        {has_addon || unit || folder_button ? (
+        {has_addon || unit ? (
           <div className="form-field-row">
             {control}
             {unit && <span className="form-field-unit">{unit}</span>}
-            {folder_button}
             {addon}
           </div>
         ) : control}
-        {spec.type === 'path' && <FolderDialog open={folder_dialog_open} initial_path={String(current)} on_select={path => on_change(path)} on_close={() => set_folder_dialog_open(false)} />}
         {has_error && <div className="form-field-error">{error}</div>}
         {spec.help && <div className="form-field-help">{spec.help}</div>}
       </div>
@@ -67,9 +68,9 @@ export function FormField({ spec, value, on_change, disabled = false, error, add
   )
 }
 
-export function FormSection({ title, children }: { title: string; children: ReactNode }) {
+export function FormSection({ title, id, children }: { title: string; id?: string; children: ReactNode }) {
   return (
-    <section className="form-section">
+    <section className="form-section" id={id}>
       <h3>{title}</h3>
       {children}
     </section>

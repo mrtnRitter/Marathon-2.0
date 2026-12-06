@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { FormSection } from '../../components/FormField'
+import { FileBrowserDialog } from '../../components/FileBrowserDialog'
 import { notify } from '../../components/Toast'
 import { get_backup, restore_backup, run_backup, save_backup_settings, set_backup_password } from '../../data/api'
 import type { BackupSettings, BackupStatus, ScheduleInput, ScheduleUnit } from '../../data/types'
@@ -90,6 +91,8 @@ export function BackupSection() {
   const [password_confirmation, set_password_confirmation] = useState('')
   const [password_changing, set_password_changing] = useState(false)
   const [restore_path, set_restore_path] = useState('')
+  const [folder_dialog_open, set_folder_dialog_open] = useState(false)
+  const [file_dialog_open, set_file_dialog_open] = useState(false)
   const [restore_password, set_restore_password] = useState('')
   const [restore_settings, set_restore_settings] = useState(true)
   const [restore_data, set_restore_data] = useState(true)
@@ -229,7 +232,11 @@ export function BackupSection() {
       <div className="form-field">
         <label htmlFor="backup-path" className="form-field-label">Backup-Ordner</label>
         <div className="form-field-control">
-          <input id="backup-path" className="input" type="text" value={path} disabled={!status || disabled} onChange={event => set_path(event.target.value)} />
+          <div className="form-field-row">
+            <input id="backup-path" className="input" type="text" value={path} disabled={!status || disabled} onChange={event => set_path(event.target.value)} />
+            <button type="button" className="button" disabled={!status || disabled} onClick={() => set_folder_dialog_open(true)}>Durchsuchen …</button>
+          </div>
+          <FileBrowserDialog open={folder_dialog_open} mode="folder" initial_path={path} on_select={set_path} on_close={() => set_folder_dialog_open(false)} />
         </div>
       </div>
       <BackupScheduleFields value={schedule} on_change={set_schedule} disabled={!status || disabled} />
@@ -267,7 +274,11 @@ export function BackupSection() {
       <div className="form-field">
         <label htmlFor="backup-restore-path" className="form-field-label">Backup-Datei</label>
         <div className="form-field-control">
-          <input id="backup-restore-path" className="input" type="text" value={restore_path} disabled={!status || disabled} onChange={event => set_restore_path(event.target.value)} />
+          <div className="form-field-row">
+            <input id="backup-restore-path" className="input" type="text" value={restore_path} disabled={!status || disabled} onChange={event => set_restore_path(event.target.value)} />
+            <button type="button" className="button" disabled={!status || disabled} onClick={() => set_file_dialog_open(true)}>Durchsuchen …</button>
+          </div>
+          <FileBrowserDialog open={file_dialog_open} mode="file" accept_extensions={['.mbak']} initial_path={path} on_select={set_restore_path} on_close={() => set_file_dialog_open(false)} />
         </div>
       </div>
       <div className="form-field">

@@ -1,6 +1,6 @@
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
-import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, DirListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, Preset, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, Workflow, WorkflowGraph, WorkflowInput } from './types'
+import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, Preset, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, Workflow, WorkflowGraph, WorkflowInput } from './types'
 
 export class ApiError extends Error {
   readonly status: number
@@ -221,8 +221,8 @@ export const get_presets = (): Promise<Preset[]> =>
 export const create_preset = (name: string, description: string): Promise<Preset> =>
   request<Preset>('/presets', { method: 'POST', body: { name, description }, quiet: true }).then(data => data!)
 
-export const list_dirs = (path?: string | null): Promise<DirListing> =>
-  request<DirListing>(`/fs/dirs${path === undefined || path === null ? '' : `?path=${encodeURIComponent(path)}`}`, { quiet: true }).then(data => data!)
+export const list_entries = (path: string, include_files = true, signal?: AbortSignal): Promise<EntryListing> =>
+  request<EntryListing>(`/fs/entries?path=${encodeURIComponent(path)}&include_files=${include_files}`, { quiet: true, signal }).then(data => data!)
 
 export const get_module_activity = (workflow_id: string, module_id: string): Promise<ModuleActivity> =>
   request<ModuleActivity>(`/workflows/${encodeURIComponent(workflow_id)}/modules/${encodeURIComponent(module_id)}/activity`).then(data => data!)

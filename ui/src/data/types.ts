@@ -1,3 +1,4 @@
+import type { BrowserEntry, FileServer } from '../lib/file_browser'
 // Data contract between UI and the server API (/api/v1). Field names match the Python side.
 
 export type AssetStatus = 'pending' | 'in_progress' | 'done' | 'failed' | 'on_hold'
@@ -153,15 +154,11 @@ export interface UserSession {
 
 export type FieldValue = string | number | boolean | PrioEntry[]
 
-export interface DirEntry {
-  name: string
+export interface EntryListing {
   path: string
-}
-
-export interface DirListing {
-  path: string | null
   parent: string | null
-  dirs: DirEntry[]
+  entries: BrowserEntry[]
+  total_count: number
   truncated: boolean
 }
 
@@ -382,7 +379,7 @@ export interface WorkerInput {
 }
 
 export interface Settings {
-  folder_dialog: { server_address: string }
+  folder_dialog: { servers: FileServer[] }
   proxy: { public_url: string; builtin: boolean; trusted_proxies: string[] }
   auth: { allowed_domains: string[] }
 }

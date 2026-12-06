@@ -55,5 +55,5 @@ Der Server entscheidet, der Worker führt aus. Ein Worker kennt keinen Workflow,
 | Dev und Prod | [dev-prod.md](dev-prod.md) | umgesetzt | keine Migration; Worker-Protokoll 3 mit optionalem `client_update` |
 | Prod-Installer | [prod-installer.md](prod-installer.md) | umgesetzt | keine Migration; Protokoll unverändert |
 | Lokale Watchfolder und Rechnerwechsel | [local-watchfolder.md](local-watchfolder.md) | geplant | Worker-Protokoll 3 |
-| Datei- und Ordner-Dialog | [file-dialog.md](file-dialog.md) | geplant; umgesetzt: Dateiserver-Einstellung | keine Migration |
-| Server-Backup | [backup.md](backup.md) | geplant; umgesetzt: Backup-Datei, Einspielen (`marathon/restore.py`, Exit-Code 77) | keine Migration; Worker-Protokoll unverändert |
+| Datei- und Ordner-Dialog | [file-dialog.md](file-dialog.md) | umgesetzt; Quelle „Dieser Rechner“ geplant | keine Migration |
+| Server-Backup | [backup.md](backup.md) | umgesetzt | keine Migration; Worker-Protokoll unverändert |

@@ -1,21 +1,25 @@
 import { useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { FormSection } from '../components/FormField'
+import { Icon } from '../components/Icon'
 import { PageHeader } from '../components/PageHeader'
 import { notify } from '../components/Toast'
 import { cancel_update, get_settings, get_smtp_settings, get_update, restart_server, save_settings, save_smtp_settings, send_smtp_test, upload_update } from '../data/api'
 import type { Settings, SmtpEncryption, SmtpSettingsInput, UpdateStatus } from '../data/types'
 import { format_proxy_addresses, parse_proxy_addresses } from '../lib/proxy_settings'
 import { format_time } from '../lib/format'
+import { can_add_server, clean_servers } from '../lib/file_servers'
 import { last_update_text, pending_update_text } from '../lib/update_status'
 import { use_auth_user } from '../data/auth'
 import { BackupSection } from '../features/settings/BackupSection'
 import './SettingsPage.css'
 
-const server_address_help = String.raw`Rechnername oder IP-Adresse; „Server“ im Ordner-Dialog zeigt die Freigaben von \\<Adresse>`
 
 export function SettingsPage() {
   const user = use_auth_user()
-  const [server_address, set_server_address] = useState('')
+  const location = useLocation()
+  const server_row_key = useRef(0)
+  const [servers, set_servers] = useState<{ key: number; name: string; address: string }[]>([])
   const [public_url, set_public_url] = useState('')
   const [builtin, set_builtin] = useState(true)
   const [trusted_text, set_trusted_text] = useState('')
@@ -48,7 +52,7 @@ export function SettingsPage() {
       try {
         const [settings, smtp_settings] = await Promise.all([get_settings(), get_smtp_settings()])
         if (active) {
-          set_server_address(settings.folder_dialog.server_address)
+          set_servers(settings.folder_dialog.servers.map(server => ({ ...server, key: server_row_key.current++ })))
           set_public_url(settings.proxy.public_url)
           set_builtin(settings.proxy.builtin)
           set_trusted_text(format_proxy_addresses(settings.proxy.trusted_proxies))
@@ -76,6 +80,11 @@ export function SettingsPage() {
     void load_settings()
     return () => { active = false }
   }, [])
+
+  useEffect(() => {
+    if (loading || !location.hash) return
+    document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView({ block: 'start' })
+  }, [loading, location.hash])
 
   const is_admin = user?.role === 'admin'
   const update_pending = Boolean(update_status?.pending)
@@ -171,7 +180,7 @@ export function SettingsPage() {
     set_saving(true)
     try {
       const settings: Settings = await save_settings({
-        folder_dialog: { server_address },
+        folder_dialog: { servers: clean_servers(servers) },
         proxy: { public_url, builtin, trusted_proxies: parse_proxy_addresses(trusted_text) },
         auth: { allowed_domains: parse_proxy_addresses(allowed_domains_text) },
       })
@@ -184,7 +193,7 @@ export function SettingsPage() {
         from_name: smtp_from_name,
         password: smtp_password === '' ? null : smtp_password,
       } satisfies SmtpSettingsInput)
-      set_server_address(settings.folder_dialog.server_address)
+      set_servers(settings.folder_dialog.servers.map(server => ({ ...server, key: server_row_key.current++ })))
       set_public_url(settings.proxy.public_url)
       set_builtin(settings.proxy.builtin)
       set_trusted_text(format_proxy_addresses(settings.proxy.trusted_proxies))
@@ -211,22 +220,46 @@ export function SettingsPage() {
       <div className="page-content">
         <div className="panel settings-panel" aria-busy={disabled}>
           <div className="panel-body">
-            <FormSection title="Ordner-Dialog">
-              <div className="form-field">
-                <label htmlFor="settings-server-address" className="form-field-label">Server-Adresse</label>
-                <div className="form-field-control">
+            <FormSection title="Dateiserver" id="dateiserver">
+              {servers.length > 0 && <>
+                <div className="settings-server-grid settings-server-header" aria-hidden="true">
+                  <span>Name</span>
+                  <span>Adresse</span>
+                  <span />
+                </div>
+                {servers.map((server, index) => <div className="settings-server-grid" key={server.key}>
                   <input
-                    id="settings-server-address"
                     className="input"
                     type="text"
-                    value={server_address}
-                    placeholder="z. B. 10.0.77.11"
+                    aria-label="Name"
+                    value={server.name}
                     disabled={disabled}
-                    onChange={event => set_server_address(event.target.value)}
+                    onChange={event => set_servers(rows => rows.map((row, row_index) => row_index === index ? { ...row, name: event.target.value } : row))}
                   />
-                  <div className="form-field-help">{server_address_help}</div>
-                </div>
-              </div>
+                  <input
+                    className="input"
+                    type="text"
+                    aria-label="Adresse"
+                    placeholder="z. B. 10.0.77.11"
+                    value={server.address}
+                    disabled={disabled}
+                    onChange={event => set_servers(rows => rows.map((row, row_index) => row_index === index ? { ...row, address: event.target.value } : row))}
+                  />
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={disabled}
+                    onClick={() => set_servers(rows => rows.filter((_, row_index) => row_index !== index))}
+                  >Entfernen</button>
+                </div>)}
+              </>}
+              <button
+                type="button"
+                className="button"
+                disabled={disabled || !can_add_server(servers.length)}
+                onClick={() => set_servers(rows => [...rows, { key: server_row_key.current++, name: '', address: '' }])}
+              ><Icon name="plus" /> Dateiserver hinzufügen</button>
+              <div className="form-field-help">Server, deren Freigaben der Datei-Dialog zeigt. Im Dialog erscheint nur der Name.</div>
             </FormSection>
             <FormSection title="Proxy & HTTPS">
               <div className="form-field">

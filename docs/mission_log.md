@@ -5,17 +5,16 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 - Ein Release ist ein kleiner, lauffähiger Schritt.
 - `[ ]` offen. Umgesetzte Punkte werden gestrichen, nicht abgehakt; die Historie liegt in Git.
 - Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
-- Abgleich mit dem Code: Stand Server-Backup komplett (ohne „Durchsuchen …“) und `fs/entries`, 06.12.2026
+- Abgleich mit dem Code: Stand Release Server-Backup & Datei-/Ordner-Dialog umgesetzt, 06.12.2026
 
 ---
 
 ## Fahrplan
 
-1. **Server-Backup & Datei-/Ordner-Dialog**
-2. **Lokale Watchfolder & Rechnerwechsel** (zuerst „Dieser Rechner“ im Dialog)
-3. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
-4. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
-5. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
+1. **Lokale Watchfolder & Rechnerwechsel** (zuerst „Dieser Rechner“ im Dialog)
+2. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
+3. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
+4. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
 
 Der Prüfplan läuft nebenher; kein Punkt darin hält einen Release auf.
 
@@ -41,7 +40,7 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
   - Linux: `sudo sh marathon-prod-<version>-linux-x64.run` in einer x86_64-VM mit systemd ohne Internet. Nach einem Neustart der VM läuft der Dienst; ausprobieren: `sudo marathon admin-code`, `sudo marathon restart`, `sudo marathon logs`.
   - Ein Update-Paket aus Dev in beiden Installationen einspielen. Danach in Linux-Prod auf der Worker-Seite „Client herunterladen“, den Client auf einem Windows-Rechner installieren; er arbeitet für Linux-Prod.
   - Worauf achten: Sind Fragen und Meldungen verständlich? Passen Exe- und Tray-Symbol?
-- [ ] **P7 Backup komplett einmal durchspielen** – *Muss vor dem Prod-Betrieb, nach dem Release Server-Backup* (Martin)
+- [ ] **P7 Backup komplett einmal durchspielen** – *Muss vor dem Prod-Betrieb* (Martin)
   - Prod mit festem Dienstnamen, mindestens einem Worker-Client und einem Workflow mit Assets. Backup anlegen, Prod-Rechner abschalten, einen neuen Rechner mit dem Prod-Installer einrichten, den Dienstnamen auf ihn umstellen, das Backup einspielen.
   - Erwartet: Workflows, Assets, Zustände, Nutzer und Einstellungen sind da, der Mailversand funktioniert, der Worker-Client arbeitet ohne Neuinstallation weiter.
   - Worauf achten: Sind Fragen und Meldungen beim Sichern und Einspielen verständlich?
@@ -51,6 +50,10 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 - [ ] **P9 Klären: Backup (`.mbak`) und Datenbank-Export (ZIP)** – *Kann, jederzeit* (Martin)
   - Frage: Das Backup ist eine `.mbak`, der Datenbank-Export ein ZIP – wie hängt das zusammen?
   - Stand heute: Die `.mbak` ist das ganze Backup, mit dem Backup-Passwort verschlüsselt; entschlüsselt ist sie ein ZIP mit Manifest, Einstellungsdateien und `db.dump`. `db.dump` ist der Datenbank-Export, ein unverschlüsseltes ZIP. Allein nutzt Marathon den Export nur lokal: für die Sicherung vor einem Update und vor dem Einspielen.
+- [ ] **P10 Datei- und Ordner-Dialog** – *Kann, jederzeit*
+  - Einstellungen → „Dateiserver“: einen Dateiserver eintragen. Danach den Dialog über „Durchsuchen …“ im Abschnitt „Backup“ und über den Ordnerknopf eines Watchfolder-Moduls öffnen; einen Ordner mit mehr als 5.000 Einträgen öffnen.
+  - Erwartet: Links stehen die Dateiserver mit ihrem Namen, keine Laufwerke des Servers. „Liste“ und „Details“ scrollen flüssig.
+  - Worauf achten: Fühlen sich Pfadleiste (Strg+L, Vorschläge), Filter, ←/→/↑/↻ wie im Windows Explorer an? Sind gedimmte Einträge verständlich?
 - [ ] **P2 Freigaben & Besitz aus Sicht einer zweiten Person** – *Kann, jederzeit*
   - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Palette, Asset-Detail, Bearbeitungssperre, Besitzer; unter „Presets“ sieht er nur seine eigenen.
   - Worauf achten: Ist der Teilen-Dialog verständlich? Sind die Sperrhinweise klar?
@@ -64,28 +67,9 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt.
 
-### Nächster Release: Server-Backup & Datei-/Ordner-Dialog
+### Nächster Release: Lokale Watchfolder & Rechnerwechsel
 
-Ziel: Fällt der Rechner von Marathon aus, richtet Martin einen neuen Rechner mit dem Installer ein, spielt das letzte Backup ein und arbeitet mit allen Workflows, Zuständen, Assets, Einstellungen und Worker-Clients weiter. Vertrag: `docs/spec/backup.md`, `docs/spec/file-dialog.md`.
-
-#### Backup
-
-- [ ] „Durchsuchen …“ für Backup-Ordner und Backup-Datei im Abschnitt „Backup“ (Ordner- bzw. Datei-Modus, `.mbak`, Start im Backup-Ordner) – kommt mit dem Datei-Dialog
-
-#### Datei- und Ordner-Dialog
-
-- [ ] Ein einheitlicher Dialog (`mode: "folder" | "file"`, `accept_extensions`) für das Backup und alle Module mit Datei- oder Ordnerauswahl; ohne Favoritenspalte; Dateien im Ordner-Modus sichtbar, gedimmt
-- [ ] Rückgabe nur `path`; der Rechner kommt später als zusätzliches Feld (Martin)
-- [ ] Linke Seitenleiste wie unter Windows, keine Umschalter für Quellen (Martin): Einträge unter „Server“ sind Dateiserver mit Name und Adresse, Startwerte in der TOML, Pflege in den Einstellungen; eine Liste statt `folder_dialog.server_address`, der bisherige Eintrag wird übernommen; angezeigt wird nur der Name, Tooltips neutral
-- [ ] Laufwerke des Marathon-Servers sind nie zu sehen, auch nicht für Admins (Martin)
-- [ ] Freigaben lassen sich nur auf einem Windows-Server auflisten; Linux-Prod zeigt einen Hinweis, der Backup-Ordner wird dort als eingehängter Pfad eingetragen
-- [ ] Alle Aufrufer von `GET /api/v1/fs/dirs` auf `GET /api/v1/fs/entries` umstellen (der Server bietet nur noch `fs/entries`)
-- [ ] Kopfzeile wie im Windows Explorer: Zurück, Vor, Nach oben, Aktualisieren, anklickbare Pfadleiste mit Editiermodus und Vorschlägen (`↓`/`↑` wählen, `Tab` ergänzen, `Enter` betreten), Filterfeld (Teilstring, Endungen wie `.mp4`, Wildcards)
-- [ ] Ansichten „Liste“ und „Details“ (Name, Änderungsdatum, Typ, Größe; Ordner zuerst) mit Icons aus `lucide-react`
-- [ ] Große Ordner: bis 10.000 Einträge mit Hinweis bei Kappung, Virtualisierung mit `@tanstack/react-virtual` (Martin)
-- Entschieden: Lokale Laufwerke („Dieser Rechner“) – Marathon fragt den Client auf dem Rechner des Nutzers – kommen direkt nach diesem Release mit dem Release Lokale Watchfolder (Martin)
-
-### Release Lokale Watchfolder & Rechnerwechsel
+- Entschieden: Lokale Laufwerke („Dieser Rechner“) – Marathon fragt den Client auf dem Rechner des Nutzers – kommen mit diesem Release (Martin)
 
 Vertrag: `docs/spec/local-watchfolder.md`, `docs/spec/file-dialog.md` (Quelle `Dieser Rechner`); offene Punkte unten gehen vor
 

@@ -1,1 +1,13 @@
 .settings-panel { max-width: 820px; }
+
+.settings-server-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+
+.settings-server-header {
+  font-weight: 600;
+}

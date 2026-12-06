@@ -1,4 +1,4 @@
-Geplant – Release „Server-Backup & Datei-/Ordner-Dialog“ in `docs/mission_log.md`; Quelle „Dieser Rechner“ folgt mit dem Release Lokale Watchfolder & Rechnerwechsel
+Umgesetzt – Release „Server-Backup & Datei-/Ordner-Dialog“, 06.12.2026; Quelle „Dieser Rechner“ folgt mit dem Release Lokale Watchfolder & Rechnerwechsel
 
 # Datei- und Ordner-Dialog
 
