@@ -6,6 +6,8 @@ export type SortDirection = 'asc' | 'desc'
 export type BrowserView = 'list' | 'details'
 export type IconGroup = 'folder' | 'video' | 'audio' | 'image' | 'document' | 'archive' | 'file'
 export type History = { entries: string[]; index: number }
+export type PathSource = 'local' | 'server'
+export type BrowserSource = { kind: 'server' } | { kind: 'local'; worker_id: string; worker_name: string }
 
 const name_collator = new Intl.Collator('de', { sensitivity: 'base', numeric: true })
 const count_format = new Intl.NumberFormat('de-DE')
@@ -131,9 +133,50 @@ export function path_segments(path: string, servers: FileServer[]): { label: str
   return result
 }
 
-/** Returns the UNC parent folder from which suggestions should be selected. */
+/** Identifies a local drive path or a UNC file-server path. */
+export function path_input_source(input: string): PathSource | null {
+  const normalized = _normalize_path(input.trim())
+  if (/^[A-Za-z]:(?:\\|$)/.test(normalized)) return 'local'
+  return /^\\\\[^\\]+/.test(normalized) ? 'server' : null
+}
+
+/** Builds clickable local path segments from the worker root through its folders. */
+export function local_path_segments(path: string, worker_name: string): { label: string; path: string }[] {
+  const normalized = _normalize_path(path)
+  const result = [{ label: worker_name, path: '' }]
+  const drive = normalized.match(/^([A-Za-z]):(?:\\|$)/)
+  if (drive === null) return result
+  const drive_root = `${drive[1]}:\\`
+  result.push({ label: `${drive[1]}:`, path: drive_root })
+  let current_path = drive_root
+  for (const segment of normalized.slice(3).split('\\').filter(Boolean)) {
+    current_path += current_path.endsWith('\\') ? segment : `\\${segment}`
+    result.push({ label: segment, path: current_path })
+  }
+  return result
+}
+
+/** Returns the local parent path, using the empty string for the drive list. */
+export function local_parent_path(path: string): string | null {
+  const normalized = _normalize_path(path)
+  if (normalized === '') return null
+  if (!/^[A-Za-z]:(?:\\|$)/.test(normalized)) return null
+  if (/^[A-Za-z]:\\?$/.test(normalized)) return ''
+  const without_trailing_separator = normalized.replace(/\\+$/, '')
+  const separator_index = without_trailing_separator.lastIndexOf('\\')
+  if (separator_index === 2) return `${normalized.slice(0, 2)}\\`
+  return separator_index >= 0 ? without_trailing_separator.slice(0, separator_index) : null
+}
+
+/** Returns the parent folder from which path suggestions should be selected. */
 export function suggestion_parent(input: string): string | null {
   const normalized = _normalize_path(input)
+  if (path_input_source(normalized) === 'local') {
+    const separator_index = normalized.lastIndexOf('\\')
+    if (/^[A-Za-z]:\\$/.test(normalized) || separator_index < 0) return ''
+    if (separator_index === 2) return normalized.slice(0, 3)
+    return normalized.slice(0, separator_index) || ''
+  }
   const separator_index = normalized.lastIndexOf('\\')
   if (separator_index < 0) return null
   const parent = normalized.slice(0, separator_index)

@@ -1,24 +1,27 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { ChevronRight, File, Folder } from 'lucide-react'
-import type { BrowserEntry, BrowserMode, FileServer } from '../lib/file_browser'
-import { is_selectable, path_segments, suggestion_parent, suggestions } from '../lib/file_browser'
+import type { BrowserEntry, BrowserMode, BrowserSource, FileServer, PathSource } from '../lib/file_browser'
+import { is_selectable, local_path_segments, path_input_source, path_segments, suggestion_parent, suggestions } from '../lib/file_browser'
 import { completion_text, enter_action, move_highlight, suggestion_delay_ms } from '../lib/path_bar'
+import type { LocalWorker } from '../lib/local_worker'
 import './FileBrowserPathBar.css'
 
 export interface FileBrowserPathBarProps {
   path: string | null
   servers: FileServer[]
   mode: BrowserMode
+  source: BrowserSource | null
+  detected_worker: Pick<LocalWorker, 'worker_id' | 'worker_name'> | null
   accept_extensions: string[]
   editing: boolean
   on_editing_change: (editing: boolean) => void
-  load_listing: (path: string, signal: AbortSignal) => Promise<{ entries: BrowserEntry[] }>
-  on_navigate: (path: string) => void
-  on_choose_file: (path: string) => void
+  load_listing: (path: string, signal: AbortSignal, source: BrowserSource) => Promise<{ entries: BrowserEntry[] }>
+  on_navigate: (path: string, source: PathSource) => void
+  on_choose_file: (path: string, source: BrowserSource | null) => void
 }
 
-type CachedListing = { parent: string; entries: BrowserEntry[] }
+type CachedListing = { parent: string; source_key: string; entries: BrowserEntry[] }
 
 export function FileBrowserPathBar(props: FileBrowserPathBarProps) {
   const input_ref = useRef<HTMLInputElement>(null)
@@ -47,6 +50,10 @@ export function FileBrowserPathBar(props: FileBrowserPathBarProps) {
     return request_id_ref.current === request_id && !signal.aborted && editing_ref.current && input_value_ref.current === value
   }
 
+  function source_key(source: BrowserSource): string {
+    return source.kind === 'local' ? `local:${source.worker_id}` : 'server'
+  }
+
   function update_input(value: string) {
     input_value_ref.current = value
     setInputValue(value)
@@ -54,7 +61,8 @@ export function FileBrowserPathBar(props: FileBrowserPathBarProps) {
     setEntries([])
     cancel_pending()
     const parent = suggestion_parent(value)
-    if (parent === null) return
+    const source = source_for_input(value)
+    if (parent === null || source === null) return
     const request_id = request_id_ref.current
     timer_ref.current = window.setTimeout(() => {
       timer_ref.current = null
@@ -62,10 +70,10 @@ export function FileBrowserPathBar(props: FileBrowserPathBarProps) {
       const controller = new AbortController()
       abort_ref.current = controller
       void Promise.resolve()
-        .then(() => props.load_listing(parent, controller.signal))
+        .then(() => props.load_listing(parent, controller.signal, source))
         .then((listing) => {
           if (!is_current(request_id, controller.signal, value)) return
-          cache_ref.current = { parent, entries: listing.entries }
+          cache_ref.current = { parent, source_key: source_key(source), entries: listing.entries }
           setEntries(suggestions(value, listing.entries, props.mode))
         })
         .catch(() => {
@@ -77,30 +85,46 @@ export function FileBrowserPathBar(props: FileBrowserPathBarProps) {
     }, suggestion_delay_ms)
   }
 
-  function finish_action(action: ReturnType<typeof enter_action>) {
+  function source_for_input(value: string): BrowserSource | null {
+    const input_source = path_input_source(value)
+    if (input_source === 'local') {
+      if (props.source?.kind === 'local') return props.source
+      return props.detected_worker === null ? null : { kind: 'local', ...props.detected_worker }
+    }
+    if (input_source === 'server') return { kind: 'server' }
+    return props.source
+  }
+
+  function finish_action(action: ReturnType<typeof enter_action>, source = props.source) {
     if (action === null) return
     if (action.kind === 'navigate') {
       cancel_pending()
-      props.on_navigate(action.path)
+      const input_source = path_input_source(input_value_ref.current)
+      const source_kind = input_source ?? source?.kind ?? 'server'
+      const path = source_kind === 'local' && /^[A-Za-z]:$/.test(action.path) ? `${action.path}\\` : action.path
+      props.on_navigate(path, source_kind)
       props.on_editing_change(false)
       return
     }
-    props.on_choose_file(action.path)
+    props.on_choose_file(action.path, source)
   }
 
   async function handle_enter(highlighted: BrowserEntry | null) {
     const value = input_value_ref.current
     if (highlighted !== null) {
-      finish_action(enter_action(value, highlighted, cache_ref.current?.entries ?? [], props.mode, props.accept_extensions))
+      finish_action(enter_action(value, highlighted, cache_ref.current?.entries ?? [], props.mode, props.accept_extensions), source_for_input(value) ?? props.source)
       return
     }
 
     const parent = suggestion_parent(value)
+    const source = source_for_input(value)
     const cached = cache_ref.current
-    const has_cached_parent = parent !== null && cached !== null && cached.parent.toLocaleLowerCase('de-DE') === parent.toLocaleLowerCase('de-DE')
+    const has_cached_parent = parent !== null && source !== null && cached !== null
+      && cached.source_key === source_key(source)
+      && cached.parent.toLocaleLowerCase('de-DE') === parent.toLocaleLowerCase('de-DE')
     const cached_entries = has_cached_parent ? cached.entries : []
-    if (props.mode !== 'file' || parent === null || has_cached_parent) {
-      finish_action(enter_action(value, null, cached_entries, props.mode, props.accept_extensions))
+    if (props.mode !== 'file' || parent === null || source === null || has_cached_parent) {
+      finish_action(enter_action(value, null, cached_entries, props.mode, props.accept_extensions), source)
       return
     }
 
@@ -109,12 +133,12 @@ export function FileBrowserPathBar(props: FileBrowserPathBarProps) {
     const controller = new AbortController()
     abort_ref.current = controller
     try {
-      const listing = await props.load_listing(parent, controller.signal)
+      const listing = await props.load_listing(parent, controller.signal, source)
       if (!is_current(request_id, controller.signal, value)) return
-      cache_ref.current = { parent, entries: listing.entries }
-      finish_action(enter_action(value, null, listing.entries, props.mode, props.accept_extensions))
+      cache_ref.current = { parent, source_key: source_key(source), entries: listing.entries }
+      finish_action(enter_action(value, null, listing.entries, props.mode, props.accept_extensions), source)
     } catch {
-      if (is_current(request_id, controller.signal, value)) finish_action(enter_action(value, null, [], props.mode, props.accept_extensions))
+      if (is_current(request_id, controller.signal, value)) finish_action(enter_action(value, null, [], props.mode, props.accept_extensions), source)
     } finally {
       if (abort_ref.current === controller) abort_ref.current = null
     }
@@ -122,10 +146,12 @@ export function FileBrowserPathBar(props: FileBrowserPathBarProps) {
 
   useEffect(() => {
     if (!props.editing) {
+      cache_ref.current = null
       cancel_pending()
       setEntries([])
       return
     }
+    cache_ref.current = null
     input_value_ref.current = props.path ?? ''
     setInputValue(props.path ?? '')
     setHighlightedIndex(-1)
@@ -134,7 +160,7 @@ export function FileBrowserPathBar(props: FileBrowserPathBarProps) {
     input?.focus()
     input?.select()
     return cancel_pending
-  }, [props.editing])
+  }, [props.editing, props.source])
 
   useEffect(() => () => cancel_pending(), [])
 
@@ -165,14 +191,16 @@ export function FileBrowserPathBar(props: FileBrowserPathBarProps) {
   }
 
   if (!props.editing) {
-    const segments = path_segments(props.path ?? '', props.servers)
+    const segments = props.source?.kind === 'local'
+      ? local_path_segments(props.path ?? '', props.source.worker_name)
+      : path_segments(props.path ?? '', props.servers)
     return (
       <div className="file-browser-path-bar" role="group" aria-label="Pfad" onClick={() => props.on_editing_change(true)}>
         <div className="file-browser-path-segments">
           {segments.map((segment, index) => (
             <span className="file-browser-path-segment" key={`${segment.path}-${index}`}>
               {index > 0 && <ChevronRight aria-hidden="true" size={14} className="file-browser-path-chevron" />}
-              <button type="button" title={segment.label} onClick={(event) => { event.stopPropagation(); props.on_navigate(segment.path) }}>
+              <button type="button" title={segment.label} onClick={(event) => { event.stopPropagation(); props.on_navigate(segment.path, props.source?.kind ?? 'server') }}>
                 {segment.label}
               </button>
             </span>
@@ -207,7 +235,7 @@ export function FileBrowserPathBar(props: FileBrowserPathBarProps) {
                 role="option"
                 aria-selected={index === highlighted_index}
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => finish_action(enter_action(input_value, entry, cache_ref.current?.entries ?? [], props.mode, props.accept_extensions))}
+                onClick={() => finish_action(enter_action(input_value, entry, cache_ref.current?.entries ?? [], props.mode, props.accept_extensions), source_for_input(input_value) ?? props.source)}
               >
                 <Icon aria-hidden="true" size={15} />
                 <span>{entry.name}</span>

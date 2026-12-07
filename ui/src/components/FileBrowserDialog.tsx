@@ -3,9 +3,12 @@ import type { KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowLeft, ArrowRight, ArrowUp, List, RotateCw, Server, Table2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { ApiError, get_settings, list_entries } from '../data/api'
-import type { EntryListing } from '../data/types'
+import { ApiError, client_download_url, get_settings, get_workers, list_entries } from '../data/api'
+import type { EntryListing, Worker } from '../data/types'
 import { use_auth_user } from '../data/auth'
+import { denied_message, no_client_message } from '../lib/local_worker'
+import type { LocalWorker } from '../lib/local_worker'
+import { LocalWorkerError, detect_local_worker, list_local_entries } from '../data/local_worker'
 import { FileBrowserPathBar } from './FileBrowserPathBar'
 import type { FileBrowserPathBarProps } from './FileBrowserPathBar'
 import { FileBrowserView } from './FileBrowserView'
@@ -21,6 +24,7 @@ import {
   history_forward,
   history_push,
   is_selectable,
+  local_parent_path,
   parent_path,
   parse_view,
   server_for_path,
@@ -28,7 +32,7 @@ import {
   status_text,
   view_storage_key,
 } from '../lib/file_browser'
-import type { BrowserEntry, BrowserMode, BrowserView, FileServer, History, SortDirection, SortKey } from '../lib/file_browser'
+import type { BrowserEntry, BrowserMode, BrowserSource, BrowserView, FileServer, History, PathSource, SortDirection, SortKey } from '../lib/file_browser'
 import { next_sort } from '../lib/file_browser_view'
 import { starts_path_edit } from '../lib/path_bar'
 import './FileBrowserDialog.css'
@@ -39,14 +43,17 @@ export interface FileBrowserDialogProps {
   initial_path?: string
   accept_extensions?: string[]
   title?: string
-  on_select: (path: string) => void
+  on_select: (path: string, worker?: { worker_id: string; worker_name: string }) => void
   on_close: () => void
 }
 
 const empty_history: History = { entries: [], index: -1 }
 
+type LocalProblem = { kind: 'no_client' | 'denied' | 'detection' | 'listing'; detail?: string }
+
 function error_text(error: unknown): string {
-  return error instanceof ApiError ? error.detail : 'Server nicht erreichbar'
+  if (error instanceof ApiError || error instanceof LocalWorkerError) return error.detail
+  return 'Server nicht erreichbar'
 }
 
 function stored_view(): BrowserView {
@@ -57,22 +64,38 @@ function stored_view(): BrowserView {
   }
 }
 
+function same_source(left: BrowserSource | null, right: BrowserSource): boolean {
+  if (left === null || left.kind !== right.kind) return false
+  return left.kind === 'server' || (right.kind === 'local' && left.worker_id === right.worker_id)
+}
+
+function listing_cache_key(path: string, source: BrowserSource): string {
+  return `${source.kind === 'local' ? `local:${source.worker_id}` : 'server'}:${cache_key(path)}`
+}
+
 export function FileBrowserDialog(props: FileBrowserDialogProps) {
   const dialog_ref = useRef<HTMLElement>(null)
   const open_ref = useRef(props.open)
   const session_ref = useRef(0)
   const request_id_ref = useRef(0)
   const request_ref = useRef<AbortController | null>(null)
+  const detection_id_ref = useRef(0)
+  const detection_ref = useRef<AbortController | null>(null)
   const session_abort_ref = useRef<AbortController | null>(null)
   const history_ref = useRef<History>(empty_history)
+  const user_source_action_ref = useRef(false)
   const cache_ref = useRef(new Map<string, EntryListing>())
   const title_id = useId()
   const user = use_auth_user()
   const [servers, set_servers] = useState<FileServer[]>([])
+  const [workers, set_workers] = useState<Worker[]>([])
+  const [detected_worker, set_detected_worker] = useState<LocalWorker | null>(null)
+  const [source, set_source] = useState<BrowserSource | null>(null)
   const [listing, set_listing] = useState<EntryListing | null>(null)
   const [current_path, set_current_path] = useState<string | null>(null)
   const [loading, set_loading] = useState(false)
   const [error, set_error] = useState<string | null>(null)
+  const [local_problem, set_local_problem] = useState<LocalProblem | null>(null)
   const [history, set_history] = useState<History>(empty_history)
   const [filter, set_filter] = useState('')
   const [marked, set_marked] = useState<BrowserEntry | null>(null)
@@ -95,11 +118,26 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
     request_ref.current = null
   }
 
+  function abort_detection_request() {
+    detection_id_ref.current += 1
+    detection_ref.current?.abort()
+    detection_ref.current = null
+  }
+
+  function abort_source_operations() {
+    abort_detection_request()
+    abort_current_request()
+  }
+
   function is_active_request(request_id: number, session_id: number, signal: AbortSignal): boolean {
     return open_ref.current && session_ref.current === session_id && request_id_ref.current === request_id && !signal.aborted
   }
 
-  function open_path(path: string, push: boolean, preserve_filter = false) {
+  function open_path_for_source(path: string, push: boolean, next_source: BrowserSource, preserve_filter = false, source_change = false) {
+    if (source_change) {
+      abort_detection_request()
+      set_history_value(empty_history)
+    }
     abort_current_request()
     const request_id = request_id_ref.current + 1
     request_id_ref.current = request_id
@@ -111,19 +149,26 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
     if (session_abort?.signal.aborted) controller.abort()
     else session_abort?.signal.addEventListener('abort', abort_with_session, { once: true })
 
+    set_source(next_source)
     set_current_path(path)
     set_loading(true)
     set_error(null)
+    set_local_problem(null)
     set_listing(null)
+    set_marked(null)
 
-    void list_entries(path, true, controller.signal)
+    const request = next_source.kind === 'local'
+      ? list_local_entries(next_source.worker_id, path, true, controller.signal)
+      : list_entries(path, true, controller.signal)
+    void request
       .then((result) => {
         if (!is_active_request(request_id, session_id, controller.signal)) return
         set_listing(result)
         set_current_path(result.path)
-        cache_ref.current.set(cache_key(result.path), result)
+        cache_ref.current.set(listing_cache_key(result.path, next_source), result)
         if (push) set_history_value(history_push(history_ref.current, result.path))
         set_error(null)
+        set_local_problem(null)
         set_loading(false)
         if (!preserve_filter) set_filter('')
         set_marked(null)
@@ -133,11 +178,72 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
         set_listing(null)
         set_current_path(path)
         set_error(error_text(request_error))
+        if (next_source.kind === 'local') set_local_problem({ kind: 'listing', detail: error_text(request_error) })
         set_loading(false)
       })
       .finally(() => {
         session_abort?.signal.removeEventListener('abort', abort_with_session)
         if (request_ref.current === controller) request_ref.current = null
+      })
+  }
+
+  function open_path(path: string, push: boolean, preserve_filter = false) {
+    if (source !== null) open_path_for_source(path, push, source, preserve_filter)
+  }
+
+  function start_local_detection(interactive: boolean, open_path_after_detection = '') {
+    abort_source_operations()
+    const detection_id = detection_id_ref.current + 1
+    detection_id_ref.current = detection_id
+    const session_id = session_ref.current
+    const controller = new AbortController()
+    detection_ref.current = controller
+    const session_abort = session_abort_ref.current
+    const abort_with_session = () => controller.abort()
+    if (session_abort?.signal.aborted) controller.abort()
+    else session_abort?.signal.addEventListener('abort', abort_with_session, { once: true })
+
+    set_source(null)
+    set_listing(null)
+    set_current_path(null)
+    set_history_value(empty_history)
+    set_loading(true)
+    set_error(null)
+    set_local_problem(null)
+    set_marked(null)
+
+    const is_current_detection = () => open_ref.current
+      && session_ref.current === session_id
+      && detection_id_ref.current === detection_id
+      && detection_ref.current === controller
+      && !controller.signal.aborted
+
+    void detect_local_worker({ interactive, signal: controller.signal })
+      .then((result) => {
+        if (!is_current_detection()) return
+        if (result.state === 'found') {
+          set_detected_worker(result.worker)
+          const next_source: BrowserSource = {
+            kind: 'local',
+            worker_id: result.worker.worker_id,
+            worker_name: result.worker.worker_name,
+          }
+          detection_ref.current = null
+          open_path_for_source(open_path_after_detection, true, next_source, false, true)
+          return
+        }
+        set_loading(false)
+        set_current_path(null)
+        set_local_problem({ kind: result.state === 'denied' ? 'denied' : 'no_client' })
+      })
+      .catch((detection_error: unknown) => {
+        if (!is_current_detection()) return
+        set_loading(false)
+        set_local_problem({ kind: 'detection', detail: error_text(detection_error) })
+      })
+      .finally(() => {
+        session_abort?.signal.removeEventListener('abort', abort_with_session)
+        if (detection_ref.current === controller) detection_ref.current = null
       })
   }
 
@@ -149,11 +255,16 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
     session_abort_ref.current = session_abort
     cache_ref.current.clear()
     set_servers([])
+    set_workers([])
+    set_detected_worker(null)
+    set_source(null)
+    user_source_action_ref.current = false
     set_listing(null)
     set_current_path(null)
     set_loading(true)
     set_error(null)
-    set_history_value({ entries: [], index: -1 })
+    set_local_problem(null)
+    set_history_value(empty_history)
     set_filter('')
     set_marked(null)
     set_editing(false)
@@ -161,17 +272,38 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
     set_sort_direction('asc')
     set_view(stored_view())
 
+    const detection_id = detection_id_ref.current + 1
+    detection_id_ref.current = detection_id
+    const detection_controller = new AbortController()
+    detection_ref.current = detection_controller
+    const abort_detection_with_session = () => detection_controller.abort()
+    session_abort.signal.addEventListener('abort', abort_detection_with_session, { once: true })
+    void detect_local_worker({ interactive: false, signal: detection_controller.signal })
+      .then((result) => {
+        if (open_ref.current && session_ref.current === session_id && detection_id_ref.current === detection_id
+          && detection_ref.current === detection_controller && !detection_controller.signal.aborted && result.state === 'found') {
+          set_detected_worker(result.worker)
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        session_abort.signal.removeEventListener('abort', abort_detection_with_session)
+        if (detection_ref.current === detection_controller) detection_ref.current = null
+      })
+
     void get_settings()
       .then((settings) => {
         if (!open_ref.current || session_ref.current !== session_id || session_abort.signal.aborted) return
         const configured_servers = settings.folder_dialog.servers
         set_servers(configured_servers)
         const start_path = initial_folder(props.initial_path, configured_servers)
-        if (start_path === null) set_loading(false)
-        else open_path(start_path, true)
+        if (start_path === null) {
+          if (!user_source_action_ref.current) set_loading(false)
+        } else if (!user_source_action_ref.current) open_path_for_source(start_path, true, { kind: 'server' }, false, true)
       })
       .catch((settings_error: unknown) => {
         if (!open_ref.current || session_ref.current !== session_id || session_abort.signal.aborted) return
+        if (user_source_action_ref.current) return
         set_servers([])
         set_error(error_text(settings_error))
         set_loading(false)
@@ -181,10 +313,27 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
       if (session_ref.current !== session_id) return
       session_ref.current += 1
       session_abort.abort()
-      abort_current_request()
+      abort_source_operations()
       if (session_abort_ref.current === session_abort) session_abort_ref.current = null
     }
   }, [props.open])
+
+  useEffect(() => {
+    if (!props.open || user?.role !== 'admin') {
+      set_workers([])
+      return
+    }
+    const session_id = session_ref.current
+    let active = true
+    void get_workers()
+      .then((result) => {
+        if (active && open_ref.current && session_ref.current === session_id) set_workers(result)
+      })
+      .catch(() => {
+        if (active && open_ref.current && session_ref.current === session_id) set_workers([])
+      })
+    return () => { active = false }
+  }, [props.open, user?.role])
 
   useEffect(() => {
     if (props.open) dialog_ref.current?.focus()
@@ -196,7 +345,7 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
   }, [listing, filter, sort_key, sort_direction])
   const message = list_message({
     loading,
-    error,
+    error: local_problem === null ? error : null,
     has_listing: listing !== null,
     server_count: servers.length,
     entry_count: listing?.entries.length ?? 0,
@@ -204,25 +353,35 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
   })
   const marked_path = marked?.path ?? null
   const action = open_action(marked, accept_extensions)
-  const choose_folder = listing === null ? null : folder_choice(listing.path, marked)
-  const active_server = current_path === null ? null : server_for_path(current_path, servers)
+  const choose_folder = listing === null || (source?.kind === 'local' && listing.path === '' && marked === null)
+    ? null
+    : folder_choice(listing.path, marked)
+  const active_server = source?.kind !== 'server' || current_path === null ? null : server_for_path(current_path, servers)
+  const visible_workers = workers
+    .filter((worker) => worker.id !== 'server-worker' && worker.online && worker.approved && worker.id !== detected_worker?.worker_id)
+    .sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }))
 
   function close_dialog() {
     session_ref.current += 1
     session_abort_ref.current?.abort()
     session_abort_ref.current = null
-    abort_current_request()
+    abort_source_operations()
     props.on_close()
   }
 
-  function select_path(path: string) {
-    props.on_select(path)
+  function select_path(path: string, selected_source = source) {
+    if (selected_source?.kind === 'local') {
+      props.on_select(path, { worker_id: selected_source.worker_id, worker_name: selected_source.worker_name })
+    } else {
+      props.on_select(path)
+    }
     close_dialog()
   }
 
-  function load_listing(path: string, signal: AbortSignal): Promise<{ entries: BrowserEntry[] }> {
+  function load_listing(path: string, signal: AbortSignal, listing_source: BrowserSource): Promise<{ entries: BrowserEntry[] }> {
     if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'))
-    const cached = cache_ref.current.get(cache_key(path))
+    const key = listing_cache_key(path, listing_source)
+    const cached = cache_ref.current.get(key)
     if (cached !== undefined) return Promise.resolve(cached)
     const session_id = session_ref.current
     const session_abort = session_abort_ref.current
@@ -231,10 +390,13 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
     const abort_from_session = () => controller.abort()
     signal.addEventListener('abort', abort_from_caller, { once: true })
     session_abort?.signal.addEventListener('abort', abort_from_session, { once: true })
-    return list_entries(path, true, controller.signal)
+    const request = listing_source.kind === 'local'
+      ? list_local_entries(listing_source.worker_id, path, true, controller.signal)
+      : list_entries(path, true, controller.signal)
+    return request
       .then((result) => {
         if (!controller.signal.aborted && open_ref.current && session_ref.current === session_id) {
-          cache_ref.current.set(cache_key(result.path), result)
+          cache_ref.current.set(listing_cache_key(result.path, listing_source), result)
         }
         return result
       })
@@ -257,6 +419,25 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
     } catch {}
   }
 
+  function handle_path_navigation(path: string, path_source: PathSource) {
+    user_source_action_ref.current = true
+    if (path_source === 'server') {
+      const next_source: BrowserSource = { kind: 'server' }
+      open_path_for_source(path, true, next_source, false, !same_source(source, next_source))
+      return
+    }
+    const local_worker = source?.kind === 'local' ? source : detected_worker === null ? null : {
+      kind: 'local' as const,
+      worker_id: detected_worker.worker_id,
+      worker_name: detected_worker.worker_name,
+    }
+    if (local_worker === null) {
+      start_local_detection(true, path)
+      return
+    }
+    open_path_for_source(path, true, local_worker, false, !same_source(source, local_worker))
+  }
+
   function handle_key_down(event: KeyboardEvent<HTMLElement>) {
     if (starts_path_edit(event)) {
       event.preventDefault()
@@ -272,13 +453,24 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
     path: current_path,
     servers,
     mode: props.mode,
+    source,
+    detected_worker: detected_worker === null ? null : { worker_id: detected_worker.worker_id, worker_name: detected_worker.worker_name },
     accept_extensions,
     editing,
     on_editing_change: set_editing,
     load_listing,
-    on_navigate: (path) => open_path(path, true),
-    on_choose_file: select_path,
+    on_navigate: handle_path_navigation,
+    on_choose_file: (path, selected_source) => select_path(path, selected_source),
   }
+
+  const local_problem_text = local_problem?.kind === 'no_client'
+    ? no_client_message
+    : local_problem?.kind === 'denied'
+      ? denied_message
+      : local_problem?.detail ?? null
+  const retry_detection = local_problem?.kind === 'no_client'
+    || local_problem?.kind === 'denied'
+    || local_problem?.kind === 'detection'
 
   return createPortal(
     <div className="file-browser-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) close_dialog() }}>
@@ -311,14 +503,14 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
               const path = next.entries[next.index]
               if (path !== undefined) open_path(path, false)
             }}><ArrowRight aria-hidden="true" size={16} /></button>
-            <button type="button" title="Nach oben" aria-label="Nach oben" disabled={current_path === null || (listing?.parent ?? parent_path(current_path)) === null} onClick={() => {
+            <button type="button" title="Nach oben" aria-label="Nach oben" disabled={current_path === null || (listing?.parent ?? (source?.kind === 'local' ? local_parent_path(current_path) : parent_path(current_path))) === null} onClick={() => {
               if (current_path === null) return
-              const parent = listing?.parent ?? parent_path(current_path)
+              const parent = listing?.parent ?? (source?.kind === 'local' ? local_parent_path(current_path) : parent_path(current_path))
               if (parent !== null) open_path(parent, true)
             }}><ArrowUp aria-hidden="true" size={16} /></button>
             <button type="button" title="Aktualisieren" aria-label="Aktualisieren" disabled={current_path === null} onClick={() => {
-              if (current_path === null) return
-              cache_ref.current.delete(cache_key(current_path))
+              if (current_path === null || source === null) return
+              cache_ref.current.delete(listing_cache_key(current_path, source))
               open_path(current_path, false, true)
             }}><RotateCw aria-hidden="true" size={16} /></button>
           </div>
@@ -330,6 +522,22 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
         </div>
         <div className="file-browser-dialog-content">
           <aside className="file-browser-dialog-sidebar">
+            <h3>Dieser Rechner</h3>
+            <button
+              type="button"
+              title={detected_worker?.worker_name ?? 'Dieser Rechner'}
+              aria-pressed={source?.kind === 'local' && source.worker_id === detected_worker?.worker_id}
+              className={source?.kind === 'local' && source.worker_id === detected_worker?.worker_id ? 'active' : ''}
+              onClick={() => {
+                user_source_action_ref.current = true
+                if (detected_worker !== null) {
+                  const local_source: BrowserSource = {
+                    kind: 'local', worker_id: detected_worker.worker_id, worker_name: detected_worker.worker_name,
+                  }
+                  open_path_for_source('', true, local_source, false, true)
+                } else start_local_detection(true)
+              }}
+            ><Server aria-hidden="true" size={16} /><span>{detected_worker?.worker_name ?? 'Dieser Rechner'}</span></button>
             <h3>Server</h3>
             {servers.length === 0 ? (
               <div className="file-browser-dialog-no-servers">
@@ -343,25 +551,57 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
                 title={server.name}
                 aria-pressed={active_server === server}
                 className={active_server === server ? 'active' : ''}
-                onClick={() => open_path('\\\\' + server.address, true)}
+                onClick={() => {
+                  user_source_action_ref.current = true
+                  open_path_for_source(`\\\\${server.address}`, true, { kind: 'server' }, false, true)
+                }}
               ><Server aria-hidden="true" size={16} /><span>{server.name}</span></button>
             ))}
+            {user?.role === 'admin' && <>
+              <h3>Worker</h3>
+              {visible_workers.map((worker) => (
+                <button
+                  key={worker.id}
+                  type="button"
+                  title={worker.name}
+                  aria-pressed={source?.kind === 'local' && source.worker_id === worker.id}
+                  className={source?.kind === 'local' && source.worker_id === worker.id ? 'active' : ''}
+                  onClick={() => {
+                    user_source_action_ref.current = true
+                    open_path_for_source('', true, { kind: 'local', worker_id: worker.id, worker_name: worker.name }, false, true)
+                  }}
+                ><Server aria-hidden="true" size={16} /><span>{worker.name}</span></button>
+              ))}
+            </>}
           </aside>
-          <FileBrowserView
-            entries={visible_entries}
-            view={view}
-            sort_key={sort_key}
-            sort_direction={sort_direction}
-            on_sort={handle_sort}
-            marked_path={marked_path}
-            is_dimmed={(entry) => is_dimmed(entry, props.mode, accept_extensions)}
-            on_mark={set_marked}
-            on_open={(entry) => {
-              if (entry.is_dir) open_path(entry.path, true)
-              else if (props.mode === 'file' && is_selectable(entry, 'file', accept_extensions)) select_path(entry.path)
-            }}
-            message={message}
-          />
+          {local_problem !== null ? (
+            <div className="file-browser-view">
+              <div className="file-browser-dialog-local-message" role="status">
+                <p>{local_problem_text}</p>
+                {local_problem.kind === 'no_client' && <a href={client_download_url}>Client herunterladen</a>}
+                <button type="button" onClick={() => {
+                  if (retry_detection) start_local_detection(true)
+                  else if (source?.kind === 'local' && current_path !== null) open_path_for_source(current_path, false, source, true)
+                }}>Erneut versuchen</button>
+              </div>
+            </div>
+          ) : (
+            <FileBrowserView
+              entries={visible_entries}
+              view={view}
+              sort_key={sort_key}
+              sort_direction={sort_direction}
+              on_sort={handle_sort}
+              marked_path={marked_path}
+              is_dimmed={(entry) => is_dimmed(entry, props.mode, accept_extensions)}
+              on_mark={set_marked}
+              on_open={(entry) => {
+                if (entry.is_dir) open_path(entry.path, true)
+                else if (props.mode === 'file' && is_selectable(entry, 'file', accept_extensions)) select_path(entry.path)
+              }}
+              message={message}
+            />
+          )}
         </div>
         <footer className="file-browser-dialog-footer">
           <div className="file-browser-dialog-footer-left">

@@ -8,6 +8,7 @@ import { routes } from './routes'
 import { AuthProvider, use_auth_user } from '../data/auth'
 import { LoginPage } from '../pages/LoginPage'
 import { WorkerControlPage } from '../pages/WorkerControlPage'
+import { WorkerPresencePage } from '../pages/WorkerPresencePage'
 import './App.css'
 
 const collapsed_key = 'marathon.sidebar_collapsed'
@@ -15,6 +16,7 @@ const collapsed_key = 'marathon.sidebar_collapsed'
 export function App() {
   const location = useLocation()
   if (location.pathname === '/worker-control') return <WorkerControlPage />
+  if (location.pathname === '/worker-presence') return <WorkerPresencePage />
   return <AuthProvider><AppContent /></AuthProvider>
 }
 

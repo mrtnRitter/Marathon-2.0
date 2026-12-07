@@ -2,7 +2,7 @@
 
 # IMPORTS
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import bindparam, text
@@ -12,6 +12,7 @@ from sqlalchemy.engine import Connection
 from marathon.common.availability import AvailabilityError, default_availability, normalize_availability
 from marathon.server.config import EngineConfig
 from marathon.server.engine.flow import asset_file_path
+from marathon.server.db.worker_fs_requests import take_fs_requests
 from marathon.server.engine.jobs import (
     JobNotFound,
     JobWorkerMismatch,
@@ -221,6 +222,10 @@ def poll_commands(
         and worker["client_version"] != client_update["version"]
     ):
         response["client_update"] = dict(client_update)
+    if worker["approved"]:
+        fs_requests = take_fs_requests(connection, worker_id, datetime.now(timezone.utc))
+        if fs_requests:
+            response["fs"] = fs_requests
     return response
 
 

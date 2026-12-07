@@ -54,6 +54,6 @@ Der Server entscheidet, der Worker führt aus. Ein Worker kennt keinen Workflow,
 | Presets | [presets.md](presets.md) | umgesetzt | `0002_presets` |
 | Dev und Prod | [dev-prod.md](dev-prod.md) | umgesetzt | keine Migration; Worker-Protokoll 3 mit optionalem `client_update` |
 | Prod-Installer | [prod-installer.md](prod-installer.md) | umgesetzt | keine Migration; Protokoll unverändert |
-| Lokale Watchfolder und Rechnerwechsel | [local-watchfolder.md](local-watchfolder.md) | geplant | `0003_local_worker`; Worker-Protokoll 3 mit optionalem `fs` |
-| Datei- und Ordner-Dialog | [file-dialog.md](file-dialog.md) | umgesetzt; Quelle „Dieser Rechner“ geplant | keine Migration |
+| Lokale Watchfolder und Rechnerwechsel | [local-watchfolder.md](local-watchfolder.md) | Erkennung und Ordner-Anfragen umgesetzt, Rest geplant | `0003_local_worker`; Worker-Protokoll 3 mit optionalem `fs` |
+| Datei- und Ordner-Dialog | [file-dialog.md](file-dialog.md) | umgesetzt, mit Quelle „Dieser Rechner“ | keine Migration |
 | Server-Backup | [backup.md](backup.md) | umgesetzt | keine Migration; Worker-Protokoll unverändert |

@@ -34,3 +34,9 @@
   .file-browser-dialog-content { grid-template-columns: 150px minmax(0, 1fr); }
   .file-browser-dialog-status { max-width: 35vw; }
 }
+
+.file-browser-dialog-local-message { display: grid; justify-items: start; align-content: center; gap: var(--space-3); max-width: 36rem; min-height: 100%; margin: 0 auto; padding: var(--space-5); color: var(--text-muted); }
+.file-browser-dialog-local-message p { margin: 0; }
+.file-browser-dialog-local-message a { color: var(--accent); }
+.file-browser-dialog-local-message button { padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--text); background: var(--bg-panel); font: inherit; cursor: pointer; }
+.file-browser-dialog-local-message button:hover { background: var(--bg-hover); }

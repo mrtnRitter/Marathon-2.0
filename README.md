@@ -416,6 +416,8 @@ Der Client läuft je Benutzer nur einmal. Ein bereits laufender Client muss vor 
 
 ### Tray-Symbol
 
+- „Mit diesem Browser verbinden“ öffnet einen einmaligen Link im Standardbrowser; danach erkennt der Datei-Dialog diesen Rechner auch ohne Browser-Erlaubnis.
+
 - Die Farbe zeigt den Zustand: grün = bereit und verfügbar, orange = nicht verfügbar oder wird gestoppt, grau = gestoppt oder wartet auf Freigabe, rot = keine Verbindung zum Server.
 - Doppelklick oder „Worker-Einstellungen öffnen“ öffnet die Einstellungsseite dieses Workers im Browser.
 - „Status: …“ zeigt Zustand und Grund, z. B. „Bereit · 1 Job läuft“ oder „Wartet auf Freigabe“.
@@ -483,6 +485,8 @@ Die Workflow-Palette zeigt allen Nutzern alle Bausteine aus `marathon/modules/`:
 
 - Pfade gelten aus Sicht des Servers. Das Konto, unter dem der Server läuft, braucht Lesezugriff auf den Ordner bzw. die Netzfreigabe.
 - Der Datei-Dialog zeigt Ordner und Dateien. Links unter „Server“ stehen die eingetragenen Dateiserver; ein Klick öffnet `\<Adresse>` mit den Freigaben. Ohne Eintrag erscheint „Kein Dateiserver eingetragen“; Admins können von dort zu Einstellungen → „Dateiserver“ wechseln.
+- Quelle „Dieser Rechner“: Der Marathon-Client muss auf diesem Rechner laufen. Beim ersten Klick fragt Dein Browser um Erlaubnis für den Zugriff auf diesen Rechner; nach erteilter Erlaubnis erkennt der Dialog ihn bei späteren Öffnungen automatisch und zeigt seine Laufwerke und Ordner. Ist kein Client erreichbar, erscheint bei nicht verweigerter Erlaubnis ein Hinweis mit „Client herunterladen“.
+- Wenn Du die Erlaubnis verweigerst, ändere sie in den Website-Einstellungen des Browsers oder nutze im Tray-Menü „Mit diesem Browser verbinden“. Admins sehen zusätzlich alle übrigen online und zugelassenen Worker. Ordner des Marathon-Servers erscheinen nie. Dev-Server nehmen keine Worker-Clients an; „Dieser Rechner“ bleibt dort im Datei-Dialog sichtbar, kann aber keine Laufwerke auflisten. Die lokale Erkennung und Laufwerksliste sind deshalb nur in Prod nutzbar.
 - Laufwerke des Marathon-Servers werden nie angezeigt. Freigaben lassen sich nur anzeigen, wenn Marathon unter Windows läuft; unter Linux den Backup-Ordner als eingehängten Pfad eintragen.
 - Die Kopfzeile enthält „Zurück“ (`←`), „Vor“ (`→`), „Nach oben“ (`↑`) und „Aktualisieren“ (`↻`).
 - Die Pfadleiste zeigt klickbare Abschnitte; der erste zeigt den Dateiserver-Namen. Mit `Strg+L`, `Alt+D` oder einem Klick auf freie Fläche lässt sich der Pfad bearbeiten. Vorschläge können mit `↓` und `↑` ausgewählt, mit `Tab` übernommen, mit `Enter` geöffnet und mit `Esc` beendet werden.

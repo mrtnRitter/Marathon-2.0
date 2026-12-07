@@ -1,0 +1,461 @@
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+import threading
+import time
+from typing import Any
+
+import pytest
+
+from marathon.worker import fs_listing
+import marathon.worker.runtime as worker_runtime
+from marathon.worker.runtime import WorkerRuntime
+
+
+def test_list_local_returns_sorted_entry_metadata(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "zeta").mkdir()
+    (tmp_path / "Alpha").mkdir()
+    file_path = tmp_path / "Photo.JPG"
+    file_path.write_bytes(b"abc")
+    monkeypatch.setattr(fs_listing, "_native_path", lambda _: str(tmp_path))
+
+    result = fs_listing.list_local("C:/Base/", True)
+
+    assert result["path"] == "C:\\Base"
+    assert result["parent"] == "C:\\"
+    assert [entry["name"] for entry in result["entries"]] == ["Alpha", "zeta", "Photo.JPG"]
+    assert result["entries"][0]["path"] == "C:\\Base\\Alpha"
+    assert result["entries"][0]["is_dir"] is True
+    assert result["entries"][0]["size"] is None
+    file_entry = result["entries"][-1]
+    assert file_entry["path"] == "C:\\Base\\Photo.JPG"
+    assert file_entry["is_dir"] is False
+    assert file_entry["size"] == 3
+    assert file_entry["ext"] == ".jpg"
+    assert datetime.strptime(file_entry["modified_at"], "%Y-%m-%dT%H:%M:%SZ")
+    assert result["total_count"] == 3
+    assert result["truncated"] is False
+
+
+def test_list_local_can_exclude_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "folder").mkdir()
+    (tmp_path / "file.txt").write_text("x")
+    monkeypatch.setattr(fs_listing, "_native_path", lambda _: str(tmp_path))
+
+    result = fs_listing.list_local("C:\\", False)
+
+    assert [entry["name"] for entry in result["entries"]] == ["folder"]
+    assert result["total_count"] == 1
+
+
+def test_list_local_caps_entries_but_counts_every_readable_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "Folder").mkdir()
+    (tmp_path / "a.txt").write_text("a")
+    (tmp_path / "b.txt").write_text("b")
+    monkeypatch.setattr(fs_listing, "_native_path", lambda _: str(tmp_path))
+    monkeypatch.setattr(fs_listing, "max_entries", 2)
+
+    result = fs_listing.list_local("C:\\", True)
+
+    assert [entry["name"] for entry in result["entries"]] == ["Folder", "a.txt"]
+    assert result["total_count"] == 3
+    assert result["truncated"] is True
+
+
+def test_list_local_lists_drives_without_stat(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fs_listing, "_list_drives", lambda: ["D:\\", "C:\\"])
+
+    result = fs_listing.list_local("", True)
+
+    assert result == {
+        "path": "",
+        "parent": None,
+        "entries": [
+            {"name": "C:", "path": "C:\\", "is_dir": True, "size": None, "modified_at": None, "ext": ""},
+            {"name": "D:", "path": "D:\\", "is_dir": True, "size": None, "modified_at": None, "ext": ""},
+        ],
+        "total_count": 2,
+        "truncated": False,
+    }
+
+
+@pytest.mark.parametrize(
+    ("path", "parent"),
+    [("C:\\", ""), ("C:\\A", "C:\\")],
+)
+def test_list_local_parent_paths(
+    path: str, parent: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path if path.endswith("\\") else tmp_path / "A"
+    target.mkdir(exist_ok=True)
+    monkeypatch.setattr(fs_listing, "_native_path", lambda _: str(target))
+
+    assert fs_listing.list_local(path, False)["parent"] == parent
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (FileNotFoundError("missing"), "not_found"),
+        (NotADirectoryError("not a directory"), "not_found"),
+        (PermissionError("denied"), "no_access"),
+        (OSError("unreadable"), "unreadable"),
+        (ValueError("invalid path"), "unreadable"),
+    ],
+)
+def test_error_kind(error: BaseException, expected: str) -> None:
+    assert fs_listing.error_kind(error) == expected
+
+
+@pytest.mark.parametrize("path", ["C:\\..\\secret", "/", "\\\\server\\share", "C:"])
+def test_list_local_rejects_invalid_windows_paths(path: str) -> None:
+    with pytest.raises(ValueError):
+        fs_listing.list_local(path, True)
+
+
+def _runtime() -> WorkerRuntime:
+    return WorkerRuntime("https://localhost", "token", "w", "W", ())
+
+
+def _wait(event: threading.Event) -> None:
+    assert event.wait(1), "Worker-FS-Anfrage wurde nicht abgeschlossen"
+
+
+def test_handle_poll_sends_listing_result_in_fs_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    finished = threading.Event()
+    posts: list[tuple[str, dict[str, Any], float, str]] = []
+
+    def list_local(path: str, include_files: bool) -> dict[str, Any]:
+        return {"path": path, "include_files": include_files}
+
+    runtime = _runtime()
+    monkeypatch.setattr(fs_listing, "list_local", list_local)
+    runtime._post = lambda path, payload, timeout: (
+        posts.append((path, dict(payload), timeout, threading.current_thread().name)) or finished.set() or (200, {})
+    )
+
+    runtime._handle_poll({"fs": [{"id": "req-1", "path": "C:\\Data", "include_files": False}]}, threading.Event())
+
+    _wait(finished)
+    assert posts == [(
+        "/worker/fs-requests/req-1/result",
+        {"result": {"path": "C:\\Data", "include_files": False}},
+        10,
+        "marathon-worker-fs",
+    )]
+
+
+def test_handle_poll_does_not_wait_for_listing(monkeypatch: pytest.MonkeyPatch) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+    runtime = _runtime()
+
+    def list_local(_path: str, _include_files: bool) -> dict[str, Any]:
+        entered.set()
+        release.wait(2)
+        return {}
+
+    monkeypatch.setattr(fs_listing, "list_local", list_local)
+    runtime._post = lambda *_: (200, {})
+    started = time.monotonic()
+    runtime._handle_poll({"fs": [{"id": "req", "path": "C:\\", "include_files": True}]}, threading.Event())
+    elapsed = time.monotonic() - started
+
+    try:
+        _wait(entered)
+        assert elapsed < 0.1
+    finally:
+        release.set()
+
+
+def test_fifth_concurrent_listing_reports_busy(monkeypatch: pytest.MonkeyPatch) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+    entered_count = 0
+    lock = threading.Lock()
+    busy_sent = threading.Event()
+    posts: list[dict[str, Any]] = []
+    runtime = _runtime()
+
+    def list_local(_path: str, _include_files: bool) -> dict[str, Any]:
+        nonlocal entered_count
+        with lock:
+            entered_count += 1
+            if entered_count == 4:
+                entered.set()
+        release.wait(2)
+        return {}
+
+    def post(_path: str, payload: dict[str, Any], _timeout: float) -> tuple[int, dict[str, Any]]:
+        posts.append(dict(payload))
+        if payload == {"error": "busy"}:
+            busy_sent.set()
+        return 200, {}
+
+    monkeypatch.setattr(fs_listing, "list_local", list_local)
+    runtime._post = post
+    requests = [{"id": str(index), "path": "C:\\", "include_files": True} for index in range(5)]
+    runtime._handle_poll({"fs": requests}, threading.Event())
+
+    try:
+        _wait(entered)
+        _wait(busy_sent)
+        assert posts.count({"error": "busy"}) == 1
+    finally:
+        release.set()
+
+
+def test_stop_before_listing_finishes_suppresses_post(monkeypatch: pytest.MonkeyPatch) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+    process_finished = threading.Event()
+    posts: list[Any] = []
+    runtime = _runtime()
+    stop = threading.Event()
+
+    def list_local(_path: str, _include_files: bool) -> dict[str, Any]:
+        entered.set()
+        assert release.wait(5), "Test hat die Auflistung nicht freigegeben"
+        return {}
+
+    def post(*args: Any) -> tuple[int, dict[str, Any]]:
+        posts.append(args)
+        return 200, {}
+
+    process = runtime._process_fs_request
+
+    def track_process(*args: Any) -> None:
+        try:
+            process(*args)
+        finally:
+            process_finished.set()
+
+    monkeypatch.setattr(fs_listing, "list_local", list_local)
+    monkeypatch.setattr(runtime, "_process_fs_request", track_process)
+    runtime._post = post
+    runtime._handle_poll({"fs": [{"id": "req", "path": "C:\\", "include_files": True}]}, stop)
+    _wait(entered)
+    stop.set()
+    release.set()
+    _wait(process_finished)
+    assert posts == []
+
+
+@pytest.mark.parametrize("response", [(404, {}), (None, {})])
+def test_result_post_failures_are_discarded_without_exception(
+    monkeypatch: pytest.MonkeyPatch, response: tuple[int | None, dict[str, Any]]
+) -> None:
+    finished = threading.Event()
+    runtime = _runtime()
+    monkeypatch.setattr(fs_listing, "list_local", lambda *_: {})
+
+    def post(*_args: Any) -> tuple[int | None, dict[str, Any]]:
+        finished.set()
+        return response
+
+    runtime._post = post
+    runtime._handle_poll({"fs": [{"id": "req", "path": "C:\\", "include_files": True}]}, threading.Event())
+    _wait(finished)
+
+
+def test_result_post_exception_is_discarded(monkeypatch: pytest.MonkeyPatch) -> None:
+    finished = threading.Event()
+    runtime = _runtime()
+    monkeypatch.setattr(fs_listing, "list_local", lambda *_: {})
+
+    def post(*_args: Any) -> None:
+        finished.set()
+        raise OSError("network unavailable")
+
+    runtime._post = post
+    runtime._handle_poll({"fs": [{"id": "req", "path": "C:\\", "include_files": True}]}, threading.Event())
+    _wait(finished)
+
+
+class _ReleaseTrackingSemaphore:
+    def __init__(self) -> None:
+        self.semaphore = threading.BoundedSemaphore(4)
+        self.release_count = 0
+        self.released = threading.Event()
+        self.lock = threading.Lock()
+
+    def acquire(self, *, blocking: bool) -> bool:
+        return self.semaphore.acquire(blocking=blocking)
+
+    def release(self) -> None:
+        with self.lock:
+            self.release_count += 1
+            self.released.set()
+        self.semaphore.release()
+
+
+def _wait_for_fs_listing_threads() -> None:
+    deadline = time.monotonic() + 1
+    while any(thread.name == "marathon-worker-fs-listing" for thread in threading.enumerate()):
+        if time.monotonic() >= deadline:
+            pytest.fail("Ordner-Thread wurde nicht beendet")
+        time.sleep(0.005)
+
+
+def test_listing_exception_releases_slot_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    posted = threading.Event()
+    runtime = _runtime()
+    slots = _ReleaseTrackingSemaphore()
+    monkeypatch.setattr(runtime, "_fs_listing_semaphore", slots)
+
+    def fail_listing(_path: str, _include_files: bool) -> dict[str, Any]:
+        raise OSError("drive unavailable")
+
+    posts: list[dict[str, Any]] = []
+
+    def post(_path: str, payload: dict[str, Any], _timeout: float) -> tuple[int, dict[str, Any]]:
+        posts.append(dict(payload))
+        posted.set()
+        return 200, {}
+
+    monkeypatch.setattr(fs_listing, "list_local", fail_listing)
+    runtime._post = post
+    runtime._handle_poll({"fs": [{"id": "error", "path": "C:\\", "include_files": True}]}, threading.Event())
+
+    _wait(posted)
+    assert posts == [{"error": "unreadable"}]
+    assert slots.release_count == 1
+
+
+def test_thread_start_failure_releases_slot_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = _runtime()
+    slots = _ReleaseTrackingSemaphore()
+    monkeypatch.setattr(runtime, "_fs_listing_semaphore", slots)
+    posts: list[Any] = []
+
+    class FailedThread:
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            pass
+
+        def start(self) -> None:
+            raise RuntimeError("simulated thread start failure")
+
+    monkeypatch.setattr(worker_runtime.threading, "Thread", FailedThread)
+    runtime._post = lambda *args: posts.append(args) or (200, {})
+    runtime._handle_poll({"fs": [{"id": "start-failure", "path": "C:\\", "include_files": True}]}, threading.Event())
+
+    assert posts == []
+    assert slots.release_count == 1
+    assert slots.semaphore.acquire(blocking=False)
+    slots.semaphore.release()
+
+
+def test_busy_listing_without_slot_does_not_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = _runtime()
+    slots = _ReleaseTrackingSemaphore()
+    monkeypatch.setattr(runtime, "_fs_listing_semaphore", slots)
+    posts: list[dict[str, Any]] = []
+    runtime._post = lambda _path, payload, _timeout: posts.append(dict(payload)) or (200, {})
+
+    runtime._process_fs_request("busy", "C:\\", True, threading.Event(), False)
+
+    assert posts == [{"error": "busy"}]
+    assert slots.release_count == 0
+    available_slots = sum(slots.semaphore.acquire(blocking=False) for _ in range(4))
+    assert available_slots == 4
+    for _ in range(available_slots):
+        slots.semaphore.release()
+
+
+def test_timed_out_listing_releases_slot_and_discards_late_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first_started = threading.Event()
+    release_first = threading.Event()
+    first_finished = threading.Event()
+    second_sent = threading.Event()
+    posts: list[tuple[str, dict[str, Any]]] = []
+    calls = 0
+    calls_lock = threading.Lock()
+    runtime = _runtime()
+    slots = _ReleaseTrackingSemaphore()
+    monkeypatch.setattr(runtime, "_fs_listing_semaphore", slots)
+    monkeypatch.setattr(worker_runtime, "fs_listing_slot_timeout_s", 0.05)
+
+    def list_local(_path: str, _include_files: bool) -> dict[str, int]:
+        nonlocal calls
+        with calls_lock:
+            calls += 1
+            call_number = calls
+        if call_number == 1:
+            first_started.set()
+            assert release_first.wait(5), "Test hat die erste Auflistung nicht freigegeben"
+            first_finished.set()
+        return {"call": call_number}
+
+    def post(path: str, payload: dict[str, Any], _timeout: float) -> tuple[int, dict[str, Any]]:
+        posts.append((path, dict(payload)))
+        if path.endswith("req-2/result"):
+            second_sent.set()
+        return 200, {}
+
+    monkeypatch.setattr(fs_listing, "list_local", list_local)
+    runtime._post = post
+    stop = threading.Event()
+
+    try:
+        runtime._handle_poll({"fs": [{"id": "req-1", "path": "C:\\", "include_files": True}]}, stop)
+        _wait(first_started)
+        _wait(slots.released)
+        assert slots.release_count == 1
+        assert posts == []
+
+        runtime._handle_poll({"fs": [{"id": "req-2", "path": "C:\\", "include_files": True}]}, stop)
+        _wait(second_sent)
+        assert posts == [(
+            "/worker/fs-requests/req-2/result", {"result": {"call": 2}}
+        )]
+        assert slots.release_count == 2
+    finally:
+        release_first.set()
+        if first_started.is_set():
+            _wait(first_finished)
+            _wait_for_fs_listing_threads()
+
+    assert posts == [(
+        "/worker/fs-requests/req-2/result", {"result": {"call": 2}}
+    )]
+    assert slots.release_count == 2
+
+
+def test_stop_during_listing_wait_suppresses_post_and_releases_slot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    listing_started = threading.Event()
+    release_listing = threading.Event()
+    listing_finished = threading.Event()
+    posts: list[Any] = []
+    runtime = _runtime()
+    slots = _ReleaseTrackingSemaphore()
+    monkeypatch.setattr(runtime, "_fs_listing_semaphore", slots)
+    monkeypatch.setattr(worker_runtime, "fs_listing_slot_timeout_s", 1.0)
+    stop = threading.Event()
+
+    def list_local(_path: str, _include_files: bool) -> dict[str, bool]:
+        listing_started.set()
+        assert release_listing.wait(5), "Test hat die Auflistung nicht freigegeben"
+        listing_finished.set()
+        return {"late": True}
+
+    monkeypatch.setattr(fs_listing, "list_local", list_local)
+    runtime._post = lambda *args: posts.append(args) or (200, {})
+    try:
+        runtime._handle_poll({"fs": [{"id": "stopped", "path": "C:\\", "include_files": True}]}, stop)
+        _wait(listing_started)
+        stop.set()
+    finally:
+        release_listing.set()
+
+    _wait(listing_finished)
+    _wait(slots.released)
+    _wait_for_fs_listing_threads()
+    assert posts == []
+    assert slots.release_count == 1

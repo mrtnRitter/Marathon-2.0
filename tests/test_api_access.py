@@ -18,6 +18,7 @@ _EXCEPTIONS = {
     ("GET", "/api/v1/client/download"),
     ("POST", "/api/v1/worker/control-link"),
     ("POST", "/api/v1/worker-control/exchange"),
+    ("POST", "/api/v1/local-worker/exchange"),
     ("GET", "/api/v1/worker-control/self"),
     ("PUT", "/api/v1/worker-control/self/availability"),
     ("POST", "/api/v1/worker-control/self/start"),

@@ -17,9 +17,12 @@ from marathon.client.api import (
     client_ssl_context,
     enroll,
     request_control_link,
+    request_local_link,
+    request_presence_token,
     tool_fetchers,
 )
 from marathon.client.availability import AvailabilityEvaluator, Sample
+from marathon.client.bridge import LocalBridge
 from marathon.client.local_state import (
     Bootstrap,
     LocalStateError,
@@ -33,6 +36,7 @@ from marathon.client.sensors import SystemSensors
 from marathon.client.tools import ToolStore
 from marathon.client.tray import TrayController
 from marathon.client.update import UpdateManager, block_reason
+from marathon.common.local_bridge import local_bridge_port
 from marathon.worker.runtime import WorkerRuntime, worker_capabilities
 
 
@@ -62,6 +66,9 @@ class ClientDeps:
     enroll_fn: Callable[[ClientApi, str, str, str], tuple[str, str, bool]] = enroll
     ssl_context_factory: Callable[[str], Any] = client_ssl_context
     control_link_fn: Callable[[ClientApi], str] = request_control_link
+    presence_token_fn: Callable[[ClientApi], str] = request_presence_token
+    local_link_fn: Callable[[ClientApi], str] = request_local_link
+    bridge_factory: Callable[..., LocalBridge] = LocalBridge
     runtime_factory: Callable[..., WorkerRuntime] = WorkerRuntime
     tray_factory: Callable[..., TrayController] = TrayController
     sensor_factory: Callable[[], SystemSensors] = SystemSensors
@@ -204,6 +211,8 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
     tray: TrayController | None = None
     credentials: WorkerCredentials | None = None
     api: ClientApi | None = None
+    presence_state: tuple[str, str, float] | None = None
+    bridge: LocalBridge | None = None
     latest_status: dict[str, Any] = {"status": None}
     notice_message: str | None = None
     notice_expires: float | None = None
@@ -330,6 +339,62 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
         except Exception:
             main_log.exception("Worker-Einstellungen konnten nicht im Browser geöffnet werden")
 
+    def _presence_for_bridge() -> dict[str, str] | None:
+        nonlocal presence_state
+        if worker_stop.is_set():
+            return None
+        with state_lock:
+            if presence_state is None or credentials is None:
+                return None
+            worker_id, token, expires_at = presence_state
+            if worker_id != credentials.worker_id:
+                return None
+            if dependencies.monotonic() >= expires_at:
+                presence_state = None
+                return None
+            return {"worker_id": worker_id, "presence_token": token}
+
+    def _link_browser() -> None:
+        with state_lock:
+            current_credentials = credentials
+            current_api = api
+        if current_credentials is None or current_api is None:
+            _set_notice("Noch nicht beim Server angemeldet")
+            return
+        try:
+            url = dependencies.local_link_fn(current_api)
+        except ApiError as error:
+            _set_notice(f"Browser konnte nicht verbunden werden: {error.detail}")
+            return
+        except Exception:
+            main_log.exception("Browser-Verknüpfung konnte nicht angefordert werden")
+            return
+        try:
+            dependencies.open_browser(url)
+        except Exception:
+            main_log.exception("Browser-Verknüpfung konnte nicht im Browser geöffnet werden")
+
+    def _presence_loop(active_api: ClientApi, worker_id: str) -> None:
+        nonlocal presence_state
+        while not worker_stop.is_set():
+            try:
+                token = dependencies.presence_token_fn(active_api)
+                if worker_stop.is_set():
+                    return
+                with state_lock:
+                    if worker_stop.is_set() or credentials is None or credentials.worker_id != worker_id:
+                        return
+                    presence_state = (worker_id, token, dependencies.monotonic() + 300)
+            except Exception:
+                if worker_stop.is_set():
+                    return
+                main_log.warning("Presence-Token konnte nicht erneuert werden")
+                if dependencies.wait(worker_stop, 10):
+                    return
+                continue
+            if dependencies.wait(worker_stop, 240):
+                return
+
     def _on_status(state: dict[str, Any]) -> None:
         nonlocal healthy_confirmed
         if state.get("rejected"):
@@ -444,7 +509,7 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
         return None
 
     def _start_worker() -> None:
-        nonlocal credentials, api
+        nonlocal credentials, api, bridge, presence_state
         try:
             registered = _register()
             if registered is None or worker_stop.is_set():
@@ -456,7 +521,25 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
             with state_lock:
                 credentials = registered_credentials
                 api = active_api
+                presence_state = None
                 active_credentials = credentials
+            try:
+                new_bridge = dependencies.bridge_factory(
+                    bootstrap.server_url, _presence_for_bridge, port=local_bridge_port
+                )
+                with state_lock:
+                    stopped_before_bridge = worker_stop.is_set()
+                    if not stopped_before_bridge:
+                        bridge = new_bridge
+                if stopped_before_bridge:
+                    new_bridge.stop(timeout_s=2.0)
+                    return
+                try:
+                    new_bridge.start()
+                except Exception:
+                    main_log.exception("Loopback-Bridge konnte nicht gestartet werden; Worker arbeitet weiter")
+            except Exception:
+                main_log.exception("Loopback-Bridge konnte nicht erstellt werden; Worker arbeitet weiter")
             tools = dependencies.tool_store_factory(base, *tool_fetchers(active_api))
             current_update = dependencies.update_manager_factory(
                 base,
@@ -490,9 +573,13 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
 
             _launch_thread(lambda: _availability_loop(sensors), "marathon-client-availability")
             _launch_thread(lambda: _tool_sync_loop(tools), "marathon-client-tools")
+            _launch_thread(
+                lambda: _presence_loop(active_api, active_credentials.worker_id),
+                "marathon-client-presence",
+            )
 
             def _run_runtime() -> None:
-                nonlocal credentials, api
+                nonlocal credentials, api, presence_state
                 try:
                     result = current_runtime.run(worker_stop)
                 except Exception:
@@ -508,6 +595,7 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
                 with state_lock:
                     credentials = None
                     api = None
+                    presence_state = None
                 current_update = update_holder[0]
                 if current_update is not None:
                     try:
@@ -528,6 +616,14 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
             shutdown_event.set()
             worker_stop.set()
             current_threads = list(threads)
+        with state_lock:
+            presence_state = None
+            current_bridge = bridge
+        if current_bridge is not None:
+            try:
+                current_bridge.stop(timeout_s=2.0)
+            except Exception:
+                main_log.exception("Loopback-Bridge konnte nicht beendet werden")
         current_update = update_holder[0]
         if current_update is not None:
             try:
@@ -535,7 +631,10 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
             except Exception:
                 main_log.exception("Update-Arbeit konnte nicht beendet werden")
         runtime_threads = [thread for thread in current_threads if thread.name == "marathon-client-runtime"]
-        other_threads = [thread for thread in current_threads if thread not in runtime_threads]
+        other_threads = [
+            thread for thread in current_threads
+            if thread not in runtime_threads and thread.name != "marathon-client-presence"
+        ]
         for thread in runtime_threads:
             if thread is not threading.current_thread():
                 thread.join(15.0)
@@ -553,7 +652,9 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
         instance.release()
 
     try:
-        tray = dependencies.tray_factory(_open_settings, lambda: _request_exit(0))
+        tray = dependencies.tray_factory(
+            _open_settings, lambda: _request_exit(0), on_link_browser=_link_browser
+        )
         tray.set_status({"status": None})
         _launch_thread(_start_worker, "marathon-client-main")
         tray.run()

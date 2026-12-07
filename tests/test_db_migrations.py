@@ -28,7 +28,7 @@ table_names = {
     "asset_history", "log_lines", "watch_modules", "watch_files", "settings", "alembic_version",
     "users", "auth_codes", "auth_failures", "auth_locks", "sessions", "object_shares",
     "edit_locks", "object_events",
-    "worker_ephemeral_tokens", "worker_control_sessions", "presets",
+    "worker_ephemeral_tokens", "worker_control_sessions", "worker_fs_requests", "presets",
 }
 
 
@@ -48,8 +48,8 @@ def test_initial_upgrade_creates_exact_tables(db_engine):
 
 
 def test_upgrade_is_idempotent(db_engine):
-    assert upgrade_database(db_engine) == "0002"
-    assert upgrade_database(db_engine) == "0002"
+    assert upgrade_database(db_engine) == "0003"
+    assert upgrade_database(db_engine) == "0003"
 
 
 def test_engine_columns_exist(db_engine):
@@ -88,12 +88,18 @@ def test_engine_columns_exist(db_engine):
 def test_worker_client_schema(db_engine):
     worker_columns = {column["name"]: column for column in inspect(db_engine).get_columns("workers")}
     assert {"token_hash", "approved", "availability_config", "availability_revision", "client_available", "availability_reason"} <= set(worker_columns)
-    assert {"worker_ephemeral_tokens", "worker_control_sessions"} <= set(inspect(db_engine).get_table_names())
+    assert {"worker_ephemeral_tokens", "worker_control_sessions", "worker_fs_requests"} <= set(inspect(db_engine).get_table_names())
     assert {index["name"] for index in inspect(db_engine).get_indexes("worker_ephemeral_tokens")} >= {
         "ix_worker_ephemeral_tokens_worker_id_expires_at"
     }
     assert {index["name"] for index in inspect(db_engine).get_indexes("worker_control_sessions")} >= {
         "ix_worker_control_sessions_worker_id"
+    }
+    assert {index["name"] for index in inspect(db_engine).get_indexes("worker_fs_requests")} >= {
+        "ix_worker_fs_requests_worker_id_created_at"
+    }
+    assert {column["name"] for column in inspect(db_engine).get_columns("worker_fs_requests")} == {
+        "id", "worker_id", "path", "include_files", "created_at", "expires_at", "picked_at", "result", "error"
     }
 
     with db_engine.begin() as connection:
@@ -139,6 +145,10 @@ def test_worker_client_schema(db_engine):
             "VALUES ('ephemeral-hash', 'worker-0011', 'presence', now() + interval '1 hour')"
         ))
         connection.execute(text(
+            "INSERT INTO worker_ephemeral_tokens (token_hash, worker_id, purpose, expires_at) "
+            "VALUES ('local-link-hash', 'worker-0011', 'local_link', now() + interval '1 hour')"
+        ))
+        connection.execute(text(
             "INSERT INTO worker_control_sessions (id, worker_id, token_hash, expires_at) "
             "VALUES ('control-0011', 'worker-0011', 'control-hash', now() + interval '1 hour')"
         ))
@@ -161,7 +171,7 @@ def test_worker_client_schema(db_engine):
         triggers = connection.execute(text(
             "SELECT t.tgname FROM pg_trigger AS t "
             "JOIN pg_class AS relation ON relation.oid = t.tgrelid "
-            "WHERE relation.relname IN ('worker_ephemeral_tokens', 'worker_control_sessions') "
+            "WHERE relation.relname IN ('worker_ephemeral_tokens', 'worker_control_sessions', 'worker_fs_requests') "
             "AND NOT t.tgisinternal"
         )).scalars().all()
         assert triggers == []
@@ -451,7 +461,7 @@ def test_cli_upgrades_test_database(tmp_path, pg_server, capsys):
     captured = capsys.readouterr()
 
     assert result == 0
-    assert "Revision 0002" in captured.out
+    assert "Revision 0003" in captured.out
     assert captured.err == ""
     assert password not in captured.out + captured.err
 

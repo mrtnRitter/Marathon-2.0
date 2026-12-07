@@ -178,6 +178,16 @@ def request_control_link(api: ClientApi) -> str:
     return api.post_json("/api/v1/worker/control-link")["url"]
 
 
+def request_presence_token(api: ClientApi) -> str:
+    """Request a short-lived token for this worker's browser presence."""
+    return api.post_json("/api/v1/worker/presence-token")["presence_token"]
+
+
+def request_local_link(api: ClientApi) -> str:
+    """Request a one-time link that connects a browser to this worker."""
+    return api.post_json("/api/v1/worker/local-link")["url"]
+
+
 def tool_fetchers(
     api: ClientApi,
 ) -> tuple[Callable[[], list[dict[str, Any]]], Callable[[str, str, Path, threading.Event], None]]:

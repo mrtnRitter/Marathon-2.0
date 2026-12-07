@@ -12,9 +12,10 @@ from marathon.client.local_state import WorkerCredentials, load_credentials, sav
 
 
 class FakeTray:
-    def __init__(self, on_open_settings, on_quit):
+    def __init__(self, on_open_settings, on_quit, *, on_link_browser=None):
         self.on_open_settings = on_open_settings
         self.on_quit = on_quit
+        self.on_link_browser = on_link_browser
         self.states = []
         self.started = threading.Event()
         self.stopped = threading.Event()
@@ -86,6 +87,14 @@ class FakeUpdate:
         self.stopped.set()
 
 
+class FakeBridge:
+    def start(self):
+        return True
+
+    def stop(self, timeout_s=2.0):
+        pass
+
+
 class Harness:
     def __init__(self, tmp_path, *, enroll_fn=None, runtime_behavior=None, sample=None, update_blocking=False):
         self.tmp_path = tmp_path
@@ -119,8 +128,8 @@ class Harness:
         def tool_factory(base, fetch_manifest, download):
             return FakeTools(self.sync_started)
 
-        def tray_factory(on_open_settings, on_quit):
-            self.tray = FakeTray(on_open_settings, on_quit)
+        def tray_factory(on_open_settings, on_quit, *, on_link_browser=None):
+            self.tray = FakeTray(on_open_settings, on_quit, on_link_browser=on_link_browser)
             return self.tray
 
         def wait(stop, seconds):
@@ -139,6 +148,9 @@ class Harness:
             tool_store_factory=tool_factory,
             update_manager_factory=update_factory,
             control_link_fn=lambda api: "https://settings.example/one-time",
+            presence_token_fn=lambda api: "presence-token",
+            local_link_fn=lambda api: "https://server.example/worker-presence?token=once",
+            bridge_factory=lambda server_url, presence_fn, port: FakeBridge(),
             open_browser=lambda url: self.browser_urls.append(url),
             hostname=lambda: "host",
             platform_name=lambda: "Windows-test",

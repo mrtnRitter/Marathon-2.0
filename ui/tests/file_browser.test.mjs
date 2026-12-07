@@ -15,6 +15,9 @@ import {
   parent_path,
   parse_view,
   path_segments,
+  local_path_segments,
+  local_parent_path,
+  path_input_source,
   server_for_path,
   sort_entries,
   status_text,
@@ -214,4 +217,39 @@ test('view_storage_key and parse_view use the contracted storage values', () => 
   assert.equal(parse_view('details'), 'details')
   assert.equal(parse_view(null), 'list')
   assert.equal(parse_view('grid'), 'list')
+})
+
+
+test('local_path_segments builds worker, drive and folder breadcrumbs', () => {
+  assert.deepEqual(local_path_segments('', 'Rechner 1'), [
+    { label: 'Rechner 1', path: '' },
+  ])
+  assert.deepEqual(local_path_segments('C:\\', 'Rechner 1'), [
+    { label: 'Rechner 1', path: '' },
+    { label: 'C:', path: 'C:\\' },
+  ])
+  assert.deepEqual(local_path_segments('D:\\Ingest\\Raw', 'Worker'), [
+    { label: 'Worker', path: '' },
+    { label: 'D:', path: 'D:\\' },
+    { label: 'Ingest', path: 'D:\\Ingest' },
+    { label: 'Raw', path: 'D:\\Ingest\\Raw' },
+  ])
+})
+
+test('local_parent_path moves from a drive root to drive list and up one folder', () => {
+  assert.equal(local_parent_path(''), null)
+  assert.equal(local_parent_path('C:\\'), '')
+  assert.equal(local_parent_path('C:\\Ingest'), 'C:\\')
+  assert.equal(local_parent_path('C:\\Ingest\\Raw\\'), 'C:\\Ingest')
+  assert.equal(local_parent_path('relative'), null)
+  assert.equal(suggestion_parent('C:\\'), '')
+  assert.equal(suggestion_parent('C:\\Ingest\\Raw'), 'C:\\Ingest')
+})
+
+test('path_input_source distinguishes local drive paths from UNC paths', () => {
+  assert.equal(path_input_source('C:'), 'local')
+  assert.equal(path_input_source('C:\\'), 'local')
+  assert.equal(path_input_source('z:\\Assets\\Raw'), 'local')
+  assert.equal(path_input_source('\\\\server\\share'), 'server')
+  assert.equal(path_input_source('relative\\path'), null)
 })

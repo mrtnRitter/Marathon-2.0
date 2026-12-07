@@ -14,6 +14,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from marathon.common.version import app_version
+from marathon.worker import fs_listing
 from marathon.modules import catalog_module, load_catalog
 from marathon.modules._job import JobStopped, ModuleJob, ModuleResult, SpawnedAsset
 
@@ -21,6 +22,7 @@ from marathon.modules._job import JobStopped, ModuleJob, ModuleResult, SpawnedAs
 # CONFIG
 api_prefix = "/api/v1"
 logger = logging.getLogger("marathon.worker")
+fs_listing_slot_timeout_s = 15.0
 
 
 # FUNC
@@ -96,6 +98,7 @@ class WorkerRuntime:
         self._jobs: dict[str, _RunningJob] = {}
         self._jobs_lock = threading.Lock()
         self._stop = threading.Event()
+        self._fs_listing_semaphore = threading.BoundedSemaphore(4)
 
     def _post(self, path: str, payload: Mapping[str, Any], timeout_s: float) -> tuple[int | None, dict[str, Any]]:
         request = Request(
@@ -437,6 +440,79 @@ class WorkerRuntime:
                     # Keep the job running until results are sent; otherwise the server may mark it stale.
                     del self._jobs[state.job_id]
 
+    def _process_fs_request(
+        self,
+        request_id: str,
+        path: str,
+        include_files: bool,
+        stop: threading.Event,
+        has_slot: bool,
+    ) -> None:
+        if not has_slot:
+            if stop.is_set():
+                return
+            try:
+                self._post(f"/worker/fs-requests/{request_id}/result", {"error": "busy"}, 10)
+            except Exception:
+                return
+            return
+
+        payload: dict[str, Any] | None = None
+        try:
+            if stop.is_set():
+                return
+            listing_result: list[tuple[bool, Any]] = []
+
+            def list_directory() -> None:
+                try:
+                    listing_result.append((True, fs_listing.list_local(path, include_files)))
+                except BaseException as error:
+                    listing_result.append((False, error))
+
+            listing_thread = threading.Thread(
+                target=list_directory,
+                name="marathon-worker-fs-listing",
+                daemon=True,
+            )
+            listing_thread.start()
+            listing_thread.join(fs_listing_slot_timeout_s)
+            if listing_thread.is_alive() or stop.is_set():
+                return
+            succeeded, value = listing_result[0]
+            payload = {"result": value} if succeeded else {"error": fs_listing.error_kind(value)}
+        except BaseException as error:
+            payload = {"error": fs_listing.error_kind(error)}
+        finally:
+            self._fs_listing_semaphore.release()
+
+        if payload is None or stop.is_set():
+            return
+        try:
+            self._post(f"/worker/fs-requests/{request_id}/result", payload, 10)
+        except Exception:
+            return
+
+    def _start_fs_request(self, request: Mapping[str, Any], stop: threading.Event) -> None:
+        request_id = request.get("id")
+        path = request.get("path")
+        include_files = request.get("include_files")
+        if not isinstance(request_id, str) or not isinstance(path, str) or not isinstance(include_files, bool):
+            return
+        if stop.is_set():
+            return
+        has_slot = self._fs_listing_semaphore.acquire(blocking=False)
+        thread = threading.Thread(
+            target=self._process_fs_request,
+            args=(request_id, path, include_files, stop, has_slot),
+            name="marathon-worker-fs",
+            daemon=True,
+        )
+        try:
+            thread.start()
+        except RuntimeError:
+            if has_slot:
+                self._fs_listing_semaphore.release()
+
     def _handle_poll(self, response: Mapping[str, Any], stop: threading.Event) -> tuple[int | None, bool]:
         activity = False
         cancellations = response.get("cancel", [])
@@ -446,6 +522,10 @@ class WorkerRuntime:
                 if state is not None and not state.stop.is_set():
                     state.stop.set()
                     activity = True
+        fs_requests = response.get("fs", [])
+        for request in fs_requests if isinstance(fs_requests, list) else []:
+            if isinstance(request, Mapping):
+                self._start_fs_request(request, stop)
         jobs = response.get("jobs", [])
         if not self._available:
             return None, activity

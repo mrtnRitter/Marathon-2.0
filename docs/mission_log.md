@@ -5,13 +5,13 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 - Ein Release ist ein kleiner, lauffähiger Schritt.
 - `[ ]` offen. Umgesetzte Punkte werden gestrichen, nicht abgehakt; die Historie liegt in Git.
 - Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
-- Abgleich mit dem Code: Stand Release Server-Backup & Datei-/Ordner-Dialog umgesetzt, 06.12.2026
+- Abgleich mit dem Code: Stand Rechner-Erkennung und Quelle „Dieser Rechner“ umgesetzt, 07.12.2026
 
 ---
 
 ## Fahrplan
 
-1. **Lokale Watchfolder & Rechnerwechsel** (zuerst „Dieser Rechner“ im Dialog)
+1. **Lokale Watchfolder & Rechnerwechsel** („Dieser Rechner“ im Dialog umgesetzt; offen: Watchfolder auf Workern, Pfadmodell, Rechnerwechsel)
 2. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
 3. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
 4. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
@@ -54,6 +54,10 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
   - Einstellungen → „Dateiserver“: einen Dateiserver eintragen. Danach den Dialog über „Durchsuchen …“ im Abschnitt „Backup“ und über den Ordnerknopf eines Watchfolder-Moduls öffnen; einen Ordner mit mehr als 5.000 Einträgen öffnen.
   - Erwartet: Links stehen die Dateiserver mit ihrem Namen, keine Laufwerke des Servers. „Liste“ und „Details“ scrollen flüssig.
   - Worauf achten: Fühlen sich Pfadleiste (Strg+L, Vorschläge), Filter, ←/→/↑/↻ wie im Windows Explorer an? Sind gedimmte Einträge verständlich?
+- [ ] **P11 „Dieser Rechner“ im Datei-Dialog** – *Kann, in Prod mit installiertem Worker-Client*
+  - In Chrome oder Edge an einem Rechner mit laufendem Client den Datei-Dialog öffnen und auf „Dieser Rechner“ klicken; die Browser-Abfrage einmal erlauben, einmal ablehnen. An einem Rechner ohne Client dasselbe; zuletzt im Tray „Mit diesem Browser verbinden“.
+  - Erwartet: Mit Client erscheinen die Laufwerke dieses Rechners, beim nächsten Öffnen ohne Klick erkannt. Ohne Client der Hinweis mit „Client herunterladen“. Nach Ablehnung der Hinweis zur Browser-Einstellung; nach dem Tray-Link geht es trotzdem. Als Admin stehen unter „Worker“ die übrigen Rechner.
+  - Worauf achten: Sind Browser-Abfrage und Hinweise verständlich? Wie lange dauert das Öffnen eines Ordners?
 - [ ] **P2 Freigaben & Besitz aus Sicht einer zweiten Person** – *Kann, jederzeit*
   - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Palette, Asset-Detail, Bearbeitungssperre, Besitzer; unter „Presets“ sieht er nur seine eigenen.
   - Worauf achten: Ist der Teilen-Dialog verständlich? Sind die Sperrhinweise klar?
@@ -72,17 +76,6 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - Entschieden: Lokale Laufwerke („Dieser Rechner“) – Marathon fragt den Client auf dem Rechner des Nutzers – kommen mit diesem Release (Martin)
 
 Vertrag: `docs/spec/local-watchfolder.md`, `docs/spec/file-dialog.md` (Quelle `Dieser Rechner`); offene Punkte unten gehen vor
-
-#### Rechner-Erkennung im Browser
-
-- [ ] Lokale Rechner-Erkennung im Browser über einen Loopback-only-Endpunkt (`127.0.0.1`) mit strenger `Origin`-Prüfung und kurzlebigem Anwesenheits-Ticket (`presence_token`, plus Tray-Fallback-Link), damit Marathon weiß, an welchem Rechner der Nutzer gerade sitzt – ohne User↔Worker-Bindung und ohne Zugriff auf fremde Rechner übers Netz; setzt Release HTTPS voraus
-  - Entschieden: Ein Klick auf „Dieser Rechner“ im Datei-Dialog löst die erste Browser-Abfrage aus; danach erkennt Marathon den Rechner automatisch, solange der Browser die Erlaubnis hält. Bei Ablehnung Hinweis zur Browser-Einstellung und Tray-Link als Ausweg (Martin)
-  - Entschieden: „Dieser Rechner“ geht nur mit installiertem Client; ohne Client kommt die Meldung, dass der Client gebraucht wird, mit Download-Link (Martin). Der Browser kann „nicht installiert“ und „nicht gestartet“ nicht unterscheiden, daher eine Meldung für beides
-  - Entschieden: `Access-Control-Allow-Private-Network` entfällt; nur `Access-Control-Allow-Origin` und `targetAddressSpace: "loopback"`, Erlaubnis über `loopback-network`
-  - Entschieden: Loopback ist der Hauptweg, Tray-Link „Mit diesem Browser verbinden“ der Rückfall: Einmal-Link 60 s (Zweck `local_link`), Cookie `marathon_local_worker` gilt `control_session_hours` und nur für diesen Worker (Zweck `local_session`)
-  - Entschieden: Bridge-Port fest `47125`; die Bridge liefert nur `worker_id` und `presence_token`, Name und Zustand kommen vom Server
-- [ ] Anfragen an Worker (Ordnerauflistung, Pfadprüfung) laufen über den ausgehenden Long-Poll des Workers und werden in der Datenbank gehalten, nicht im Server-Speicher
-  - Entschieden: neue Migration `0003` mit `worker_fs_requests` (zusätzlich `picked_at`); Zeitlimit 10 s; Anfragen älter als 1 Minute entfernt die Engine; nur zugelassene Worker, unabhängig vom Worker-Zustand
 
 #### Watchfolder auf Workern
 
@@ -110,11 +103,6 @@ Vertrag: `docs/spec/local-watchfolder.md`, `docs/spec/file-dialog.md` (Quelle `D
   - Offen: Was steht in `neu` – Dateien, die noch auf Stabilität warten, oder Assets, die der laufende Scan gerade angelegt hat?
 - [ ] Warten-Modul zeigt Assets während der Wartezeit in der Spalte `wartet`, danach `erledigt` über Ausgang `Erfolg`
   - Offen: Im Release Worker-Steuerung wurde `wartet` gerade entfernt. Bewusst zurück oder Punkt streichen?
-
-#### Datei-Dialog: Quelle „Dieser Rechner“
-
-- [ ] Quelle `Dieser Rechner` (Live-Listing über den ausgehenden Long-Poll des lokal erkannten Workers, abgesichert über `presence_token`; Admins dürfen zusätzlich beliebige Online-Worker wählen; Hinweis + Download-Link falls lokal kein Client läuft)
-  - Entschieden: Keine Antwort in 10 s: „Dieser Rechner antwortet nicht – läuft der Marathon-Client?“ mit „Erneut versuchen“
 
 ### Release Workflow-Steuerung – Pause, Stopp, Original-Ausgang
 

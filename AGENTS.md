@@ -53,6 +53,7 @@ config/marathon.toml        Konfiguration
 requirements/               server.txt, client.txt, client-build.txt, test.txt
 marathon/common/            Version (app_name, app_version)
 marathon/common/marathon.ico Symbol für Prod-Installer und Tray
+marathon/common/local_bridge.py Port und Origin-Vergleich
 marathon/prod/                setup.py, linux.py, windows.py, tray.py, bundle.py
 marathon.cmd                  Windows-Befehle für Marathon
 marathon/packaging.py       Update-Pakete (Signatur und Prüfung)
@@ -61,17 +62,25 @@ marathon/backup_archive.py  Backup-Datei `.mbak` (Verschlüsselung, Lesen, Schre
 marathon/restore.py         Backup einspielen (nur Standardbibliothek; python -m marathon.restore)
 marathon/modules/           Bausteine (je Ordner ein Modultyp; _job.py Ausführungsvertrag, _files.py Datei-Helfer)
 marathon/worker/            Worker-Laufzeit (python -m marathon.worker)
+marathon/worker/fs_listing.py Ordner und Laufwerke auf dem Worker auflisten
 marathon/client/            Worker-Client für Windows (Tray, Installation, Verfügbarkeit, Zusatzprogramme, Update)
+marathon/client/bridge.py Loopback-Bridge 127.0.0.1:47125
 marathon/server/            Server: app.py, config.py, live.py, watcher.py, scheduler.py, worker_supervisor.py, updates.py
+marathon/server/local_worker.py Presence-Token, Tray-Link und Browser-Sitzung als Nachweis des lokalen Rechners
+marathon/server/api/local_worker.py /local-worker, /local-worker/exchange, /worker/presence-token, /worker/local-link
+marathon/server/api/local_fs.py /local-worker/entries
+marathon/server/db/worker_fs_requests.py Ordner-Anfragen an Worker
   backup_settings.py        Backup-Einstellungen, Backup-Passwort
   backup.py                 Backup-Lauf, BackupRunner
   restore_prepare.py        Einspielen vorbereiten, Start nach dem Einspielen
   api/                      Router unter /api/v1 (Registrierung in api/__init__.py); api/update.py = Updates, api/backup.py = Backup und Einspielen
   auth/                     Anmeldung, Codes, Sitzungen
   db/                       Abfragen und Schreibzugriffe; object_access.py = Freigaben, edit_locks.py = Sperren; dump.py = Datenbank-Export/-Import (python -m marathon.server.db export|import)
-  db/migrations/versions/   Alembic; Basis 0001_initial.py, neue Migrationen bauen darauf auf
+  db/migrations/versions/   Alembic; Basis 0001_initial.py; neue Migrationen bauen auf 0003_local_worker.py auf
   engine/                   Weiterleiten (flow), Jobs, Takt (tick), Worker-Protokoll
 ui/src/                     app/ (Rahmen, navigation.ts, routes.tsx), components/, data/ (api.ts, types.ts, live.ts),
+ui/src/lib/local_worker.ts und ui/src/data/local_worker.ts Erkennung im Browser
+ui/src/pages/WorkerPresencePage.tsx /worker-presence
                             lib/ (reine Logik; Tests unter ui/tests), pages/, features/, theme/
 ui/src/features/settings/   Abschnitte der Einstellungen
 tests/                      pytest; conftest.py, auth_helpers.py, records.py
@@ -94,10 +103,10 @@ docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (
 | Engine, Zeitsteuerung | `test_engine_*.py`, `test_app_engine_lifespan.py`, `test_schedule*.py`, `test_scheduler.py` |
 | Bausteine, Watchfolder | `test_module_*.py`, `test_watchfolder_*.py`, `test_watcher.py`, `test_watch_writes.py` |
 | Worker-Protokoll, Worker-Laufzeit, Worker-Seite | `test_api_worker.py`, `test_api_worker_polling.py`, `test_api_worker_results.py`, `test_worker_*.py`, `test_api_workers.py`, `test_availability_rules.py` |
-| Worker-Client | `test_client_*.py`, `test_api_client.py` |
+| Worker-Client | `test_client_*.py`, `test_api_client.py`, `test_client_bridge.py`, `test_client_presence.py` |
 | Backup, Einspielen | `test_backup_archive.py`, `test_backup_settings.py`, `test_backup_service.py`, `test_backup_e2e.py`, `test_api_backup.py`, `test_restore_prepare.py`, `test_api_restore.py`, `test_restore.py`, `test_run_restore.py` |
-| Datei-Dialog (fs/entries), Neustart | `test_api_fs.py`, `test_api_restart.py` |
-| Oberfläche | `ui/tests/*.test.mjs` (Logik aus `ui/src/lib` und `ui/src/features`) |
+| Datei-Dialog und lokaler Rechner | `test_api_fs.py`, `test_api_local_fs.py`, `test_api_local_worker.py`, `test_api_worker_fs.py`, `test_worker_fs_requests.py`, `test_local_worker_e2e.py`, `test_api_restart.py` |
+| Oberfläche | `ui/tests/*.test.mjs`, `ui/tests/local_worker.test.mjs` (Logik aus `ui/src/lib` und `ui/src/features`) |
 
 ## Grenzen
 

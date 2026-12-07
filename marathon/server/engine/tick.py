@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
 from marathon.server.config import EngineConfig
+from marathon.server.db.worker_fs_requests import purge_fs_requests
 from marathon.server.engine.flow import asset_file_path, enter_asset, fail_asset, load_graph, route_asset
 from marathon.server.engine.jobs import (
     apply_asset_result,
@@ -397,7 +398,9 @@ def run_engine_tick(
         ("advanced", lambda connection: advance_assets(connection, now, config)),
         ("assigned", lambda connection: assign_jobs(connection, now, config)),
     )
-    return {name: _run_step(engine, name, operation) for name, operation in steps}
+    results = {name: _run_step(engine, name, operation) for name, operation in steps}
+    _run_step(engine, "fs_requests", lambda connection: purge_fs_requests(connection, now))
+    return results
 
 
 # RUNNER

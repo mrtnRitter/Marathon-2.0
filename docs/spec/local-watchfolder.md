@@ -1,4 +1,4 @@
-Teilweise geplant – offene Punkte in `docs/mission_log.md`; „Rechner im Browser erkennen“ und „Ordner auf Workern auflisten“ sind geklärt
+Teilweise umgesetzt – „Rechner im Browser erkennen“ und „Ordner auf Workern auflisten“ umgesetzt am 07.12.2026 (`0003_local_worker`); übrige Abschnitte geplant, offene Punkte in `docs/mission_log.md`
 
 # Lokale Rechner und Watchfolder
 

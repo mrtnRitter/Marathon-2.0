@@ -65,10 +65,13 @@ class TrayController:
         on_open_settings: Callable[[], None],
         on_quit: Callable[[], None],
         icon_factory: Callable[..., Any] | None = None,
+        *,
+        on_link_browser: Callable[[], None] | None = None,
     ) -> None:
         """Create a tray controller without importing optional UI dependencies."""
         self._on_open_settings = on_open_settings
         self._on_quit = on_quit
+        self._on_link_browser = on_link_browser
         self._icon_factory = icon_factory
         self._lock = threading.RLock()
         self._status: dict[str, Any] = {}
@@ -77,6 +80,7 @@ class TrayController:
         self._stopped = False
         self._run_started = False
         self._settings_running = False
+        self._link_running = False
         self._quit_running = False
 
     def _tooltip(self) -> str:
@@ -109,6 +113,29 @@ class TrayController:
             with self._lock:
                 self._settings_running = False
             main_log.exception("Unable to start worker settings action")
+
+    def _link_browser(self, _icon: Any, _item: Any) -> None:
+        with self._lock:
+            if self._stopped or self._link_running or self._on_link_browser is None:
+                return
+            self._link_running = True
+
+        def invoke() -> None:
+            try:
+                self._on_link_browser()
+            except Exception:
+                main_log.exception("Unable to connect browser to worker")
+            finally:
+                with self._lock:
+                    self._link_running = False
+
+        thread = threading.Thread(target=invoke, name="marathon-worker-link", daemon=True)
+        try:
+            thread.start()
+        except RuntimeError:
+            with self._lock:
+                self._link_running = False
+            main_log.exception("Unable to start browser link action")
 
     def _quit(self, _icon: Any, _item: Any) -> None:
         with self._lock:
@@ -152,8 +179,14 @@ class TrayController:
             self._run_started = True
             image_modules = (Image, ImageDraw)
             image = self._make_image(*image_modules)
-            menu = pystray.Menu(
+            menu_items = [
                 pystray.MenuItem("Worker-Einstellungen öffnen", self._open_settings, default=True),
+            ]
+            if self._on_link_browser is not None:
+                menu_items.append(
+                    pystray.MenuItem("Mit diesem Browser verbinden", self._link_browser)
+                )
+            menu_items.extend([
                 pystray.MenuItem(
                     lambda _item: f"Status: {status_text(self._status)}",
                     None,
@@ -161,7 +194,8 @@ class TrayController:
                 ),
                 pystray.Menu.SEPARATOR,
                 pystray.MenuItem("Beenden", self._quit),
-            )
+            ])
+            menu = pystray.Menu(*menu_items)
             factory = self._icon_factory if self._icon_factory is not None else pystray.Icon
             icon = factory(_APP_NAME, image, self._tooltip(), menu)
             self._icon = icon

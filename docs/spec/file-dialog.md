@@ -1,4 +1,4 @@
-Umgesetzt – Release „Server-Backup & Datei-/Ordner-Dialog“, 06.12.2026; Quelle „Dieser Rechner“ geplant mit dem Release Lokale Watchfolder & Rechnerwechsel (unten)
+Umgesetzt – Release „Server-Backup & Datei-/Ordner-Dialog“, 06.12.2026; Quelle „Dieser Rechner“ umgesetzt am 07.12.2026
 
 # Datei- und Ordner-Dialog
 

@@ -139,7 +139,7 @@ def test_presets_downgrade_and_upgrade(db_engine):
             "SELECT count(*) FROM object_events WHERE object_id = 'preset-migration'"
         )).scalar_one() == 1
 
-    assert upgrade_database(db_engine) == "0002"
+    assert upgrade_database(db_engine) == "0003"
     assert "presets" in inspect(db_engine).get_table_names()
 
 

@@ -4,7 +4,7 @@
 import asyncio
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from marathon.server.api.client import client_update_offer
 from marathon.server.api.deps import get_engine
 from marathon.server.config import EngineConfig
+from marathon.server.db.worker_fs_requests import fs_error_kinds, store_fs_result
 from marathon.server.engine.jobs import (
     JobNotFound,
     JobWorkerMismatch,
@@ -86,6 +87,13 @@ class ResultInput(BaseModel):
     log: list[str] = Field(default_factory=list)
     asset_path: str | None = None
     spawned: list[SpawnedInput] = Field(default_factory=list)
+    error: str | None = None
+
+
+class FsResultInput(BaseModel):
+    """Filesystem listing or known worker-side error."""
+
+    result: dict[str, Any] | None = None
     error: str | None = None
 
 
@@ -223,7 +231,7 @@ async def post_worker_poll(
             return _empty_poll
         if (
             response["jobs"] or response["cancel"] or "availability" in response
-            or "client_update" in response
+            or "client_update" in response or response.get("fs")
         ):
             return response
         remaining = deadline - loop.time()
@@ -232,6 +240,31 @@ async def post_worker_poll(
         await asyncio.sleep(min(0.5, remaining))
         if await should_stop():
             return _empty_poll
+
+
+@router.post("/fs-requests/{request_id}/result")
+def post_worker_fs_result(
+    request_id: str,
+    payload: FsResultInput,
+    authenticated_worker_id: str = Depends(require_worker),
+    engine: Engine = Depends(get_engine),
+) -> dict[str, bool]:
+    """Store a filesystem request result from its owning worker."""
+    fields = payload.model_fields_set
+    if fields == {"result"} and isinstance(payload.result, dict):
+        result, error = payload.result, None
+    elif fields == {"error"} and payload.error in fs_error_kinds:
+        result, error = None, payload.error
+    else:
+        raise HTTPException(status_code=422, detail="Ungültiges Anfrageergebnis")
+
+    with engine.begin() as connection:
+        accepted = store_fs_result(
+            connection, request_id, authenticated_worker_id, _utc_now(), result, error
+        )
+    if not accepted:
+        raise HTTPException(status_code=404, detail="Anfrage unbekannt")
+    return {"ok": True}
 
 
 @router.post("/jobs/{job_id}/start")
