@@ -9,7 +9,7 @@ Das aktuelle Protokoll ist Version 3. `POST /worker/register` und `POST /worker/
 | Endpunkt | Wesentliche Eingabe | Antwort |
 |---|---|---|
 | `POST /worker/register` | `worker_id`, `name`, `client_version`, `capabilities`, `protocol`, `available`, `availability_reason` | `worker_id`, `status`, `protocol`, `poll_timeout_s`, `approved`, `availability` mit Regeln und Revision |
-| `POST /worker/poll` | `worker_id`, `running`, `available`, `availability_reason`, `availability_revision` | angebotene `jobs`, `cancel`, `status`, `approved`; bei abweichender Revision zusätzlich `availability` |
+| `POST /worker/poll` | `worker_id`, `running`, `available`, `availability_reason`, `availability_revision` | angebotene `jobs`, `cancel`, `status`, `approved`; bei abweichender Revision zusätzlich `availability`; bei offenen Ordner-Anfragen `fs` ([local-watchfolder.md](local-watchfolder.md)) |
 | `POST /worker/jobs/{job_id}/start` | `worker_id` | `{"ok": true}`; `409` wenn der Job nicht mehr gültig ist |
 | `POST /worker/jobs/{job_id}/progress` | `worker_id`, `progress` 0–100, `log` | `cancel: bool` |
 | `POST /worker/jobs/{job_id}/assets/{asset_id}/result` | Ergebnis eines Assets | `accepted: bool`; `404` für unbekannten Job oder Asset, `403` bei anderem Worker |
@@ -17,7 +17,7 @@ Das aktuelle Protokoll ist Version 3. `POST /worker/register` und `POST /worker/
 
 Ein Ergebnis enthält `outcome` (`result`, `error` oder `cancelled`), `output`, `log`, `asset_path`, `spawned` und `error`. Der Server prüft Job, Asset und Worker-Zuordnung. Ein fertiges Ergebnis, das bereits erledigt oder verspätet ist, wird nicht erneut angewendet.
 
-Poll ist ein Long-Poll bis `poll_timeout_s`. Der Server aktualisiert `last_seen` und `online` zu Beginn und danach höchstens alle fünf Sekunden. Jobs, Abbruchsignale oder neue Verfügbarkeitsregeln lösen eine sofortige Antwort aus; sonst wird höchstens alle 0,5 Sekunden geprüft. Bei Server-Shutdown oder Verbindungsende antwortet die offene Poll-Anfrage mit leeren Job- und Abbruchlisten.
+Poll ist ein Long-Poll bis `poll_timeout_s`. Der Server aktualisiert `last_seen` und `online` zu Beginn und danach höchstens alle fünf Sekunden. Jobs, Abbruchsignale, Ordner-Anfragen oder neue Verfügbarkeitsregeln lösen eine sofortige Antwort aus; sonst wird höchstens alle 0,5 Sekunden geprüft. Bei Server-Shutdown oder Verbindungsende antwortet die offene Poll-Anfrage mit leeren Job- und Abbruchlisten.
 
 ## Worker-Laufzeit
 

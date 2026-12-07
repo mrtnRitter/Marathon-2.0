@@ -76,12 +76,13 @@ Vertrag: `docs/spec/local-watchfolder.md`, `docs/spec/file-dialog.md` (Quelle `D
 #### Rechner-Erkennung im Browser
 
 - [ ] Lokale Rechner-Erkennung im Browser über einen Loopback-only-Endpunkt (`127.0.0.1`) mit strenger `Origin`-Prüfung und kurzlebigem Anwesenheits-Ticket (`presence_token`, plus Tray-Fallback-Link), damit Marathon weiß, an welchem Rechner der Nutzer gerade sitzt – ohne User↔Worker-Bindung und ohne Zugriff auf fremde Rechner übers Netz; setzt Release HTTPS voraus
-  - Offen: Browser fragen beim ersten Zugriff auf `127.0.0.1` um Erlaubnis („Loopback-Netzwerk“); die Abfrage darf nur nach einem Klick starten. Wo in der Oberfläche löst der Nutzer sie aus, und was zeigt Marathon bei verweigerter Erlaubnis? Vorschlag: Klick auf „Dieser Rechner“ im Dialog löst sie aus; bei Ablehnung „Dein Browser erlaubt keinen Zugriff auf diesen Rechner“ mit Weg zur Browser-Einstellung und dem Tray-Link als Ausweg
-  - Offen: Der veraltete Header `Access-Control-Allow-Private-Network` aus der Spec entfällt. Vorschlag: streichen, nur `Access-Control-Allow-Origin` und `targetAddressSpace: "loopback"` im Browser
-  - Offen: Tray-Fallback-Link: Wie wird das Cookie `marathon_local_worker` geprüft (eigener Token-Zweck, Tabelle) und wie lange gilt es? Vorschlag: Tray-Menü „Mit diesem Browser verbinden“ öffnet einen Einmal-Link (60 s, neuer Zweck `local_link` in `worker_ephemeral_tokens`); das Cookie gilt `control_session_hours` und nur für diesen Worker
-  - Offen: Hauptweg Loopback und Tray-Link als Rückfall – oder beide gleichwertig? Vorschlag: Loopback als Hauptweg, Tray-Link als Rückfall
+  - Entschieden: Ein Klick auf „Dieser Rechner“ im Datei-Dialog löst die erste Browser-Abfrage aus; danach erkennt Marathon den Rechner automatisch, solange der Browser die Erlaubnis hält. Bei Ablehnung Hinweis zur Browser-Einstellung und Tray-Link als Ausweg (Martin)
+  - Entschieden: „Dieser Rechner“ geht nur mit installiertem Client; ohne Client kommt die Meldung, dass der Client gebraucht wird, mit Download-Link (Martin). Der Browser kann „nicht installiert“ und „nicht gestartet“ nicht unterscheiden, daher eine Meldung für beides
+  - Entschieden: `Access-Control-Allow-Private-Network` entfällt; nur `Access-Control-Allow-Origin` und `targetAddressSpace: "loopback"`, Erlaubnis über `loopback-network`
+  - Entschieden: Loopback ist der Hauptweg, Tray-Link „Mit diesem Browser verbinden“ der Rückfall: Einmal-Link 60 s (Zweck `local_link`), Cookie `marathon_local_worker` gilt `control_session_hours` und nur für diesen Worker (Zweck `local_session`)
+  - Entschieden: Bridge-Port fest `47125`; die Bridge liefert nur `worker_id` und `presence_token`, Name und Zustand kommen vom Server
 - [ ] Anfragen an Worker (Ordnerauflistung, Pfadprüfung) laufen über den ausgehenden Long-Poll des Workers und werden in der Datenbank gehalten, nicht im Server-Speicher
-  - Offen: Tabelle für diese Anfragen fehlt in Migration `0010` (Aufbau, Zeitlimit, Aufräumen). Vorschlag: neue Migration mit `worker_fs_requests` (`id`, `worker_id`, `path`, `include_files`, `created_at`, `expires_at`, `result` JSONB, `error`); Zeitlimit 10 s; Anfragen älter als 1 Minute entfernt die Engine
+  - Entschieden: neue Migration `0003` mit `worker_fs_requests` (zusätzlich `picked_at`); Zeitlimit 10 s; Anfragen älter als 1 Minute entfernt die Engine; nur zugelassene Worker, unabhängig vom Worker-Zustand
 
 #### Watchfolder auf Workern
 
@@ -95,6 +96,8 @@ Vertrag: `docs/spec/local-watchfolder.md`, `docs/spec/file-dialog.md` (Quelle `D
   - Offen: Bestehende lokale Pfade (heute Laufwerke des Servers) würden „unvollständig“. Vorschlag: bei der Migration `worker_id = server-worker`
   - Offen: Gilt das Pfadmodell auch für Ziele von Kopieren und Verschieben?
   - Offen: Gemappte Laufwerke (z. B. `Z:\`) gelten als lokal, nur `\\…` als Netzwerk – so gewollt?
+  - Entschieden: Im Pfad-Textfeld lässt sich immer ein Pfad eingeben, auch ohne Client (Martin)
+  - Entschieden: Ein eingetippter lokaler Pfad wird ohne Rechner gespeichert und erscheint als „[Kein Rechner] C:\Assets“; starten lässt sich der Workflow erst nach „Auf diesen Rechner umstellen“ am Zielrechner oder der Wahl eines Workers durch einen Admin (Martin)
 - [ ] Nahtloser Rechnerwechsel (Rechner 1 → Rechner 2): Beim Anlegen lokaler Pfade wird der aktuell erkannte lokale Rechner vorgeschlagen; öffnet der Nutzer den Workflow an einem anderen Rechner, bietet Marathon per 1-Klick-Umschaltung (und beim Starten eines gestoppten Workflows) an, den Workflow auf den aktuellen Rechner umzustellen – inkl. Live-Prüfung, ob der lokale Pfad dort existiert
   - Offen: Was passiert mit Assets, die noch an Rechner 1 gebunden sind, wenn der Workflow auf Rechner 2 umgestellt wird?
 - [ ] Sticky Locality: lokal erfasste Assets bleiben an ihre `worker_id` gebunden, bis ein Modul die Datei auf einen Netzwerkpfad schreibt; danach normale Verteilung nach Fähigkeiten-Rang
@@ -111,7 +114,7 @@ Vertrag: `docs/spec/local-watchfolder.md`, `docs/spec/file-dialog.md` (Quelle `D
 #### Datei-Dialog: Quelle „Dieser Rechner“
 
 - [ ] Quelle `Dieser Rechner` (Live-Listing über den ausgehenden Long-Poll des lokal erkannten Workers, abgesichert über `presence_token`; Admins dürfen zusätzlich beliebige Online-Worker wählen; Hinweis + Download-Link falls lokal kein Client läuft)
-  - Offen: Verhalten, wenn der Worker gerade nicht antwortet (Zeitlimit 10 s, Meldungstext). Vorschlag: „Dieser Rechner antwortet nicht – läuft der Marathon-Client?“ mit „Erneut versuchen“
+  - Entschieden: Keine Antwort in 10 s: „Dieser Rechner antwortet nicht – läuft der Marathon-Client?“ mit „Erneut versuchen“
 
 ### Release Workflow-Steuerung – Pause, Stopp, Original-Ausgang
 

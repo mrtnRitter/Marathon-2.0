@@ -1,4 +1,4 @@
-Umgesetzt – Release „Server-Backup & Datei-/Ordner-Dialog“, 06.12.2026; Quelle „Dieser Rechner“ folgt mit dem Release Lokale Watchfolder & Rechnerwechsel
+Umgesetzt – Release „Server-Backup & Datei-/Ordner-Dialog“, 06.12.2026; Quelle „Dieser Rechner“ geplant mit dem Release Lokale Watchfolder & Rechnerwechsel (unten)
 
 # Datei- und Ordner-Dialog
 
@@ -6,7 +6,7 @@ Ein einheitlicher Dialog `ui/src/components/FileBrowserDialog.tsx` ersetzt `Fold
 
 ## Schnittstelle
 
-Props: `open`, `mode: "folder" | "file"`, `initial_path?: string`, `accept_extensions?: string[]` (z. B. `[".mbak"]`, ohne Groß-/Kleinschreibung), `title?: string`, `on_select(path: string)`, `on_close()`. Die Rückgabe ist nur der Pfad. Kommen lokale Laufwerke dazu, erhält `on_select` ein zweites, optionales Argument für den Rechner.
+Props: `open`, `mode: "folder" | "file"`, `initial_path?: string`, `accept_extensions?: string[]` (z. B. `[".mbak"]`, ohne Groß-/Kleinschreibung), `title?: string`, `on_select`, `on_close()`. `on_select(path: string, worker?: {worker_id: string, worker_name: string})`: `worker` nur bei Auswahl aus einer lokalen Quelle, sonst fehlt es.
 
 ## Dateiserver
 
@@ -41,6 +41,20 @@ Einstellung `folder_dialog.servers` in der Tabelle `settings`: Liste von `{name,
 - Statuszeile: „{n} Einträge“ bzw. „{m} von {n} Einträgen“; bei Kappung zusätzlich „Nur die ersten 10.000 Einträge angezeigt“. Fehler der API erscheinen in der Liste.
 - Der Dialog öffnet `initial_path`, wenn er unter einem eingetragenen Dateiserver liegt, sonst ohne geöffneten Ordner.
 
+## Quelle „Dieser Rechner“
+
+Erkennung, Meldungen und API: [local-watchfolder.md](local-watchfolder.md) („Rechner im Browser erkennen“, „Ordner auf Workern auflisten“).
+
+- Seitenleiste: über „Server“ die Überschrift „Dieser Rechner“ mit einem Eintrag; vor der Erkennung heißt er „Dieser Rechner“, danach trägt er den Worker-Namen. Ein Klick erkennt den Rechner, falls nötig, und öffnet dessen Laufwerke. Ist die Erlaubnis bereits erteilt oder ein Tray-Cookie gesetzt, ist der Rechner beim Öffnen des Dialogs schon erkannt.
+- Admins sehen zusätzlich die Überschrift „Worker“ mit allen Workern, die `online` und zugelassen sind, ohne `server-worker` und ohne den erkannten Rechner, nach Namen ohne Groß-/Kleinschreibung (`GET /api/v1/workers`). Ein Klick öffnet deren Laufwerke.
+- Meldungen (kein Client, Erlaubnis verweigert, keine Antwort, API-Fehler) erscheinen in der Liste, mit den dort genannten Schaltflächen; „Erneut versuchen“ wiederholt Erkennung bzw. Auflistung.
+- Pfadleiste: erster Abschnitt ist der Worker-Name (Laufwerksübersicht), danach `C:` und die Ordner. Der Editiermodus zeigt den echten Pfad; ein eingegebener `X:\…`-Pfad bleibt in dieser Quelle, ein `\\…`-Pfad wechselt zum Dateiserver. Vorschläge wie bei den Dateiservern.
+- Ordner-Modus: in der Laufwerksübersicht ohne Markierung gesperrt. Verlauf, `↑` und `↻` wie bei den Dateiservern; während der Auflistung zeigt die Liste einen Ladezustand.
+- `on_select` erhält bei lokaler Quelle zusätzlich `{worker_id, worker_name}`.
+- Laufwerke des Marathon-Servers (`server-worker`) erscheinen weiterhin nie.
+
 ## Abnahme
 
 Der Dialog zeigt die eingetragenen Dateiserver mit Namen, „Liste“ und „Details“, Pfadleiste mit Vorschlägen, Verlauf über `←`, `→`, `↑` und `↻` und ein Filterfeld, und er scrollt bei mehr als 5.000 Einträgen flüssig. Laufwerke des Marathon-Servers sind nicht zu sehen.
+
+Quelle „Dieser Rechner“: Ein Nutzer mit laufendem Client sieht nach einem Klick auf „Dieser Rechner“ die Laufwerke seines Rechners und wählt dort Ordner und Dateien; ohne Client erscheint die Meldung mit „Client herunterladen“. Fremde Rechner sind nur für Admins sichtbar.

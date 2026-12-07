@@ -1,4 +1,4 @@
-Geplant – offene Punkte in `docs/mission_log.md`
+Teilweise geplant – offene Punkte in `docs/mission_log.md`; „Rechner im Browser erkennen“ und „Ordner auf Workern auflisten“ sind geklärt
 
 # Lokale Rechner und Watchfolder
 
@@ -6,13 +6,45 @@ Datei- und Ordnerauswahl siehe [file-dialog.md](file-dialog.md). Workflow-Freiga
 
 ## Rechner im Browser erkennen
 
-Der Worker-Client stellt eine Loopback-Bridge auf `127.0.0.1:<local_bridge_port>` bereit und bindet strikt an `127.0.0.1`, sodass sie aus dem Netzwerk nicht erreichbar ist. Jeder Request muss im `Origin`-Header exakt dem `server_url` entsprechen (Schema, Host und Port). Abweichende oder fehlende Origins erhalten `403` ohne CORS-Header. Für gültige Origins werden `Access-Control-Allow-Origin: <origin>` und `Access-Control-Allow-Private-Network: true` gesetzt.
+Ziel: Marathon weiß, an welchem Rechner der Nutzer gerade sitzt, ohne Bindung zwischen Nutzer und Worker und ohne Zugriff auf fremde Rechner über das Netz. „Dieser Rechner“ geht nur, wo der Worker-Client installiert ist und läuft.
 
-`GET http://127.0.0.1:<port>/presence` liefert ausschließlich `{worker_id, worker_name, online, status, presence_token}`. Der kurzlebige Presence-Token gilt fünf Minuten und wird vom Client über `POST /api/v1/worker/presence-token` mit seinem Worker-Token bezogen und rechtzeitig erneuert. Der Endpunkt liefert weder Worker-Token noch lokale Dateien.
+### Loopback-Bridge im Worker-Client
 
-Der Browser sendet den Presence-Token in `X-Marathon-Worker-Presence` zusammen mit einer gültigen `marathon_session`. Der Server prüft den Hash gegen einen nicht abgelaufenen Eintrag mit Zweck `presence`. Damit darf ein normaler Nutzer diesen lokalen Worker als Ziel für einen Workflow aktivieren und im Datei-Dialog dessen Laufwerke durchsuchen. Andere Workstations bleiben ohne diesen Nachweis unzugänglich.
+- Der Client stellt eine Bridge auf `127.0.0.1:47125` bereit (`local_bridge_port` in `marathon/common/local_bridge.py`; die Oberfläche verwendet denselben festen Wert). Sie bindet nur an `127.0.0.1`. Ist der Port belegt, schreibt der Client das ins Log und arbeitet als Worker normal weiter.
+- `Origin` muss exakt dem Ursprung der `server_url` des Clients entsprechen (Schema, Host ohne Groß-/Kleinschreibung, Port; `https` ohne Port gilt als `443`). Abweichende oder fehlende Origins erhalten `403` ohne CORS-Header.
+- Der `Host`-Header muss `127.0.0.1:47125` oder `localhost:47125` sein, sonst `403` (Schutz gegen DNS-Rebinding).
+- Für gültige Origins: `Access-Control-Allow-Origin: <origin>`, `Vary: Origin`, `Cache-Control: no-store`. `OPTIONS /presence` antwortet `204` mit zusätzlich `Access-Control-Allow-Methods: GET`. Kein `Access-Control-Allow-Private-Network`.
+- `GET /presence` liefert ausschließlich `{worker_id, presence_token}`; ohne gültigen Token `503` `{"detail": "Client noch nicht angemeldet"}` (mit CORS-Headern). Andere Pfade und Methoden `404`. Kein Worker-Token, keine Dateien.
+- Presence-Token: `POST /api/v1/worker/presence-token` (Worker-Token) liefert `{presence_token, expires_at}`, gültig 300 s, gespeichert als Hash mit Zweck `presence`. Der Client holt nach der Anmeldung einen Token, erneuert ihn alle 240 s und nach einem Fehler nach 10 s; Beenden bricht das sofort ab.
 
-Wenn der Browser den Loopback-Zugriff blockiert, kann der Nutzer im Tray „Diesen Rechner im Browser verknüpfen“ wählen. Der Client öffnet `<public_url>/worker-presence?token=<einmal_token>`; die Seite setzt ein nur lokal gültiges `HttpOnly`-Cookie `marathon_local_worker` für genau diesen Worker und diese Browserinstanz.
+### Erkennung im Browser
+
+- Erstmals nur nach einem Klick auf „Dieser Rechner“ im Datei-Dialog: `fetch("http://127.0.0.1:47125/presence", {targetAddressSpace: "loopback", cache: "no-store"})` mit 3 s Zeitlimit. Dabei fragt der Browser um Erlaubnis.
+- Automatisch (beim Laden der Oberfläche) nur, wenn `navigator.permissions.query({name: "loopback-network"})` `granted` liefert. Nie `local-network-access` abfragen. Ein Fehler der Abfrage gilt als `unknown`: kein automatischer Zugriff, nach dem Klick wie `prompt`.
+- Danach `GET /api/v1/local-worker` mit `X-Marathon-Worker-Presence: <presence_token>`. Ohne Loopback-Token fragt die Oberfläche `GET /api/v1/local-worker` ohne Header (Tray-Cookie). Der Token wird nur im Speicher gehalten und vor Ablauf bzw. nach `404` neu von der Bridge geholt.
+- `GET /api/v1/local-worker` (angemeldet): Nachweis ist ein gültiger Presence-Token im Header (Zweck `presence`, nicht abgelaufen), sonst das Cookie `marathon_local_worker` (Zweck `local_session`, nicht abgelaufen); der Header gilt vor dem Cookie. Antwort `{worker_id, worker_name, online, status, approved}`; ohne Nachweis oder bei gelöschtem Worker `404` „Kein Marathon-Client auf diesem Rechner erkannt“.
+
+### Tray-Link als Rückfall
+
+- Tray-Menü „Mit diesem Browser verbinden“: `POST /api/v1/worker/local-link` (Worker-Token) liefert `{url}` = `<public_url>/worker-presence?token=<einmal_token>`; einmalig, 60 s, Zweck `local_link`. Der Client öffnet die URL im Standardbrowser.
+- Die Seite `/worker-presence` braucht keine Anmeldung und tauscht den Token per `POST /api/v1/local-worker/exchange` mit `{token}`; Vorabrufe verbrauchen ihn nicht. Erfolg: Cookie `marathon_local_worker` (`HttpOnly`, `Secure`, `SameSite=Lax`, Pfad `/`, gültig `worker_client.control_session_hours` Stunden), in der Datenbank als Hash mit Zweck `local_session` und nur für diesen Worker; die Seite zeigt „Dieser Browser ist jetzt mit {worker_name} verbunden.“ und „Zu Marathon“. Fehler `401` „Link ungültig oder abgelaufen. Bitte im Tray-Menü erneut „Mit diesem Browser verbinden“ wählen.“
+
+### Meldungen
+
+- Kein Client (Bridge nicht erreichbar, Erlaubnis nicht `denied`, kein Cookie): „Für „Dieser Rechner“ brauchst Du den Marathon-Client. Ist er installiert, starte ihn (Tray-Icon).“ mit „Client herunterladen“ (`/api/v1/client/download`) und „Erneut versuchen“.
+- Erlaubnis `denied` und kein Cookie: „Dein Browser erlaubt keinen Zugriff auf diesen Rechner. Erlaube ihn in den Website-Einstellungen des Browsers oder wähle im Tray-Menü des Marathon-Clients „Mit diesem Browser verbinden“.“ mit „Erneut versuchen“.
+
+## Ordner auf Workern auflisten
+
+- `GET /api/v1/local-worker/entries?worker_id=<id>&path=<pfad>&include_files=true|false` (angemeldet, Standard `include_files=true`). Zugriff mit Nachweis (wie oben) für genau diese `worker_id` oder als Admin; sonst und für `server-worker` immer `403` „Kein Zugriff auf diesen Rechner“. Unbekannter Worker `404` „Rechner nicht gefunden“; nicht zugelassener Worker `403` „Dieser Worker wartet auf Freigabe durch einen Administrator“.
+- `path` leer = Laufwerke; sonst `X:\…`. `/` wird zu `\`, abschließende `\` entfallen außer bei `X:\`. Andere Formen oder Abschnitte, die nach `rstrip(" .")` leer, `.` oder `..` sind: `422` „Nur Laufwerke dieses Rechners, z. B. D:\Ingest“.
+- Der Server legt eine Zeile in `worker_fs_requests` an (`expires_at` = jetzt + 10 s) und wartet höchstens 10 s, Prüfung alle 0,2 s, abbrechbar bei Verbindungsende und Server-Shutdown. Danach löscht er die Zeile; ohne Ergebnis `504` „Dieser Rechner antwortet nicht – läuft der Marathon-Client?“.
+- Antwort wie `GET /api/v1/fs/entries` (`path`, `parent`, `entries`, `total_count`, `truncated`) plus `worker_id`. `parent`: `null` für die Laufwerke, `""` für `X:\`, sonst der Elternordner (`X:\` für `X:\Ordner`). Laufwerke sind Ordner ohne Größe und Datum mit `name` `X:` und `path` `X:\`; Einträge darunter `X:\Name` bzw. `X:\Ordner\Name`.
+- Fehler des Workers: `not_found` → `404` „Ordner nicht gefunden: {path}“; `no_access` → `403` „Kein Zugriff auf {path}“; `unreadable` → `502` „Ordner nicht lesbar: {path}“, bei den Laufwerken „Laufwerke nicht lesbar“; `busy` → `504` wie beim Zeitlimit.
+- `POST /worker/poll` liefert zusätzlich `fs: [{id, path, include_files}]` mit allen nicht abgeholten, nicht abgelaufenen Anfragen dieses Workers und setzt `picked_at`; der Schlüssel fehlt ohne Anfragen, eine nichtleere Liste löst eine sofortige Antwort aus. Protokoll bleibt 3; ältere Clients ignorieren `fs`, die Anfrage läuft dann ins Zeitlimit.
+- Der Worker antwortet mit `POST /api/v1/worker/fs-requests/{id}/result` (Worker-Token) und `{result}` oder `{error}`. Unbekannte, fremde oder abgelaufene Anfragen: `404` „Anfrage unbekannt“; der Worker verwirft sein Ergebnis dann.
+- Worker: höchstens 4 Auflistungen gleichzeitig, weitere sofort `busy`; Poll und Jobs warten nie auf eine Auflistung. Auflistung per `os.scandir` und `stat(follow_symlinks=False)`, nicht lesbare Einträge übersprungen, Ordner vor Dateien, sonst nach Namen ohne Groß-/Kleinschreibung, höchstens 10.000 Einträge, `total_count` zählt alle. Laufwerke per `os.listdrives()`, sonst `GetLogicalDriveStringsW`. Antwortet unabhängig vom Worker-Zustand (gestoppt, Drain, nicht verfügbar).
+- Der Engine-Takt löscht Anfragen, deren `created_at` älter als 60 s ist.
 
 ## Lokale Pfade und Rechnerwechsel
 
@@ -28,7 +60,7 @@ Ein lokaler Pfad wird als strukturiertes Objekt gespeichert:
 
 Netzwerkpfade wie `\\server\freigabe\…` verwenden `path_scope = "network"` und `worker_id = null`. Ein fehlendes `path_scope` gilt bei einem Netzwerkpfad als `network`; ein lokaler Pfad ohne `worker_id` ist unvollständig und der Workflow kann erst nach Wahl eines Workers gestartet werden. In der Oberfläche erscheinen Netzwerkpfade normal; lokale Pfade zeigen einen live über die Worker-ID aufgelösten Chip `[<aktueller Worker-Name>] D:\Ingest`, der Umbenennungen übersteht.
 
-Beim Erstellen eines lokalen Pfads schlägt Marathon den über Loopback erkannten Worker vor oder übernimmt ihn aus der Quelle „Dieser Rechner“ des Datei-Dialogs. Öffnet ein Nutzer mit `edit` einen Workflow mit lokalem Pfad auf einem anderen Rechner, erscheinen im Workflow-Kopf und direkt am lokalen Modul der Hinweis und die Aktion „Auf diesen Rechner (Rechner 2) umstellen“.
+Ein lokaler Pfad bekommt seine `worker_id` nur über die Auswahl im Datei-Dialog (Quelle „Dieser Rechner“ oder für Admins ein Worker). Ein im Textfeld eingegebener oder geänderter lokaler Pfad (`X:\…`) wird ohne Rechner gespeichert und erscheint als `[Kein Rechner] C:\Assets`; ein Pfad lässt sich dort immer eingeben, auch ohne Client. Öffnet ein Nutzer mit `edit` einen Workflow mit lokalem Pfad an einem anderen oder ohne zugeordneten Rechner, erscheinen im Workflow-Kopf und direkt am lokalen Modul der Hinweis und die Aktion „Auf diesen Rechner (Rechner 2) umstellen“.
 
 Beim Start eines gestoppten Workflows an einem anderen Rechner bietet ein kurzer Dialog „Auf diesem Rechner (Rechner 2) starten“ oder „Auf Rechner 1 starten“. Ein bereits aktiver Workflow wird nicht ungefragt verschoben; zuerst muss er gestoppt werden.
 
