@@ -34,10 +34,6 @@ class WorkflowNotStartable(Exception):
         super().__init__(f"Einstellungen prüfen: {', '.join(issues)}")
 
 
-class WorkflowPausing(Exception):
-    """Raised when a workflow is still stopping active jobs."""
-
-
 # VALIDATION
 def _lock_workflow_names(connection: Connection) -> None:
     """Acquire the transaction lock used to keep workflow names unique."""
@@ -356,27 +352,40 @@ def update_workflow(
 
 
 def set_workflow_active(connection: Connection, workflow_id: str, active: bool) -> bool:
-    """Set a workflow's active state and clear schedule activation."""
+    """Set workflow activity, resuming paused runs without resetting their schedule."""
     if not active:
         return request_pause(connection, workflow_id, datetime.now(timezone.utc))
 
     workflow = connection.execute(
-        text("SELECT id, pausing, schedule_every FROM workflows WHERE id = :id FOR UPDATE"), {"id": workflow_id}
+        text("SELECT id, active, pausing, paused, schedule_every FROM workflows WHERE id = :id FOR UPDATE"),
+        {"id": workflow_id},
     ).mappings().one_or_none()
     if workflow is None:
         return False
-    if workflow["pausing"]:
-        raise WorkflowPausing
+
     issues = workflow_issues(connection, workflow_id)
     if issues:
         raise WorkflowNotStartable(issues)
-    updated = connection.execute(
-        text(
-            "UPDATE workflows SET active = true, schedule_waiting = (schedule_every IS NOT NULL), "
-            "run_started_at = NULL, updated_at = now() WHERE id = :id RETURNING id"
-        ),
-        {"id": workflow_id},
-    ).scalar_one_or_none()
+    if workflow["active"]:
+        return True
+
+    if workflow["pausing"] or workflow["paused"]:
+        updated = connection.execute(
+            text(
+                "UPDATE workflows SET active = true, pausing = false, paused = false, updated_at = now() "
+                "WHERE id = :id RETURNING id"
+            ),
+            {"id": workflow_id},
+        ).scalar_one_or_none()
+    else:
+        updated = connection.execute(
+            text(
+                "UPDATE workflows SET active = true, paused = false, "
+                "schedule_waiting = (schedule_every IS NOT NULL), run_started_at = NULL, updated_at = now() "
+                "WHERE id = :id RETURNING id"
+            ),
+            {"id": workflow_id},
+        ).scalar_one_or_none()
     return updated is not None
 
 

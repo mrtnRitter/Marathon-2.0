@@ -649,6 +649,24 @@ def _interrupt_result_asset(
         return_asset(connection, asset["id"], graph)
 
 
+def _has_replacement_job(connection: Connection, job: dict[str, Any], asset: dict[str, Any]) -> bool:
+    return connection.execute(
+        text(
+            "SELECT EXISTS (SELECT 1 FROM job_assets AS replacement_asset "
+            "JOIN jobs AS replacement_job ON replacement_job.id = replacement_asset.job_id "
+            "WHERE replacement_asset.asset_id = :asset_id AND replacement_job.id <> :job_id "
+            "AND replacement_job.workflow_id = :workflow_id AND replacement_job.module_id = :module_id "
+            "AND replacement_job.status IN ('assigned', 'running'))"
+        ),
+        {
+            "asset_id": asset["id"],
+            "job_id": job["id"],
+            "workflow_id": job["workflow_id"],
+            "module_id": asset["current_module_id"],
+        },
+    ).scalar_one()
+
+
 def _apply_asset_result_locked(
     connection: Connection,
     job: dict[str, Any],
@@ -665,15 +683,32 @@ def _apply_asset_result_locked(
         return False
 
     asset = assets.get(asset_id)
-    if asset is None or not _asset_matches_job(asset, job):
+    if asset is not None and asset["status"] == "cancelled":
+        _log(
+            connection,
+            job["workflow_id"],
+            job["module_id"],
+            job["id"],
+            "warn",
+            "Ergebnis nach Workflow-Stopp verworfen",
+            asset_id,
+        )
+        _record_asset_result(connection, job, asset_id, "cancelled", now, display_outcome="cancelled")
+        _finish_job(connection, job, now, force_cancel=True)
+        return True
+
+    replacement_job = (
+        job["status"] == "cancelling" and asset is not None and _has_replacement_job(connection, job, asset)
+    )
+    if replacement_job or asset is None or not _asset_matches_job(asset, job):
         _log(connection, job["workflow_id"], job["module_id"], job["id"], "warn", "Asset passt nicht zum Job", asset_id)
         outcome = result.get("outcome")
-        if outcome == "cancelled" and job["status"] != "cancelling":
+        if job["status"] == "cancelling":
+            outcome, error = "cancelled", None
+        elif outcome == "cancelled":
             outcome, error = "interrupted", "Worker beendet"
         elif outcome == "error":
             outcome, error = "error", str(result.get("error") or "Unbekannter Fehler")
-        elif outcome == "cancelled":
-            outcome, error = "cancelled", None
         else:
             outcome, error = "result", None
         output = result.get("output") if outcome == "result" else None
@@ -826,12 +861,11 @@ def drop_unstarted_job(connection: Connection, job_id: str, now: datetime) -> No
     _finish_job(connection, {**job, "error": "Nicht abgeholt"}, now, force_cancel=True)
 
 
-def request_pause(connection: Connection, workflow_id: str, now: datetime) -> bool:
-    """Stop a workflow, cancel assignments, and ask running workers to stop."""
-    workflow = _lock_workflow(connection, workflow_id)
-    if workflow is None:
+def stop_workflow(connection: Connection, workflow_id: str, now: datetime) -> bool:
+    """Stop a workflow, canceling open assets and requesting worker cancellation."""
+    if _lock_workflow(connection, workflow_id) is None:
         return False
-    graph = load_graph(connection, workflow_id)
+
     jobs = [dict(row) for row in connection.execute(
         text(
             "SELECT id, workflow_id, module_id, status, worker_id, attempt, output_id, error, type_id "
@@ -840,17 +874,85 @@ def request_pause(connection: Connection, workflow_id: str, now: datetime) -> bo
         ),
         {"id": workflow_id},
     ).mappings()]
-    job_asset_ids = {asset_id for job in jobs for asset_id in _job_asset_ids(connection, job["id"])}
-    waiting_ids = list(connection.execute(
-        text("SELECT id FROM assets WHERE workflow_id = :id AND wait_until IS NOT NULL ORDER BY id"),
+    asset_ids = set(connection.execute(
+        text(
+            "SELECT id FROM assets WHERE workflow_id = :id "
+            "AND status IN ('pending', 'in_progress', 'on_hold') ORDER BY id"
+        ),
         {"id": workflow_id},
     ).scalars())
-    assets = _lock_assets(connection, [*job_asset_ids, *waiting_ids])
-    if not workflow["active"] and not workflow["pausing"] and not jobs:
-        return True
+    job_assets = {job["id"]: _job_asset_rows(connection, job["id"]) for job in jobs}
+    asset_ids.update(row["asset_id"] for rows in job_assets.values() for row in rows)
+    assets = _lock_assets(connection, asset_ids)
+
+    for job in jobs:
+        if job["status"] == "assigned" or job["worker_id"] is None:
+            for row in job_assets[job["id"]]:
+                if row["outcome"] is None:
+                    _finish_job_asset(connection, job["id"], row["asset_id"], "cancelled", now)
+            _finish_job(connection, {**job, "error": "Workflow gestoppt"}, now, force_cancel=True)
+        elif job["status"] == "running":
+            _write_job(connection, job["id"], {"status": "cancelling", "error": "Workflow gestoppt"})
+
+    cancelled_asset_ids = []
+    for asset_id in sorted(assets):
+        asset = assets[asset_id]
+        if asset["workflow_id"] != workflow_id or asset["status"] not in {"pending", "in_progress", "on_hold"}:
+            continue
+        connection.execute(
+            text(
+                "UPDATE assets SET status = 'cancelled', current_module_id = NULL, step_status = NULL, "
+                "wait_until = NULL, from_module_id = NULL, from_output_id = NULL, attempts = 0, "
+                "updated_at = :now WHERE id = :id"
+            ),
+            {"id": asset_id, "now": now},
+        )
+        _history(connection, asset_id, "info", "Workflow gestoppt: Asset abgebrochen", asset["current_module_id"])
+        cancelled_asset_ids.append(asset_id)
 
     connection.execute(
-        text("UPDATE workflows SET active = false, schedule_waiting = false, run_started_at = NULL, pausing = true, updated_at = :now WHERE id = :id"),
+        text(
+            "DELETE FROM watch_files WHERE workflow_id = :id "
+            "AND (asset_id IS NULL OR asset_id = ANY(:asset_ids))"
+        ).bindparams(bindparam("asset_ids", type_=ARRAY(Text))),
+        {"id": workflow_id, "asset_ids": cancelled_asset_ids},
+    )
+    connection.execute(
+        text(
+            "UPDATE workflows SET active = false, pausing = false, paused = false, schedule_waiting = false, "
+            "run_started_at = NULL, counters_since = :now, updated_at = :now WHERE id = :id"
+        ),
+        {"id": workflow_id, "now": now},
+    )
+    return True
+
+
+def request_pause(connection: Connection, workflow_id: str, now: datetime) -> bool:
+    """Pause a workflow after assigned worker jobs have been returned."""
+    workflow = _lock_workflow(connection, workflow_id)
+    if workflow is None:
+        return False
+    if not workflow["active"]:
+        return True
+
+    jobs = [dict(row) for row in connection.execute(
+        text(
+            "SELECT id, workflow_id, module_id, status, worker_id, attempt, output_id, error, type_id "
+            "FROM jobs WHERE workflow_id = :id AND status = 'assigned' AND worker_id IS NOT NULL "
+            "ORDER BY id FOR UPDATE"
+        ),
+        {"id": workflow_id},
+    ).mappings()]
+    graph = load_graph(connection, workflow_id) if jobs else None
+    asset_ids_by_job = {job["id"]: _job_asset_ids(connection, job["id"]) for job in jobs}
+    asset_ids = {asset_id for job_ids in asset_ids_by_job.values() for asset_id in job_ids}
+    assets = _lock_assets(connection, asset_ids)
+
+    connection.execute(
+        text(
+            "UPDATE workflows SET active = false, pausing = true, paused = false, updated_at = :now "
+            "WHERE id = :id"
+        ),
         {"id": workflow_id, "now": now},
     )
     for job in jobs:
@@ -858,21 +960,26 @@ def request_pause(connection: Connection, workflow_id: str, now: datetime) -> bo
             connection,
             job,
             graph,
-            _job_asset_ids(connection, job["id"]),
+            asset_ids_by_job[job["id"]],
             assets,
-            "Workflow gestoppt",
+            "Workflow pausiert",
             now,
         )
-    for asset_id in waiting_ids:
-        if asset_id in assets and asset_id not in job_asset_ids:
-            return_asset(connection, asset_id, graph)
+
     active = connection.execute(
-        text("SELECT 1 FROM jobs WHERE workflow_id = :id AND status IN ('assigned', 'running', 'cancelling') LIMIT 1"),
+        text(
+            "SELECT 1 FROM jobs WHERE workflow_id = :id "
+            "AND status IN ('assigned', 'running', 'cancelling') LIMIT 1"
+        ),
         {"id": workflow_id},
     ).scalar_one_or_none()
     if active is None:
-        connection.execute(text("UPDATE workflows SET pausing = false WHERE id = :id"), {"id": workflow_id})
+        connection.execute(
+            text("UPDATE workflows SET pausing = false, paused = true WHERE id = :id"),
+            {"id": workflow_id},
+        )
     return True
+
 
 def remove_missing_modules(connection: Connection, workflow_id: str, now: datetime) -> None:
     """Return waiting assets and cancel jobs whose modules left the saved graph."""

@@ -4,7 +4,7 @@ import { Icon } from '../components/Icon'
 import { StatusBadge } from '../components/StatusBadge'
 import { WorkerControlError, exchange_worker_control_token, get_worker_control_self, start_worker_control, stop_drain_worker_control, stop_now_worker_control, update_worker_control_availability, type WorkerControlView } from '../data/worker_control'
 import type { AvailabilityConfig } from '../data/types'
-import { availability_text, can_start, can_stop_drain, can_stop_now } from '../lib/worker_actions'
+import { availability_text, can_start, can_stop_drain, can_stop_now, worker_toggle_action } from '../lib/worker_actions'
 import { worker_approval_meta, worker_status_meta } from '../theme/status'
 import './WorkerControlPage.css'
 
@@ -177,6 +177,9 @@ export function WorkerControlPage() {
     return <main className="worker-control-page"><div className="worker-control-message" role="alert">{error || 'Worker nicht verfügbar'}</div></main>
   }
 
+  const toggle_action = worker_toggle_action(worker)
+  const pause = toggle_action === 'pause'
+
   return (
     <main className="worker-control-page">
       <div className="worker-control-content">
@@ -193,9 +196,8 @@ export function WorkerControlPage() {
           {!worker.approved && <p className="worker-control-pending">Dieser Worker wartet auf Freigabe durch einen Administrator</p>}
           <div className="worker-control-availability"><span>Verfügbar</span><strong>{availability_text(worker)}</strong></div>
           <div className="worker-control-actions">
-            <button type="button" className="button" disabled={Boolean(busy) || !can_start(worker)} onClick={() => { void run_action('start') }}><Icon name="play" size={14} /><span>Starten</span></button>
-            <button type="button" className="button worker-control-stop" disabled={Boolean(busy) || !can_stop_drain(worker)} onClick={() => { void run_action('stop_drain') }}><Icon name="stop" size={14} /><span>Stoppen</span></button>
-            <button type="button" className="button" disabled={Boolean(busy) || !can_stop_now(worker)} onClick={() => { void run_action('stop_now') }}><Icon name="stop-red" size={14} /><span>Sofort-Aus</span></button>
+            <button type="button" className="button" title={pause ? 'Pause' : 'Starten'} aria-label={pause ? 'Pause' : 'Starten'} disabled={Boolean(busy) || !(pause ? can_stop_drain(worker) : can_start(worker))} onClick={() => { void run_action(pause ? 'stop_drain' : 'start') }}><Icon name={pause ? 'pause' : 'play'} size={14} /><span>{pause ? 'Pause' : 'Starten'}</span></button>
+            <button type="button" className="button" title="Stopp" aria-label="Stopp" disabled={Boolean(busy) || !can_stop_now(worker)} onClick={() => { void run_action('stop_now') }}><Icon name="stop-red" size={14} /><span>Stopp</span></button>
           </div>
         </section>
 

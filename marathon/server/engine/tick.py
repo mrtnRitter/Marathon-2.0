@@ -85,7 +85,7 @@ def finish_pausing(connection: Connection) -> int:
     """Clear the pausing flag when a workflow has no active jobs."""
     workflows = connection.execute(
         text(
-            "UPDATE workflows SET pausing = false WHERE pausing AND NOT EXISTS ("
+            "UPDATE workflows SET pausing = false, paused = true WHERE pausing AND NOT EXISTS ("
             "SELECT 1 FROM jobs WHERE jobs.workflow_id = workflows.id "
             "AND jobs.status IN ('assigned', 'running', 'cancelling')) RETURNING id"
         )
@@ -128,16 +128,85 @@ def _asset_ids(
     return list(connection.execute(text(query), params).scalars())
 
 
+def _advance_due_assets(
+    connection: Connection,
+    workflow_id: str,
+    graph: Any,
+    now: datetime,
+    config: EngineConfig,
+) -> int:
+    """Route expired wait assets, completing any associated engine job."""
+    due_ids = _asset_ids(
+        connection,
+        workflow_id,
+        status="in_progress",
+        step_status="running",
+        due_at=now,
+    )
+    processed = 0
+    for asset_id in due_ids:
+        asset = connection.execute(
+            text("SELECT current_module_id FROM assets WHERE id = :id"), {"id": asset_id}
+        ).mappings().one_or_none()
+        if asset is None:
+            continue
+        module_id = asset["current_module_id"]
+        if module_id not in graph.modules:
+            fail_asset(connection, asset_id, "Modul nicht mehr im Workflow")
+            processed += 1
+            continue
+
+        job_id = connection.execute(
+            text(
+                "SELECT j.id FROM jobs AS j JOIN job_assets AS ja ON ja.job_id = j.id "
+                "WHERE ja.asset_id = :asset_id AND j.worker_id IS NULL "
+                "AND j.status IN ('assigned', 'running', 'cancelling') "
+                "ORDER BY j.created_at, j.id LIMIT 1"
+            ),
+            {"asset_id": asset_id},
+        ).scalar_one_or_none()
+        if job_id is not None:
+            try:
+                applied = apply_asset_result(
+                    connection,
+                    job_id,
+                    asset_id,
+                    None,
+                    {"outcome": "result", "output": "success", "log": ["Wartezeit abgelaufen"]},
+                    now,
+                    config.max_attempts,
+                )
+            except (ValueError, LookupError):
+                continue
+            processed += int(applied)
+            continue
+
+        connection.execute(
+            text(
+                "INSERT INTO asset_history (asset_id, module_id, kind, text) "
+                "VALUES (:asset_id, :module_id, 'info', 'Wartezeit abgelaufen')"
+            ),
+            {"asset_id": asset_id, "module_id": module_id},
+        )
+        route_asset(connection, asset_id, graph, module_id, "success")
+        processed += 1
+    return processed
+
+
 def advance_assets(
     connection: Connection,
     now: datetime,
     config: EngineConfig | None = None,
 ) -> int:
-    """Enter assets, start engine waits, fail unsupported modules, and route expired waits."""
+    """Advance active workflows and finish only expired waits while pausing."""
     config = config or EngineConfig()
     workflow_ids = connection.execute(
-        text("SELECT id FROM workflows WHERE deleted_at IS NULL AND active "
-             "AND NOT pausing AND NOT schedule_waiting ORDER BY id")
+        text(
+            "SELECT id FROM workflows WHERE deleted_at IS NULL AND active AND NOT pausing AND NOT schedule_waiting ORDER BY id"
+        )
+    ).scalars().all()
+    pausing_ids = connection.execute(
+        text("SELECT id FROM workflows WHERE deleted_at IS NULL AND pausing ORDER BY id")
     ).scalars().all()
     processed = 0
     for workflow_id in workflow_ids:
@@ -170,58 +239,12 @@ def advance_assets(
                 fail_asset(connection, asset_id, f"Modul kann nicht ausgeführt werden: {module.type_id}")
                 processed += 1
 
-        due_ids = _asset_ids(
-            connection,
-            workflow_id,
-            status="in_progress",
-            step_status="running",
-            due_at=now,
-        )
-        for asset_id in due_ids:
-            asset = connection.execute(
-                text("SELECT current_module_id FROM assets WHERE id = :id"), {"id": asset_id}
-            ).mappings().one_or_none()
-            if asset is None:
-                continue
-            module_id = asset["current_module_id"]
-            if module_id not in graph.modules:
-                fail_asset(connection, asset_id, "Modul nicht mehr im Workflow")
-                processed += 1
-                continue
+        processed += _advance_due_assets(connection, workflow_id, graph, now, config)
 
-            job_id = connection.execute(
-                text(
-                    "SELECT j.id FROM jobs AS j JOIN job_assets AS ja ON ja.job_id = j.id "
-                    "WHERE ja.asset_id = :asset_id AND j.worker_id IS NULL "
-                    "AND j.status IN ('assigned', 'running', 'cancelling') ORDER BY j.created_at, j.id LIMIT 1"
-                ),
-                {"asset_id": asset_id},
-            ).scalar_one_or_none()
-            if job_id is not None:
-                try:
-                    applied = apply_asset_result(
-                        connection,
-                        job_id,
-                        asset_id,
-                        None,
-                        {"outcome": "result", "output": "success", "log": ["Wartezeit abgelaufen"]},
-                        now,
-                        config.max_attempts,
-                    )
-                except (ValueError, LookupError):
-                    continue
-                processed += int(applied)
-                continue
-
-            connection.execute(
-                text(
-                    "INSERT INTO asset_history (asset_id, module_id, kind, text) "
-                    "VALUES (:asset_id, :module_id, 'info', 'Wartezeit abgelaufen')"
-                ),
-                {"asset_id": asset_id, "module_id": module_id},
-            )
-            route_asset(connection, asset_id, graph, module_id, "success")
-            processed += 1
+    for workflow_id in pausing_ids:
+        graph = load_graph(connection, workflow_id)
+        if graph is not None:
+            processed += _advance_due_assets(connection, workflow_id, graph, now, config)
     return processed
 
 

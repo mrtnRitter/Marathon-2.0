@@ -125,7 +125,7 @@ def test_load_graph_excludes_data_outputs(db_engine):
 
     assert graph is not None
     assert graph.modules["priority"].outputs == ()
-    assert graph.modules["copy"].outputs == ("success", "error")
+    assert graph.modules["copy"].outputs == ("success", "original", "error")
     assert ("priority", "list") not in graph.routes
 
 

@@ -3,7 +3,8 @@
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import Text, bindparam, text
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.engine import Connection
 
 from marathon.server.auth.sessions import AuthUser
@@ -18,7 +19,7 @@ def get_graph(
 ) -> dict[str, Any] | None:
     """Return the current workflow graph at module-type level, or None."""
     workflow = connection.execute(text(
-        "SELECT id, current_version AS version FROM workflows "
+        "SELECT id, current_version AS version, counters_since FROM workflows "
         "WHERE id = :workflow_id AND deleted_at IS NULL"
     ), {"workflow_id": workflow_id}).mappings().one_or_none()
     if workflow is None:
@@ -41,11 +42,15 @@ def get_graph(
                   AND asset.current_module_id = runtime.id AND asset.step_status = 'running') AS running,
                (SELECT COUNT(*) FROM assets AS asset
                 WHERE asset.workflow_id = runtime.workflow_id
-                  AND asset.current_module_id = runtime.id AND asset.status = 'failed') AS failed,
+                  AND asset.current_module_id = runtime.id AND asset.status = 'failed'
+                  AND (workflow.counters_since IS NULL OR asset.updated_at >= workflow.counters_since)) AS failed,
                (SELECT COUNT(*) FROM watch_files AS watch_file
+                JOIN assets AS discovered_asset ON discovered_asset.id = watch_file.asset_id
                 WHERE watch_file.workflow_id = runtime.workflow_id
-                  AND watch_file.module_id = runtime.id AND watch_file.asset_id IS NOT NULL) AS discovered
+                  AND watch_file.module_id = runtime.id
+                  AND (workflow.counters_since IS NULL OR discovered_asset.created_at >= workflow.counters_since)) AS discovered
         FROM workflow_modules AS runtime
+        JOIN workflows AS workflow ON workflow.id = runtime.workflow_id
         WHERE runtime.workflow_id = :workflow_id AND runtime.version = :version
         ORDER BY runtime.id
     """), {"workflow_id": workflow_id, "version": version}).mappings()
@@ -55,9 +60,11 @@ def get_graph(
         FROM workflow_modules AS runtime
         JOIN jobs AS job ON job.workflow_id = runtime.workflow_id AND job.module_id = runtime.id
         JOIN job_assets AS job_asset ON job_asset.job_id = job.id
+        JOIN workflows AS workflow ON workflow.id = runtime.workflow_id
         WHERE runtime.workflow_id = :workflow_id AND runtime.version = :version
           AND job_asset.outcome = 'result'
           AND (job_asset.output_id IS NULL OR job_asset.output_id <> 'error')
+          AND (workflow.counters_since IS NULL OR job_asset.finished_at >= workflow.counters_since)
         GROUP BY runtime.id
     """), {"workflow_id": workflow_id, "version": version}).mappings()
     for row in done_rows:
@@ -101,7 +108,7 @@ def get_module_activity(
 ) -> dict[str, Any] | None:
     """Return activity for a current workflow module, or None when missing."""
     module = connection.execute(text(
-        "SELECT workflow.current_version AS version "
+        "SELECT workflow.current_version AS version, workflow.counters_since "
         "FROM workflows AS workflow "
         "JOIN workflow_modules AS module ON module.workflow_id = workflow.id "
         "AND module.version = workflow.current_version "
@@ -113,9 +120,15 @@ def get_module_activity(
     assets = [
         asset for asset in list_assets(connection, workflow_id=workflow_id, user=user)
         if asset["current_module_id"] == module_id
+        and (
+            asset["status"] not in {"done", "failed"}
+            or module["counters_since"] is None
+            or asset["updated_at"] >= module["counters_since"]
+        )
     ]
     jobs = []
     if assets:
+        asset_ids = [asset["id"] for asset in assets]
         rows = connection.execute(text(
             "SELECT job.id, job.module_id, job.status, worker.name AS worker, worker.id AS worker_id, "
             "job.attempt, job.progress, array_agg(job_asset.asset_id ORDER BY job_asset.asset_id) AS asset_ids "
@@ -124,9 +137,12 @@ def get_module_activity(
             "LEFT JOIN workers AS worker ON worker.id = job.worker_id "
             "WHERE job.workflow_id = :workflow_id AND job.module_id = :module_id "
             "AND asset.workflow_id = :workflow_id AND asset.current_module_id = :module_id "
+            "AND job_asset.asset_id = ANY(:asset_ids) "
             "GROUP BY job.id, job.module_id, job.status, worker.name, worker.id, job.attempt, job.progress, job.created_at "
             "ORDER BY job.created_at, job.id"
-        ), {"workflow_id": workflow_id, "module_id": module_id}).mappings()
+        ).bindparams(bindparam("asset_ids", type_=ARRAY(Text()))), {
+            "workflow_id": workflow_id, "module_id": module_id, "asset_ids": asset_ids,
+        }).mappings()
         jobs = [dict(row) for row in rows]
 
     worker_ids = {job.pop("worker_id") for job in jobs if job["worker_id"] is not None}

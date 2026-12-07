@@ -29,9 +29,9 @@ def status_text(state: Mapping[str, Any]) -> str:
     if status == "stopped":
         return "Gestoppt"
     if status == "stopping":
-        return "Wird sofort gestoppt"
-    if status == "draining":
         return "Wird gestoppt"
+    if status == "draining":
+        return "Wird pausiert"
     if status == "ready" and state.get("available"):
         running = int(state.get("running") or 0)
         if running > 0:

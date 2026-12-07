@@ -12,7 +12,7 @@ from sqlalchemy.engine import Engine
 from marathon.server.api.deps import current_user, get_engine
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.detail_queries import get_graph
-from marathon.server.engine.jobs import graph_impact
+from marathon.server.engine.jobs import graph_impact, stop_workflow
 from marathon.server.db.edit_locks import LockMissing, lock_missing_text, require_lock
 from marathon.server.db.object_access import log_intervention, require_access
 from marathon.server.db.queries import get_workflow
@@ -21,7 +21,6 @@ from marathon.server.db.workflow_writes import (
     resolve_graph,
     WorkflowConflict,
     WorkflowNotStartable,
-    WorkflowPausing,
     WorkflowValidationError,
     create_workflow,
     duplicate_workflow,
@@ -193,8 +192,22 @@ def put_workflow_active(
             status_code=409,
             detail="Workflow kann nicht gestartet werden. " + str(exc),
         ) from exc
-    except WorkflowPausing as exc:
-        raise HTTPException(status_code=409, detail="Workflow wird gerade gestoppt") from exc
+    return workflow
+
+
+@router.post("/workflows/{workflow_id}/stop")
+def post_workflow_stop(
+    workflow_id: str,
+    user: AuthUser = Depends(current_user),
+    engine: Engine = Depends(get_engine),
+) -> dict[str, Any]:
+    """Stop a workflow immediately and return its updated metadata."""
+    now = datetime.now(timezone.utc)
+    with engine.begin() as connection:
+        require_access(connection, user, "workflow", workflow_id, "use")
+        if not stop_workflow(connection, workflow_id, now):
+            raise HTTPException(status_code=404, detail="Workflow nicht gefunden")
+        workflow = get_workflow(connection, workflow_id, user)
     return workflow
 
 

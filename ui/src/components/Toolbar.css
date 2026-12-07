@@ -13,3 +13,5 @@
 .button:disabled { opacity: 0.4; cursor: default; }
 .button-primary { background: var(--accent); border-color: var(--accent); color: var(--text-inverse); font-weight: 500; }
 .button-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+.button.danger { background: var(--status-failed); border-color: var(--status-failed); color: white; }
+.button.danger:hover:not(:disabled) { filter: brightness(0.9); }

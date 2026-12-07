@@ -174,6 +174,10 @@ export const get_workflows = (): Promise<Workflow[]> => request<Workflow[]>('/wo
 export const set_workflow_active = (id: string, active: boolean): Promise<Workflow> =>
   request<Workflow>(`/workflows/${encodeURIComponent(id)}/active`, { method: 'PUT', body: { active } }).then(data => data!)
 
+export function stop_workflow(id: string): Promise<Workflow> {
+  return request<Workflow>(`/workflows/${encodeURIComponent(id)}/stop`, { method: 'POST' }).then(data => data!)
+}
+
 export const get_workflow = (id: string): Promise<Workflow | null> =>
   request<Workflow>(`/workflows/${encodeURIComponent(id)}`, { allow_404: true })
 

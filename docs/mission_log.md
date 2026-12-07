@@ -5,16 +5,15 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 - Ein Release ist ein kleiner, lauffähiger Schritt.
 - `[ ]` offen. Umgesetzte Punkte werden gestrichen, nicht abgehakt; die Historie liegt in Git.
 - Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
-- Abgleich mit dem Code: Stand Rechner-Erkennung und Quelle „Dieser Rechner“ umgesetzt, 07.12.2026
+- Abgleich mit dem Code: Stand Workflow-Steuerung (Pause, Stopp, Ausgang „Original“) umgesetzt, 07.12.2026
 
 ---
 
 ## Fahrplan
 
 1. **Lokale Watchfolder & Rechnerwechsel** („Dieser Rechner“ im Dialog umgesetzt; offen: Watchfolder auf Workern, Pfadmodell, Rechnerwechsel)
-2. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang** (in Umsetzung)
-3. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
-4. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
+2. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
+3. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
 
 Der Prüfplan läuft nebenher; kein Punkt darin hält einen Release auf.
 
@@ -58,6 +57,10 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
   - In Chrome oder Edge an einem Rechner mit laufendem Client den Datei-Dialog öffnen und auf „Dieser Rechner“ klicken; die Browser-Abfrage einmal erlauben, einmal ablehnen. An einem Rechner ohne Client dasselbe; zuletzt im Tray „Mit diesem Browser verbinden“.
   - Erwartet: Mit Client erscheinen die Laufwerke dieses Rechners, beim nächsten Öffnen ohne Klick erkannt. Ohne Client der Hinweis mit „Client herunterladen“. Nach Ablehnung der Hinweis zur Browser-Einstellung; nach dem Tray-Link geht es trotzdem. Als Admin stehen unter „Worker“ die übrigen Rechner.
   - Worauf achten: Sind Browser-Abfrage und Hinweise verständlich? Wie lange dauert das Öffnen eines Ordners?
+- [ ] **P12 Pause, Stopp und Ausgang „Original“** – *Kann, jederzeit*
+  - Einen Workflow mit Watchfolder, Warten und Kopieren laufen lassen; einmal „Pause“, später „Starten“; dann „Stopp“ mit offenen Assets. Bei einem Worker „Pause“ und „Stopp“ ausprobieren, auch im Tray.
+  - Erwartet: Bei Pause laufen Jobs und Wartezeiten zu Ende, danach „pausiert“; „Starten“ setzt fort. Stopp fragt mit der Zahl der Assets nach, danach sind sie *Abgebrochen*, die Zähler stehen auf 0, die Dateien im Watchfolder kommen beim nächsten Start neu.
+  - Worauf achten: Sind Knöpfe, Rückfrage (rotes „Stoppen“) und Status in Workflow-Liste, Workflow-Ansicht, Dashboard und Worker-Seite verständlich? Sitzt das Stopp-Symbol mittig?
 - [ ] **P2 Freigaben & Besitz aus Sicht einer zweiten Person** – *Kann, jederzeit*
   - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Palette, Asset-Detail, Bearbeitungssperre, Besitzer; unter „Presets“ sieht er nur seine eigenen.
   - Worauf achten: Ist der Teilen-Dialog verständlich? Sind die Sperrhinweise klar?
@@ -103,33 +106,6 @@ Vertrag: `docs/spec/local-watchfolder.md`, `docs/spec/file-dialog.md` (Quelle `D
   - Offen: Was steht in `neu` – Dateien, die noch auf Stabilität warten, oder Assets, die der laufende Scan gerade angelegt hat?
 - [ ] Warten-Modul zeigt Assets während der Wartezeit in der Spalte `wartet`, danach `erledigt` über Ausgang `Erfolg`
   - Offen: Im Release Worker-Steuerung wurde `wartet` gerade entfernt. Bewusst zurück oder Punkt streichen?
-
-### Release Workflow-Steuerung – Pause, Stopp, Original-Ausgang
-
-In Umsetzung seit 07.12.2026. Vertrag: `docs/spec/engine.md` (Zustände, Pause, Stopp), `docs/spec/workflows.md` (Stopp-API, Zähler), `docs/spec/ui.md` (Steuerung), `docs/spec/database.md` (Migration `0004`).
-
-- [ ] Workflow „Pause“: Assets in den Modulen werden fertig verarbeitet, neue Assets kommen nicht in die Verarbeitung, Assets in den Wartelisten bleiben dort (Martin)
-  - Entschieden: Zugeteilte, noch nicht gestartete Jobs gehen ohne Versuch zurück in die Warteliste; laufende Jobs laufen zu Ende, ihre Assets landen in der Warteliste des nächsten Moduls; der Watchfolder scannt während der Pause nicht
-  - Entschieden: Auch das Warten-Modul wartet zu Ende und gibt seine Assets weiter; „Wird pausiert“ endet erst danach (Martin)
-  - Entschieden: „Starten“ während „Wird pausiert“ setzt sofort fort; nach einer Pause läuft ein angefangener zeitgesteuerter Lauf weiter
-- [ ] Workflow „Stopp“: alle Prozesse werden sofort abgebrochen, alle Assets sind beendet, alle Warte-, Prozess- und Ergebnislisten werden geleert (Martin)
-  - Entschieden: Neuer Asset-Status *Abgebrochen*; die Assets bleiben in der Asset-Liste sichtbar (Martin)
-  - Entschieden: Alle Zähler an allen Modulen gehen auf 0; erledigte und fehlgeschlagene Assets bleiben in der Asset-Liste; alle nicht erledigten Assets stehen wieder am Anfang mit Status *Abgebrochen* (Martin)
-  - Entschieden: Liegt die Datei noch im Ordner, erkennt der Watchfolder sie beim nächsten Start erneut; sonst „Erneut verarbeiten“ in der Asset-Liste (Martin)
-  - Entschieden: Stopp wirkt sofort, der Workflow ist gleich „gestoppt“; Ergebnisse, die danach eingehen, werden verworfen. Betroffen sind *Ausstehend*, *In Arbeit* und *Angehalten*. Stopp geht auch bei „Wird pausiert“ und „pausiert“
-  - Entschieden: Löschen in den Papierkorb stoppt den Workflow
-- [ ] Stopp mit zweiter Bestätigung: Meldung, dass {n} Assets sofort abgebrochen werden und dem Workflow neu zugeführt werden müssen (Martin)
-  - Entschieden: Seitenpanel „Workflow stoppen?“ mit „{n} Assets werden sofort abgebrochen und müssen dem Workflow neu zugeführt werden.“, Knöpfe „Abbrechen“ und „Stoppen“ (rot, Martin); ohne betroffene Assets ohne Rückfrage
-- [ ] Worker analog: „Stoppen“ (Drain) heißt künftig „Pause“, „Sofort-Aus“ heißt „Stopp“; das Verhalten bleibt (Martin)
-  - Entschieden: Status „bereit“, „Wird pausiert“, „Wird gestoppt“, „gestoppt“
-- [ ] Steuerung im Workflow und bei den Workern: Starten und Pause sind ein Button mit wechselndem Symbol, Stopp bleibt ein eigener Button; das Stopp-Symbol sitzt mittig (heute bei „Sofort-Aus“ zu weit oben) (Martin)
-  - Entschieden: Der Stopp-Button ist bei Workflows und Workern rot
-- [ ] Feld „Wird sofort gestoppt“ oben in der Worker-Übersicht entfällt (Martin); die Felder sind „bereit“, „Wird pausiert“, „gestoppt“, „offline“
-- [ ] Module, die neue Assets erzeugen (z. B. Kopieren), bekommen einen zweiten Ausgang „Original“ für das bisherige Asset; so entscheidet der Workflow, ob das Original oder die Kopie weiterläuft (Martin)
-  - Entschieden: Ausgänge „Erfolg“, „Original“, „Fehler“; ist „Original“ nicht verbunden, endet das Original wie heute als *Erledigt*
-
-Entschieden:
-- Kein Datenmodell für Assets mit mehreren Dateien; stattdessen der Ausgang „Original“ (Martin)
 
 ### Marathon-Nachbau – fehlende Module
 

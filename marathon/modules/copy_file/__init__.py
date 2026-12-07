@@ -18,10 +18,11 @@ MODULE = {
     "name": "Datei kopieren",
     "category": "Dateien",
     "icon": "copy",
-    "description": "Kopiert die Datei des Assets unter ihrem Originalnamen in den Zielordner. Die Kopie läuft als neues Asset weiter, das Original ist danach beendet.",
+    "description": "Kopiert die Datei des Assets unter ihrem Originalnamen in den Zielordner. Die Kopie läuft als neues Asset über „Erfolg“ weiter, das bisherige Asset über „Original“.",
     "has_input": True,
     "outputs": [
         {"id": "success", "label": "Erfolg", "description": "Die Kopie läuft als neues Asset weiter"},
+        {"id": "original", "label": "Original", "description": "Das bisherige Asset läuft weiter"},
         {"id": "error", "label": "Fehler", "description": "Kopieren fehlgeschlagen oder Checksumme stimmt nicht"},
     ],
     "settings": [
@@ -115,4 +116,4 @@ def run(job: ModuleJob) -> ModuleResult:
 
     log = (f"Kopiert nach {target}",) + ((f"{checksum} geprüft: {digest}",) if digest else ())
     spawned = SpawnedAsset(path=str(target), output="success", log=(f"Kopie von {source}",))
-    return ModuleResult(output=None, log=log, spawned=(spawned,))
+    return ModuleResult(output="original", log=log, spawned=(spawned,))

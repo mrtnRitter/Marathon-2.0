@@ -13,6 +13,7 @@ export const asset_status_meta: Record<AssetStatus, StatusMeta> = {
   done: { label: 'Erledigt', color: color('done') },
   failed: { label: 'Fehlgeschlagen', color: color('failed') },
   on_hold: { label: 'Angehalten', color: color('on-hold') },
+  cancelled: { label: 'Abgebrochen', color: color('offline') },
 }
 
 export const asset_statuses = Object.keys(asset_status_meta) as AssetStatus[]
@@ -24,8 +25,8 @@ export const step_status_meta: Record<StepStatus, StatusMeta> = {
 
 export const worker_status_meta: Record<WorkerStatus, StatusMeta> = {
   ready: { label: 'bereit', color: color('done') },
-  draining: { label: 'Wird gestoppt', color: color('on-hold') },
-  stopping: { label: 'Wird sofort gestoppt', color: color('failed') },
+  draining: { label: 'Wird pausiert', color: color('on-hold') },
+  stopping: { label: 'Wird gestoppt', color: color('failed') },
   stopped: { label: 'gestoppt', color: color('failed') },
 }
 
@@ -62,8 +63,12 @@ export const log_level_color: Record<LogLevel, string> = {
 export const active_meta = (active: boolean): StatusMeta =>
   active ? { label: 'aktiv', color: color('done') } : { label: 'gestoppt', color: color('failed') }
 
-export const workflow_state_meta = (workflow: Pick<Workflow, 'active' | 'pausing'>): StatusMeta =>
-  workflow.pausing ? { label: 'Wird gestoppt', color: color('on-hold') } : active_meta(workflow.active)
+export const workflow_state_meta = (workflow: Pick<Workflow, 'active' | 'pausing' | 'paused'>): StatusMeta =>
+  workflow.pausing
+    ? { label: 'Wird pausiert', color: color('on-hold') }
+    : workflow.paused
+      ? { label: 'pausiert', color: color('on-hold') }
+      : active_meta(workflow.active)
 
 export const shown_worker_status = (worker: Worker, _connected: boolean): WorkerStatus => worker.status
 

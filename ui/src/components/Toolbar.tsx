@@ -8,11 +8,12 @@ export interface ToolbarAction {
   on_click?: () => void
   disabled?: boolean
   primary?: boolean
+  danger?: boolean
 }
 
-export function Button({ label, icon, on_click = not_available, disabled, primary }: ToolbarAction) {
+export function Button({ label, icon, on_click = not_available, disabled, primary, danger }: ToolbarAction) {
   return (
-    <button type="button" className={`button${primary ? ' button-primary' : ''}`} onClick={on_click} disabled={disabled}>
+    <button type="button" className={`button${primary ? ' button-primary' : ''}${danger ? ' danger' : ''}`} onClick={on_click} disabled={disabled}>
       <Icon name={icon} size={14} />
       <span>{label}</span>
     </button>

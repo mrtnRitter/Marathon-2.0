@@ -15,14 +15,16 @@ import type { AvailabilityConfig, FieldSpec, Worker, WorkerInput, WorkerStatus }
 import { use_data } from '../data/use_data'
 import { use_server_connected } from '../data/use_connection'
 import { format_datetime, format_relative } from '../lib/format'
-import { availability_text, can_delete, can_start, can_stop_drain, can_stop_now } from '../lib/worker_actions'
+import { availability_text, can_delete, can_start, can_stop_drain, can_stop_now, worker_action_message, worker_toggle_action } from '../lib/worker_actions'
 import { shown_skills } from '../lib/skills'
 import { is_online, online_meta, shown_worker_status, worker_approval_meta, worker_status_meta } from '../theme/status'
 
 const name_field: FieldSpec = { key: 'name', label: 'Name', type: 'text' }
-const status_tiles: WorkerStatus[] = ['ready', 'draining', 'stopping', 'stopped']
+const status_tiles: WorkerStatus[] = ['ready', 'draining', 'stopped']
 const skills_help = 'Weiter oben = höhere Priorität. Nicht in der Liste = übernimmt diesen Modultyp nicht.'
 type WorkerAction = 'start' | 'stop_drain' | 'stop_now' | 'approve'
+
+const worker_message_action = { start: 'start', stop_drain: 'pause', stop_now: 'stop' } as const
 
 const action_allowed: Record<WorkerAction, (worker: Worker) => boolean> = {
   start: can_start,
@@ -36,13 +38,6 @@ async function perform_action(action: WorkerAction, id: string): Promise<Worker>
   if (action === 'stop_drain') return stop_drain_worker(id)
   if (action === 'stop_now') return stop_now_worker(id)
   return approve_worker(id)
-}
-
-function action_message(action: WorkerAction, count: number): string {
-  if (action === 'start') return count === 1 ? 'Worker gestartet' : `${count} Worker gestartet`
-  if (action === 'stop_drain') return count === 1 ? 'Worker wird gestoppt' : `${count} Worker werden gestoppt`
-  if (action === 'stop_now') return count === 1 ? 'Worker wird sofort gestoppt' : `${count} Worker werden sofort gestoppt`
-  return count === 1 ? 'Worker zugelassen' : `${count} Worker zugelassen`
 }
 
 export function WorkersPage() {
@@ -97,7 +92,8 @@ export function WorkersPage() {
     set_busy_ids(ids => [...ids, worker.id])
     try {
       await perform_action(action, worker.id)
-      notify(action_message(action, 1))
+      if (action === 'approve') notify('Worker zugelassen')
+      else notify(worker_action_message(worker_message_action[action], 1))
     } catch {
       // The request already displays the error.
     } finally {
@@ -125,7 +121,10 @@ export function WorkersPage() {
       set_acting(false)
       reload()
     }
-    if (completed) notify(action_message(action, completed))
+    if (completed) {
+      if (action === 'approve') notify(completed === 1 ? 'Worker zugelassen' : `${completed} Worker zugelassen`)
+      else notify(worker_action_message(worker_message_action[action], completed))
+    }
   }
 
   const open_removal = () => {
@@ -170,12 +169,15 @@ export function WorkersPage() {
 
   const columns = useMemo<Column<Worker>[]>(() => [
     ...(is_admin ? [{
-      key: 'run', label: '', width: '156px',
-      render: (row: Worker) => <div className="toolbar">
-        <button type="button" className="button" title="Starten" aria-label="Starten" disabled={!can_start(row) || busy_ids.includes(row.id)} onClick={event => { event.stopPropagation(); void run_worker_action(row, 'start') }} onDoubleClick={event => event.stopPropagation()}><Icon name="play" size={14} /></button>
-        <button type="button" className="button" title="Stoppen" aria-label="Stoppen" disabled={!can_stop_drain(row) || busy_ids.includes(row.id)} onClick={event => { event.stopPropagation(); void run_worker_action(row, 'stop_drain') }} onDoubleClick={event => event.stopPropagation()}><Icon name="stop" size={14} /></button>
-        <button type="button" className="button" title="Sofort-Aus" aria-label="Sofort-Aus" disabled={!can_stop_now(row) || busy_ids.includes(row.id)} onClick={event => { event.stopPropagation(); void run_worker_action(row, 'stop_now') }} onDoubleClick={event => event.stopPropagation()}><Icon name="stop-red" size={14} /></button>
-      </div>,
+      key: 'run', label: '', width: '104px',
+      render: (row: Worker) => {
+        const toggle_action = worker_toggle_action(row)
+        const pause = toggle_action === 'pause'
+        return <div className="toolbar">
+          <button type="button" className="button" title={pause ? 'Pause' : 'Starten'} aria-label={pause ? 'Pause' : 'Starten'} disabled={!(pause ? can_stop_drain(row) : can_start(row)) || busy_ids.includes(row.id)} onClick={event => { event.stopPropagation(); void run_worker_action(row, pause ? 'stop_drain' : 'start') }} onDoubleClick={event => event.stopPropagation()}><Icon name={pause ? 'pause' : 'play'} size={14} /></button>
+          <button type="button" className="button" title="Stopp" aria-label="Stopp" disabled={!can_stop_now(row) || busy_ids.includes(row.id)} onClick={event => { event.stopPropagation(); void run_worker_action(row, 'stop_now') }} onDoubleClick={event => event.stopPropagation()}><Icon name="stop-red" size={14} /></button>
+        </div>
+      },
     }] : []),
     { key: 'name', label: 'Name', render: row => <strong>{row.name}</strong> },
     { key: 'status', label: 'Status', render: row => <>{<StatusBadge meta={worker_status_meta[shown_worker_status(row, connected)]} />}{!row.approved && <StatusBadge meta={worker_approval_meta} />}</> },
@@ -194,13 +196,13 @@ export function WorkersPage() {
   ]
   const none = selected_workers.length === 0
   const client_unavailable_title = client_info?.detail || (client_info_error ? 'Clientinformationen nicht verfügbar' : 'Clientinformationen werden geladen')
+  const selected_toggle_action: 'start' | 'stop_drain' = selected_workers.length === 0 || selected_workers.some(can_start) ? 'start' : 'stop_drain'
 
   return (
     <>
       <PageHeader title="Worker" actions={is_admin ? [
-        { label: 'Starten', icon: 'play', disabled: acting || !selected_workers.some(can_start), on_click: () => { void run_selected_action('start') } },
-        { label: 'Stoppen', icon: 'stop', disabled: acting || !selected_workers.some(can_stop_drain), on_click: () => { void run_selected_action('stop_drain') } },
-        { label: 'Sofort-Aus', icon: 'stop-red', disabled: acting || !selected_workers.some(can_stop_now), on_click: () => { void run_selected_action('stop_now') } },
+        { label: selected_toggle_action === 'start' ? 'Starten' : 'Pause', icon: selected_toggle_action === 'start' ? 'play' : 'pause', disabled: acting || !selected_workers.some(action_allowed[selected_toggle_action]), on_click: () => { void run_selected_action(selected_toggle_action) } },
+        { label: 'Stopp', icon: 'stop-red', disabled: acting || !selected_workers.some(can_stop_now), on_click: () => { void run_selected_action('stop_now') } },
         { label: 'Zulassen', icon: 'check', disabled: acting || !selected_workers.some(worker => !worker.approved), on_click: () => { void run_selected_action('approve') } },
         { label: 'Entfernen', icon: 'trash', disabled: !selected_workers.some(can_delete), on_click: open_removal },
         { label: 'Bearbeiten', icon: 'pencil', disabled: selected_workers.length !== 1 || !workers, on_click: () => { const worker = selected_workers[0]; if (worker) edit(worker) } },

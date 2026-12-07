@@ -95,10 +95,10 @@ docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (
 | Dev/Prod und Updates | `test_packaging.py`, `test_updater.py`, `test_api_update.py`, `test_update_waiter.py`, `test_dev_role.py`, `test_build_update_package.py`, `test_update_e2e.py` |
 | Prod-Installer | `test_prod_*.py`, `test_build_install.py`, `test_run_service.py` |
 | Konfiguration, Einstellungen, Mail, Proxy | `test_server_config.py`, `test_settings_validation.py`, `test_api_settings.py`, `test_api_smtp_settings.py`, `test_mail.py`, `test_proxy.py`, `test_app_proxy.py` |
-| Datenbank, Migrationen, Live-Kanal | `test_db_migrations.py`, `test_db_seed.py`, `test_db_dump.py`, `test_live.py`, `test_live_notify.py` |
+| Datenbank, Migrationen, Live-Kanal | `test_db_migrations.py`, `test_migration_0004.py`, `test_db_seed.py`, `test_db_dump.py`, `test_live.py`, `test_live_notify.py` |
 | Zugang, Nutzer | `test_api_auth.py`, `test_api_admin_code.py`, `test_auth_*.py`, `test_api_users.py` |
 | Freigaben, Besitz, Sperren | `test_object_access.py`, `test_api_object_access.py`, `test_api_access.py`, `test_api_workflow_access.py`, `test_edit_locks.py`, `test_read_access.py` |
-| Workflows, Assets, Reports | `test_api_workflows.py`, `test_api_workflow_graph.py`, `test_api_workflow_schedule.py`, `test_api_read.py`, `test_api_detail.py`, `test_api_assets.py`, `test_api_events.py`, `test_api_report.py`, `test_api_presets.py`, `test_presets_schema.py`, `test_report_csv.py`, `test_workflow_issues.py`, `test_workflow_engine_control.py`, `test_history_module_id.py` |
+| Workflows, Assets, Reports | `test_api_workflows.py`, `test_api_workflow_graph.py`, `test_api_workflow_schedule.py`, `test_api_read.py`, `test_api_detail.py`, `test_api_assets.py`, `test_api_events.py`, `test_api_report.py`, `test_api_presets.py`, `test_presets_schema.py`, `test_report_csv.py`, `test_workflow_issues.py`, `test_workflow_engine_control.py`, `test_workflow_pause.py`, `test_workflow_stop.py`, `test_api_workflow_stop.py`, `test_history_module_id.py` |
 | Papierkorb | `test_api_trash.py`, `test_trash_*.py` |
 | Engine, Zeitsteuerung | `test_engine_*.py`, `test_app_engine_lifespan.py`, `test_schedule*.py`, `test_scheduler.py` |
 | Bausteine, Watchfolder | `test_module_*.py`, `test_watchfolder_*.py`, `test_watcher.py`, `test_watch_writes.py` |
@@ -106,7 +106,7 @@ docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (
 | Worker-Client | `test_client_*.py`, `test_api_client.py`, `test_client_bridge.py`, `test_client_presence.py` |
 | Backup, Einspielen | `test_backup_archive.py`, `test_backup_settings.py`, `test_backup_service.py`, `test_backup_e2e.py`, `test_api_backup.py`, `test_restore_prepare.py`, `test_api_restore.py`, `test_restore.py`, `test_run_restore.py` |
 | Datei-Dialog und lokaler Rechner | `test_api_fs.py`, `test_api_local_fs.py`, `test_api_local_worker.py`, `test_api_worker_fs.py`, `test_worker_fs_requests.py`, `test_local_worker_e2e.py`, `test_api_restart.py` |
-| Oberfläche | `ui/tests/*.test.mjs`, `ui/tests/local_worker.test.mjs` (Logik aus `ui/src/lib` und `ui/src/features`) |
+| Oberfläche | `ui/tests/*.test.mjs`, `ui/tests/local_worker.test.mjs`, `ui/tests/workflow_control.test.mjs` (Logik aus `ui/src/lib` und `ui/src/features`) |
 
 ## Grenzen
 

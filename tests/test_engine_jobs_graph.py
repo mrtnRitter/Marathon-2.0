@@ -193,12 +193,12 @@ def test_request_pause(db_engine):
     with db_engine.begin() as connection:
         assert request_pause(connection, workflow_id, NOW) is True
     state = _row(db_engine, "workflows", "id", workflow_id)
-    assert (state["active"], state["schedule_waiting"], state["run_started_at"], state["pausing"]) == (False, False, None, True)
+    assert (state["active"], state["schedule_waiting"], state["run_started_at"], state["pausing"], state["paused"]) == (False, True, NOW, True, False)
     assert state["updated_at"] == NOW
     assert _row(db_engine, "jobs", "id", "assigned-job")["status"] == "cancelled"
-    assert _row(db_engine, "jobs", "id", "running-job")["status"] == "cancelling"
+    assert _row(db_engine, "jobs", "id", "running-job")["status"] == "running"
     waiting = _row(db_engine, "assets", "id", "waiting-asset")
-    assert (waiting["step_status"], waiting["wait_until"]) == ("waiting", None)
+    assert (waiting["step_status"], waiting["wait_until"]) == ("running", NOW + timedelta(hours=1))
 
     finished_id = _workflow(db_engine)
     with db_engine.begin() as connection:
@@ -209,7 +209,7 @@ def test_request_pause(db_engine):
         paused = dict(connection.execute(
             text("SELECT * FROM workflows WHERE id=:id"), {"id": finished_id}
         ).mappings().one())
-        assert (paused["active"], paused["schedule_waiting"], paused["run_started_at"], paused["pausing"]) == (False, False, None, False)
+        assert (paused["active"], paused["schedule_waiting"], paused["run_started_at"], paused["pausing"], paused["paused"]) == (False, True, NOW, False, True)
         assert request_pause(connection, finished_id, NOW) is True
         after = dict(connection.execute(
             text("SELECT * FROM workflows WHERE id=:id"), {"id": finished_id}
@@ -319,15 +319,26 @@ def test_engine_job_cancel_and_pause_are_immediate_and_clear_wait(db_engine, act
         if action == "cancel":
             job_ops.cancel_job(connection, job_id, "Workflow gestoppt", NOW)
         else:
+            connection.execute(text("UPDATE workflows SET active = true WHERE id = :id"), {"id": workflow_id})
             assert job_ops.request_pause(connection, workflow_id, NOW) is True
-    assert _job_row(db_engine, job_id)["status"] == "cancelled"
-    with db_engine.connect() as connection:
-        asset_job = connection.execute(
-            text("SELECT outcome, finished_at FROM job_assets WHERE job_id = :id"), {"id": job_id}
-        ).mappings().one()
-    assert asset_job["outcome"] == "cancelled" and asset_job["finished_at"] is not None
     asset = _asset_row(db_engine, f"wait-{action}")
-    assert asset["wait_until"] is None and asset["step_status"] == "waiting"
+    if action == "cancel":
+        assert _job_row(db_engine, job_id)["status"] == "cancelled"
+        with db_engine.connect() as connection:
+            asset_job = connection.execute(
+                text("SELECT outcome, finished_at FROM job_assets WHERE job_id = :id"), {"id": job_id}
+            ).mappings().one()
+        assert asset_job["outcome"] == "cancelled" and asset_job["finished_at"] is not None
+        assert asset["wait_until"] is None and asset["step_status"] == "waiting"
+    else:
+        assert _job_row(db_engine, job_id)["status"] == "running"
+        with db_engine.connect() as connection:
+            asset_job = connection.execute(
+                text("SELECT outcome, finished_at FROM job_assets WHERE job_id = :id"), {"id": job_id}
+            ).mappings().one()
+        assert asset_job["outcome"] is None and asset_job["finished_at"] is None
+        assert asset["wait_until"] == NOW + timedelta(seconds=60) and asset["step_status"] == "running"
+        assert _row(db_engine, "workflows", "id", workflow_id)["pausing"] is True
 
 def test_engine_job_removed_module_is_completed_once(db_engine):
     from marathon.server.engine import jobs as job_ops

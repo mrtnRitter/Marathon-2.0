@@ -20,8 +20,9 @@ import { access_label, has_access, owner_label } from '../lib/access'
 import type { EditLockState } from '../lib/edit_lock'
 import { schedule_error, schedule_label } from '../lib/schedule'
 import { format_datetime } from '../lib/format'
-import { name_taken, set_workflows_active, use_pausing_notice } from '../lib/workflows'
+import { name_taken, set_workflows_active, stop_workflows } from '../lib/workflows'
 import { use_data } from '../data/use_data'
+import { can_pause_workflow, can_start_workflow, can_stop_workflow, open_asset_count, stop_confirm_text, stop_panel_title } from '../lib/workflow_control'
 import { workflow_state_meta, asset_statuses } from '../theme/status'
 import type { ToolbarAction } from '../components/Toolbar'
 
@@ -37,7 +38,6 @@ export function WorkflowsPage() {
   const navigate = useNavigate()
   const [search_params] = useSearchParams()
   const { data, reload } = use_data(get_workflows, [], { live: ['workflows', 'assets', 'jobs'] })
-  use_pausing_notice(data)
   const [selected, set_selected] = useState<string[]>([])
   const [panel_open, set_panel_open] = useState(false)
   const [editing, set_editing] = useState<Workflow | null>(null)
@@ -50,6 +50,8 @@ export function WorkflowsPage() {
   const form_enabled = !editing || lock_state.status === 'held'
   const [busy_ids, set_busy_ids] = useState<string[]>([])
   const [toggling, set_toggling] = useState(false)
+  const [stop_targets, set_stop_targets] = useState<Workflow[]>([])
+  const [stopping, set_stopping] = useState(false)
   const [duplicating, set_duplicating] = useState(false)
   const [sharing_workflow, set_sharing_workflow] = useState<Workflow | null>(null)
   const selection_initialized = useRef(false)
@@ -62,8 +64,7 @@ export function WorkflowsPage() {
   }, [data, search_params])
 
   const selected_workflows = data?.filter(workflow => selected.includes(workflow.id)) ?? []
-  const activate = selected_workflows.length === 0 || selected_workflows.some(workflow => !workflow.active)
-  const selected_pausing = selected_workflows.some(workflow => workflow.pausing)
+  const activate = selected_workflows.length === 0 || selected_workflows.some(can_start_workflow)
   const name_error = data && name_taken(data, form.name, editing?.id ?? null) ? workflow_name_taken_detail : server_name_error
 
   const open = () => selected[0] && navigate(`/workflows/${selected[0]}/modules`)
@@ -118,10 +119,10 @@ export function WorkflowsPage() {
   }
 
   const toggle_active = async (row: Workflow) => {
-    if (!can_run_workflow(row)) return
+    if (!can_run_workflow(row) || stopping || toggling || busy_ids.includes(row.id)) return
     set_busy_ids(ids => [...ids, row.id])
     try {
-      await set_workflows_active([row], !row.active)
+      await set_workflows_active([row], can_start_workflow(row))
       reload()
     } catch {
       return
@@ -131,7 +132,7 @@ export function WorkflowsPage() {
   }
 
   const toggle_selected = async () => {
-    if (!selected_workflows.length || !selected_workflows.every(can_run_workflow) || toggling) return
+    if (!selected_workflows.length || !selected_workflows.every(can_run_workflow) || toggling || stopping) return
     set_toggling(true)
     try {
       await set_workflows_active(selected_workflows, activate)
@@ -141,6 +142,33 @@ export function WorkflowsPage() {
       set_toggling(false)
       reload()
     }
+  }
+
+  const close_stop_panel = () => set_stop_targets([])
+
+  const run_stop = async (targets: Workflow[]) => {
+    if (!targets.length || stopping || toggling || busy_ids.length > 0) return
+    set_stopping(true)
+    try {
+      await stop_workflows(targets)
+    } catch {
+      // request already reported
+    } finally {
+      set_stopping(false)
+      close_stop_panel()
+      reload()
+    }
+  }
+
+  const request_stop = (workflows: Workflow[]) => {
+    if (stopping || toggling || busy_ids.length > 0) return
+    const targets = workflows.filter(can_stop_workflow)
+    if (!targets.length) return
+    if (open_asset_count(targets) === 0) {
+      void run_stop(targets)
+      return
+    }
+    set_stop_targets(targets)
   }
 
   const duplicate_selected = async () => {
@@ -187,8 +215,13 @@ export function WorkflowsPage() {
   }
 
   const run_column: Column<Workflow> = {
-    key: 'run', label: '', width: '48px', sort_value: row => Number(row.active),
-    render: row => can_run_workflow(row) ? <button type="button" className="button" title={row.pausing ? 'Wird gestoppt' : row.active ? 'Stoppen' : 'Starten'} aria-label={row.pausing ? 'Wird gestoppt' : row.active ? 'Stoppen' : 'Starten'} disabled={busy_ids.includes(row.id) || row.pausing} onClick={event => { event.stopPropagation(); toggle_active(row) }} onDoubleClick={event => event.stopPropagation()}><Icon name={row.active || row.pausing ? 'stop' : 'play'} size={14} /></button> : null,
+    key: 'run', label: '', width: '100px', sort_value: row => Number(row.active),
+    render: row => can_run_workflow(row) ? <div style={{ display: 'flex', gap: 4 }}>
+      {can_pause_workflow(row)
+        ? <button type="button" className="button" title="Pause" aria-label="Pause" disabled={busy_ids.includes(row.id) || stopping || toggling} onClick={event => { event.stopPropagation(); toggle_active(row) }} onDoubleClick={event => event.stopPropagation()}><Icon name="pause" size={14} /></button>
+        : can_start_workflow(row) && <button type="button" className="button" title="Starten" aria-label="Starten" disabled={busy_ids.includes(row.id) || stopping || toggling} onClick={event => { event.stopPropagation(); toggle_active(row) }} onDoubleClick={event => event.stopPropagation()}><Icon name="play" size={14} /></button>}
+      <button type="button" className="button" title="Stopp" aria-label="Stopp" disabled={!can_stop_workflow(row) || busy_ids.includes(row.id) || stopping || toggling} onClick={event => { event.stopPropagation(); request_stop([row]) }} onDoubleClick={event => event.stopPropagation()}><Icon name="stop-red" size={14} /></button>
+    </div> : null,
   }
   const columns: Column<Workflow>[] = [
     { key: 'name', label: 'Name', render: row => <><strong>{row.name}</strong><IssueMark issues={row.issues} /></> },
@@ -209,8 +242,9 @@ export function WorkflowsPage() {
       ? [{ label: 'Eigenschaften', icon: 'settings', on_click: open_properties }]
       : []),
     { label: 'Duplizieren', icon: 'copy', on_click: duplicate_selected, disabled: selected.length !== 1 || selected_workflows.length !== 1 || !selected_workflows.every(workflow => has_access(workflow.access, 'view')) || duplicating },
+    { label: activate ? 'Starten' : 'Pause', icon: activate ? 'play' : 'pause', on_click: toggle_selected, disabled: !selected.length || selected_workflows.length !== selected.length || !selected_workflows.every(can_run_workflow) || toggling || stopping },
     ...(selected.length > 0 && selected_workflows.length === selected.length && selected_workflows.every(can_run_workflow)
-      ? [{ label: selected_pausing ? 'Wird gestoppt' : activate ? 'Starten' : 'Stoppen', icon: activate && !selected_pausing ? 'play' : 'stop', on_click: toggle_selected, disabled: toggling || selected_pausing }]
+      ? [{ label: 'Stopp', icon: 'stop-red', on_click: () => request_stop(selected_workflows), disabled: !selected_workflows.some(can_stop_workflow) || toggling || stopping }]
       : []),
     ...(selected.length > 0 && selected_workflows.length === selected.length && selected_workflows.every(can_manage_workflow)
       ? [{ label: 'Löschen', icon: 'trash', on_click: delete_selected }]
@@ -231,6 +265,13 @@ export function WorkflowsPage() {
             empty_text="Noch keine Workflows – mit „Neu“ anlegen" />
         )}
       </div>
+      <SlidePanel open={stop_targets.length > 0} title={stop_panel_title(stop_targets.length)} icon="stop"
+        on_close={() => { if (!stopping) close_stop_panel() }} actions={[
+          { label: 'Abbrechen', icon: 'close', on_click: close_stop_panel, disabled: stopping },
+          { label: 'Stoppen', icon: 'stop', danger: true, on_click: () => { void run_stop(stop_targets) }, disabled: stopping },
+        ]}>
+        <p>{stop_confirm_text(open_asset_count(stop_targets))}</p>
+      </SlidePanel>
       <SlidePanel open={panel_open} title={editing ? 'Workflow-Eigenschaften' : 'Neuer Workflow'} icon="workflow"
         on_close={close_panel} actions={[
           { label: 'Abbrechen', icon: 'close', on_click: close_panel },

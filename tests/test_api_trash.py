@@ -116,7 +116,8 @@ def test_deleting_active_workflow_stops_it(trash_client):
             "SELECT active, pausing, deleted_at FROM workflows WHERE id = :id"
         ), {"id": workflow["id"]}).one()
     assert state is not None
-    assert state.active is False or state.pausing is True
+    assert state.active is False
+    assert state.pausing is False
     assert state.deleted_at is not None
 
 
@@ -200,7 +201,7 @@ def test_app_startup_purges_trash_without_catalog_sync(db_engine, tmp_path):
         assert connection.execute(text("SELECT 1 FROM workflows WHERE id = :id"), {"id": workflow_id}).first() is None
 
 
-def test_active_workflow_delete_rolls_back_when_pause_fails(trash_client, monkeypatch):
+def test_active_workflow_delete_rolls_back_when_stop_fails(trash_client, monkeypatch):
     import marathon.server.db.trash_writes as trash_writes
 
     client, _app, db_engine, _admin, _ordinary_user = trash_client
@@ -208,11 +209,11 @@ def test_active_workflow_delete_rolls_back_when_pause_fails(trash_client, monkey
     with db_engine.begin() as connection:
         connection.execute(text("UPDATE workflows SET active = true WHERE id = :id"), {"id": workflow["id"]})
 
-    def fail_pause(connection, workflow_id, now):
-        raise RuntimeError("pause failed")
+    def fail_stop(connection, workflow_id, now):
+        raise RuntimeError("stop failed")
 
-    monkeypatch.setattr(trash_writes, "request_pause", fail_pause)
-    with pytest.raises(RuntimeError, match="pause failed"):
+    monkeypatch.setattr(trash_writes, "stop_workflow", fail_stop)
+    with pytest.raises(RuntimeError, match="stop failed"):
         with db_engine.begin() as connection:
             trash_writes.trash_workflow(connection, workflow["id"], datetime.now(timezone.utc))
 

@@ -18,7 +18,7 @@ from marathon.server.db.queries import (
 
 
 router = APIRouter(tags=["read"])
-AssetStatus = Literal["pending", "in_progress", "done", "failed", "on_hold"]
+AssetStatus = Literal["pending", "in_progress", "done", "failed", "on_hold", "cancelled"]
 
 
 @router.get("/dashboard")

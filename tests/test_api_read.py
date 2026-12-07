@@ -17,7 +17,7 @@ from marathon.server.db.engine import create_db_engine
 
 
 fixed_now = datetime(2025, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
-asset_statuses = ("pending", "in_progress", "done", "failed", "on_hold")
+asset_statuses = ("pending", "in_progress", "done", "failed", "on_hold", "cancelled")
 
 
 @pytest.fixture

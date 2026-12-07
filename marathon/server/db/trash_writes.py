@@ -10,7 +10,7 @@ from sqlalchemy.engine import Connection
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.object_access import delete_object_access, log_intervention, owner_display
 from marathon.server.db.workflow_writes import _lock_workflow_names
-from marathon.server.engine.jobs import request_pause
+from marathon.server.engine.jobs import stop_workflow
 
 
 # CONFIG
@@ -21,16 +21,16 @@ trash_retention_days = 30
 
 # FUNC
 def trash_workflow(connection: Connection, workflow_id: str, now: datetime) -> bool:
-    """Move an existing workflow into trash, stopping it first when active."""
+    """Move an existing workflow into trash after stopping it."""
     workflow = connection.execute(
-        text("SELECT active FROM workflows WHERE id = :id AND deleted_at IS NULL FOR UPDATE"),
+        text("SELECT id FROM workflows WHERE id = :id AND deleted_at IS NULL FOR UPDATE"),
         {"id": workflow_id},
     ).mappings().one_or_none()
     if workflow is None:
         return False
 
-    if workflow["active"]:
-        request_pause(connection, workflow_id, now)
+    if not stop_workflow(connection, workflow_id, now):
+        return False
 
     connection.execute(
         text("DELETE FROM edit_locks WHERE object_type = 'workflow' AND object_id = :id"),

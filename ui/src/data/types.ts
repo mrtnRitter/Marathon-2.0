@@ -1,7 +1,7 @@
 import type { BrowserEntry, FileServer } from '../lib/file_browser'
 // Data contract between UI and the server API (/api/v1). Field names match the Python side.
 
-export type AssetStatus = 'pending' | 'in_progress' | 'done' | 'failed' | 'on_hold'
+export type AssetStatus = 'pending' | 'in_progress' | 'done' | 'failed' | 'on_hold' | 'cancelled'
 export type StepStatus = 'waiting' | 'running'
 export type WorkerStatus = 'ready' | 'draining' | 'stopping' | 'stopped'
 export type AvailabilityDay = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
@@ -257,6 +257,7 @@ export interface Workflow {
   description: string
   active: boolean
   pausing: boolean
+  paused: boolean
   issues: string[]
   version: number
   schedule?: WorkflowSchedule | null

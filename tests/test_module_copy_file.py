@@ -18,7 +18,17 @@ def _job(source, settings, stop=None):
 
 def test_module_catalog_entry():
     assert MODULE["has_input"] is True
-    assert [output["id"] for output in MODULE["outputs"]] == ["success", "error"]
+    assert [output["id"] for output in MODULE["outputs"]] == ["success", "original", "error"]
+    assert MODULE["outputs"][0]["description"] == "Die Kopie läuft als neues Asset weiter"
+    assert MODULE["outputs"][1] == {
+        "id": "original",
+        "label": "Original",
+        "description": "Das bisherige Asset läuft weiter",
+    }
+    assert MODULE["description"] == (
+        "Kopiert die Datei des Assets unter ihrem Originalnamen in den Zielordner. "
+        "Die Kopie läuft als neues Asset über „Erfolg“ weiter, das bisherige Asset über „Original“."
+    )
     assert [setting["key"] for setting in MODULE["settings"]] == ["target", "checksum", "numbered", "parallel"]
     assert MODULE["settings"][-1] == {
         "key": "parallel",
@@ -70,7 +80,7 @@ def test_run_copies_without_checksum(tmp_path):
     result = run(_job(source, {"target": str(target_dir)}))
     target = target_dir / "a.mxf"
 
-    assert result.output is None
+    assert result.output == "original"
     assert result.log == (f"Kopiert nach {target}",)
     assert len(result.spawned) == 1
     assert result.spawned[0].path == str(target)
@@ -122,7 +132,7 @@ def test_run_conflict_with_numbering(tmp_path):
 
     result = run(_job(source, {"target": str(target_dir), "numbered": True}))
 
-    assert result.output is None
+    assert result.output == "original"
     assert result.spawned[0].path.endswith("a_1.mxf")
 
 

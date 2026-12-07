@@ -13,3 +13,13 @@ export const can_delete = (worker: Worker): boolean =>
 
 export const availability_text = (worker: Worker): string =>
   worker.available ? 'ja' : worker.availability_reason || 'nein'
+
+
+export const worker_toggle_action = (worker: Worker): 'pause' | 'start' =>
+  worker.status === 'ready' ? 'pause' : 'start'
+
+export const worker_action_message = (action: 'start' | 'pause' | 'stop', count: number): string => {
+  if (action === 'start') return count === 1 ? 'Worker gestartet' : `${count} Worker gestartet`
+  if (action === 'pause') return count === 1 ? 'Worker wird pausiert' : `${count} Worker werden pausiert`
+  return count === 1 ? 'Worker wird gestoppt' : `${count} Worker werden gestoppt`
+}

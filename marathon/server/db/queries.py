@@ -11,7 +11,7 @@ from marathon.server.db.object_access import access_filter_sql, access_level_sql
 from marathon.server.db.workflow_checks import workflow_issues
 
 
-_asset_statuses = ("pending", "in_progress", "done", "failed", "on_hold")
+_asset_statuses = ("pending", "in_progress", "done", "failed", "on_hold", "cancelled")
 def _asset_counts(
     connection: Connection,
     workflow_id: str | None = None,
@@ -64,7 +64,7 @@ def _workflow_select(user: AuthUser | None) -> tuple[str, dict[str, Any]]:
     """Return workflow columns, the effective access level, and user parameters."""
     access_sql, parameters = access_level_sql(user, "workflow", "workflow")
     return (
-        "SELECT workflow.id, workflow.name, workflow.description, workflow.active, workflow.pausing, "
+        "SELECT workflow.id, workflow.name, workflow.description, workflow.active, workflow.pausing, workflow.paused, "
         "workflow.current_version AS version, workflow.schedule_every, workflow.schedule_unit, "
         "workflow.schedule_start, workflow.next_run_at, workflow.owner_user_id, "
         "owner.email AS owner_email, owner.display_name AS owner_display_name, "

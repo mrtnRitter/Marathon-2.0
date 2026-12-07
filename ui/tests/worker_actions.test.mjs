@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { availability_text, can_delete, can_start, can_stop_drain, can_stop_now } from '../src/lib/worker_actions.ts'
+import { availability_text, can_delete, can_start, can_stop_drain, can_stop_now, worker_action_message, worker_toggle_action } from '../src/lib/worker_actions.ts'
 
 const worker = (overrides = {}) => ({
   id: 'worker-1',
@@ -45,4 +45,21 @@ test('availability_text prioritizes available, then reason, then nein', () => {
   assert.equal(availability_text(worker({ available: true, availability_reason: 'Grund' })), 'ja')
   assert.equal(availability_text(worker({ available: false, availability_reason: 'Zeitplan' })), 'Zeitplan')
   assert.equal(availability_text(worker({ available: false, availability_reason: '' })), 'nein')
+})
+
+
+test('worker_toggle_action switches ready workers to pause and all others to start', () => {
+  assert.equal(worker_toggle_action(worker({ status: 'ready' })), 'pause')
+  for (const status of ['draining', 'stopping', 'stopped']) {
+    assert.equal(worker_toggle_action(worker({ status })), 'start')
+  }
+})
+
+test('worker_action_message uses singular and plural worker wording', () => {
+  assert.equal(worker_action_message('start', 1), 'Worker gestartet')
+  assert.equal(worker_action_message('start', 2), '2 Worker gestartet')
+  assert.equal(worker_action_message('pause', 1), 'Worker wird pausiert')
+  assert.equal(worker_action_message('pause', 3), '3 Worker werden pausiert')
+  assert.equal(worker_action_message('stop', 1), 'Worker wird gestoppt')
+  assert.equal(worker_action_message('stop', 4), '4 Worker werden gestoppt')
 })

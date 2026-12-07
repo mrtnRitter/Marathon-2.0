@@ -13,7 +13,7 @@ import uvicorn
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 
-from marathon.modules._job import JobStopped
+from marathon.modules._job import ModuleResult
 from marathon.server.app import create_app
 from auth_helpers import edit_lock_headers, sign_in
 from marathon.server.config import EngineConfig
@@ -222,17 +222,19 @@ def test_copy_then_move_end_to_end(db_engine, tmp_path):
         assert _job_statuses(db_engine, workflow_id) == ["succeeded", "succeeded"]
 
 
-def test_pause_cancels_running_job_end_to_end(db_engine, tmp_path):
+def test_pause_waits_for_running_job_end_to_end(db_engine, tmp_path):
     source_dir = tmp_path / "src"
     source_dir.mkdir()
     source = source_dir / "clip.mov"
     source.write_bytes(b"pause test")
 
+    release_job = Event()
+
     class BlockingModule:
         def run(self, job):
-            if not job.stop.wait(10):
-                raise TimeoutError("Abbruchsignal blieb aus")
-            raise JobStopped
+            if not release_job.wait(10):
+                raise TimeoutError("Test gibt laufenden Job nicht frei")
+            return ModuleResult("success")
 
     with _running_server_and_worker(
         db_engine, tmp_path, resolve_module=lambda type_id: BlockingModule()
@@ -257,16 +259,16 @@ def test_pause_cancels_running_job_end_to_end(db_engine, tmp_path):
         assert response.status_code == 200, response.text
         assert response.json()["pausing"] is True
 
+        assert _job_status_for_asset(db_engine, asset_id) == "running"
+        release_job.set()
         _wait_until(
             lambda: _pause_finished(db_engine, workflow_id, asset_id),
             5,
-            "Job oder Workflow wurde nicht rechtzeitig pausiert",
+            "Laufender Job oder Workflow wurde nicht rechtzeitig abgeschlossen",
         )
-        assert _job_status_for_asset(db_engine, asset_id) == "cancelled"
+        assert _job_status_for_asset(db_engine, asset_id) == "succeeded"
         asset = next(row for row in _asset_rows(db_engine, workflow_id) if row["id"] == asset_id)
-        assert (asset["status"], asset["step_status"], asset["current_module_id"]) == (
-            "in_progress", "waiting", "copy"
-        )
+        assert asset["status"] == "done"
 
 
 def test_wait_module_end_to_end(db_engine, tmp_path):
@@ -312,15 +314,9 @@ def _asset_status(db_engine, asset_id: str) -> str | None:
 def _pause_finished(db_engine, workflow_id: str, asset_id: str) -> bool:
     with db_engine.connect() as connection:
         workflow = connection.execute(
-            text("SELECT pausing FROM workflows WHERE id = :id"), {"id": workflow_id}
-        ).scalar_one()
-        asset = connection.execute(
-            text("SELECT status, step_status, current_module_id FROM assets WHERE id = :id"),
-            {"id": asset_id},
+            text("SELECT pausing, paused FROM workflows WHERE id = :id"), {"id": workflow_id}
         ).mappings().one()
-    return (
-        not workflow
-        and asset["status"] == "in_progress"
-        and asset["step_status"] == "waiting"
-        and asset["current_module_id"] == "copy"
-    )
+        asset = connection.execute(
+            text("SELECT status FROM assets WHERE id = :id"), {"id": asset_id}
+        ).mappings().one()
+    return not workflow["pausing"] and workflow["paused"] and asset["status"] == "done"
