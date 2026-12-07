@@ -12,7 +12,7 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 ## Fahrplan
 
 1. **Lokale Watchfolder & Rechnerwechsel** („Dieser Rechner“ im Dialog umgesetzt; offen: Watchfolder auf Workern, Pfadmodell, Rechnerwechsel)
-2. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang**
+2. **Workflow-Steuerung – Pause, Stopp, Original-Ausgang** (in Umsetzung)
 3. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
 4. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
 
@@ -106,19 +106,27 @@ Vertrag: `docs/spec/local-watchfolder.md`, `docs/spec/file-dialog.md` (Quelle `D
 
 ### Release Workflow-Steuerung – Pause, Stopp, Original-Ausgang
 
-Ändert den Vertrag in `docs/spec/engine.md` (Zustände) und `docs/spec/workflows.md` (Workflowzustand): Heute bricht „Pausieren“ laufende Jobs ab, und die Assets gehen zurück.
+In Umsetzung seit 07.12.2026. Vertrag: `docs/spec/engine.md` (Zustände, Pause, Stopp), `docs/spec/workflows.md` (Stopp-API, Zähler), `docs/spec/ui.md` (Steuerung), `docs/spec/database.md` (Migration `0004`).
 
 - [ ] Workflow „Pause“: Assets in den Modulen werden fertig verarbeitet, neue Assets kommen nicht in die Verarbeitung, Assets in den Wartelisten bleiben dort (Martin)
+  - Entschieden: Zugeteilte, noch nicht gestartete Jobs gehen ohne Versuch zurück in die Warteliste; laufende Jobs laufen zu Ende, ihre Assets landen in der Warteliste des nächsten Moduls; der Watchfolder scannt während der Pause nicht
+  - Entschieden: Auch das Warten-Modul wartet zu Ende und gibt seine Assets weiter; „Wird pausiert“ endet erst danach (Martin)
+  - Entschieden: „Starten“ während „Wird pausiert“ setzt sofort fort; nach einer Pause läuft ein angefangener zeitgesteuerter Lauf weiter
 - [ ] Workflow „Stopp“: alle Prozesse werden sofort abgebrochen, alle Assets sind beendet, alle Warte-, Prozess- und Ergebnislisten werden geleert (Martin)
-  - Offen: Welchen Status haben die beendeten Assets (*Fehlgeschlagen* oder neu *Abgebrochen*), und bleiben sie in der Asset-Liste sichtbar?
-  - Offen: Betrifft „Ergebnislisten geleert“ auch erledigte Assets?
-  - Offen: Wie werden die Assets dem Workflow neu zugeführt – erkennt der Watchfolder die Dateien erneut, oder braucht es „Assets hinzufügen“ (Backlog)?
+  - Entschieden: Neuer Asset-Status *Abgebrochen*; die Assets bleiben in der Asset-Liste sichtbar (Martin)
+  - Entschieden: Alle Zähler an allen Modulen gehen auf 0; erledigte und fehlgeschlagene Assets bleiben in der Asset-Liste; alle nicht erledigten Assets stehen wieder am Anfang mit Status *Abgebrochen* (Martin)
+  - Entschieden: Liegt die Datei noch im Ordner, erkennt der Watchfolder sie beim nächsten Start erneut; sonst „Erneut verarbeiten“ in der Asset-Liste (Martin)
+  - Entschieden: Stopp wirkt sofort, der Workflow ist gleich „gestoppt“; Ergebnisse, die danach eingehen, werden verworfen. Betroffen sind *Ausstehend*, *In Arbeit* und *Angehalten*. Stopp geht auch bei „Wird pausiert“ und „pausiert“
+  - Entschieden: Löschen in den Papierkorb stoppt den Workflow
 - [ ] Stopp mit zweiter Bestätigung: Meldung, dass {n} Assets sofort abgebrochen werden und dem Workflow neu zugeführt werden müssen (Martin)
+  - Entschieden: Seitenpanel „Workflow stoppen?“ mit „{n} Assets werden sofort abgebrochen und müssen dem Workflow neu zugeführt werden.“, Knöpfe „Abbrechen“ und „Stoppen“ (rot, Martin); ohne betroffene Assets ohne Rückfrage
 - [ ] Worker analog: „Stoppen“ (Drain) heißt künftig „Pause“, „Sofort-Aus“ heißt „Stopp“; das Verhalten bleibt (Martin)
+  - Entschieden: Status „bereit“, „Wird pausiert“, „Wird gestoppt“, „gestoppt“
 - [ ] Steuerung im Workflow und bei den Workern: Starten und Pause sind ein Button mit wechselndem Symbol, Stopp bleibt ein eigener Button; das Stopp-Symbol sitzt mittig (heute bei „Sofort-Aus“ zu weit oben) (Martin)
-- [ ] Feld „Wird sofort gestoppt“ oben in der Worker-Übersicht entfällt (Martin)
+  - Entschieden: Der Stopp-Button ist bei Workflows und Workern rot
+- [ ] Feld „Wird sofort gestoppt“ oben in der Worker-Übersicht entfällt (Martin); die Felder sind „bereit“, „Wird pausiert“, „gestoppt“, „offline“
 - [ ] Module, die neue Assets erzeugen (z. B. Kopieren), bekommen einen zweiten Ausgang „Original“ für das bisherige Asset; so entscheidet der Workflow, ob das Original oder die Kopie weiterläuft (Martin)
-  - Vorschlag: Ist „Original“ nicht verbunden, endet das Original wie heute als *Erledigt*
+  - Entschieden: Ausgänge „Erfolg“, „Original“, „Fehler“; ist „Original“ nicht verbunden, endet das Original wie heute als *Erledigt*
 
 Entschieden:
 - Kein Datenmodell für Assets mit mehreren Dateien; stattdessen der Ausgang „Original“ (Martin)

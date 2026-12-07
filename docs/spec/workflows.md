@@ -10,11 +10,11 @@ Das Datenbankschema steht in [database.md](database.md); Zugriffsregeln und Sper
 
 `PUT /api/v1/workflows/{id}` ändert Metadaten und Zeitplan und benötigt `edit` sowie `X-Edit-Lock`. `DELETE /api/v1/workflows/{id}` benötigt `owner`, verschiebt den Workflow in den Papierkorb und antwortet `204`.
 
-`PUT /api/v1/workflows/{id}/active` nimmt `{ "active": bool }` an und benötigt mindestens `use`. Beim Stoppen wird der Workflow auf pausieren gesetzt; die API meldet `pausing`, während aktive Jobs beendet werden. Ein Start während `pausing` ergibt `409` „Workflow wird gerade gestoppt“. Das Pausieren endet, sobald keine aktiven Jobs mehr vorhanden sind.
+`PUT /api/v1/workflows/{id}/active` nimmt `{ "active": bool }` an und benötigt mindestens `use`: `true` startet oder setzt fort, `false` pausiert. `POST /api/v1/workflows/{id}/stop` stoppt sofort, benötigt mindestens `use` und liefert den Workflow; ein unbekannter Workflow ergibt `404` „Workflow nicht gefunden“. Zustände und Wirkung stehen in [engine.md](engine.md) unter „Worker und Workflow“. Workflow-Einträge enthalten `active`, `pausing`, `paused` und `asset_counts` je Asset-Status einschließlich `cancelled`.
 
 ## Graph
 
-`GET /api/v1/workflows/{id}/graph` liefert die aktuelle Workflow-Version. Jedes Modul ist ein Modultyp aus `module_types` und enthält `id`, `type_id`, `name`, `description`, `position` (`x`, `y`), `settings`, `locked` und `counters`. Die Zähler sind `waiting`, `running`, `done`, `failed` und `discovered`. `done` zählt Ergebnisse mit `outcome = 'result'`, deren `output_id IS NULL OR output_id <> 'error'`.
+`GET /api/v1/workflows/{id}/graph` liefert die aktuelle Workflow-Version. Jedes Modul ist ein Modultyp aus `module_types` und enthält `id`, `type_id`, `name`, `description`, `position` (`x`, `y`), `settings`, `locked` und `counters`. Die Zähler sind `waiting`, `running`, `done`, `failed` und `discovered`. `done` zählt Ergebnisse mit `outcome = 'result'`, deren `output_id IS NULL OR output_id <> 'error'`. Ist `workflows.counters_since` gesetzt (nach einem Stopp), zählen `done` nur Ergebnisse mit `job_assets.finished_at >= counters_since`, `failed` nur Assets mit `updated_at >= counters_since` und `discovered` nur Einträge, deren Asset `created_at >= counters_since` hat; `waiting` und `running` sind Ist-Zustände.
 
 Jede Verbindung enthält `source_module_id`, `source_output_id` und `target_module_id`; ihre `id` ist `{workflow_id}-{source_module_id}-{source_output_id}`. Die Graphantwort enthält außerdem `workflow_id`, `version`, `modules` und `connections`.
 
@@ -26,11 +26,11 @@ Jede Verbindung enthält `source_module_id`, `source_output_id` und `target_modu
 
 ## Aktivität, Assets und erneute Verarbeitung
 
-`GET /api/v1/workflows/{id}/modules/{module_id}/activity` liefert `{jobs, assets, workers, logs}` für das Modul. Logs sind die neuesten 500 Warnungen und Fehler, in Zeitreihenfolge aufsteigend; Felder: Zeit, Stufe, Asset (Name oder –), Worker (Name oder –) und Text. Ohne solche Einträge zeigt die Oberfläche „Keine Vorkommnisse“.
+`GET /api/v1/workflows/{id}/modules/{module_id}/activity` liefert `{jobs, assets, workers, logs}` für das Modul; Assets mit `done` oder `failed` erscheinen darin nur, wenn `updated_at >= counters_since` (ohne `counters_since` alle). Logs sind die neuesten 500 Warnungen und Fehler, in Zeitreihenfolge aufsteigend; Felder: Zeit, Stufe, Asset (Name oder –), Worker (Name oder –) und Text. Ohne solche Einträge zeigt die Oberfläche „Keine Vorkommnisse“.
 
-`GET /api/v1/assets` akzeptiert optional `workflow_id` und `status` (`pending`, `in_progress`, `done`, `failed`, `on_hold`) und liefert nur Assets zugänglicher Workflows. `GET /api/v1/assets/{id}` liefert die Asset-Details einschließlich Metadaten, Zeitstrahl und Logs. Die Zeitleiste verwendet je Ergebnis die `output_id` aus `job_assets`.
+`GET /api/v1/assets` akzeptiert optional `workflow_id` und `status` (`pending`, `in_progress`, `done`, `failed`, `on_hold`, `cancelled`) und liefert nur Assets zugänglicher Workflows. `GET /api/v1/assets/{id}` liefert die Asset-Details einschließlich Metadaten, Zeitstrahl und Logs. Die Zeitleiste verwendet je Ergebnis die `output_id` aus `job_assets`.
 
-`POST /api/v1/assets/reprocess` nimmt Asset-IDs und optional `target_workflow_id` an. Nutzer benötigen mindestens `use` sowohl für die Quell- als auch für die Ziel-Workflows. Die erneute Verarbeitung setzt `from_module_id`, `from_output_id`, `wait_until` auf `NULL` und `attempts` auf `0`; eine feste Obergrenze für die Anzahl der Assets gibt es nicht.
+`POST /api/v1/assets/reprocess` nimmt Asset-IDs und optional `target_workflow_id` an. Nutzer benötigen mindestens `use` sowohl für die Quell- als auch für die Ziel-Workflows. Die erneute Verarbeitung setzt `from_module_id`, `from_output_id`, `wait_until` auf `NULL` und `attempts` auf `0`; eine feste Obergrenze für die Anzahl der Assets gibt es nicht. Assets mit `cancelled` lassen sich wie erledigte erneut verarbeiten.
 
 ## Reports
 

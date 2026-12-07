@@ -38,8 +38,8 @@ Admin-Endpunkte sind `/api/v1/workers/{id}/start`, `/stop-drain`, `/stop-now`, `
 | Aktion | Status / Wirkung |
 |---|---|
 | **Starten** | `ready`; nimmt Jobs an, wenn zugelassen, online und verfügbar. Während `draining` kehrt der Worker sofort zu `ready` zurück; laufende Jobs bleiben bestehen. |
-| **Stoppen** | `draining`; keine neuen Jobs, nicht gestartete Zuteilungen gehen ohne Versuch zurück, laufende Jobs laufen zu Ende; ohne aktive Jobs folgt `stopped`. |
-| **Sofort-Aus** | `stopping`; laufende Jobs erhalten ein Abbruchsignal und Assets kehren zum letzten fertigen Ausgang zurück; danach `stopped`. |
+| **Pause** (`stop-drain`) | `draining`; keine neuen Jobs, nicht gestartete Zuteilungen gehen ohne Versuch zurück, laufende Jobs laufen zu Ende; ohne aktive Jobs folgt `stopped`. |
+| **Stopp** (`stop-now`) | `stopping`; laufende Jobs erhalten ein Abbruchsignal und Assets kehren zum letzten fertigen Ausgang zurück; danach `stopped`. |
 | **Zulassen** | setzt `approved = true`. |
 | **Entfernen** | nur ohne aktive Jobs; `server-worker` kann nicht entfernt werden. Worker, Einmal-Tokens und Steuerungs-Sessions werden gelöscht. |
 

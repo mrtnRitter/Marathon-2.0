@@ -4,7 +4,7 @@
 
 Ein Deskriptor unter `marathon/modules/` kann `execution` auf `worker`, `engine` oder `none` setzen. Fehlt der Schlüssel, gilt `none`; andere Werte führen zu `CatalogError`. `build_catalog()` liefert den Wert mit, `sync_module_types()` speichert ihn in `module_types.execution`.
 
-Ausgänge mit `data: true` sind keine Asset-Wege: Die Engine folgt ihnen nicht und wertet sie nicht als eingehende Verbindung. Das gilt für den Ausgang `list` der Prioliste. Aktuell laufen `wait` in der Engine, `copy_file`, `move_file` und `rename_file` auf Workern; `watchfolder` und `priolist` werden nicht ausgeführt. `wait` verwendet `settings.wait_s`, Standard 60 Sekunden. `copy_file` und `move_file` bieten `parallel`, eine Ganzzahl von 1 bis 16, Standard 1.
+Ausgänge mit `data: true` sind keine Asset-Wege: Die Engine folgt ihnen nicht und wertet sie nicht als eingehende Verbindung. Das gilt für den Ausgang `list` der Prioliste. Aktuell laufen `wait` in der Engine, `copy_file`, `move_file` und `rename_file` auf Workern; `watchfolder` und `priolist` werden nicht ausgeführt. `wait` verwendet `settings.wait_s`, Standard 60 Sekunden. `copy_file` meldet das bisherige Asset über den Ausgang `original` (Label „Original“), die Kopie läuft als neues Asset über `success`. `copy_file` und `move_file` bieten `parallel`, eine Ganzzahl von 1 bis 16, Standard 1.
 
 ## Zustände und Übergänge
 
@@ -18,8 +18,9 @@ Ausgänge mit `data: true` sind keine Asset-Wege: Die Engine folgt ihnen nicht u
 | `done` | letztes Modul | NULL | erledigt |
 | `failed` | Modul, an dem es endete | NULL | fehlgeschlagen |
 | `on_hold` | — | — | wird von der Engine nicht bearbeitet |
+| `cancelled` | NULL | NULL | durch Workflow-Stopp abgebrochen; beginnt nach „Erneut verarbeiten“ oder erneuter Watchfolder-Erkennung von vorn |
 
-Die Engine bewegt Assets nur in aktiven Workflows, die nicht pausieren. Ergebnisse bereits laufender Jobs werden ausgewertet.
+Assets treten nur in aktiven Workflows in Module ein; nur dort startet die Engine Wartezeiten und vergibt Jobs. Ergebnisse laufender Jobs werden immer ausgewertet, abgelaufene Wartezeiten leiten auch in pausierenden Workflows weiter.
 
 ### Job
 
@@ -27,15 +28,27 @@ Die Engine bewegt Assets nur in aktiven Workflows, die nicht pausieren. Ergebnis
 - Läuft die Abholfrist ab oder fällt der Worker aus, wird ein nicht gestarteter Job `cancelled`; das Asset kehrt wartend zum selben Modul zurück, ohne den Versuchszähler zu erhöhen.
 - Ein erfolgreiches Ergebnis führt das Asset über den gemeldeten Ausgang weiter. Ein Modulfehler verwendet den Ausgang `error`, falls vorhanden; sonst endet das Asset als fehlgeschlagen.
 - Beim Unterbrechen steigt `attempts` um eins. Nach `max_attempts` endet das Asset als fehlgeschlagen; andernfalls kehrt es zurück. Ein Stoppen selbst zählt nicht als Versuch.
-- Beim Pausieren oder Entfernen eines Moduls werden laufende Jobs abgebrochen angefordert und bleiben bis zur Antwort im Zustand `cancelling`. Bestätigter Abbruch führt das Asset zurück; ein fertiges Ergebnis währenddessen wird übernommen. Verspätete Ergebnisse für Endzustände werden verworfen und protokolliert.
+- Beim Pausieren eines Workflows gehen zugeteilte, nicht gestartete Jobs ohne Versuch zurück; laufende Jobs laufen zu Ende. Den Stopp regelt „Worker und Workflow“.
+- Beim Entfernen eines Moduls werden laufende Jobs abgebrochen angefordert und bleiben bis zur Antwort im Zustand `cancelling`. Bestätigter Abbruch führt das Asset zurück; ein fertiges Ergebnis währenddessen wird übernommen. Verspätete Ergebnisse für Endzustände werden verworfen und protokolliert.
 - Ein Job für mehrere Assets enthält eine Zeile je Asset. Er endet, wenn alle Ergebnisse eingegangen sind; Fortschritt entspricht dem Anteil abgeschlossener Assets.
 - Das Engine-Modul `wait` erzeugt einen Engine-Job und setzt `wait_until`. Bei Ablauf wird das Asset über den Ausgang `success` weitergeführt.
 
 ### Worker und Workflow
 
-Workerstatus: `ready`, `draining`, `stopping` oder `stopped`; `online` zeigt unabhängig davon die Verbindung an. Beim Drain werden keine neuen Jobs angenommen; nicht gestartete Zuteilungen gehen zurück, laufende Jobs enden regulär. Beim sofortigen Stopp werden laufende Jobs abgebrochen. Ein `stopping`-Worker ohne aktiven Job wird `stopped`.
+Workerstatus: `ready`, `draining`, `stopping` oder `stopped`; `online` zeigt unabhängig davon die Verbindung an. Beim Drain werden keine neuen Jobs angenommen; nicht gestartete Zuteilungen gehen zurück, laufende Jobs enden regulär. Beim sofortigen Stopp werden laufende Jobs abgebrochen. Ein `stopping`-Worker ohne aktiven Job wird `stopped`. In der Oberfläche heißt Drain „Pause“ (`draining` „Wird pausiert“), der sofortige Stopp „Stopp“ (`stopping` „Wird gestoppt“).
 
-Ein Workflow ist aktiv mit `active = true` und `pausing = false`; beim Pausieren gilt `active = false`, `pausing = true`; nach Abschluss der laufenden Jobs ist er pausiert (`active = false`, `pausing = false`). Start während des Pausierens ergibt `409` mit „Workflow wird gerade gestoppt“.
+Ein Workflow hat vier Zustände:
+
+| Zustand | `active` | `pausing` | `paused` |
+|---|---|---|---|
+| aktiv | true | false | false |
+| wird pausiert | false | true | false |
+| pausiert | false | false | true |
+| gestoppt | false | false | false |
+
+- **Pause** (`request_pause()`): nur aus „aktiv“, sonst keine Änderung. Zugeteilte, nicht gestartete Jobs gehen ohne Versuch zurück; laufende Worker-Jobs und Engine-Jobs des Warten-Moduls laufen zu Ende, ihre Assets gehen nach den Flussregeln weiter und bleiben in der Warteliste des nächsten Moduls. Ausstehende und wartende Assets bleiben stehen, der Watchfolder scannt nicht. `schedule_waiting` und `run_started_at` bleiben unverändert. Ohne aktive Jobs (einschließlich Engine-Jobs) wird der Workflow im Tick-Schritt „paused“ pausiert (`pausing = false`, `paused = true`); ohne aktive Jobs schon beim Aufruf.
+- **Start** (`set_workflow_active(…, True)`): aus „wird pausiert“ sofort aktiv, laufende Jobs bleiben; aus „pausiert“ aktiv ohne Änderung der Zeitplanfelder (ein angefangener Lauf läuft weiter); aus „gestoppt“ wie bisher mit `schedule_waiting = (schedule_every IS NOT NULL)` und `run_started_at = NULL`. Ungültige Einstellungen ergeben in jedem Fall `WorkflowNotStartable`.
+- **Stopp** (`stop_workflow()`): aus jedem Zustand sofort „gestoppt“, in einer Transaktion. Zugeteilte Jobs und Engine-Jobs werden `cancelled`, laufende Worker-Jobs `cancelling` mit Fehler „Workflow gestoppt“. Alle Assets mit `pending`, `in_progress` oder `on_hold` werden `cancelled` mit `current_module_id`, `step_status`, `wait_until`, `from_module_id` und `from_output_id` = NULL sowie `attempts = 0`; Historie „Workflow gestoppt: Asset abgebrochen“. `watch_files` des Workflows ohne Asset oder mit einem dieser Assets werden gelöscht, damit der Watchfolder vorhandene Dateien beim nächsten Start neu erkennt. Danach `active = pausing = paused = false`, `schedule_waiting = false`, `run_started_at = NULL`, `counters_since = now`. Ergebnisse, die danach für ein `cancelled`-Asset eingehen, werden mit `outcome = 'cancelled'` erfasst und nicht ausgewertet (keine Weiterleitung, keine neuen Assets); der Job endet trotzdem, damit der Worker frei wird. Ein Stopp zählt nicht als Versuch. Das Löschen in den Papierkorb stoppt ebenso; das Speichern ungültiger Einstellungen pausiert.
 
 ## Graph und Fluss
 
