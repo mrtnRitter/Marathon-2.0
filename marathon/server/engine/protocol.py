@@ -185,6 +185,7 @@ def poll_commands(
                 "id": row["asset_id"],
                 "name": row["asset_name"],
                 "path": asset_file_path(row["metadata"] or {}),
+                "metadata": row["metadata"] or {},
             })
 
     cancelling = list(connection.execute(

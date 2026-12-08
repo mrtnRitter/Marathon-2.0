@@ -2,7 +2,7 @@
 
 # IMPORTS
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 import threading
 from typing import Any
@@ -11,6 +11,10 @@ from typing import Any
 # FUNC
 class JobStopped(Exception):
     """Raised when the job's stop event is set."""
+
+
+class RetryableError(Exception):
+    """Raised when a module failure should be retried by the engine."""
 
 
 class ToolMissing(Exception):
@@ -25,6 +29,7 @@ class ModuleJob:
     settings: Mapping[str, Any]
     stop: threading.Event
     tool_path: Callable[[str], Path] | None = None
+    metadata: Mapping[str, Any] = field(default_factory=dict)
 
     def tool(self, name: str) -> Path:
         if self.tool_path is None:
@@ -39,6 +44,7 @@ class SpawnedAsset:
     path: str
     output: str
     log: tuple[str, ...] = ()
+    metadata: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -52,6 +58,7 @@ class ModuleResult:
     log: tuple[str, ...] = ()
     asset_path: str | None = None
     spawned: tuple[SpawnedAsset, ...] = ()
+    metadata: Mapping[str, Any] | None = None
 
 
 def check_stop(stop: threading.Event) -> None:

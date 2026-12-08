@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from auth_helpers import sign_in
 from sqlalchemy import text
 
-from marathon.modules import CatalogError, build_catalog, catalog_module, load_catalog, required_keys
+from marathon.modules import CatalogError, build_catalog, catalog_module, load_catalog, module_outputs, required_keys
 from marathon.modules import priolist, watchfolder
 from marathon.server.app import create_app
 from marathon.server.db.catalog_writes import sync_module_types
@@ -35,7 +35,7 @@ def _spec(type_id: str, sort_order: int = 0) -> dict[str, Any]:
 def test_load_catalog_contains_watchfolder():
     spec = next(spec for spec in load_catalog() if spec["id"] == "watchfolder")
 
-    assert spec == {key: watchfolder.MODULE[key] for key in (*required_keys, "execution")}
+    assert spec == {key: watchfolder.MODULE[key] for key in (*required_keys, "execution")} | {"outputs_from": None}
     assert [setting["key"] for setting in spec["settings"]] == [
         "path", "include", "exclude", "wait_s", "recursive",
     ]
@@ -128,7 +128,8 @@ def test_sync_module_types_upserts(db_engine):
         changed_spec = {**deepcopy(spec), "name": "Geändert"}
         assert sync_module_types(connection, [changed_spec]) == 1
         row = connection.execute(
-            text("SELECT name, settings FROM module_types WHERE id = 'watchfolder'")
+            text("SELECT name, settings, outputs_from, outputs_from IS NULL AS outputs_from_is_null "
+            "FROM module_types WHERE id = 'watchfolder'")
         ).mappings().one()
         source_name = connection.execute(
             text("SELECT name FROM module_types WHERE id = 'source'")
@@ -137,6 +138,8 @@ def test_sync_module_types_upserts(db_engine):
 
     assert row["name"] == "Geändert"
     assert row["settings"] == spec["settings"]
+    assert row["outputs_from"] is None
+    assert row["outputs_from_is_null"] is True
     assert source_name == "Quelle"
     assert count == 2
 
@@ -151,6 +154,23 @@ def test_sync_writes_execution(db_engine):
         ).scalar_one()
 
     assert execution == "engine"
+
+
+def test_sync_writes_outputs_from_as_jsonb(db_engine):
+    descriptor = _spec("rows")
+    descriptor["settings"] = [{"key": "renditions", "type": "rows"}]
+    descriptor["outputs_from"] = {
+        "setting": "renditions", "label_key": "name", "description": "Rendition",
+    }
+    spec = build_catalog([SimpleNamespace(__name__="x", MODULE=descriptor)])[0]
+
+    with db_engine.begin() as connection:
+        assert sync_module_types(connection, [spec]) == 1
+        stored = connection.execute(
+            text("SELECT outputs_from FROM module_types WHERE id = 'rows'")
+        ).scalar_one()
+
+    assert stored == descriptor["outputs_from"]
 
 
 def test_app_syncs_catalog_only_when_enabled(db_engine, tmp_path):
@@ -174,3 +194,87 @@ def test_app_syncs_catalog_only_when_enabled(db_engine, tmp_path):
     assert synced.status_code == 200
     watchfolder_spec = next(spec for spec in synced.json() if spec["id"] == "watchfolder")
     assert len(watchfolder_spec["settings"]) == 5
+    assert watchfolder_spec["outputs_from"] is None
+
+
+# Release A: outputs derived from row settings.
+def test_build_catalog_validates_and_copies_outputs_from():
+    descriptor = _spec("rows")
+    descriptor["settings"] = [{"key": "renditions", "type": "rows"}]
+    descriptor["outputs_from"] = {
+        "setting": "renditions", "label_key": "name", "description": "Rendered file",
+    }
+    module = SimpleNamespace(__name__="x", MODULE=descriptor)
+
+    result = build_catalog([module])[0]
+
+    assert result["outputs_from"] == descriptor["outputs_from"]
+    assert result["outputs_from"] is not descriptor["outputs_from"]
+    result["outputs_from"]["setting"] = "changed"
+    assert descriptor["outputs_from"]["setting"] == "renditions"
+
+
+@pytest.mark.parametrize("outputs_from", [
+    [],
+    {"setting": "renditions", "label_key": "name"},
+    {"setting": "renditions", "label_key": "name", "description": "x", "extra": "x"},
+    {"setting": "renditions", "label_key": 1, "description": "x"},
+])
+def test_build_catalog_rejects_invalid_outputs_from_shape(outputs_from):
+    descriptor = _spec("rows")
+    descriptor["settings"] = [{"key": "renditions", "type": "rows"}]
+    descriptor["outputs_from"] = outputs_from
+    module = SimpleNamespace(__name__="x", MODULE=descriptor)
+
+    with pytest.raises(CatalogError, match="Modul x: ungültiges outputs_from"):
+        build_catalog([module])
+
+
+def test_build_catalog_rejects_outputs_from_for_non_rows_setting():
+    descriptor = _spec("rows")
+    descriptor["settings"] = [{"key": "renditions", "type": "text"}]
+    descriptor["outputs_from"] = {
+        "setting": "renditions", "label_key": "name", "description": "x",
+    }
+    module = SimpleNamespace(__name__="x", MODULE=descriptor)
+
+    with pytest.raises(CatalogError, match="Modul x: ungültiges outputs_from"):
+        build_catalog([module])
+
+
+def test_module_outputs_expands_rows_before_fixed_outputs_and_returns_copies():
+    fixed = [
+        {"id": "success", "label": "Success", "description": "Done"},
+        {"id": "r-1", "label": "Fixed collision", "description": "Ignored"},
+    ]
+    dynamic = {
+        "setting": "renditions", "label_key": "name", "description": "Rendition",
+    }
+    settings = {"renditions": [
+        {"id": "r-1", "name": "Small"},
+        {"name": "No id"},
+        {"id": 7, "name": "Invalid id"},
+        {"id": "r-2", "name": ""},
+        {"id": "r-1", "name": "Duplicate"},
+    ]}
+
+    result = module_outputs(fixed, dynamic, settings)
+
+    assert result == [
+        {"id": "r-1", "label": "Small", "description": "Rendition"},
+        {"id": "r-2", "label": "r-2", "description": "Rendition"},
+        {"id": "success", "label": "Success", "description": "Done"},
+    ]
+    result[0]["label"] = "Changed"
+    result[-1]["label"] = "Changed"
+    assert fixed[0]["label"] == "Success"
+    assert settings["renditions"][0]["name"] == "Small"
+
+
+def test_module_outputs_uses_only_fixed_outputs_without_list_setting():
+    fixed = [{"id": "success", "label": "Success"}]
+    outputs_from = {"setting": "renditions", "label_key": "name", "description": "Rendition"}
+
+    assert module_outputs(fixed, outputs_from, {}) == fixed
+    assert module_outputs(fixed, outputs_from, {"renditions": {"id": "r-1"}}) == fixed
+    assert module_outputs(fixed, None, {"renditions": [{"id": "r-1"}]}) == fixed

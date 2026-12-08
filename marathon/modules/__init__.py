@@ -1,7 +1,7 @@
 """Discover and validate Marathon module descriptors."""
 
 # IMPORTS
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from copy import deepcopy
 from importlib import import_module
 from pkgutil import iter_modules
@@ -51,8 +51,59 @@ def build_catalog(modules: Iterable[ModuleType]) -> list[dict[str, Any]]:
         execution = descriptor.get("execution", "none")
         if execution not in execution_values:
             raise CatalogError(f"Modul {module.__name__}: ungültige execution: {execution}")
-        specs.append({**deepcopy({key: descriptor[key] for key in required_keys}), "execution": execution})
+        outputs_from = descriptor.get("outputs_from")
+        if outputs_from is not None and (
+            not isinstance(outputs_from, dict)
+            or set(outputs_from) != {"setting", "label_key", "description"}
+            or any(not isinstance(value, str) for value in outputs_from.values())
+            or not any(
+                isinstance(setting, Mapping)
+                and setting.get("key") == outputs_from["setting"]
+                and setting.get("type") == "rows"
+                for setting in descriptor["settings"]
+            )
+        ):
+            raise CatalogError(f"Modul {module.__name__}: ungültiges outputs_from")
+        specs.append({
+            **deepcopy({key: descriptor[key] for key in required_keys}),
+            "execution": execution,
+            "outputs_from": deepcopy(outputs_from),
+        })
     return sorted(specs, key=lambda spec: (spec["sort_order"], spec["id"]))
+
+
+def module_outputs(
+    outputs: Sequence[Mapping[str, Any]],
+    outputs_from: Mapping[str, Any] | None,
+    settings: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Return row-derived outputs followed by non-colliding fixed outputs."""
+    rows = settings.get(outputs_from["setting"]) if outputs_from is not None else None
+    result: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+
+    if isinstance(rows, list):
+        for row in rows:
+            if not isinstance(row, Mapping):
+                continue
+            output_id = row.get("id")
+            if not isinstance(output_id, str) or not output_id or output_id in seen_ids:
+                continue
+            seen_ids.add(output_id)
+            result.append({
+                "id": output_id,
+                "label": row.get(outputs_from["label_key"]) or output_id,
+                "description": outputs_from["description"],
+            })
+
+    for output in outputs:
+        output_id = output.get("id")
+        if not isinstance(output_id, str) or not output_id or output_id in seen_ids:
+            continue
+        seen_ids.add(output_id)
+        result.append(deepcopy(dict(output)))
+
+    return result
 
 
 def load_catalog() -> list[dict[str, Any]]:

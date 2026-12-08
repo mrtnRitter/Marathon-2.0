@@ -24,7 +24,7 @@ def _job(asset_path: Path, target: Path, stop: threading.Event | None = None) ->
 def test_catalog_contains_move_file_module():
     spec = next(spec for spec in load_catalog() if spec["id"] == "move_file")
 
-    assert spec == {key: MODULE[key] for key in spec}
+    assert spec == {key: MODULE[key] for key in spec if key != "outputs_from"} | {"outputs_from": None}
     assert spec["has_input"] is True
     assert [output["id"] for output in spec["outputs"]] == ["success", "error"]
     assert [setting["key"] for setting in spec["settings"]] == ["target", "parallel"]

@@ -18,7 +18,7 @@ from marathon.worker import fs_listing
 from marathon.modules.watchfolder.rules import WatchSettings
 from marathon.modules.watchfolder.scan import FileStat, FolderUnavailable, ScanStopped, list_folder
 from marathon.modules import catalog_module, load_catalog
-from marathon.modules._job import JobStopped, ModuleJob, ModuleResult, SpawnedAsset
+from marathon.modules._job import JobStopped, ModuleJob, ModuleResult, RetryableError, SpawnedAsset
 
 
 # CONFIG
@@ -374,7 +374,14 @@ class WorkerRuntime:
         state.threads = [
             threading.Thread(
                 target=self._run_asset,
-                args=(state, type_id, str(asset["id"]), str(asset.get("path", "")), settings),
+                args=(
+                    state,
+                    type_id,
+                    str(asset["id"]),
+                    str(asset.get("path", "")),
+                    settings,
+                    asset.get("metadata") or {},
+                ),
                 name=f"marathon-asset-{job_id}-{asset['id']}",
                 daemon=True,
             )
@@ -385,25 +392,37 @@ class WorkerRuntime:
         return None, True
 
     def _job_result(
-        self, type_id: str, asset_path: str, settings: Mapping[str, Any], stop: threading.Event
+        self,
+        type_id: str,
+        asset_path: str,
+        settings: Mapping[str, Any],
+        stop: threading.Event,
+        metadata: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         base = {"worker_id": self.worker_id}
         try:
             module = self.resolve_module(type_id)
             if module is None:
                 return {**base, "outcome": "error", "error": f"Modultyp unbekannt: {type_id}"}
-            result = module.run(ModuleJob(asset_path, settings, stop, self.tool_path))
+            result = module.run(ModuleJob(asset_path, settings, stop, self.tool_path, metadata or {}))
         except JobStopped:
             return {**base, "outcome": "cancelled"}
+        except RetryableError as error:
+            return {**base, "outcome": "error", "error": str(error) or "RetryableError", "retry": True}
         except Exception as error:
             return {**base, "outcome": "error", "error": str(error) or type(error).__name__}
         if not isinstance(result, ModuleResult):
             return {**base, "outcome": "error", "error": "Modul lieferte kein ModuleResult"}
         spawned = [
-            {"path": asset.path, "output": asset.output, "log": list(asset.log)}
+            {
+                "path": asset.path,
+                "output": asset.output,
+                "log": list(asset.log),
+                **({"metadata": dict(asset.metadata)} if asset.metadata is not None else {}),
+            }
             for asset in result.spawned
         ]
-        return {
+        payload = {
             "worker_id": self.worker_id,
             "outcome": "result",
             "output": result.output,
@@ -411,6 +430,9 @@ class WorkerRuntime:
             "asset_path": result.asset_path,
             "spawned": spawned,
         }
+        if result.metadata is not None:
+            payload["metadata"] = dict(result.metadata)
+        return payload
 
     def _send_result(self, state: _RunningJob, asset_id: str, payload: Mapping[str, Any]) -> None:
         deadline = time.monotonic() + self.result_deadline_s
@@ -444,9 +466,14 @@ class WorkerRuntime:
         asset_id: str,
         asset_path: str,
         settings: Mapping[str, Any],
+        metadata: Mapping[str, Any],
     ) -> None:
         try:
-            self._send_result(state, asset_id, self._job_result(type_id, asset_path, settings, state.stop))
+            self._send_result(
+                state,
+                asset_id,
+                self._job_result(type_id, asset_path, settings, state.stop, metadata),
+            )
         finally:
             with self._jobs_lock:
                 state.remaining_assets -= 1

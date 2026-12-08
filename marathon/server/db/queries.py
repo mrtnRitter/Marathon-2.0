@@ -158,7 +158,7 @@ def get_worker(connection: Connection, worker_id: str) -> dict[str, Any] | None:
 def list_module_types(connection: Connection) -> list[dict[str, Any]]:
     """List module types by configured sort order and ID."""
     rows = connection.execute(text(
-        "SELECT id, name, category, icon, description, has_input, outputs, settings "
+        "SELECT id, name, category, icon, description, has_input, outputs, settings, outputs_from "
         "FROM module_types ORDER BY sort_order, id"
     )).mappings()
     return [dict(row) for row in rows]

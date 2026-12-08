@@ -89,7 +89,12 @@ def test_poll_returns_assigned_jobs(api_client, db_engine):
     assert jobs[0] == {
         "job_id": job_id, "type_id": "copy_file", "settings": {},
         "assets": [
-            {"id": asset_id, "name": f"{asset_id}.mov", "path": f"/media/{asset_id}.mov"}
+            {
+                "id": asset_id,
+                "name": f"{asset_id}.mov",
+                "path": f"/media/{asset_id}.mov",
+                "metadata": {"path": f"/media/{asset_id}.mov"},
+            }
             for asset_id in sorted(asset_ids)
         ],
     }

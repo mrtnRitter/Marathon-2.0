@@ -21,7 +21,7 @@ def test_catalog_entry():
     assert spec == {key: MODULE[key] for key in (
         "id", "name", "category", "icon", "description", "has_input",
         "outputs", "settings", "sort_order", "execution",
-    )}
+    )} | {"outputs_from": None}
     assert spec["has_input"] is True
     assert [item["id"] for item in spec["outputs"]] == ["success", "error"]
     assert [item["key"] for item in spec["settings"]] == ["prefix", "suffix", "numbered"]

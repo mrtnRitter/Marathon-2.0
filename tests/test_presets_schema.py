@@ -22,14 +22,24 @@ def _alembic_config(connection):
 
 def test_presets_table_and_object_type_constraints(db_engine):
     inspector = inspect(db_engine)
-    assert "presets" in inspector.get_table_names()
+    assert {"presets", "preset_revisions"} <= set(inspector.get_table_names())
     columns = {column["name"]: column for column in inspector.get_columns("presets")}
-    assert set(columns) == {"id", "name", "description", "owner_user_id", "created_at", "updated_at"}
+    assert set(columns) == {
+        "id", "name", "description", "owner_user_id", "created_at", "updated_at",
+        "module_type_id", "settings", "locked_keys", "revision",
+    }
     assert columns["id"]["nullable"] is False
     assert columns["name"]["nullable"] is False
     assert columns["description"]["nullable"] is False
     assert columns["description"]["default"] is not None
     assert columns["owner_user_id"]["nullable"] is True
+    assert columns["module_type_id"]["nullable"] is True
+    assert columns["settings"]["nullable"] is False
+    assert columns["settings"]["default"] is not None
+    assert columns["locked_keys"]["nullable"] is False
+    assert columns["locked_keys"]["default"] is not None
+    assert columns["revision"]["nullable"] is False
+    assert columns["revision"]["default"] is not None
     assert columns["created_at"]["default"] is not None
     assert columns["updated_at"]["default"] is not None
     assert inspector.get_pk_constraint("presets")["name"] == "presets_pkey"
@@ -139,7 +149,7 @@ def test_presets_downgrade_and_upgrade(db_engine):
             "SELECT count(*) FROM object_events WHERE object_id = 'preset-migration'"
         )).scalar_one() == 1
 
-    assert upgrade_database(db_engine) == "0005"
-    assert "presets" in inspect(db_engine).get_table_names()
+    assert upgrade_database(db_engine) == "0006"
+    assert {"presets", "preset_revisions"} <= set(inspect(db_engine).get_table_names())
 
 
