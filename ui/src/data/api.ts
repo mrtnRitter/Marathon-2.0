@@ -1,6 +1,10 @@
+import { get_local_presence_headers } from './local_worker'
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
 import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, Preset, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, Workflow, WorkflowGraph, WorkflowInput } from './types'
+
+export type LocalPathCheck = { module_id: string; key: string; path: string; status: 'ok' | 'missing' | 'error'; message: string | null }
+export type BindLocalWorkerResult = { graph: WorkflowGraph; checks: LocalPathCheck[] }
 
 export class ApiError extends Error {
   readonly status: number
@@ -216,6 +220,14 @@ export async function break_edit_lock(type: ObjectType, id: string): Promise<voi
 }
 
 export const get_workflow_graph = (id: string, options: { quiet?: boolean } = {}): Promise<WorkflowGraph | null> => request<WorkflowGraph>(`/workflows/${encodeURIComponent(id)}/graph`, { allow_404: true, quiet: options.quiet })
+
+export const bind_local_worker = (workflow_id: string, worker_id: string): Promise<BindLocalWorkerResult> =>
+  request<BindLocalWorkerResult>(`/workflows/${encodeURIComponent(workflow_id)}/bind-local-worker`, {
+    method: 'POST',
+    body: { worker_id },
+    headers: get_local_presence_headers(),
+    quiet: true,
+  }).then(data => data!)
 
 export const get_module_types = (): Promise<ModuleType[]> => request<ModuleType[]>('/module-types').then(data => data!)
 

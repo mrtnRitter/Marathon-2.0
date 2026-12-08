@@ -1,10 +1,26 @@
-import { useContext, useEffect, useRef } from 'react'
+import { createContext, useContext, useEffect, useRef } from 'react'
 import { Handle, Position, useConnection, useUpdateNodeInternals, type NodeProps } from '@xyflow/react'
 import { Icon } from '../../components/Icon'
 import { module_counter_meta, output_color } from '../../theme/status'
+import type { BindLocalWorkerResult, LocalPathCheck } from '../../data/api'
+import { local_paths, path_hint } from '../../lib/local_hints'
+import type { DetectedWorker, HintWorker } from '../../lib/local_hints'
 import { EditorActionsContext, EditorModeContext, type ModuleFlowNode } from './editor_types'
 
 const short_label = { new: 'neu', discovered: 'erfasst', waiting: 'wartet', running: 'läuft', done: 'erledigt', failed: 'Fehler' }
+
+export interface LocalHintsContextValue {
+  detected: DetectedWorker | undefined
+  workers: HintWorker[]
+  can_edit: boolean
+  is_admin: boolean
+  checks: LocalPathCheck[]
+  dirty: boolean
+  binding: boolean
+  on_bind: (worker_id: string) => Promise<BindLocalWorkerResult | null>
+}
+
+export const LocalHintsContext = createContext<LocalHintsContextValue | null>(null)
 
 /** Module box: input on top, labeled outputs at the bottom, live counters in monitor mode. */
 export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
@@ -14,6 +30,12 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
   const update_node_internals = useUpdateNodeInternals()
   const previous_connection_state = useRef(connection_in_progress)
   const { module, module_type } = data
+  const local_hints = useContext(LocalHintsContext)
+  const local_hint = local_hints
+    ? local_paths([module], [module_type])
+      .map(path => path_hint(path.ref, local_hints.detected, local_hints.workers, { can_edit: local_hints.can_edit, is_admin: local_hints.is_admin }))
+      .find(candidate => candidate !== null) ?? null
+    : null
   const counter_keys = module_type.id === 'watchfolder' ? ['new', 'discovered'] as const : ['waiting', 'running', 'done', 'failed'] as const
   const description = module.description?.trim() ?? ''
   const running = module.counters.running > 0
@@ -48,6 +70,7 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
           <div className="module-node-type">{module_type.name}</div>
           {description && <div className="module-node-desc" title={description}>{description}</div>}
         </div>
+        {local_hint && <span className="module-node-local-warning" title={local_hint.text} aria-label={local_hint.text}><Icon name="alert" size={14} /></span>}
       </div>
       {mode === 'monitor' && (
         <div className="module-node-counters" style={{ gridTemplateColumns: `repeat(${counter_keys.length}, 1fr)` }}>

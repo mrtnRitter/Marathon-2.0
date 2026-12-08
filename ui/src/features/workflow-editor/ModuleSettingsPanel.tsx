@@ -1,8 +1,11 @@
-import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
+import { useContext, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { FormField, FormSection } from '../../components/FormField'
 import { Icon } from '../../components/Icon'
 import type { FieldValue, WorkflowModule } from '../../data/types'
 import { parse_extensions, setting_errors } from '../../lib/module_settings'
+import { check_messages, local_paths, path_hint } from '../../lib/local_hints'
+import { to_path_ref } from '../../lib/path_ref'
+import { LocalHintsContext } from './ModuleNode'
 import type { ModuleNodeData } from './editor_types'
 import { output_color } from '../../theme/status'
 
@@ -18,6 +21,7 @@ interface Props {
 export function ModuleSettingsForm({ data, on_change, read_only = false, width }: { data: ModuleNodeData; on_change?: (module: WorkflowModule) => void; read_only?: boolean; width?: number }) {
   const description_ref = useRef<HTMLTextAreaElement>(null)
   const [focus_key, set_focus_key] = useState<string | null>(null)
+  const local_hints = useContext(LocalHintsContext)
 
   useLayoutEffect(() => {
     const element = description_ref.current
@@ -27,6 +31,12 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, width }
   }, [data.module.description, width])
 
   const errors = setting_errors(data.module_type, data.module.settings, focus_key)
+  const path_hints = local_hints
+    ? local_paths([data.module], [data.module_type]).flatMap(path => {
+      const hint = path_hint(path.ref, local_hints.detected, local_hints.workers, { can_edit: local_hints.can_edit, is_admin: local_hints.is_admin })
+      return hint ? [{ key: path.key, hint }] : []
+    })
+    : []
   const update_settings = (key: string, value: FieldValue) => {
     if (!read_only) on_change?.({ ...data.module, settings: { ...data.module.settings, [key]: value } })
   }
@@ -34,6 +44,16 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, width }
   return (
     <div className={`module-settings-form${read_only ? ' read-only' : ''}`}>
       <p className="muted">{data.module_type.description}</p>
+      {path_hints.length > 0 && <div className="module-settings-local-hints" role="status">
+        {path_hints.map(({ key, hint }, index) => {
+          const action = hint.action
+          return <div className="module-settings-local-hint" key={`${key}-${index}`}>
+            <span>{hint.text}</span>
+            {action?.kind === 'bind' && <span title={local_hints?.dirty ? 'Erst speichern oder verwerfen' : undefined}><button type="button" className="button" onClick={() => { void local_hints?.on_bind(action.worker_id) }} disabled={!local_hints?.can_edit || local_hints.dirty || local_hints.binding}>{action.label}</button></span>}
+            {action?.kind === 'link' && <a className="button" href={action.href}>{action.label}</a>}
+          </div>
+        })}
+      </div>}
       <FormSection title="Allgemein">
         <div onBlur={read_only ? undefined : () => {
           if (!data.module.name.trim()) on_change?.({ ...data.module, name: data.module_type.name })
@@ -62,12 +82,17 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, width }
       </FormSection>
       <FormSection title={`Einstellungen · ${data.module_type.name}`}>
         {data.module_type.settings.map(spec => {
+          const current_path = spec.type === 'path' ? to_path_ref(data.module.settings[spec.key]).path : null
+          const check = current_path === null ? undefined : local_hints?.checks.find(item =>
+            item.module_id === data.module.id && item.key === spec.key && item.path === current_path,
+          )
+          const check_error = check && check.status !== 'ok' ? check_messages([check])[data.module.id] : undefined
           const field = (
             <FormField
               spec={spec}
               value={data.module.settings[spec.key]}
               disabled={read_only}
-              error={errors[spec.key]}
+              error={check_error ?? errors[spec.key]}
               on_change={value => {
                 if (spec.type === 'extensions') set_focus_key(spec.key)
                 update_settings(spec.key, value)

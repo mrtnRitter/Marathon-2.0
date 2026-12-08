@@ -74,6 +74,11 @@ function cached_credential(now_ms = Date.now()): PresenceCredential | null {
   return presence_credential
 }
 
+export function get_local_presence_headers(): Record<string, string> | undefined {
+  const credential = cached_credential()
+  return credential ? { [presence_header]: credential.token } : undefined
+}
+
 async function fetch_bridge_credential(signal?: AbortSignal): Promise<PresenceCredential | null> {
   assert_not_aborted(signal)
   let response: Response

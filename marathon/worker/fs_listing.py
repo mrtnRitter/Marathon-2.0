@@ -10,6 +10,7 @@ from typing import Any
 max_entries = 10_000
 _drive_path_pattern = re.compile(r"^([A-Za-z]):\\(.*)$")
 _drive_root_pattern = re.compile(r"^[A-Za-z]:\\$")
+_buffer_chars = 1024
 
 
 # FUNC
@@ -42,6 +43,37 @@ def _list_drives() -> list[str]:
     if not written:
         raise ctypes.WinError(ctypes.get_last_error())
     return [drive for drive in buffer[:written].split("\0") if drive]
+
+
+def _mapped_unc(drive: str) -> str | None:
+    """Return a mapped drive's UNC name, when available on Windows."""
+    if os.name != "nt":
+        return None
+    try:
+        from ctypes import wintypes
+
+        get_connection = ctypes.WinDLL("mpr", use_last_error=True).WNetGetConnectionW
+        get_connection.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.LPWSTR,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        get_connection.restype = wintypes.DWORD
+        buffer_chars = _buffer_chars
+        remote_name = ctypes.create_unicode_buffer(buffer_chars)
+        size = wintypes.DWORD(buffer_chars)
+        result = get_connection(drive, remote_name, ctypes.byref(size))
+        if result == 234:
+            buffer_chars = size.value
+            remote_name = ctypes.create_unicode_buffer(buffer_chars)
+            size = wintypes.DWORD(buffer_chars)
+            result = get_connection(drive, remote_name, ctypes.byref(size))
+        if result not in (0, 1201):
+            return None
+        unc = remote_name.value
+        return unc.rstrip("\\") if unc.startswith("\\\\") else None
+    except Exception:
+        return None
 
 
 def _normalize_path(path: str) -> str:
@@ -94,8 +126,9 @@ def _entry_result(path: str, entries: list[dict[str, Any]], parent: str | None) 
 
 
 def _drive_entries() -> list[dict[str, Any]]:
-    entries = [
-        {
+    entries = []
+    for drive in _list_drives():
+        entry = {
             "name": drive[:2],
             "path": f"{drive[:2]}\\",
             "is_dir": True,
@@ -103,8 +136,13 @@ def _drive_entries() -> list[dict[str, Any]]:
             "modified_at": None,
             "ext": "",
         }
-        for drive in _list_drives()
-    ]
+        try:
+            unc = _mapped_unc(drive[:2])
+        except Exception:
+            unc = None
+        if unc is not None:
+            entry["unc"] = unc
+        entries.append(entry)
     entries.sort(key=lambda entry: entry["name"].casefold())
     return entries
 

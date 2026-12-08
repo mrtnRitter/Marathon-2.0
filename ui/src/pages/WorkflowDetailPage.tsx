@@ -1,22 +1,35 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
 import { IssueMark } from '../components/IssueMark'
 import { StatusBadge } from '../components/StatusBadge'
 import { Tabs } from '../components/Tabs'
 import { SlidePanel } from '../components/SlidePanel'
-import { get_workflow } from '../data/api'
+import { ApiError, bind_local_worker, get_auth_me, get_module_types, get_workers, get_workflow, get_workflow_graph } from '../data/api'
+import type { BindLocalWorkerResult, LocalPathCheck } from '../data/api'
 import { set_workflows_active, stop_workflows } from '../lib/workflows'
 import { use_data } from '../data/use_data'
+import { detect_local_worker } from '../data/local_worker'
+import { notify } from '../components/Toast'
 import { can_pause_workflow, can_start_workflow, can_stop_workflow, open_asset_count, stop_confirm_text, stop_panel_title } from '../lib/workflow_control'
 import { AssetList } from '../features/assets/AssetList'
 import { WorkflowCanvas } from '../features/workflow-editor/WorkflowCanvas'
+import { LocalHintsContext, type LocalHintsContextValue } from '../features/workflow-editor/ModuleNode'
 import type { EditorMode } from '../features/workflow-editor/editor_types'
 import { has_access } from '../lib/access'
 import { workflow_state_meta, asset_statuses } from '../theme/status'
+import { local_paths, start_choice, workflow_hint } from '../lib/local_hints'
+import type { DetectedWorker } from '../lib/local_hints'
+import type { WorkflowGraph } from '../data/types'
 import './WorkflowDetailPage.css'
 
 const tabs = ['modules', 'assets']
+type StartPrompt = Exclude<ReturnType<typeof start_choice>, { kind: 'direct' }>
+
+function error_detail(error: unknown): string {
+  if (error instanceof ApiError) return error.detail
+  return error instanceof Error ? error.message : String(error)
+}
 
 export function WorkflowDetailPage() {
   const { workflow_id = '', tab = 'modules' } = useParams()
@@ -24,16 +37,125 @@ export function WorkflowDetailPage() {
   const location = useLocation()
   const initial_mode: EditorMode | undefined = (location.state as { mode?: string } | null)?.mode === 'edit' ? 'edit' : undefined
   const { data: workflow, loading, reload } = use_data(() => get_workflow(workflow_id), [workflow_id], { live: ['workflows', 'assets'] })
+  const { data: editor_data, loading: graph_loading } = use_data(
+    () => Promise.all([get_workflow_graph(workflow_id, { quiet: true }), get_module_types()]),
+    [workflow_id],
+  )
+  const { data: workers_data } = use_data(get_workers, [], { live: ['workers'] })
+  const { data: session } = use_data(get_auth_me, [])
   const [busy, set_busy] = useState(false)
+  const [binding, set_binding] = useState(false)
   const [stop_panel_open, set_stop_panel_open] = useState(false)
+  const [start_prompt, set_start_prompt] = useState<StartPrompt | null>(null)
   const [stopping, set_stopping] = useState(false)
+  const [dirty, set_dirty] = useState(false)
+  const [detection_complete, set_detection_complete] = useState(false)
+  const [detected, set_detected] = useState<DetectedWorker | undefined>(undefined)
+  const [bound_graph, set_bound_graph] = useState<WorkflowGraph | null>(null)
+  const [checks, set_checks] = useState<LocalPathCheck[]>([])
+  const [canvas_revision, set_canvas_revision] = useState(0)
   const can_run = Boolean(workflow && has_access(workflow.access, 'use'))
   const can_edit = Boolean(workflow && has_access(workflow.access, 'edit'))
-  const toggle = async () => {
+  const is_admin = session?.role === 'admin'
+  const workers = workers_data ?? []
+  const [loaded_graph, module_types] = editor_data ?? [null, []]
+  const graph = bound_graph ?? loaded_graph
+  const paths = useMemo(() => local_paths(graph?.modules ?? [], module_types), [graph, module_types])
+  const hint = workflow_hint(paths, detected, workers, { can_edit, is_admin })
+  const stopped = Boolean(workflow && !workflow.active && !workflow.pausing && !workflow.paused)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    let current = true
+    void detect_local_worker({ interactive: false, signal: controller.signal })
+      .then(result => {
+        if (!current) return
+        if (result.state === 'found') set_detected({ worker_id: result.worker.worker_id, worker_name: result.worker.worker_name })
+        else if (result.state === 'no_client') set_detected(null)
+        else set_detected(undefined)
+      })
+      .catch(() => {
+        if (current) set_detected(undefined)
+      })
+      .finally(() => {
+        if (current) set_detection_complete(true)
+      })
+    return () => {
+      current = false
+      controller.abort()
+    }
+  }, [])
+
+  useEffect(() => {
+    set_bound_graph(null)
+    set_checks([])
+  }, [workflow_id])
+
+  useEffect(() => {
+    const update_dirty = () => set_dirty(Boolean(document.querySelector('.workflow-editor .chip.unsaved')))
+    const observer = new MutationObserver(update_dirty)
+    update_dirty()
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] })
+    return () => observer.disconnect()
+  }, [workflow_id])
+
+  const run_start = async () => {
     if (!workflow || !can_run || busy || stopping) return
     set_busy(true)
-    try { await set_workflows_active([workflow], can_start_workflow(workflow)) } catch { /* request already reported */ } finally { set_busy(false); reload() }
+    try { await set_workflows_active([workflow], true) } catch { /* request already reported */ } finally { set_busy(false); set_start_prompt(null); reload() }
   }
+
+  const bind_worker = useCallback(async (worker_id: string): Promise<BindLocalWorkerResult | null> => {
+    if (!workflow || !can_edit || dirty || binding) return null
+    set_binding(true)
+    try {
+      const result = await bind_local_worker(workflow_id, worker_id)
+      set_bound_graph(result.graph)
+      set_checks(result.checks)
+      set_canvas_revision(revision => revision + 1)
+      const worker_name = workers.find(worker => worker.id === worker_id)?.name
+        ?? (detected?.worker_id === worker_id ? detected.worker_name : worker_id)
+      notify(`Workflow auf ${worker_name} umgestellt`)
+      return result
+    } catch (error) {
+      notify(error_detail(error))
+      return null
+    } finally {
+      set_binding(false)
+    }
+  }, [workflow, workflow_id, can_edit, dirty, binding, workers, detected])
+
+  const choose_here = async () => {
+    if (!start_prompt || binding || busy) return
+    const result = await bind_worker(start_prompt.here.worker_id)
+    if (!result) return
+    if (result.checks.some(check => check.status !== 'ok')) {
+      const worker_name = detected?.worker_id === start_prompt.here.worker_id
+        ? detected.worker_name
+        : workers.find(worker => worker.id === start_prompt.here.worker_id)?.name ?? start_prompt.here.label
+      notify(`Ordner fehlen auf ${worker_name} – bitte prüfen`)
+      return
+    }
+    await run_start()
+  }
+
+  const toggle = async () => {
+    if (!workflow || !can_run || busy || stopping || binding) return
+    if (can_start_workflow(workflow)) {
+      if (stopped && !graph_loading && detection_complete) {
+        const choice = start_choice(paths, detected, workers)
+        if (choice.kind === 'ask') {
+          set_start_prompt(choice)
+          return
+        }
+      }
+      await run_start()
+      return
+    }
+    set_busy(true)
+    try { await set_workflows_active([workflow], false) } catch { /* request already reported */ } finally { set_busy(false); reload() }
+  }
+
   const request_stop = () => {
     if (!workflow || !can_stop_workflow(workflow) || stopping || busy) return
     if (open_asset_count([workflow]) === 0) {
@@ -49,21 +171,36 @@ export function WorkflowDetailPage() {
   }
   if (!tabs.includes(tab)) return <Navigate to={`/workflows/${workflow_id}/modules`} replace />
   const asset_total = workflow ? asset_statuses.reduce((sum, status) => sum + workflow.asset_counts[status], 0) : undefined
+  const hint_context: LocalHintsContextValue = {
+    detected,
+    workers,
+    can_edit,
+    is_admin,
+    checks,
+    dirty,
+    binding,
+    on_bind: bind_worker,
+  }
   return (
     <>
       <PageHeader
         breadcrumb={<><Link to="/workflows">Workflows</Link> / {workflow?.name ?? workflow_id}</>}
         title={<>{workflow?.name ?? (loading ? '…' : 'Workflow nicht gefunden')}{workflow && <><IssueMark issues={workflow.issues} /><StatusBadge meta={workflow_state_meta(workflow)} /></>}</>}
         actions={can_run && workflow ? [
-          { label: can_pause_workflow(workflow) ? 'Pause' : 'Starten', icon: can_pause_workflow(workflow) ? 'pause' : 'play', on_click: toggle, disabled: busy || stopping },
+          { label: can_pause_workflow(workflow) ? 'Pause' : 'Starten', icon: can_pause_workflow(workflow) ? 'pause' : 'play', on_click: toggle, disabled: busy || stopping || binding || (stopped && (graph_loading || !detection_complete)) },
           { label: 'Stopp', icon: 'stop-red', on_click: request_stop, disabled: !can_stop_workflow(workflow) || busy || stopping },
         ] : []}
       />
+      {hint && <div className="workflow-local-hint-banner" role="status">
+        <span>{hint.text}</span>
+        {hint.action?.kind === 'bind' && <span title={dirty ? 'Erst speichern oder verwerfen' : undefined}><button type="button" className="button" onClick={() => { if (hint.action?.kind === 'bind') void bind_worker(hint.action.worker_id) }} disabled={!can_edit || dirty || binding}>{hint.action.label}</button></span>}
+        {hint.action?.kind === 'link' && <a className="button" href={hint.action.href}>{hint.action.label}</a>}
+      </div>}
       <div className="workflow-tabs">
         <Tabs active={tab} on_change={id => navigate(`/workflows/${workflow_id}/${id}`)}
           items={[{ id: 'modules', label: 'Module', icon: 'workflow' }, { id: 'assets', label: 'Assets', icon: 'files', count: asset_total }]} />
       </div>
-      {workflow && tab === 'modules' && <div className="page-content flush"><WorkflowCanvas workflow_id={workflow_id} initial_mode={can_edit ? initial_mode : 'monitor'} can_edit={can_edit} on_saved={reload} /></div>}
+      {workflow && tab === 'modules' && <div className="page-content flush"><LocalHintsContext.Provider value={hint_context}><WorkflowCanvas key={`${workflow_id}-${canvas_revision}`} workflow_id={workflow_id} initial_mode={can_edit ? initial_mode : 'monitor'} can_edit={can_edit} on_saved={reload} /></LocalHintsContext.Provider></div>}
       {workflow && tab === 'assets' && <div className="page-content"><AssetList workflow_id={workflow_id} workflow_access={workflow.access} /></div>}
       {!workflow && !loading && <div className="page-content"><p className="muted">Kein Workflow mit dieser Kennung.</p></div>}
       <SlidePanel open={stop_panel_open} title={stop_panel_title(1)} icon="stop"
@@ -72,6 +209,13 @@ export function WorkflowDetailPage() {
           { label: 'Stoppen', icon: 'stop', danger: true, on_click: () => { void run_stop() }, disabled: stopping },
         ]}>
         <p>{workflow ? stop_confirm_text(open_asset_count([workflow])) : ''}</p>
+      </SlidePanel>
+      <SlidePanel open={start_prompt !== null} title="Auf welchem Rechner starten?" icon="play"
+        on_close={() => { if (!binding && !busy) set_start_prompt(null) }} actions={[
+          ...(start_prompt?.bound ? [{ label: start_prompt.bound.label, icon: 'play', on_click: () => { set_start_prompt(null); void run_start() }, disabled: binding || busy }] : []),
+          { label: 'Abbrechen', icon: 'close', on_click: () => set_start_prompt(null), disabled: binding || busy },
+        ]}>
+        {start_prompt?.here && <span title={dirty ? 'Erst speichern oder verwerfen' : undefined}><button type="button" className="button button-primary" onClick={() => { void choose_here() }} disabled={!can_edit || dirty || binding || busy}>{start_prompt.here.label}</button></span>}
       </SlidePanel>
     </>
   )
