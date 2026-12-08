@@ -50,7 +50,7 @@ def check_name_text(pattern: str) -> str | None          # „Ungültiges Zeiche
 ## Muster in Kopieren, Verschieben und Umbenennen
 
 - `copy_file` und `move_file`: Der Zielordner (`target`) darf Platzhalter enthalten; neue Einstellung `name_pattern` („Dateiname“, Text, Standard leer, Hilfe „Leer = Originalname, z. B. {identifier}__{title}.{ext}“).
-- Zielordner mit Platzhalter: `static_base(target)` muss als Ordner existieren, sonst „Zielordner nicht gefunden: {pfad}“; fehlende Ordner darunter werden angelegt (E9). Ohne Platzhalter gilt wie bisher: Der Ordner muss existieren.
+- Zielordner mit Platzhalter: `static_base(target)` muss als Ordner existieren, sonst „Zielordner nicht gefunden: {pfad}“; fehlende Ordner darunter werden angelegt (E9). Liegt der erzeugte Ordner nicht unterhalb von `static_base` (etwa durch `..` im festen Text): „Zielordner außerhalb der statischen Basis: {pfad}“. Ohne Platzhalter gilt wie bisher: Der Ordner muss existieren.
 - Ein erzeugter Dateiname, der leer, `.` oder `..` ist, ergibt „Fehler“ mit „Ungültiger Dateiname: {name}“.
 - Vorhandene Ziele werden nie überschrieben (Ausgang „Fehler“); `copy_file` mit „Namenskonflikt lösen“ hängt wie bisher `_1`, `_2` … an.
 - `rename_file`: neue Einstellung `pattern` („Muster“, Text, Standard leer, Hilfe „Ersetzt den ganzen Dateinamen, z. B. {identifier}__{title}.{ext}“). Muster zusammen mit Präfix oder Suffix: Feldfehler an `pattern` „Muster oder Präfix/Suffix, nicht beides“. Alles leer: Feldfehler an `prefix` „Präfix, Suffix oder Muster angeben“.
