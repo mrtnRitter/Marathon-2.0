@@ -193,6 +193,15 @@ Aus der Abnahme des Releases Worker-Client & Steuerung.
 - [ ] Pfadzuordnung je Worker (Server-Worker unter Linux sieht `/mnt/...` statt `\\server\freigabe`); Linux-Betrieb als Dienst kommt mit dem Release Prod-Installer
 - [ ] Erreichbare Speicherorte je Worker: Jobs nur an Worker, die die Pfade erreichen – zusammen mit der Pfadzuordnung
 - [ ] Synthetisches Testprogramm für den Server: Martin beendet parallel von Hand den Worker, um das Verhalten zu prüfen (Martin; ergänzt P1)
+- [ ] Watchfolder-Scan in Seiten statt einer Liste in einem Stück, damit auch sehr große Ordner ohne Grenze durchlaufen (heute: Abbruch mit Fehler über 100.000 Dateien, Auflistung höchstens 45 s)
+  - Entschieden: Der Worker schickt Seiten `{seq, files, done}`; der Server gleicht jede Seite sofort mit `watch_files` ab, legt stabile Dateien gleich als Asset an und bestätigt erst dann; als verschwunden gilt eine Datei nur nach vollständigem Lauf mit lückenloser Folge (Martin, Ablauf CodeZilla)
+  - Entschieden: Keine Obergrenze für Dateien und kein Gesamtlimit für die Laufzeit; ein Lauf läuft, bis er fertig ist. Keine stillen Limits (Martin)
+  - Entschieden: Einstellungen global in der Konfiguration; Lebenszeichen höchstens 60 s zwischen zwei Seiten, 5.000 Dateien je Seite (Martin)
+  - Entschieden: Abgebrochener Lauf (Lebenszeichen fehlt, Stopp, Lücke) – übernommene Seiten bleiben gültig, nichts gilt als verschwunden, Grund im Modul-Log; Seiten werden bei Netzfehlern mit derselben `seq` erneut gesendet (CodeZilla)
+  - Entschieden: Der Worker überspringt Windows-Verzeichnisverbindungen (Junctions) wie symbolische Links, damit kein Lauf endlos kreist (CodeZilla)
+  - Entschieden: Ein laufender Scan verhält sich wie ein Job – Pause oder Nicht-Verfügbarkeit des Workers: läuft zu Ende; Stopp des Workers, Pause oder Stopp des Workflows: Abbruch (CodeZilla)
+  - Entschieden: „neu“ zählt während des Laufs mit und gilt bis zum Ende des nächsten Laufs (CodeZilla)
+  - Vorschlag: Pakete – Migration `0006` (Laufnummer an `watch_files`, Laufzustand an `worker_scan_requests`), Worker-Auflistung in Seiten, Seiten-Endpunkt mit Abgleich und Abschluss (`plan_scan` geteilt), Lebenszeichen im Engine-Takt, Doku; der bisherige Ergebnis-Endpunkt entfällt ohne Übergang
 
 ### Module
 
