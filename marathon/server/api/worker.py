@@ -77,6 +77,7 @@ class SpawnedInput(BaseModel):
     path: str
     output: str
     log: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] | None = None
 
 
 class ResultInput(BaseModel):
@@ -89,6 +90,8 @@ class ResultInput(BaseModel):
     asset_path: str | None = None
     spawned: list[SpawnedInput] = Field(default_factory=list)
     error: str | None = None
+    metadata: dict[str, Any] | None = None
+    retry: bool | None = None
 
 
 class FsResultInput(BaseModel):

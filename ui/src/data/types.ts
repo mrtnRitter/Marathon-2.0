@@ -153,7 +153,7 @@ export interface UserSession {
   current: boolean
 }
 
-export type FieldValue = string | number | boolean | PrioEntry[] | PathRef
+export type FieldValue = string | number | boolean | PrioEntry[] | Record<string, string>[] | { id: string; revision: number } | PathRef
 
 export interface EntryListing {
   path: string
@@ -166,7 +166,10 @@ export interface EntryListing {
 export interface FieldSpec {
   key: string
   label: string
-  type: 'text' | 'number' | 'select' | 'boolean' | 'path' | 'extensions' | 'priolist'
+  type: 'text' | 'number' | 'select' | 'boolean' | 'path' | 'extensions' | 'priolist' | 'rows'
+  columns?: { key: string; label: string; type: 'text' | 'select'; options?: string[]; help?: string }[]
+  row_id?: boolean
+  add_label?: string
   default?: FieldValue
   options?: string[]
   help?: string
@@ -184,6 +187,7 @@ export interface ModuleOutput {
   label: string
   description: string
   data?: boolean
+  fail_unconnected?: boolean
 }
 
 export interface ModuleType {
@@ -194,6 +198,7 @@ export interface ModuleType {
   description: string
   has_input: boolean
   outputs: ModuleOutput[]
+  outputs_from?: { setting: string; label_key: string; description: string } | null
   settings: ModuleSetting[]
 }
 
@@ -203,6 +208,18 @@ export interface Preset {
   description: string
   owner: WorkflowOwner | null
   updated_at: string
+  module_type_id: string | null
+  module_type_name: string | null
+  revision: number
+  settings: Record<string, FieldValue>
+  locked_keys: string[]
+}
+
+export interface PresetRevision {
+  preset_id: string
+  revision: number
+  settings: Record<string, FieldValue>
+  locked_keys: string[]
 }
 
 export interface ModuleCounters {
@@ -212,6 +229,7 @@ export interface ModuleCounters {
   failed: number
   discovered: number
   new: number
+  outputs?: Record<string, number>
 }
 
 export interface WorkflowModule {
@@ -223,6 +241,7 @@ export interface WorkflowModule {
   settings: Record<string, FieldValue>
   locked: boolean
   counters: ModuleCounters
+  preset?: { id: string; name: string; revision: number; current_revision: number; locked_keys: string[] } | null
 }
 
 export interface WorkflowConnection {

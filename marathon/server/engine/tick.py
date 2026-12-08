@@ -10,15 +10,17 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
-from marathon.modules import module_path_refs
+from marathon.modules import catalog_module, module_path_refs
 from marathon.server.config import EngineConfig
 from marathon.server.db.worker_fs_requests import purge_fs_requests
 from marathon.server.engine.flow import asset_file_path, enter_asset, fail_asset, load_graph, route_asset
 from marathon.server.engine.watch_scan import run_watch_scans
 from marathon.server.engine.jobs import (
+    advance_collect_jobs,
     apply_asset_result,
     create_batch_job,
     create_engine_job,
+    run_instant_module,
     drop_unstarted_job,
     interrupt_job,
 )
@@ -89,7 +91,9 @@ def finish_pausing(connection: Connection) -> int:
         text(
             "UPDATE workflows SET pausing = false, paused = true WHERE pausing AND NOT EXISTS ("
             "SELECT 1 FROM jobs WHERE jobs.workflow_id = workflows.id "
-            "AND jobs.status IN ('assigned', 'running', 'cancelling')) RETURNING id"
+            "AND jobs.status IN ('assigned', 'running', 'cancelling') "
+            "AND NOT (jobs.type_id = 'collect' AND jobs.status = 'running' "
+            "AND jobs.worker_id IS NULL)) RETURNING id"
         )
     ).all()
     return len(workflows)
@@ -211,6 +215,7 @@ def advance_assets(
         text("SELECT id FROM workflows WHERE deleted_at IS NULL AND pausing ORDER BY id")
     ).scalars().all()
     processed = 0
+    module_catalog: dict[str, Any | None] = {}
     for workflow_id in workflow_ids:
         graph = load_graph(connection, workflow_id)
         if graph is None:
@@ -231,15 +236,25 @@ def advance_assets(
             if module is None:
                 fail_asset(connection, asset_id, "Modul nicht mehr im Workflow")
                 processed += 1
-            elif module.type_id == "wait":
+            elif module.type_id in {"wait", "collect"}:
                 try:
                     create_engine_job(connection, asset_id, graph, now)
                 except (ValueError, LookupError):
                     continue
                 processed += 1
-            elif module.execution != "worker":
-                fail_asset(connection, asset_id, f"Modul kann nicht ausgeführt werden: {module.type_id}")
-                processed += 1
+            else:
+                if module.type_id not in module_catalog:
+                    module_catalog[module.type_id] = catalog_module(module.type_id)
+                module_impl = module_catalog[module.type_id]
+                if module_impl is not None and module_impl.MODULE.get("instant"):
+                    try:
+                        run_instant_module(connection, asset_id, graph, now)
+                    except (ValueError, LookupError):
+                        continue
+                    processed += 1
+                elif module.execution != "worker":
+                    fail_asset(connection, asset_id, f"Modul kann nicht ausgeführt werden: {module.type_id}")
+                    processed += 1
 
         processed += _advance_due_assets(connection, workflow_id, graph, now, config)
 
@@ -486,9 +501,14 @@ def run_engine_tick(
         ("stopped", finish_worker_stops),
         ("watch_scans", lambda connection: run_watch_scans(connection, now)),
         ("advanced", lambda connection: advance_assets(connection, now, config)),
+        ("collect", lambda connection: advance_collect_jobs(connection, now)),
         ("assigned", lambda connection: assign_jobs(connection, now, config)),
     )
-    results = {name: _run_step(engine, name, operation) for name, operation in steps}
+    results = {}
+    for name, operation in steps:
+        result = _run_step(engine, name, operation)
+        if name != "collect":
+            results[name] = result
     _run_step(engine, "fs_requests", lambda connection: purge_fs_requests(connection, now))
     return results
 

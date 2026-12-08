@@ -3,13 +3,18 @@
 # IMPORTS
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime, timedelta
+from threading import Event
 from pathlib import PurePosixPath
+import re
 from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import Text, bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.engine import Connection
+
+from marathon.modules import catalog_module
+from marathon.modules._job import ModuleJob, ModuleResult
 
 from marathon.common.path_ref import path_location
 from marathon.server.engine.flow import (
@@ -231,6 +236,66 @@ def _apply_error(
         fail_asset(connection, asset_id, error)
 
 
+def _metadata_error(metadata: Any) -> str | None:
+    if metadata is None:
+        return None
+    if not isinstance(metadata, Mapping):
+        return "Ungültiger Metadaten-Wert: metadata"
+    for key, value in metadata.items():
+        if not isinstance(key, str) or re.fullmatch(r"[a-z][a-z0-9_]{0,63}", key) is None:
+            return f"Ungültiger Metadaten-Schlüssel: {key}"
+        if key in {"path", "source_path"}:
+            return f"Metadatum nicht erlaubt: {key}"
+        if value is not None and not isinstance(value, (str, int, float, bool)):
+            return f"Ungültiger Metadaten-Wert: {key}"
+    return None
+
+
+def _result_metadata_error(result: Mapping[str, Any]) -> str | None:
+    error = _metadata_error(result.get("metadata"))
+    if error is not None:
+        return error
+    for spawned in result.get("spawned", []):
+        error = _metadata_error(spawned.get("metadata"))
+        if error is not None:
+            return error
+    return None
+
+
+def _apply_metadata(
+    connection: Connection,
+    job: dict[str, Any],
+    asset: dict[str, Any],
+    metadata: Mapping[str, Any] | None,
+) -> None:
+    if not metadata:
+        return
+    updated = dict(asset["metadata"] or {})
+    changes = []
+    for key, value in metadata.items():
+        existed = key in updated
+        previous = updated.get(key)
+        changed = existed if value is None else not existed or type(previous) is not type(value) or previous != value
+        if value is None:
+            updated.pop(key, None)
+        else:
+            updated[key] = value
+        if changed:
+            old_text = "–" if previous is None else str(previous)
+            new_text = "–" if value is None else str(value)
+            changes.append(f"Metadatum „{key}“: {old_text} → {new_text}")
+    if not changes:
+        return
+    connection.execute(
+        text("UPDATE assets SET metadata = :metadata WHERE id = :id")
+        .bindparams(bindparam("metadata", type_=JSONB)),
+        {"id": asset["id"], "metadata": updated},
+    )
+    asset["metadata"] = updated
+    for message in changes:
+        _history(connection, asset["id"], "info", message, job["module_id"])
+
+
 def _set_asset_path(
     connection: Connection,
     asset: dict[str, Any],
@@ -245,6 +310,7 @@ def _set_asset_path(
             text("UPDATE assets SET locality_worker_id = :worker_id WHERE id = :id"),
             {"id": asset["id"], "worker_id": locality_worker_id},
         )
+        asset["metadata"] = metadata
         return
     statement = text(
         "UPDATE assets SET metadata = metadata || jsonb_build_object('path', :path), "
@@ -254,12 +320,14 @@ def _set_asset_path(
         statement.bindparams(bindparam("path", type_=Text)),
         {"id": asset["id"], "path": path, "worker_id": locality_worker_id},
     )
+    asset["metadata"] = {**metadata, "path": path}
 
 
 def _spawn_asset(
     connection: Connection,
     job: dict[str, Any],
     graph: Any,
+    source_asset: dict[str, Any],
     spawned: Mapping[str, Any],
     now: datetime,
 ) -> None:
@@ -270,11 +338,22 @@ def _spawn_asset(
         {"workflow_id": job["workflow_id"]},
     ).scalar_one()
     asset_id = f"as-{uuid4().hex[:12]}"
+    metadata = {
+        key: value for key, value in (source_asset["metadata"] or {}).items()
+        if key not in {"path", "source_path"}
+    }
+    for key, value in (spawned.get("metadata") or {}).items():
+        if value is None:
+            metadata.pop(key, None)
+        else:
+            metadata[key] = value
+    metadata["path"] = path
     statement = text(
         "INSERT INTO assets (id, workflow_id, name, status, current_module_id, step_status, "
-        "metadata, list_position, created_at, updated_at, locality_worker_id) "
+        "metadata, list_position, created_at, updated_at, locality_worker_id, parent_asset_id, "
+        "origin_module_id, origin_output_id) "
         "VALUES (:id, :workflow_id, :name, 'in_progress', :module_id, 'waiting', :metadata, "
-        ":list_position, :now, :now, :worker_id)"
+        ":list_position, :now, :now, :worker_id, :parent_asset_id, :origin_module_id, :origin_output_id)"
     ).bindparams(bindparam("metadata", type_=JSONB))
     connection.execute(
         statement,
@@ -283,9 +362,12 @@ def _spawn_asset(
             "workflow_id": job["workflow_id"],
             "name": name,
             "module_id": job["module_id"],
-            "metadata": {"path": path},
+            "metadata": metadata,
             "list_position": list_position,
             "worker_id": None if path_location(path) == "network" else job["worker_id"],
+            "parent_asset_id": source_asset["id"],
+            "origin_module_id": job["module_id"],
+            "origin_output_id": spawned["output"],
             "now": now,
         },
     )
@@ -322,8 +404,10 @@ def _apply_result_to_asset(
     if path is not None:
         _set_asset_path(connection, asset, str(path), job["worker_id"])
 
+    _apply_metadata(connection, job, asset, result.get("metadata"))
+
     for spawned in result.get("spawned", []):
-        _spawn_asset(connection, job, graph, spawned, now)
+        _spawn_asset(connection, job, graph, asset, spawned, now)
 
     if output is None:
         connection.execute(
@@ -570,10 +654,27 @@ def create_job(
     return create_batch_job(connection, [asset_id], graph, worker_id, now, pickup_timeout_s)
 
 
+def _collect_descendants(connection: Connection, asset_id: str) -> list[dict[str, Any]]:
+    rows = connection.execute(
+        text(
+            "WITH RECURSIVE descendants(id) AS ("
+            "SELECT id FROM assets WHERE parent_asset_id = :asset_id "
+            "UNION SELECT child.id FROM assets AS child "
+            "JOIN descendants AS parent ON child.parent_asset_id = parent.id) "
+            "SELECT assets.id, assets.status, assets.created_at, assets.name "
+            "FROM descendants JOIN assets ON assets.id = descendants.id "
+            "ORDER BY assets.created_at, assets.id"
+        ),
+        {"asset_id": asset_id},
+    ).mappings().all()
+    return [dict(row) for row in rows]
+
+
 def create_engine_job(connection: Connection, asset_id: str, graph: Graph, now: datetime) -> str:
-    """Start a wait-module job owned and completed by the engine."""
+    """Start a wait or collect module job owned and completed by the engine."""
     workflow_id = graph.workflow_id
-    if _lock_workflow(connection, workflow_id) is None:
+    workflow = _lock_workflow(connection, workflow_id)
+    if workflow is None:
         raise LookupError(f"Workflow nicht gefunden: {workflow_id}")
     active_jobs = connection.execute(
         text(
@@ -591,11 +692,20 @@ def create_engine_job(connection: Connection, asset_id: str, graph: Graph, now: 
     if asset["status"] != "in_progress" or asset["step_status"] != "waiting":
         raise ValueError("Asset wartet nicht auf einen Engine-Job")
     module = graph.modules.get(asset["current_module_id"])
-    if module is None or module.type_id != "wait":
+    if module is None or module.type_id not in {"wait", "collect"}:
         raise ValueError("Asset wartet nicht an einem Warten-Modul")
+    if module.type_id == "collect" and (not workflow["active"] or workflow["pausing"]):
+        raise ValueError("Workflow ist nicht aktiv")
 
-    wait_s = module.settings.get("wait_s", 60)
-    wait_until = now + timedelta(seconds=wait_s)
+    wait_until = None
+    if module.type_id == "wait":
+        wait_s = module.settings.get("wait_s", 60)
+        wait_until = now + timedelta(seconds=wait_s)
+        log_message = f"Wartezeit gestartet: {wait_s:g} s"
+    else:
+        descendant_count = len(_collect_descendants(connection, asset_id))
+        log_message = f"Sammelpunkt: wartet auf {descendant_count} entstandene Assets"
+
     job_id = f"job-{uuid4().hex[:12]}"
     statement = text(
         "INSERT INTO jobs (id, workflow_id, module_id, status, worker_id, attempt, type_id, version, "
@@ -623,15 +733,205 @@ def create_engine_job(connection: Connection, asset_id: str, graph: Graph, now: 
         text("UPDATE assets SET step_status = 'running', wait_until = :wait_until, updated_at = :now WHERE id = :id"),
         {"id": asset_id, "wait_until": wait_until, "now": now},
     )
-    _log(
-        connection,
-        workflow_id,
-        module.id,
-        job_id,
-        "info",
-        f"Wartezeit gestartet: {wait_s:g} s",
-        asset_id,
+    _log(connection, workflow_id, module.id, job_id, "info", log_message, asset_id)
+    return job_id
+
+
+def advance_collect_jobs(connection: Connection, now: datetime) -> int:
+    """Finish collect jobs whose descendants are all complete or contain a failure."""
+    candidates = connection.execute(
+        text(
+            "WITH RECURSIVE collect_job_assets AS ("
+            "SELECT j.id AS job_id, j.started_at, ja.asset_id AS master_asset_id "
+            "FROM jobs AS j JOIN workflows AS w ON w.id = j.workflow_id "
+            "JOIN job_assets AS ja ON ja.job_id = j.id "
+            "WHERE j.type_id = 'collect' AND j.worker_id IS NULL AND j.status = 'running' "
+            "AND w.deleted_at IS NULL AND ja.outcome IS NULL), "
+            "descendants(job_id, master_asset_id, asset_id) AS ("
+            "SELECT cja.job_id, cja.master_asset_id, child.id "
+            "FROM collect_job_assets AS cja JOIN assets AS child "
+            "ON child.parent_asset_id = cja.master_asset_id "
+            "UNION SELECT d.job_id, d.master_asset_id, child.id "
+            "FROM descendants AS d JOIN assets AS child ON child.parent_asset_id = d.asset_id), "
+            "failed_assets AS ("
+            "SELECT DISTINCT ON (d.job_id) d.job_id, asset.name AS failed_name "
+            "FROM descendants AS d JOIN assets AS asset ON asset.id = d.asset_id "
+            "WHERE asset.status IN ('failed', 'cancelled') "
+            "ORDER BY d.job_id, asset.created_at, asset.id), "
+            "open_jobs AS ("
+            "SELECT d.job_id, bool_or(asset.status IN ('pending', 'in_progress', 'on_hold')) AS has_open "
+            "FROM descendants AS d JOIN assets AS asset ON asset.id = d.asset_id "
+            "GROUP BY d.job_id), "
+            "job_decisions AS ("
+            "SELECT cja.job_id, min(cja.started_at) AS started_at, "
+            "CASE WHEN failed.job_id IS NOT NULL THEN 'error' "
+            "WHEN coalesce(open_jobs.has_open, false) THEN 'open' ELSE 'success' END AS decision, "
+            "failed.failed_name "
+            "FROM collect_job_assets AS cja "
+            "LEFT JOIN failed_assets AS failed ON failed.job_id = cja.job_id "
+            "LEFT JOIN open_jobs ON open_jobs.job_id = cja.job_id "
+            "GROUP BY cja.job_id, failed.job_id, failed.failed_name, open_jobs.has_open) "
+            "SELECT job_id, decision, failed_name FROM job_decisions "
+            "WHERE decision <> 'open' ORDER BY started_at, job_id"
+        )
+    ).mappings().all()
+    finished = 0
+    for candidate in candidates:
+        job_id = candidate["job_id"]
+        try:
+            job, graph = _prepare_job(connection, job_id)
+        except JobNotFound:
+            continue
+        if job["status"] != "running" or job["type_id"] != "collect" or job["worker_id"] is not None:
+            continue
+        workflow = connection.execute(
+            text("SELECT deleted_at FROM workflows WHERE id = :id"),
+            {"id": job["workflow_id"]},
+        ).mappings().one_or_none()
+        if workflow is None or workflow["deleted_at"] is not None or graph is None:
+            continue
+        module = graph.modules.get(job["module_id"])
+        if module is None:
+            continue
+        job_assets = _job_asset_rows(connection, job_id)
+        pending_job_assets = [row for row in job_assets if row["outcome"] is None]
+        if not pending_job_assets:
+            continue
+        asset_id = pending_job_assets[0]["asset_id"]
+        if _lock_assets(connection, [asset_id]).get(asset_id) is None:
+            continue
+
+        descendants = _collect_descendants(connection, asset_id)
+        failed = next(
+            (row for row in descendants if row["status"] in {"failed", "cancelled"}),
+            None,
+        )
+        if failed is not None:
+            output_id = "error"
+            history_kind = "error"
+            message = f"Entstandenes Asset fehlgeschlagen: {failed['name']}"
+        elif any(row["status"] in {"pending", "in_progress", "on_hold"} for row in descendants):
+            continue
+        else:
+            output_id = "success"
+            history_kind = "success"
+            message = "Alle entstandenen Assets erledigt"
+
+        _record_asset_result(connection, job, asset_id, "result", now, output=output_id)
+        _history(connection, asset_id, history_kind, message, job["module_id"])
+        route_asset(connection, asset_id, graph, job["module_id"], output_id)
+        if _finish_job(connection, job, now):
+            finished += 1
+    return finished
+
+def run_instant_module(connection: Connection, asset_id: str, graph: Graph, now: datetime) -> str:
+    """Run one catalogued instant module and apply its result immediately."""
+    workflow_id = graph.workflow_id
+    if _lock_workflow(connection, workflow_id) is None:
+        raise LookupError(f"Workflow nicht gefunden: {workflow_id}")
+    active_jobs = connection.execute(
+        text(
+            "SELECT j.id FROM jobs AS j JOIN job_assets AS ja ON ja.job_id = j.id "
+            "WHERE ja.asset_id = :asset_id AND j.status IN ('assigned', 'running', 'cancelling') "
+            "ORDER BY j.id FOR UPDATE OF j"
+        ),
+        {"asset_id": asset_id},
+    ).scalars().all()
+    if active_jobs:
+        raise ValueError(f"Asset hat bereits einen aktiven Job: {asset_id}")
+    asset = _lock_assets(connection, [asset_id]).get(asset_id)
+    if asset is None or asset["workflow_id"] != workflow_id:
+        raise LookupError(f"Asset nicht gefunden: {asset_id}")
+    if asset["status"] != "in_progress" or asset["step_status"] != "waiting":
+        raise ValueError("Asset wartet nicht auf ein Sofort-Modul")
+    module = graph.modules.get(asset["current_module_id"])
+    if module is None or module.execution != "engine":
+        raise ValueError("Asset wartet nicht an einem Engine-Modul")
+    module_impl = catalog_module(module.type_id)
+    if module_impl is None or not module_impl.MODULE.get("instant"):
+        raise ValueError(f"Modul ist kein Sofort-Modul: {module.type_id}")
+
+    job_id = f"job-{uuid4().hex[:12]}"
+    statement = text(
+        "INSERT INTO jobs (id, workflow_id, module_id, status, worker_id, attempt, type_id, version, "
+        "settings, progress, started_at, finished_at, created_at) VALUES (:id, :workflow_id, :module_id, "
+        "'succeeded', NULL, :attempt, :type_id, :version, :settings, 100, :now, :now, :now)"
+    ).bindparams(bindparam("settings", type_=JSONB))
+    connection.execute(
+        statement,
+        {
+            "id": job_id,
+            "workflow_id": workflow_id,
+            "module_id": module.id,
+            "attempt": asset["attempts"] + 1,
+            "type_id": module.type_id,
+            "version": graph.version,
+            "settings": module.settings,
+            "now": now,
+        },
     )
+    job = {
+        "id": job_id,
+        "workflow_id": workflow_id,
+        "module_id": module.id,
+        "worker_id": None,
+        "type_id": module.type_id,
+    }
+    connection.execute(
+        text("INSERT INTO job_assets (job_id, asset_id) VALUES (:job_id, :asset_id)"),
+        {"job_id": job_id, "asset_id": asset_id},
+    )
+    connection.execute(
+        text("UPDATE assets SET step_status = 'running', updated_at = :now WHERE id = :id"),
+        {"id": asset_id, "now": now},
+    )
+    try:
+        result = module_impl.run(
+            ModuleJob(
+                asset_file_path(asset["metadata"] or {}) or "",
+                module.settings,
+                Event(),
+                metadata=asset["metadata"] or {},
+            )
+        )
+    except Exception as error:
+        error_text = str(error) or "Unbekannter Fehler"
+        _apply_error(connection, job, graph, asset_id, error_text)
+        _record_asset_result(connection, job, asset_id, "error", now, error=error_text)
+        return job_id
+
+    if not isinstance(result, ModuleResult):
+        error_text = "Ungültiges Modulergebnis"
+        _apply_error(connection, job, graph, asset_id, error_text)
+        _record_asset_result(connection, job, asset_id, "error", now, error=error_text)
+        return job_id
+
+    spawned = [
+        {"path": item.path, "output": item.output, "log": item.log, "metadata": item.metadata}
+        for item in result.spawned
+    ]
+    result_data = {
+        "output": result.output,
+        "log": result.log,
+        "asset_path": result.asset_path,
+        "spawned": spawned,
+        "metadata": result.metadata,
+    }
+    error_text = None
+    if result.output == "error":
+        error_text = str(result.log[0]) if result.log else "Unbekannter Fehler"
+    elif result.output is not None and result.output not in module.outputs:
+        error_text = f"Ungültiger Ausgang: {result.output}"
+    else:
+        error_text = _result_metadata_error(result_data)
+
+    if error_text is not None:
+        _apply_error(connection, job, graph, asset_id, error_text)
+        _record_asset_result(connection, job, asset_id, "error", now, error=error_text)
+    else:
+        _apply_result_to_asset(connection, job, graph, asset, result_data, now)
+        _record_asset_result(connection, job, asset_id, "result", now, output=result.output)
+        _write_job(connection, job_id, {"output_id": result.output})
     return job_id
 
 
@@ -754,9 +1054,29 @@ def _apply_asset_result_locked(
             outcome, error = "error", f"Ungültiger Ausgang: {output}"
         else:
             outcome = "result"
+            error = _result_metadata_error(result)
+            if error is not None:
+                outcome = "error"
 
     if outcome == "error":
-        _apply_error(connection, job, graph, asset_id, error or "Unbekannter Fehler")
+        if raw_outcome == "error" and result.get("retry") is True:
+            attempt = asset["attempts"] + 1
+            error = str(result.get("error") or "Unbekannter Fehler")
+            if attempt < max_attempts:
+                message = f"Versuch {attempt} von {max_attempts} fehlgeschlagen: {error}"
+                connection.execute(
+                    text(
+                        "UPDATE assets SET attempts = :attempt, status = 'in_progress', "
+                        "step_status = 'waiting', wait_until = NULL, updated_at = :now WHERE id = :id"
+                    ),
+                    {"attempt": attempt, "now": now, "id": asset_id},
+                )
+                _log(connection, job["workflow_id"], job["module_id"], job["id"], "warn", message, asset_id)
+            else:
+                error = f"Nach {attempt} Versuchen fehlgeschlagen: {error}"
+                _apply_error(connection, job, graph, asset_id, error)
+        else:
+            _apply_error(connection, job, graph, asset_id, error or "Unbekannter Fehler")
         output = None
     elif outcome == "cancelled":
         return_asset(connection, asset_id, graph)
@@ -987,7 +1307,9 @@ def request_pause(connection: Connection, workflow_id: str, now: datetime) -> bo
     active = connection.execute(
         text(
             "SELECT 1 FROM jobs WHERE workflow_id = :id "
-            "AND status IN ('assigned', 'running', 'cancelling') LIMIT 1"
+            "AND status IN ('assigned', 'running', 'cancelling') "
+            "AND NOT (type_id = 'collect' AND status = 'running' "
+            "AND worker_id IS NULL) LIMIT 1"
         ),
         {"id": workflow_id},
     ).scalar_one_or_none()

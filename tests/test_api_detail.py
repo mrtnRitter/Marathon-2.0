@@ -30,7 +30,7 @@ def test_graph_access_uses_workflow_view_share(db_engine, tmp_path):
         assert response.status_code == 200
         graph = response.json()
         assert all(set(module) == {
-            "id", "type_id", "name", "description", "position", "settings", "locked", "counters",
+            "id", "type_id", "name", "description", "position", "settings", "locked", "preset", "counters",
         } for module in graph["modules"])
         visible = next(module for module in graph["modules"] if module["id"] == "m2")
         assert (visible["type_id"], visible["name"]) == ("step", "Prüfen")

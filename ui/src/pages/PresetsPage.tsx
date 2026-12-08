@@ -62,6 +62,7 @@ export function PresetsPage() {
   const rows = data?.map(preset => (
     <tr key={preset.id}>
       <td><strong>{preset.name}</strong></td>
+      <td>{preset.module_type_name || '–'}</td>
       <td>{preset.description}</td>
       <td>{owner_label(preset.owner)}</td>
       <td>{format_datetime(preset.updated_at)}</td>
@@ -77,7 +78,7 @@ export function PresetsPage() {
             <div className="data-table-wrap">
               <table className="data-table">
                 <thead><tr>
-                  <th>Name</th><th>Beschreibung</th><th>Besitzer</th><th>Geändert</th>
+                  <th>Name</th><th>Baustein</th><th>Beschreibung</th><th>Besitzer</th><th>Geändert</th>
                 </tr></thead>
                 <tbody>{rows}</tbody>
               </table>

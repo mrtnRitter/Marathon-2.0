@@ -40,6 +40,7 @@ export function FormField({ spec, value, on_change, disabled = false, error, add
       .catch(() => {})
     return () => { active = false }
   }, [spec.type])
+  if (spec.type === 'rows') return null
   const id = `field-${spec.key}`
   const has_error = Boolean(error)
   const control_class = has_error ? 'input input-error' : 'input'

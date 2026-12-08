@@ -101,3 +101,22 @@ test('setting_errors validates path objects by their path without requiring a wo
     path: { location: 'local', worker_id: 'wrk_1', path: 'Ingest' },
   }), { path: "Pfad muss absolut sein, z. B. D:\\Ingest oder \\\\server\\freigabe" })
 })
+
+test('setting_errors validates rows as a list and checks text and select columns', () => {
+  const rows_type = {
+    ...watchfolder_type,
+    settings: [{
+      key: 'renditions',
+      label: 'Renditions',
+      type: 'rows',
+      columns: [
+        { key: 'name', label: 'Name', type: 'text' },
+        { key: 'profile', label: 'Profil', type: 'select', options: ['h264'] },
+      ],
+    }],
+  }
+  assert.deepEqual(setting_errors(rows_type, { renditions: 'not rows' }), { renditions: 'Liste erwartet' })
+  assert.deepEqual(setting_errors(rows_type, { renditions: [{ name: '  ', profile: 'h264' }] }), { renditions: 'Eintrag 1: Name fehlt' })
+  assert.deepEqual(setting_errors(rows_type, { renditions: [{ name: 'Proxy', profile: 'unknown' }] }), { renditions: 'Eintrag 1: Profil ungültig' })
+  assert.deepEqual(setting_errors(rows_type, { renditions: [{ name: 'Proxy', profile: 'h264' }] }), {})
+})

@@ -2,11 +2,13 @@
 
 # IMPORTS
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
+
+from marathon.modules import module_outputs
 
 
 
@@ -23,6 +25,7 @@ class GraphModule:
     execution: str
     has_input: bool
     outputs: tuple[str, ...]
+    fail_outputs: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -49,7 +52,8 @@ def load_graph(connection: Connection, workflow_id: str) -> Graph | None:
     version = workflow["current_version"]
     rows = connection.execute(
         text(
-            "SELECT wm.id, wm.name, wm.type_id, wm.settings, mt.execution, mt.has_input, mt.outputs "
+            "SELECT wm.id, wm.name, wm.type_id, wm.settings, mt.execution, mt.has_input, "
+            "mt.outputs, mt.outputs_from "
             "FROM workflow_modules AS wm "
             "JOIN module_types AS mt ON mt.id = wm.type_id "
             "WHERE wm.workflow_id = :workflow_id AND wm.version = :version"
@@ -58,11 +62,15 @@ def load_graph(connection: Connection, workflow_id: str) -> Graph | None:
     ).mappings()
     modules = {}
     for row in rows:
-        outputs = tuple(
-            output["id"]
-            for output in row["outputs"]
-            if isinstance(output, dict) and output.get("id") and not output.get("data", False)
-        )
+        output_descriptors = [
+            output for output in module_outputs(row["outputs"], row["outputs_from"], row["settings"] or {})
+            if not output.get("data", False)
+        ]
+        outputs = tuple(output["id"] for output in output_descriptors)
+        fail_outputs = {
+            output["id"]: str(output.get("label") or output["id"])
+            for output in output_descriptors if output.get("fail_unconnected", False)
+        }
         modules[row["id"]] = GraphModule(
             id=row["id"],
             name=row["name"],
@@ -71,6 +79,7 @@ def load_graph(connection: Connection, workflow_id: str) -> Graph | None:
             execution=row["execution"],
             has_input=row["has_input"],
             outputs=outputs,
+            fail_outputs=fail_outputs,
         )
 
     route_rows = connection.execute(
@@ -87,7 +96,12 @@ def load_graph(connection: Connection, workflow_id: str) -> Graph | None:
         if row["source_module_id"] in modules
         and row["source_output_id"] in modules[row["source_module_id"]].outputs
     }
-    return Graph(workflow_id=workflow_id, version=version, modules=modules, routes=routes)
+    return Graph(
+        workflow_id=workflow_id,
+        version=version,
+        modules=modules,
+        routes=routes,
+    )
 
 
 def asset_file_path(metadata: Mapping[str, Any]) -> str | None:
@@ -184,6 +198,14 @@ def _route_locked_asset(
         return
 
     target_module_id = graph.routes.get((from_module_id, output_id))
+    if target_module_id is None and output_id in module.fail_outputs:
+        _fail_locked_asset(
+            connection,
+            asset,
+            f"Ausgang „{module.fail_outputs[output_id]}“ ohne Verbindung",
+        )
+        return
+
     if target_module_id is not None:
         fields = {
             "current_module_id": target_module_id,

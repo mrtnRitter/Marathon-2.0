@@ -28,8 +28,19 @@ def get_graph(
     version = workflow["version"]
     module_rows = connection.execute(text(
         "SELECT module.id, module.type_id, module.name, module.description, "
-        "module.position_x, module.position_y, module.settings, module.locked "
+        "module.position_x, module.position_y, module.settings, module.locked, "
+        "preset.id AS preset_id, preset.name AS preset_name, "
+        "preset_revision.revision AS preset_revision, preset.revision AS current_revision, "
+        "preset_revision.locked_keys AS preset_locked_keys "
         "FROM workflow_modules AS module "
+        "LEFT JOIN presets AS preset "
+        "ON preset.id = module.settings->'_preset'->>'id' "
+        "LEFT JOIN preset_revisions AS preset_revision "
+        "ON preset_revision.preset_id = preset.id "
+        "AND preset_revision.revision = CASE "
+        "WHEN jsonb_typeof(module.settings->'_preset'->'revision') = 'number' "
+        "AND (module.settings->'_preset'->>'revision') ~ '^[1-9][0-9]*$' "
+        "THEN (module.settings->'_preset'->>'revision')::numeric END "
         "WHERE module.workflow_id = :workflow_id AND module.version = :version ORDER BY module.id"
     ), {"workflow_id": workflow_id, "version": version}).mappings().all()
     counter_rows = connection.execute(text("""
@@ -78,9 +89,39 @@ def get_graph(
     for row in done_rows:
         counters_by_module.setdefault(row["id"], {})["done"] = row["done"]
 
+    output_counter_rows = connection.execute(text("""
+        SELECT asset.origin_module_id AS module_id, asset.origin_output_id AS output_id, COUNT(*) AS count
+        FROM assets AS asset
+        JOIN workflow_modules AS runtime
+          ON runtime.workflow_id = asset.workflow_id
+         AND runtime.version = :version
+         AND runtime.id = asset.origin_module_id
+        WHERE asset.workflow_id = :workflow_id
+          AND asset.origin_output_id IS NOT NULL
+          AND (CAST(:counters_since AS timestamptz) IS NULL OR asset.created_at >= :counters_since)
+        GROUP BY asset.origin_module_id, asset.origin_output_id
+    """), {
+        "workflow_id": workflow_id,
+        "version": version,
+        "counters_since": workflow["counters_since"],
+    }).mappings()
+    for row in output_counter_rows:
+        counters_by_module.setdefault(row["module_id"], {}).setdefault("outputs", {})[
+            row["output_id"]
+        ] = row["count"]
+
     modules = []
     for row in module_rows:
         counters = counters_by_module.get(row["id"], {})
+        preset = None
+        if row["preset_id"] is not None and row["preset_revision"] is not None:
+            preset = {
+                "id": row["preset_id"],
+                "name": row["preset_name"],
+                "revision": row["preset_revision"],
+                "current_revision": row["current_revision"],
+                "locked_keys": row["preset_locked_keys"],
+            }
         modules.append({
             "id": row["id"],
             "type_id": row["type_id"],
@@ -89,10 +130,11 @@ def get_graph(
             "position": {"x": row["position_x"], "y": row["position_y"]},
             "settings": row["settings"],
             "locked": row["locked"],
+            "preset": preset,
             "counters": {
                 key: counters.get(key, 0) or 0
                 for key in ("waiting", "running", "done", "failed", "discovered", "new")
-            },
+            } | {"outputs": counters.get("outputs", {})},
         })
     connection_rows = connection.execute(text(
         "SELECT source_module_id, source_output_id, target_module_id FROM workflow_connections "

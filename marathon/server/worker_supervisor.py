@@ -10,6 +10,7 @@ import sys
 from threading import Event, Lock, Thread, current_thread
 import time
 
+from marathon.server.client_tools import tools_root
 from marathon.server.config import ServerWorkerConfig
 
 
@@ -43,6 +44,7 @@ def server_worker_command(
         "Server-Worker",
         "--exit-on-stdin-eof",
     ]
+    command.extend(("--tools-dir", str(tools_root)))
     if ca_file is not None:
         command.extend(("--ca-file", str(ca_file)))
     return command

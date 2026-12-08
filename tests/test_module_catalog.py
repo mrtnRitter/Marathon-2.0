@@ -32,6 +32,20 @@ def _spec(type_id: str, sort_order: int = 0) -> dict[str, Any]:
     }
 
 
+def test_catalog_file_operations_include_pattern_settings():
+    catalog = {spec["id"]: spec for spec in load_catalog()}
+
+    assert [setting["key"] for setting in catalog["copy_file"]["settings"]] == [
+        "target", "name_pattern", "checksum", "numbered", "parallel",
+    ]
+    assert [setting["key"] for setting in catalog["move_file"]["settings"]] == [
+        "target", "name_pattern", "parallel",
+    ]
+    assert [setting["key"] for setting in catalog["rename_file"]["settings"]] == [
+        "prefix", "suffix", "pattern", "numbered",
+    ]
+
+
 def test_load_catalog_contains_watchfolder():
     spec = next(spec for spec in load_catalog() if spec["id"] == "watchfolder")
 
@@ -245,7 +259,7 @@ def test_build_catalog_rejects_outputs_from_for_non_rows_setting():
 def test_module_outputs_expands_rows_before_fixed_outputs_and_returns_copies():
     fixed = [
         {"id": "success", "label": "Success", "description": "Done"},
-        {"id": "r-1", "label": "Fixed collision", "description": "Ignored"},
+        {"id": "fixed", "label": "Fixed", "description": "Fixed output"},
     ]
     dynamic = {
         "setting": "renditions", "label_key": "name", "description": "Rendition",
@@ -264,6 +278,7 @@ def test_module_outputs_expands_rows_before_fixed_outputs_and_returns_copies():
         {"id": "r-1", "label": "Small", "description": "Rendition"},
         {"id": "r-2", "label": "r-2", "description": "Rendition"},
         {"id": "success", "label": "Success", "description": "Done"},
+        {"id": "fixed", "label": "Fixed", "description": "Fixed output"},
     ]
     result[0]["label"] = "Changed"
     result[-1]["label"] = "Changed"
@@ -278,3 +293,17 @@ def test_module_outputs_uses_only_fixed_outputs_without_list_setting():
     assert module_outputs(fixed, outputs_from, {}) == fixed
     assert module_outputs(fixed, outputs_from, {"renditions": {"id": "r-1"}}) == fixed
     assert module_outputs(fixed, None, {"renditions": [{"id": "r-1"}]}) == fixed
+
+
+def test_module_outputs_omits_rows_that_collide_with_fixed_output_ids():
+    fixed = [{"id": "r-1", "label": "Fixed", "description": "Keep fixed output"}]
+    dynamic = {"setting": "renditions", "label_key": "name", "description": "Rendition"}
+    settings = {"renditions": [
+        {"id": "r-1", "name": "Conflicting row"},
+        {"id": "r-2", "name": "Dynamic output"},
+    ]}
+
+    assert module_outputs(fixed, dynamic, settings) == [
+        {"id": "r-2", "label": "Dynamic output", "description": "Rendition"},
+        {"id": "r-1", "label": "Fixed", "description": "Keep fixed output"},
+    ]

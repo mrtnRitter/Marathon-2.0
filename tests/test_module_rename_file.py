@@ -11,8 +11,8 @@ from marathon.modules.rename_file import MODULE, run, validate_settings
 
 
 # FUNC
-def _job(source, settings=None, stop=None):
-    return ModuleJob(str(source), settings or {}, stop or Event())
+def _job(source, settings=None, stop=None, metadata=None):
+    return ModuleJob(str(source), settings or {}, stop or Event(), metadata=metadata or {})
 
 
 def test_catalog_entry():
@@ -24,11 +24,26 @@ def test_catalog_entry():
     )} | {"outputs_from": None}
     assert spec["has_input"] is True
     assert [item["id"] for item in spec["outputs"]] == ["success", "error"]
-    assert [item["key"] for item in spec["settings"]] == ["prefix", "suffix", "numbered"]
+    assert [item["key"] for item in spec["settings"]] == ["prefix", "suffix", "pattern", "numbered"]
+    assert spec["settings"][2] == {
+        "key": "pattern",
+        "label": "Muster",
+        "type": "text",
+        "default": "",
+        "help": "Ersetzt den ganzen Dateinamen, z. B. {identifier}__{title}.{ext}",
+    }
 
 
 def test_validate_settings():
-    assert validate_settings({}) == {"prefix": "Präfix oder Suffix angeben"}
+    assert validate_settings({}) == {"prefix": "Präfix, Suffix oder Muster angeben"}
+    assert validate_settings({"pattern": "{identifier}.{ext}"}) == {}
+    assert validate_settings({"prefix": "P_", "pattern": "{identifier}.{ext}"}) == {
+        "pattern": "Muster oder Präfix/Suffix, nicht beides",
+    }
+    assert validate_settings({"suffix": "_v2", "pattern": "{identifier}.{ext}"}) == {
+        "pattern": "Muster oder Präfix/Suffix, nicht beides",
+    }
+    assert validate_settings({"pattern": "bad/name"}) == {"pattern": "Ungültiges Zeichen: /"}
     assert validate_settings({"prefix": "P_"}) == {}
     assert validate_settings({"prefix": "a/"}) == {"prefix": "Ungültiges Zeichen: /"}
     assert validate_settings({"suffix": "x\x01"}) == {"suffix": "Steuerzeichen nicht erlaubt"}
@@ -112,5 +127,46 @@ def test_stopped_job_is_raised_before_rename(tmp_path):
 def test_invalid_settings_raise_labeled_value_error(tmp_path):
     source = tmp_path / "clip.mxf"
 
-    with pytest.raises(ValueError, match="Präfix: Präfix oder Suffix angeben"):
+    with pytest.raises(ValueError, match="Präfix: Präfix, Suffix oder Muster angeben"):
         run(_job(source))
+
+
+def test_renames_with_pattern_and_metadata(tmp_path):
+    source = tmp_path / "clip.mxf"
+    source.write_text("video", encoding="utf-8")
+
+    result = run(_job(
+        source,
+        {"pattern": "{identifier}__{title}.{ext}"},
+        metadata={"identifier": "asset-1", "title": "clip: final"},
+    ))
+    target = tmp_path / "asset-1__clip_ final.mxf"
+
+    assert result.output == "success"
+    assert result.asset_path == str(target)
+    assert result.log == (f"Umbenannt in {target.name}",)
+    assert target.read_text(encoding="utf-8") == "video"
+    assert not source.exists()
+
+
+def test_pattern_missing_metadata_returns_error(tmp_path):
+    source = tmp_path / "clip.mxf"
+    source.write_text("video", encoding="utf-8")
+
+    result = run(_job(source, {"pattern": "{identifier}__{title}.{ext}"}, metadata={"identifier": "asset-1"}))
+
+    assert result.output == "error"
+    assert result.log == ('Muster: Wert fehlt für „title“',)
+    assert source.exists()
+
+
+@pytest.mark.parametrize("pattern", [".", ".."])
+def test_pattern_cannot_rename_to_special_dot_name(tmp_path, pattern):
+    source = tmp_path / "clip.mxf"
+    source.write_text("video", encoding="utf-8")
+
+    result = run(_job(source, {"pattern": pattern}))
+
+    assert result.output == "error"
+    assert result.log == (f"Ungültiger Dateiname: {pattern}",)
+    assert source.exists()

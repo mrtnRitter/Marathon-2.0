@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import {
-  Background, BackgroundVariant, Controls, getBezierPath, MiniMap, ReactFlow, ReactFlowProvider, SelectionMode, SmoothStepEdge, addEdge, reconnectEdge, useEdgesState, useNodesState, useReactFlow, useStore, useStoreApi,
+  Background, BackgroundVariant, Controls, getBezierPath, MiniMap, ReactFlow, ReactFlowProvider, SelectionMode, SmoothStepEdge, addEdge, reconnectEdge, useEdgesState, useNodesState, useReactFlow, useStore, useStoreApi, useUpdateNodeInternals,
   type Connection, type ConnectionLineComponentProps, type Edge, type EdgeProps, type FinalConnectionState, type IsValidConnection, type NodeMouseHandler, type OnBeforeDelete,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
@@ -12,6 +12,7 @@ import { ApiError, get_graph_impact, get_module_types, get_workflow_graph, save_
 import { create_reload_gate, subscribe_live } from '../../data/live'
 import type { GraphImpact, GraphInput, ModuleType, WorkflowGraph, WorkflowModule } from '../../data/types'
 import { has_setting_errors } from '../../lib/module_settings'
+import { module_outputs, prune_connections } from '../../lib/module_outputs'
 import { impact_lines } from '../../lib/graph_impact'
 import { merge_counters } from './live_counters'
 import { use_data } from '../../data/use_data'
@@ -108,6 +109,11 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
   const [nodes, set_nodes, on_nodes_change] = useNodesState<ModuleFlowNode>(initial_nodes)
   const locked_module_ids = useRef(locked_ids(initial_nodes))
   const [edges, set_edges, on_edges_change] = useEdgesState<Edge>(lock_edges(to_edges(graph), locked_ids(initial_nodes)))
+  const update_node_internals = useUpdateNodeInternals()
+  const previous_output_ids = useRef(new Map(initial_nodes.map(node => [
+    node.id,
+    module_outputs(node.data.module_type, node.data.module.settings).map(output => output.id),
+  ])))
   const reconnecting_edge_id = useRef<string | null>(null)
   const [dirty, set_dirty] = useState(false)
   const [saving, set_saving] = useState(false)
@@ -156,6 +162,19 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
       gate?.dispose()
     }
   }, [mode, graph.workflow_id, graph.version, on_stale, set_nodes])
+
+  useEffect(() => {
+    const current_output_ids = new Map<string, string[]>()
+    for (const node of nodes) {
+      const output_ids = module_outputs(node.data.module_type, node.data.module.settings).map(output => output.id)
+      const previous_ids = previous_output_ids.current.get(node.id)
+      if (previous_ids && (previous_ids.length !== output_ids.length || previous_ids.some((id, index) => id !== output_ids[index]))) {
+        update_node_internals(node.id)
+      }
+      current_output_ids.set(node.id, output_ids)
+    }
+    previous_output_ids.current = current_output_ids
+  }, [nodes, update_node_internals])
 
   useEffect(() => {
     if (!(editing && selection_rect && (selection_rect.width > 0 || selection_rect.height > 0))) return
@@ -337,7 +356,18 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
 
   const apply_settings = (module: WorkflowModule) => {
     if (!editing) return
-    set_nodes(current => current.map(node => (node.id === module.id ? { ...node, data: { ...node.data, module } } : node)))
+    const node = nodes.find(item => item.id === module.id)
+    if (!node) return
+    const output_ids = module_outputs(node.data.module_type, module.settings).map(output => output.id)
+    set_edges(current => {
+      const retained_ids = new Set(prune_connections(current.map(edge => ({
+        id: edge.id,
+        source_module_id: edge.source,
+        source_output_id: edge.sourceHandle ?? '',
+      })), module.id, output_ids).map(connection => connection.id))
+      return current.filter(edge => retained_ids.has(edge.id))
+    })
+    set_nodes(current => current.map(item => (item.id === module.id ? { ...item, data: { ...item.data, module } } : item)))
     set_dirty(true)
   }
 

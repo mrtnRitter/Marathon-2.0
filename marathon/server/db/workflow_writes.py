@@ -11,7 +11,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Connection
 
-from marathon.modules import local_worker_ids, module_path_refs
+from marathon.modules import local_worker_ids, module_outputs, module_path_refs
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.workflow_checks import invalid_modules, workflow_issues
 from marathon.server.engine.jobs import remove_missing_modules, request_pause
@@ -68,6 +68,63 @@ def _validate_local_worker_ids(modules: list[dict[str, Any]]) -> None:
         raise WorkflowValidationError("Alle lokalen Pfade eines Workflows müssen auf demselben Rechner liegen")
 
 
+def _apply_graph_preset_locks(connection: Connection, modules: list[dict[str, Any]]) -> None:
+    """Validate module preset references and apply their immutable locked values."""
+    references: list[tuple[dict[str, Any], str, int]] = []
+    for module in modules:
+        settings = module.get("settings")
+        if not isinstance(settings, dict) or "_preset" not in settings:
+            continue
+        reference = settings["_preset"]
+        if (
+            not isinstance(reference, dict)
+            or set(reference) != {"id", "revision"}
+            or not isinstance(reference["id"], str)
+            or type(reference["revision"]) is not int
+            or reference["revision"] < 1
+        ):
+            raise WorkflowValidationError(f"Preset-Angabe ungültig: {module['name']}")
+        references.append((module, reference["id"], reference["revision"]))
+
+    if not references:
+        return
+
+    values = []
+    params: dict[str, Any] = {}
+    for index, (_, preset_id, revision) in enumerate(references):
+        values.append(f"(:preset_id_{index}, :revision_{index})")
+        params[f"preset_id_{index}"] = preset_id
+        params[f"revision_{index}"] = revision
+    rows = connection.execute(
+        text(
+            "WITH requested(preset_id, revision) AS (VALUES " + ", ".join(values) + ") "
+            "SELECT requested.preset_id AS requested_preset_id, requested.revision AS requested_revision, "
+            "preset.id, preset.module_type_id, preset_revision.revision AS found_revision, "
+            "preset_revision.settings, preset_revision.locked_keys "
+            "FROM requested "
+            "LEFT JOIN presets AS preset ON preset.id = requested.preset_id "
+            "LEFT JOIN preset_revisions AS preset_revision "
+            "ON preset_revision.preset_id = preset.id AND preset_revision.revision = requested.revision"
+        ),
+        params,
+    ).mappings()
+    rows_by_reference = {
+        (row["requested_preset_id"], row["requested_revision"]): row for row in rows
+    }
+
+    for module, preset_id, revision in references:
+        preset = rows_by_reference[(preset_id, revision)]
+        if preset["id"] is None:
+            raise WorkflowValidationError(f"Preset nicht gefunden: {module['name']}")
+        if preset["module_type_id"] != module["type_id"]:
+            raise WorkflowValidationError(f"Preset passt nicht zum Baustein: {module['name']}")
+        if preset["found_revision"] is None:
+            raise WorkflowValidationError(f"Preset-Stand nicht gefunden: {module['name']}")
+        settings = module["settings"]
+        for key in preset["locked_keys"]:
+            settings[key] = preset["settings"].get(key)
+
+
 def _validate_module_ids(modules: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Validate instance identifiers and return the graph indexed by ID."""
     for module in modules:
@@ -108,8 +165,12 @@ def _validate_graph(
     for graph_connection in connections:
         source_id = graph_connection["source_module_id"]
         output_id = graph_connection["source_output_id"]
-        source_type = module_types[modules_by_id[source_id]["type_id"]]
-        if not any(isinstance(output, dict) and output.get("id") == output_id for output in source_type["outputs"]):
+        source_module = modules_by_id[source_id]
+        source_type = module_types[source_module["type_id"]]
+        outputs = module_outputs(
+            source_type["outputs"], source_type.get("outputs_from"), source_module.get("settings") or {}
+        )
+        if not any(output.get("id") == output_id for output in outputs):
             raise WorkflowValidationError(f"Unbekannter Ausgang {output_id} an Modul {source_id}")
 
     for graph_connection in connections:
@@ -143,7 +204,7 @@ def resolve_graph(
     module_types = {}
     if type_ids:
         rows = connection.execute(
-            text("SELECT id, has_input, outputs FROM module_types WHERE id IN :type_ids").bindparams(
+            text("SELECT id, has_input, outputs, outputs_from FROM module_types WHERE id IN :type_ids").bindparams(
                 bindparam("type_ids", expanding=True)
             ),
             {"type_ids": type_ids},
@@ -455,6 +516,7 @@ def save_graph(
     if current_version != base_version:
         raise WorkflowConflict
 
+    _apply_graph_preset_locks(connection, modules)
     modules, connections = resolve_graph(connection, modules, connections)
     new_version = current_version + 1
     connection.execute(

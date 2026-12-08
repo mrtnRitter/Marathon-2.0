@@ -77,9 +77,14 @@ def module_outputs(
     outputs_from: Mapping[str, Any] | None,
     settings: Mapping[str, Any],
 ) -> list[dict[str, Any]]:
-    """Return row-derived outputs followed by non-colliding fixed outputs."""
+    """Return non-colliding row outputs followed by fixed outputs."""
     rows = settings.get(outputs_from["setting"]) if outputs_from is not None else None
     result: list[dict[str, Any]] = []
+    fixed_ids = {
+        output_id
+        for output in outputs
+        if isinstance(output_id := output.get("id"), str) and output_id
+    }
     seen_ids: set[str] = set()
 
     if isinstance(rows, list):
@@ -87,7 +92,7 @@ def module_outputs(
             if not isinstance(row, Mapping):
                 continue
             output_id = row.get("id")
-            if not isinstance(output_id, str) or not output_id or output_id in seen_ids:
+            if not isinstance(output_id, str) or not output_id or output_id in fixed_ids or output_id in seen_ids:
                 continue
             seen_ids.add(output_id)
             result.append({

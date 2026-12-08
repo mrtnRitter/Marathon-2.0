@@ -1,0 +1,23 @@
+container = "mp4"
+faststart = true
+
+[video]
+profile = "high"
+pix_fmt = "yuv420p"
+color = "bt709"
+bitrate = "5M"
+maxrate = "5.25M"
+bufsize = "10M"
+x264_preset = "medium"
+frame = "1920x1080"
+
+[nvenc]
+preset = "p5"
+tune = "hq"
+rc = "vbr"
+
+[audio]
+codec = "aac"
+bitrate = "320k"
+sample_rate = 48000
+layout = "stereo"

@@ -9,6 +9,7 @@ import time
 from threading import Event, Thread
 
 
+from marathon.server.client_tools import tools_root
 from marathon.server.config import ServerWorkerConfig
 from marathon.server.worker_supervisor import WorkerSupervisor, server_url, server_worker_command
 
@@ -40,11 +41,13 @@ def test_server_url():
     assert server_url("10.0.0.5", 9000) == "http://10.0.0.5:9000"
 
 
-def test_server_worker_command():
-    command = server_worker_command("http://127.0.0.1:8080", ServerWorkerConfig())
+def test_server_worker_command_includes_tools_dir_without_transcode_skill():
+    config = ServerWorkerConfig(skills=("copy_file",))
+    command = server_worker_command("http://127.0.0.1:8080", config)
     assert command == [
         sys.executable, "-m", "marathon.worker", "--server", "http://127.0.0.1:8080",
         "--worker-id", "server-worker", "--name", "Server-Worker", "--exit-on-stdin-eof",
+        "--tools-dir", str(tools_root),
     ]
 
 
@@ -320,3 +323,39 @@ def test_server_worker_command_with_ca_file(tmp_path):
 
     assert command[command.index("--server") + 1] == "https://laptop-martin-r"
     assert command[-2:] == ["--ca-file", str(ca_file)]
+
+
+def test_stop_bounds_waits_when_child_never_exits_after_kill(tmp_path):
+    class StubbornProcess:
+        def __init__(self):
+            self.stdin = self
+            self.wait_timeouts = []
+            self.terminated = False
+            self.killed = False
+
+        def close(self):
+            pass
+
+        def poll(self):
+            return None
+
+        def wait(self, timeout=None):
+            self.wait_timeouts.append(timeout)
+            raise subprocess.TimeoutExpired("stubborn-worker", timeout)
+
+        def terminate(self):
+            self.terminated = True
+
+        def kill(self):
+            self.killed = True
+
+    supervisor, _ = make_supervisor(
+        tmp_path, "pass", graceful_timeout_s=0.2, kill_timeout_s=0.3
+    )
+    process = StubbornProcess()
+    supervisor._process = process
+
+    assert supervisor.stop() is False
+    assert process.terminated and process.killed
+    assert process.wait_timeouts == [0.2, 0.3, 1.0]
+    assert all(timeout is not None for timeout in process.wait_timeouts)

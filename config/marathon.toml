@@ -20,7 +20,7 @@ servers = []         # Dateiserver für den Datei-Dialog, z. B. [{ name = "Filer
 
 [server_worker]
 enabled = true                                      # Server-Worker mit dem Server starten
-skills = ["copy_file", "move_file", "rename_file", "watchfolder"]  # Fähigkeiten ab Werk, oben = höchste Prio; danach gilt die Worker-Seite
+skills = ["copy_file", "move_file", "rename_file", "delete_file", "watchfolder", "transcode"]  # Fähigkeiten ab Werk, oben = höchste Prio; danach gilt die Worker-Seite
 
 [proxy]
 public_url = "https://laptop-martin-r"  # Adresse, unter der Marathon erreichbar ist (nur https://, ohne Pfad); Startwert, danach gilt der Wert aus der Oberfläche

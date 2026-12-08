@@ -1,0 +1,8 @@
+.form-field-rows { grid-template-columns: 1fr; }
+.rows-field-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.rows-field-table th { padding: 0 4px 5px; color: var(--text-muted); font-size: var(--font-size-xs); font-weight: 500; text-align: left; }
+.rows-field-table td { padding: 3px; vertical-align: top; }
+.rows-field-table .input { width: 100%; min-width: 0; }
+.rows-field-actions { width: 38px; text-align: right; }
+.rows-field-remove { padding: 4px; }
+.rows-field-add { display: inline-flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }

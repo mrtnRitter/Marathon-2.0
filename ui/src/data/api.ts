@@ -1,7 +1,7 @@
 import { get_local_presence_headers } from './local_worker'
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
-import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, Preset, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, Workflow, WorkflowGraph, WorkflowInput } from './types'
+import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, Preset, PresetRevision, FieldValue, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, Workflow, WorkflowGraph, WorkflowInput } from './types'
 
 export type LocalPathCheck = { module_id: string; key: string; path: string; status: 'ok' | 'missing' | 'error'; message: string | null }
 export type BindLocalWorkerResult = { graph: WorkflowGraph; checks: LocalPathCheck[] }
@@ -231,11 +231,40 @@ export const bind_local_worker = (workflow_id: string, worker_id: string): Promi
 
 export const get_module_types = (): Promise<ModuleType[]> => request<ModuleType[]>('/module-types').then(data => data!)
 
-export const get_presets = (): Promise<Preset[]> =>
-  request<{ presets: Preset[] }>('/presets').then(data => data!.presets)
+export const list_presets = (module_type_id?: string): Promise<Preset[]> => {
+  const query = module_type_id === undefined ? '' : `?module_type_id=${encodeURIComponent(module_type_id)}`
+  return request<{ presets: Preset[] }>(`/presets${query}`).then(data => data!.presets)
+}
 
-export const create_preset = (name: string, description: string): Promise<Preset> =>
-  request<Preset>('/presets', { method: 'POST', body: { name, description }, quiet: true }).then(data => data!)
+export const get_presets = (): Promise<Preset[]> => list_presets()
+
+export type CreatePresetInput = {
+  name: string
+  description: string
+  module_type_id?: string | null
+  settings?: Record<string, FieldValue>
+  locked_keys?: string[]
+}
+
+export function create_preset(body: CreatePresetInput): Promise<Preset>
+export function create_preset(name: string, description: string): Promise<Preset>
+export function create_preset(body_or_name: CreatePresetInput | string, description?: string): Promise<Preset> {
+  const body = typeof body_or_name === 'string'
+    ? { name: body_or_name, description: description ?? '' }
+    : body_or_name
+  return request<Preset>('/presets', { method: 'POST', body, quiet: true }).then(data => data!)
+}
+
+export const update_preset = (id: string, body: {
+  name: string
+  description: string
+  settings: Record<string, FieldValue>
+  locked_keys: string[]
+}): Promise<Preset> =>
+  request<Preset>(`/presets/${encodeURIComponent(id)}`, { method: 'PUT', body, quiet: true }).then(data => data!)
+
+export const get_preset_revision = (id: string, revision: number): Promise<PresetRevision> =>
+  request<PresetRevision>(`/presets/${encodeURIComponent(id)}/revisions/${revision}`).then(data => data!)
 
 export const list_entries = (path: string, include_files = true, signal?: AbortSignal): Promise<EntryListing> =>
   request<EntryListing>(`/fs/entries?path=${encodeURIComponent(path)}&include_files=${include_files}`, { quiet: true, signal }).then(data => data!)

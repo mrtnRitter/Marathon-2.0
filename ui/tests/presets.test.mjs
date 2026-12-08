@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { validate_preset_input } from '../src/lib/presets.ts'
+import { apply_preset, apply_preset_update, editable_presets, hidden_setting_keys, preset_ref, remove_preset, settings_for_save, validate_preset_input } from '../src/lib/presets.ts'
 
 test('preset name is required after trimming', () => {
   assert.deepEqual(validate_preset_input('', ''), { name: 'Name fehlt' })
@@ -22,3 +22,61 @@ test('valid preset input has no errors', () => {
   assert.deepEqual(validate_preset_input('Name', 'Beschreibung'), {})
 })
 
+
+test('apply_preset copies all preset values and records its revision', () => {
+  const preset = { id: 'p1', revision: 3, settings: { profile: 'h264', renditions: [{ id: 'r_1' }] } }
+  assert.deepEqual(apply_preset({ old: true }, preset), {
+    profile: 'h264',
+    renditions: [{ id: 'r_1' }],
+    _preset: { id: 'p1', revision: 3 },
+  })
+})
+
+test('remove_preset retains values and settings_for_save omits preset metadata', () => {
+  const settings = { quality: 5, _preset: { id: 'p1', revision: 2 } }
+  assert.deepEqual(remove_preset(settings), { quality: 5 })
+  assert.deepEqual(settings_for_save(settings), { quality: 5 })
+  assert.deepEqual(preset_ref(settings), { id: 'p1', revision: 2 })
+  assert.equal(preset_ref({ _preset: { id: 'p1', revision: '2' } }), null)
+})
+
+test('apply_preset_update takes locked and unchanged values but preserves changed free values', () => {
+  const settings = {
+    locked: 'old',
+    unchanged: { nested: [1, { value: true }] },
+    changed: { nested: [2] },
+    _preset: { id: 'p1', revision: 1 },
+  }
+  const old_settings = {
+    locked: 'old',
+    unchanged: { nested: [1, { value: true }] },
+    changed: { nested: [1] },
+  }
+  const new_settings = {
+    locked: 'new',
+    unchanged: { nested: [3] },
+    changed: { nested: [3] },
+  }
+  assert.deepEqual(apply_preset_update(settings, old_settings, new_settings, ['locked'], 2), {
+    locked: 'new',
+    unchanged: { nested: [3] },
+    changed: { nested: [2] },
+    _preset: { id: 'p1', revision: 2 },
+  })
+})
+
+test('hidden_setting_keys hides locked fields from users only', () => {
+  assert.deepEqual(hidden_setting_keys(['profile', 'target'], false), ['profile', 'target'])
+  assert.deepEqual(hidden_setting_keys(['profile', 'target'], true), [])
+})
+
+
+test('editable_presets limits users to their own presets and lets admins edit all', () => {
+  const presets = [
+    { id: 'mine', owner: { id: 'u1' } },
+    { id: 'theirs', owner: { id: 'u2' } },
+    { id: 'shared', owner: null },
+  ]
+  assert.deepEqual(editable_presets(presets, { id: 'u1', is_admin: false }), [presets[0]])
+  assert.deepEqual(editable_presets(presets, { id: 'u1', is_admin: true }), presets)
+})

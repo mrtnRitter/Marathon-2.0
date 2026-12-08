@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef } from 'react'
 import { Handle, Position, useConnection, useUpdateNodeInternals, type NodeProps } from '@xyflow/react'
 import { Icon } from '../../components/Icon'
 import { module_counter_meta, output_color } from '../../theme/status'
+import { module_outputs } from '../../lib/module_outputs'
 import type { BindLocalWorkerResult, LocalPathCheck } from '../../data/api'
 import { local_paths, path_hint } from '../../lib/local_hints'
 import type { DetectedWorker, HintWorker } from '../../lib/local_hints'
@@ -83,9 +84,9 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
         </div>
       )}
       <div className="module-node-outputs">
-        {module_type.outputs.map(output => (
+        {module_outputs(module_type, module.settings).map(output => (
           <div key={output.id} className="module-output" style={{ color: output_color(output.id) }} data-tip={output.description}>
-            <span>{output.label}</span>
+            <span>{output.label}{mode === 'monitor' && (module.counters.outputs?.[output.id] ?? 0) > 0 ? ` · ${module.counters.outputs?.[output.id]}` : ''}</span>
             <Handle type="source" id={output.id} position={Position.Bottom} className={`module-handle module-output-handle${connection_in_progress ? ' connecting' : ''}`} isConnectable={mode === 'edit' && !module.locked} isConnectableStart={mode === 'edit' && !module.locked} isConnectableEnd={false} />
           </div>
         ))}

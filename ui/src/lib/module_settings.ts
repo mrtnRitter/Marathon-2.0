@@ -53,7 +53,30 @@ export function setting_errors(module_type: ModuleType, settings: Record<string,
   const extension_values = new Map<string, string[]>()
   for (const spec of module_type.settings) {
     const value = settings[spec.key] ?? spec.default
-    if (spec.type === 'priolist') {
+    if (spec.type === 'rows') {
+      const rows = settings[spec.key] === undefined ? spec.default : settings[spec.key]
+      if (!Array.isArray(rows)) {
+        errors[spec.key] = 'Liste erwartet'
+        continue
+      }
+      for (const [row_index, row] of rows.entries()) {
+        const row_value = typeof row === 'object' && row !== null && !Array.isArray(row)
+          ? row as Record<string, unknown>
+          : {}
+        for (const column of spec.columns ?? []) {
+          const cell = row_value[column.key]
+          if (column.type === 'text' && (typeof cell !== 'string' || !cell.trim())) {
+            errors[spec.key] = `Eintrag ${row_index + 1}: ${column.label} fehlt`
+            break
+          }
+          if (column.type === 'select' && (typeof cell !== 'string' || !column.options?.includes(cell))) {
+            errors[spec.key] = `Eintrag ${row_index + 1}: ${column.label} ungültig`
+            break
+          }
+        }
+        if (errors[spec.key]) break
+      }
+    } else if (spec.type === 'priolist') {
       const raw_value: unknown = settings[spec.key] === undefined ? spec.default : settings[spec.key]
       const error = _validate_priolist(raw_value)
       if (error) errors[spec.key] = error

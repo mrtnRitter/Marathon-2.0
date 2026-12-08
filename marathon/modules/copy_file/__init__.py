@@ -7,11 +7,14 @@ from typing import Any
 
 from marathon.modules._files import ChecksumMismatch, NameConflict, checksum_algorithms, copy_file, free_name
 from marathon.modules._job import ModuleJob, ModuleResult, SpawnedAsset, check_stop
+from marathon.modules._pattern import (
+    PatternError, check_name_text, has_pattern, render_pattern, static_base, validate_pattern,
+)
 from marathon.common.path_ref import parse_path_ref, validate_path_ref
 
 
 # CONFIG
-defaults = {"target": "", "checksum": "Keine", "numbered": False, "parallel": 1}
+defaults = {"target": "", "name_pattern": "", "checksum": "Keine", "numbered": False, "parallel": 1}
 MODULE = {
     "execution": "worker",
     "id": "copy_file",
@@ -32,6 +35,13 @@ MODULE = {
             "type": "path",
             "default": "",
             "help": "Lokaler Pfad, Laufwerksbuchstabe oder Netzpfad (\\\\server\\freigabe)",
+        },
+        {
+            "key": "name_pattern",
+            "label": "Dateiname",
+            "type": "text",
+            "default": "",
+            "help": "Leer = Originalname, z. B. {identifier}__{title}.{ext}",
         },
         {
             "key": "checksum",
@@ -66,9 +76,26 @@ MODULE = {
 def validate_settings(settings: Mapping[str, Any]) -> dict[str, str]:
     """Validate copy settings and return field-specific error messages."""
     errors = {}
-    target_error = validate_path_ref(settings.get("target", defaults["target"]))
+    target = settings.get("target", defaults["target"])
+    target_error = validate_path_ref(target)
     if target_error:
         errors["target"] = target_error
+    else:
+        pattern_error = validate_pattern(parse_path_ref(target).path)
+        if pattern_error:
+            errors["target"] = pattern_error
+
+    name_pattern = settings.get("name_pattern", defaults["name_pattern"])
+    if not isinstance(name_pattern, str):
+        errors["name_pattern"] = "Text erwartet"
+    else:
+        pattern_error = validate_pattern(name_pattern)
+        if pattern_error:
+            errors["name_pattern"] = pattern_error
+        else:
+            name_error = check_name_text(name_pattern)
+            if name_error:
+                errors["name_pattern"] = name_error
 
     checksum = settings.get("checksum", defaults["checksum"])
     if checksum not in ("Keine", "MD5", "SHA-256"):
@@ -87,6 +114,7 @@ def run(job: ModuleJob) -> ModuleResult:
     errors = validate_settings(job.settings)
     labels = {
         "target": "Zielordner",
+        "name_pattern": "Dateiname",
         "checksum": "Checksumme",
         "numbered": "Namenskonflikt lösen",
         "parallel": "Parallele Verarbeitung",
@@ -100,14 +128,42 @@ def run(job: ModuleJob) -> ModuleResult:
     if not source.is_file():
         return ModuleResult(output="error", log=(f"Quelldatei nicht gefunden: {source}",))
 
-    target_dir = Path(parse_path_ref(job.settings.get("target", defaults["target"])).path)
-    if not target_dir.is_dir():
-        return ModuleResult(output="error", log=(f"Zielordner nicht gefunden: {target_dir}",))
+    target_path = parse_path_ref(job.settings.get("target", defaults["target"])).path
+    patterned_target = has_pattern(target_path)
+    if patterned_target:
+        base = static_base(target_path)
+        if not Path(base).is_dir():
+            return ModuleResult(output="error", log=(f"Zielordner nicht gefunden: {base}",))
+        try:
+            target_dir = Path(render_pattern(target_path, job.metadata, job.asset_path))
+        except PatternError as error:
+            return ModuleResult(output="error", log=(str(error),))
+    else:
+        target_dir = Path(target_path)
+        if not target_dir.is_dir():
+            return ModuleResult(output="error", log=(f"Zielordner nicht gefunden: {target_dir}",))
+
+    name_pattern = job.settings.get("name_pattern", defaults["name_pattern"])
+    try:
+        name = render_pattern(name_pattern, job.metadata, job.asset_path) if name_pattern else source.name
+    except PatternError as error:
+        return ModuleResult(output="error", log=(str(error),))
+    if not name or name in {".", ".."}:
+        return ModuleResult(output="error", log=(f"Ungültiger Dateiname: {name}",))
+    if patterned_target:
+        try:
+            target_dir.resolve().relative_to(Path(base).resolve())
+        except (OSError, ValueError):
+            return ModuleResult(output="error", log=(f"Zielordner außerhalb der statischen Basis: {target_dir}",))
+        try:
+            target_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            return ModuleResult(output="error", log=(f"Kopieren fehlgeschlagen: {error}",))
 
     checksum = job.settings.get("checksum", defaults["checksum"])
     numbered = job.settings.get("numbered", defaults["numbered"])
     try:
-        target = free_name(target_dir, source.name, numbered)
+        target = free_name(target_dir, name, numbered)
         digest = copy_file(source, target, job.stop, checksum_algorithms.get(checksum))
     except (NameConflict, ChecksumMismatch) as error:
         return ModuleResult(output="error", log=(str(error),))
