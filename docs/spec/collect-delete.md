@@ -33,7 +33,7 @@ Release A, Teil R5. Herkunft der Assets: [metadata.md](metadata.md) („Herkunft
   2. Beide Pfade normalisieren (`abspath`, `normpath`; Vergleich mit `normcase`). Das Ziel muss echt unterhalb des Bereichs liegen, nicht gleich ihm: „Außerhalb des erlaubten Bereichs: {pfad}“.
   3. Der Bereich muss ein vorhandener Ordner und keine Verknüpfung sein: „Erlaubter Bereich nicht gefunden: {pfad}“. Jeder Pfadteil unterhalb des Bereichs bis einschließlich Ziel darf keine symbolische Verknüpfung und keine Verzeichnisverbindung (Junction) sein: „Pfad enthält eine Verknüpfung: {pfad}“ (E10).
   4. Fehlt das Ziel: „Nicht gefunden: {pfad}“.
-  5. Datei: löschen, Log „Gelöscht: {pfad}“. Ordner: rekursiv von unten löschen, ohne Verknüpfungen und Junctions zu folgen (sie werden als Eintrag entfernt, nicht ihr Ziel); `job.stop` zwischen den Einträgen prüfen; Log „Gelöscht: {pfad} ({n} Dateien)“. Bricht das Löschen ab: „Löschen unvollständig: {fehler}“.
+  5. Datei: löschen, Log „Gelöscht: {pfad}“. Ordner: rekursiv von unten löschen, ohne Verknüpfungen und Junctions zu folgen (sie werden als Eintrag entfernt, nicht ihr Ziel); `job.stop` zwischen den Einträgen prüfen; Log „Gelöscht: {pfad} ({n} Dateien)“. Scheitert das Löschen an einem Dateisystemfehler: „Löschen unvollständig: {fehler}“. Ein Stopp (`JobStopped`) wird nicht abgefangen; er bricht den Job ab wie bei jedem Baustein.
 - Das Asset behält seinen Pfad in den Metadaten.
 
 ## Workflow der Abnahme
