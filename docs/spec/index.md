@@ -51,10 +51,10 @@ Der Server entscheidet, der Worker führt aus. Ein Worker kennt keinen Workflow,
 | Freigaben und Besitz | [access.md](access.md) | umgesetzt | `0001_initial` |
 | Workflows | [workflows.md](workflows.md) | umgesetzt | `0001_initial` |
 | Oberfläche | [ui.md](ui.md) | umgesetzt | — |
-| Presets und Sperren | [presets.md](presets.md) | geplant (Release A, R2) | `0002_presets`, `0006_release_a` |
-| Metadaten, Muster und Herkunft | [metadata.md](metadata.md) | geplant (Release A, R1) | `0006_release_a`; Worker-Protokoll 3 mit optionalem `metadata` und `retry` |
-| Transcode | [transcode.md](transcode.md) | geplant (Release A, R3) | `0006_release_a` |
-| Sammelpunkt und Löschen | [collect-delete.md](collect-delete.md) | geplant (Release A, R5) | `0006_release_a` |
+| Presets und Sperren | [presets.md](presets.md) | umgesetzt | `0002_presets`, `0006_release_a` |
+| Metadaten, Muster und Herkunft | [metadata.md](metadata.md) | umgesetzt | `0006_release_a`; Worker-Protokoll 3 mit optionalem `metadata` und `retry` |
+| Transcode | [transcode.md](transcode.md) | umgesetzt | `0006_release_a` |
+| Sammelpunkt und Löschen | [collect-delete.md](collect-delete.md) | umgesetzt | `0006_release_a` |
 | Dev und Prod | [dev-prod.md](dev-prod.md) | umgesetzt | keine Migration; Worker-Protokoll 3 mit optionalem `client_update` |
 | Prod-Installer | [prod-installer.md](prod-installer.md) | umgesetzt | keine Migration; Protokoll unverändert |
 | Lokale Watchfolder und Rechnerwechsel | [local-watchfolder.md](local-watchfolder.md) | umgesetzt | `0003_local_worker`, `0005_local_paths`; Worker-Protokoll 3 mit optionalem `fs` und `scan` |

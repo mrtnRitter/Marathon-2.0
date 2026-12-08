@@ -5,13 +5,13 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 - Ein Release ist ein kleiner, lauffähiger Schritt.
 - `[ ]` offen. Umgesetzte Punkte werden gestrichen, nicht abgehakt; die Historie liegt in Git.
 - Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
-- Abgleich mit dem Code: Stand Lokale Watchfolder & Rechnerwechsel umgesetzt, 08.12.2026
+- Abgleich mit dem Code: Stand Release A (Proxy-Renditions R1, R2, R3, R5) umgesetzt, 08.12.2026
 
 ---
 
 ## Fahrplan
 
-1. **Prio-Workflow Proxy-Renditions:** Release A (R1 Metadaten & Muster → R2 Presets & Sperren → R3 Transcode → R5 Sammelpunkt & Löschen) → Release B (R4 EditShare, R6 QC)
+1. **Prio-Workflow Proxy-Renditions:** Release A (R1, R2, R3, R5) umgesetzt → Release B (R4 EditShare, R6 QC)
 2. **Marathon-Nachbau:** danach Modul für Modul; Marathon bleibt Richtschnur für einen hochkomplexen Workflow
 3. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
 
@@ -67,6 +67,13 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
   - Beide Clients haben die Fähigkeit „Watchfolder“ und „Datei kopieren“. An Rechner 1 einen Workflow mit Watchfolder auf „Dieser Rechner“ (z. B. `D:\Ingest`) und Kopieren auf eine Netzwerkfreigabe anlegen, starten und Dateien ablegen. Stoppen, an Rechner 2 öffnen und „Auf diesen Rechner umstellen“; einmal mit einem Ordner, der dort fehlt. Wieder an Rechner 1 über „Starten“ den Startdialog nutzen. Zuletzt unter „Dieser Rechner“ ein gemapptes Laufwerk als Ziel wählen und den Client eines Rechners beenden.
   - Erwartet: Der Chip zeigt den Rechnernamen. Der gewählte Rechner findet die Dateien, „neu“ und „erfasst“ zählen mit, das Kopieren läuft auf demselben Rechner. Nach dem Umstellen gehören die Pfade zu Rechner 2; ein fehlender Ordner steht am Modul mit Zugang zum Dialog, und der Startdialog startet dann nicht. Das gemappte Laufwerk erscheint als `Z: (\\server\freigabe)`, das Ziel wird ein Netzwerkpfad ohne Chip. Ohne laufenden Client nennt das Modul den Grund.
   - Worauf achten: Sind Banner, Hinweise am Modul und Startdialog verständlich? Ist jederzeit klar, auf welchem Rechner ein Workflow läuft?
+- [ ] **P14 Transcode auf einem echten Rechner** – *Muss vor dem Betrieb des Prio-Workflows*
+  - ffmpeg und ffprobe nach `.data/client-tools/ffmpeg/` legen (README, „Transcode“). Einen Workflow Watchfolder → Transcode (3 Renditions) → je Rendition Verschieben, „Original“ → Sammelpunkt → Löschen mit echten Mastern laufen lassen: einmal auf dem Server-Worker, einmal auf einem Worker-Client mit NVIDIA-Karte und einmal mit Encoder „CPU“. Dem Worker vorher auf der Worker-Seite die Fähigkeiten „Transcode“ und „Löschen“ geben.
+  - Erwartet: Je Master drei MP4 (10, 5, 1.5 Mbit VBR) im Zielordner, der Master ist danach gelöscht. Mit NVIDIA-Karte steht „NVENC“ im Log, sonst „CPU“. Ein beschädigter Master landet ohne Verbindung an „Abgelehnt“ als *Fehlgeschlagen* mit Grund.
+  - Worauf achten: Passen Bild (1920×1080, Balken), Ton (Stereo-Downmix) und Bitraten? Passe die Profile unter `marathon/modules/transcode/profiles/` an.
+- [ ] **P15 Seite „Module“ und Presets im Modul** – *Kann, jederzeit*
+  - Als Admin unter „Module“ ein Preset für „Transcode“ anlegen und eine Einstellung sperren. Als Test-Dummy das Preset im Modul wählen, eine freie Einstellung ändern, „Als Preset speichern“ ausprobieren. Danach als Admin das Preset ändern und im Workflow „Übernehmen“ nutzen.
+  - Worauf achten: Sind Sperre, Hinweis „Preset … wurde geändert.“ und das Zeilenfeld der Renditions verständlich? Passen Lage und Wortwahl der Seite „Module“?
 - [ ] **P2 Freigaben & Besitz aus Sicht einer zweiten Person** – *Kann, jederzeit*
   - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Palette, Asset-Detail, Bearbeitungssperre, Besitzer; unter „Presets“ sieht er nur seine eigenen.
   - Worauf achten: Ist der Teilen-Dialog verständlich? Sind die Sperrhinweise klar?
@@ -90,32 +97,16 @@ Workflow: Watchfolder (NAS) → Transcode (Renditions 10, 5, 1.5 VBR aus einem L
 - Entschieden: zwei Releases mit je einem Chat. **Release A** = R1, R2, R3, R5: lokal prüfbar, ohne offene Fragen, läuft über Nacht; Abnahme: Watchfolder → Transcode (3 Renditions) → Verschieben, Master über Sammelpunkt → Löschen. **Release B** = R4, R6: hängt an externen Systemen (EditShare, AQC-Übernahme) und an der offenen Clip-Zuordnung (Martin, Schnitt CodeZilla)
 - Release A ohne Rückfragen: Was sich nicht klären lässt, wird geparkt und im Log vermerkt; keine Tests gegen echte Systeme; NVENC und der Lauf auf einem echten Client kommen in den Prüfplan (CodeZilla)
 
-#### R1 Metadaten & Muster
+#### Release A (umgesetzt)
 
-- [ ] Module lesen und setzen Asset-Metadaten (vorhandene Spalte `assets.metadata`, kein neues Datenmodell); Metadaten setzen mit festen Werten oder Mustern (E2)
-- [ ] Muster für Dateinamen und Zielordner in Umbenennen, Kopieren und Verschieben (E3, E9)
+R1 Metadaten & Muster, R2 Presets & Sperren, R3 Transcode, R5 Sammelpunkt & Löschen sind umgesetzt; Vertrag: `docs/spec/metadata.md`, `presets.md`, `transcode.md`, `collect-delete.md`, `engine.md` („Release A: Kernregeln“). Prüfung auf echten Rechnern: P14, P15.
 
-#### R2 Presets & Sperren
-
-- [ ] Seite „Module“ in der Seitenleiste, nur für Admins: alle Bausteine mit allen Einstellungen; dort Presets je Baustein anlegen und pflegen und je Einstellung sperren oder freigeben (Martin: leichte Form des Freigabesystems)
-- [ ] Im Modul wählt der Nutzer ein Preset; gesperrte Einstellungen sieht er nicht, freie darf er ändern
-- [ ] Ein Modul bietet „als Preset speichern“ (neues Preset, bestehendes überschreiben)
-- [ ] Geänderte Presets werden nicht automatisch übernommen; der Workflow zeigt einen Hinweis mit „Übernehmen“ (Martin, F7)
-- Beispiel ARK: „Klein, 2 Jobs à 50 Dateien“ für Marathon, „Viele kleine Dateien, 300 Titel“ für einen anderen Restore; es gibt keinen pauschalen Wert (Martin)
-- Entschieden: Preset und Template sind ein Begriff; ein Preset gehört genau einem Baustein (E17); die Spec-Regel „Ein Eintrag ‚Module‘ existiert nicht“ entfällt (CodeZilla)
-
-#### R3 Transcode
-
-Quelle: `PROGRESS-MAM/Transcoder`.
-
-- [ ] Baustein „Transcode“ mit einer Renditions-Liste (mit +): je Rendition Name, Preset und ein eigener Ausgang; alle Renditions entstehen in einem ffmpeg-Lauf aus einem Lesevorgang (Martin)
-- [ ] Ausgänge: je Rendition einer (der Proxy als neues Asset), „Original“ (der Master läuft weiter), „Abgelehnt“ (Master nicht verarbeitbar, E12) und „Fehler“; Zähler je Rendition in der Modulansicht
-- [ ] Presets 10 Mbit (vorhanden im Transcoder), 5 Mbit und 1.5 Mbit VBR
-- [ ] Erstes Modul mit Zusatzprogramm: `ffmpeg`/`ffprobe` über `job.tool()` auf einem echten Client prüfen; NVENC, wenn der Worker es kann, sonst CPU (E16); für den Server-Worker über die Fähigkeiten-Rangliste als letzte Wahl
-- Entschieden: ein Modul mit mehreren Ausgängen statt mehrerer Module an einer Quelle – ein Ausgang führt zu genau einem Ziel und ein Asset steht an genau einem Modul; mehrere Module zu einem ffmpeg-Lauf zusammenzuführen bräuchte eine Sonderregel im Engine-Kern (CodeZilla)
-- Entschieden: Ausgänge aus den Einstellungen sind eine allgemeine Kernfunktion mit stabiler Ausgangs-ID je Eintrag; die Weiche nutzt sie später auch (CodeZilla)
-- Entschieden: Ein Job gelingt nur, wenn alle Renditions gelingen; sonst gilt die Versuchsregel für den ganzen Job, Teilergebnisse werden gelöscht, danach „Fehler“ (wie Marathon 1). Fehlerausgänge je Rendition erst, wenn die erste Runde das verlangt (CodeZilla)
-- Entschieden: 5 Mbit und 1.5 Mbit VBR zunächst mit Auflösung und Ton des 10-Mbit-Presets, Martin passt sie an; die Vorprüfung übernimmt in der ersten Runde die Analyse des Transcoders („Abgelehnt“) (CodeZilla)
+Geparkt (Release A, nicht ohne Rückfrage klärbar oder nicht beauftragt):
+- [ ] Fehlerausgänge je Rendition – erst, wenn die erste Runde das verlangt (Entscheidung R3)
+- [ ] Presets löschen – nicht Teil von R2; Presets lassen sich nur anlegen und ändern (CodeZilla)
+- [ ] Profile (Bitrate, Ton, Auflösung) über die Oberfläche pflegen – heute TOML unter `marathon/modules/transcode/profiles/` (CodeZilla)
+- [ ] Fortschritt des Transcodes in Prozent – ffmpeg meldet ihn, Module haben noch keinen Weg für Zwischenstände (CodeZilla)
+- [ ] Bestehende Server-Worker erhalten die neuen Fähigkeiten `delete_file` und `transcode` nicht automatisch (nur Konfiguration ab Werk); Eintrag auf der Worker-Seite nötig – automatische Ergänzung offen (CodeZilla)
 
 #### R4 EditShare
 
@@ -125,12 +116,6 @@ Quellen: `PROGRESS-MAM/ES-Search`, `TOOLBOX`, altes Marathon (`core/editshare.py
 - [ ] Baustein „EditShare“ mit der Aktion „Felder lesen“ (EditShare-Feld → Metadatum) oder „Felder schreiben“ (Muster → EditShare-Feld, z. B. UNC-Pfad des Proxys); Feldliste und Zuordnung im Preset, „Clip finden über“ als Einstellung (Martin: ein API-Baustein, Ausgestaltung über Preset)
 - [ ] Fehler beim Schreiben: Versuchsregel, danach „Fehler“ (E23)
 - Entschieden: ein Baustein je System (EditShare, später Veritone und ARK) mit gemeinsamer API-Bibliothek im Kern; kein eigenes API-Modul im Graph, weil die Verbindung zentral unter „Anbindungen“ liegt; Prüfen übernimmt das nachgeschaltete Wenn-Modul (F10); die Suche ist ein eigener Quellbaustein ohne Eingang auf derselben Bibliothek (CodeZilla)
-
-#### R5 Sammelpunkt & Löschen
-
-- [ ] Sammelpunkt: Ein Asset wartet, bis alle aus ihm entstandenen Assets erledigt sind; Ausgänge „Weiter“ und „Fehler“ (ein Folge-Asset ist fehlgeschlagen); im Marathon-Workflow wartet so der Restore-Master auf den bestandenen QC (F6)
-- [ ] Löschen: Datei oder Ordner des Assets bzw. ein Pfad aus den Metadaten, nur unterhalb eines erlaubten Ordners (E10)
-- Entschieden: Der Kern merkt sich, aus welchem Asset ein Asset entstanden ist; der Master wird nur gelöscht, wenn alle Proxys verschoben sind und ihr Feld gesetzt ist (CodeZilla)
 
 #### R6 QC
 
@@ -153,15 +138,15 @@ Ziel: Der Ablauf des alten Marathon (`PROGRESS-MAM/Marathon`) läuft als ein Wor
 | Prioliste je Stufe nach Kollektion | Prioliste nach Metadaten | Erweiterung | Bausteine |
 | Restore-Sammeljob nach Hauptband | Restore (ARK) | fehlt | Restore (ARK) |
 | Transcode mit Proxy-Name, FFE-Tafel, neuem Master | Transcode mit Preset | fehlt | Transcode |
-| Neuer Master nach `master_dir` oder in die Prüfungsablage | Verschieben mit Zielordner nach Muster | Erweiterung | Bausteine |
+| Neuer Master nach `master_dir` oder in die Prüfungsablage | Verschieben mit Zielordner nach Muster | vorhanden | – |
 | QC des Proxys | QC mit Prüfplan als Preset | fehlt | QC |
-| Proxy in den Zielordner der Kollektion ausliefern | Verschieben mit Zielordner nach Muster | Erweiterung | Bausteine |
-| Restore-Master nach der Auslieferung löschen | Löschen | fehlt | Bausteine |
+| Proxy in den Zielordner der Kollektion ausliefern | Verschieben mit Zielordner nach Muster | vorhanden | – |
+| Restore-Master nach der Auslieferung löschen | Löschen | vorhanden | – |
 | EditShare-Feld `39d 10 Mbit Proxy Path` setzen | EditShare-Feld setzen | fehlt | EditShare & Veritone |
 | `send-to-ftp`: letzte Prüfung in EditShare und Veritone | Letzte Prüfung | fehlt | EditShare & Veritone |
 | FTP-Worker: Tonprüfung | QC mit Prüfplan „Ton“ | fehlt | QC |
 | Kopie nach `ftp_dir`, Größe prüfen | Kopieren | vorhanden | – |
-| Proxy im Zielordner umbenennen in `<Identifier>__<Titel>.mp4` | Umbenennen nach Muster | Erweiterung | Bausteine |
+| Proxy im Zielordner umbenennen in `<Identifier>__<Titel>.mp4` | Umbenennen nach Muster | vorhanden | – |
 
 - Ohne eigenes Modul: `retry-<stufe>` → „Assets erneut verarbeiten“; Test-Modus → eigener Workflow mit Testliste; `delete-folder` → Backlog „Arbeitsordner je Job & Cleanup-Modul“
 - [ ] Berichte wie im alten Marathon: Tagesbericht (Zahlen je Stufe und Kollektion, FTP), Detailbericht je Stufe mit den Fehlern je Asset und den häufigsten QC-Kriterien, Fehlerlisten von Suche, Abgleich und Ingest

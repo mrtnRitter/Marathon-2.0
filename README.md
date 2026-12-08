@@ -2,7 +2,7 @@
 
 Workflow-Engine als Webanwendung (interner Name „m2“, im Code `marathon`, Version 2.0.0).
 
-**Aktueller Stand:** Die Oberfläche liest und speichert alle Inhalte in einer lokalen PostgreSQL-Datenbank. Workflows lassen sich anlegen, ändern, duplizieren, im Node-Editor bearbeiten, speichern und in den Papierkorb verschieben (siehe [Papierkorb](#papierkorb)). Workflows mit fehlerhaften Einstellungen lassen sich speichern, aber nicht starten (siehe [Workflows mit fehlerhaften Einstellungen](#workflows-mit-fehlerhaften-einstellungen)). Workflows lassen sich in der Workflow-Übersicht, auf dem Dashboard und auf ihrer Detailseite starten, pausieren und stoppen sowie zeitgesteuert laufen lassen (alle X Minuten, Stunden, Tage, Wochen oder Monate); ein zeitgesteuerter Workflow bleibt zwischen den Läufen aktiv und wartet auf den nächsten Termin. Nach einer Pause läuft ein angefangener Lauf weiter. Assets lassen sich erneut verarbeiten, auch in einem anderen Workflow. Reports lassen sich als CSV herunterladen. Über den Katzenkopf unten links lässt sich ein Bug-Report erfassen; er wird noch nicht versendet. Die Workflow-Palette zeigt allen Nutzern die Bausteine aus `marathon/modules/`: Watchfolder, Warten, Datei kopieren, Datei verschieben, Umbenennen und Prioliste (siehe [Module](#module)). Bausteine werden je Workflow eingestellt; wer einen Workflow bearbeiten darf, kann sie einfügen, verbinden, einstellen und entfernen. Einen bestehenden Workflow kannst Du duplizieren und ändern. Gestartete Workflows verarbeiten ihre Assets: Die Engine teilt Jobs an Worker zu; der Server bringt dafür einen eigenen Server-Worker mit (siehe [Engine und Worker](#engine-und-worker)). Alle Ansichten aktualisieren sich über einen Live-Kanal in Echtzeit; ist der Server nicht erreichbar, sperrt der Hinweis „Keine Verbindung zum Marathon-Server“ die Oberfläche, bis die Verbindung zurück ist. Worker lassen sich starten, pausieren (laufende Jobs laufen zu Ende) und mit „Stopp“ sofort stoppen; ihre Fähigkeiten stehen in einer Rangliste. Windows-Rechner arbeiten über den Worker-Client als weitere Worker mit; er wird auf der Worker-Seite heruntergeladen, installiert sich selbst und wird ohne Marathon-Anmeldung über das Tray-Symbol eingestellt (siehe [Worker-Client](#worker-client)). Die Einstellungsseite speichert in die Datenbank (siehe [Einstellungen](#einstellungen)). Schaltflächen ohne echte Funktion zeigen den Hinweis „Noch nicht verfügbar“.
+**Aktueller Stand:** Die Oberfläche liest und speichert alle Inhalte in einer lokalen PostgreSQL-Datenbank. Workflows lassen sich anlegen, ändern, duplizieren, im Node-Editor bearbeiten, speichern und in den Papierkorb verschieben (siehe [Papierkorb](#papierkorb)). Workflows mit fehlerhaften Einstellungen lassen sich speichern, aber nicht starten (siehe [Workflows mit fehlerhaften Einstellungen](#workflows-mit-fehlerhaften-einstellungen)). Workflows lassen sich in der Workflow-Übersicht, auf dem Dashboard und auf ihrer Detailseite starten, pausieren und stoppen sowie zeitgesteuert laufen lassen (alle X Minuten, Stunden, Tage, Wochen oder Monate); ein zeitgesteuerter Workflow bleibt zwischen den Läufen aktiv und wartet auf den nächsten Termin. Nach einer Pause läuft ein angefangener Lauf weiter. Assets lassen sich erneut verarbeiten, auch in einem anderen Workflow. Reports lassen sich als CSV herunterladen. Über den Katzenkopf unten links lässt sich ein Bug-Report erfassen; er wird noch nicht versendet. Die Workflow-Palette zeigt allen Nutzern die Bausteine aus `marathon/modules/`: Watchfolder, Warten, Datei kopieren, Datei verschieben, Umbenennen, Metadaten setzen, Transcode, Sammelpunkt, Löschen und Prioliste (siehe [Module](#module)). Bausteine werden je Workflow eingestellt; wer einen Workflow bearbeiten darf, kann sie einfügen, verbinden, einstellen und entfernen. Einen bestehenden Workflow kannst Du duplizieren und ändern. Gestartete Workflows verarbeiten ihre Assets: Die Engine teilt Jobs an Worker zu; der Server bringt dafür einen eigenen Server-Worker mit (siehe [Engine und Worker](#engine-und-worker)). Alle Ansichten aktualisieren sich über einen Live-Kanal in Echtzeit; ist der Server nicht erreichbar, sperrt der Hinweis „Keine Verbindung zum Marathon-Server“ die Oberfläche, bis die Verbindung zurück ist. Worker lassen sich starten, pausieren (laufende Jobs laufen zu Ende) und mit „Stopp“ sofort stoppen; ihre Fähigkeiten stehen in einer Rangliste. Windows-Rechner arbeiten über den Worker-Client als weitere Worker mit; er wird auf der Worker-Seite heruntergeladen, installiert sich selbst und wird ohne Marathon-Anmeldung über das Tray-Symbol eingestellt (siehe [Worker-Client](#worker-client)). Die Einstellungsseite speichert in die Datenbank (siehe [Einstellungen](#einstellungen)). Schaltflächen ohne echte Funktion zeigen den Hinweis „Noch nicht verfügbar“.
 
 ## Voraussetzungen
 
@@ -301,7 +301,7 @@ Datei `config/marathon.toml`; `[prod_client]` gilt nur in Dev und wird in `confi
 | `[engine] pickup_timeout_s` | Abhol-Frist für zugeteilte Jobs (1–600 s) | `10` |
 | `[engine] max_attempts` | Unterbrochene Versuche je Asset und Modul (1–10) | `3` |
 | `[server_worker] enabled` | Server-Worker mit dem Server starten | `true` |
-| `[server_worker] skills` | Fähigkeiten des Server-Workers ab Werk, oben = höchste Prio (Modultyp-IDs, ohne Doppelte) | `["copy_file", "move_file", "rename_file", "watchfolder"]` |
+| `[server_worker] skills` | Fähigkeiten des Server-Workers ab Werk, oben = höchste Prio (Modultyp-IDs, ohne Doppelte) | `["copy_file", "move_file", "rename_file", "delete_file", "watchfolder", "transcode"]` |
 | `[folder_dialog] servers` | Dateiserver für den Datei-Dialog ab Werk: Liste aus `{ name = "…", address = "…" }`, höchstens 20. Ist die Liste leer und die frühere `server_address`-Einstellung gesetzt, gilt sie als einzelner Eintrag (Name und Adresse entsprechen der Adresse). | `[]` |
 | `[proxy] public_url` | Adresse, unter der Marathon erreichbar ist (nur `https://`, ohne Pfad); bestimmt Zertifikat und Port des mitgelieferten Proxys | `"https://localhost"` |
 | `[proxy] builtin` | Mitgelieferten Proxy (Caddy) starten; `false` = externer Reverse-Proxy | `true` |
@@ -468,9 +468,18 @@ Nach einem eingespielten Update kann der Server eine passende, neuere Worker-Cli
 - Ein zeitgesteuerter Lauf wird übersprungen, der Workflow wartet weiter; die betroffenen Module erhalten im Log „Zeitgesteuerter Lauf übersprungen: Einstellungen prüfen“.
 - Fehler im Aufbau (z. B. Verbindung zu einem Modul ohne Eingang) verhindern weiterhin das Speichern.
 
+## Muster
+
+Muster setzen Werte aus Metadaten und Dateipfaden in Ordner- und Dateinamen ein:
+
+- `{schlüssel}` setzt das gleichnamige Metadatum ein; `{name}` ist der Dateiname ohne Endung, `{ext}` die Endung ohne Punkt.
+- `{{` und `}}` stehen für eine wörtliche Klammer. Jede andere Klammer ist ein Syntaxfehler.
+- In eingesetzten Werten werden `<>:"/\|?*` und Steuerzeichen zu `_`; der feste Text des Musters bleibt unverändert.
+- Fehlt ein Wert oder ist er leer, meldet das Modul den Ausgang „Fehler“.
+
 ## Module
 
-Die Workflow-Palette zeigt allen Nutzern alle Bausteine aus `marathon/modules/`: Watchfolder, Warten, Datei kopieren, Datei verschieben, Umbenennen und Prioliste. Wer einen Workflow bearbeiten darf, kann die Bausteine darin einfügen, verbinden, einstellen und entfernen. Einstellungen gelten je Workflow. Du kannst einen bestehenden Workflow duplizieren und ändern.
+Die Workflow-Palette zeigt allen Nutzern alle Bausteine aus `marathon/modules/`: Watchfolder, Warten, Datei kopieren, Datei verschieben, Umbenennen, Metadaten setzen, Transcode, Sammelpunkt, Löschen und Prioliste. Wer einen Workflow bearbeiten darf, kann die Bausteine darin einfügen, verbinden, einstellen und entfernen. Einstellungen gelten je Workflow. Du kannst einen bestehenden Workflow duplizieren und ändern. Auf der Seite „Module“ (nur Admins) verwaltest Du Presets je Baustein und kannst Einstellungen darin sperren. Die neuen Worker-Fähigkeiten `delete_file` und `transcode` stehen ab Werk in `config/marathon.toml`; bestehende Worker erhalten sie nicht automatisch. Ergänze sie auf der Worker-Seite.
 
 ### Watchfolder (Kategorie „Quelle“)
 
@@ -504,7 +513,7 @@ Die Workflow-Palette zeigt allen Nutzern alle Bausteine aus `marathon/modules/`:
 - Ist der Ordner nicht erreichbar, kein passender Worker bereit oder antwortet der Worker nicht innerhalb von 60 s, steht der Grund einmal im Modul-Log; nach dem nächsten erfolgreichen Scan folgt „Ordner wieder erreichbar“. Ein Ordner mit mehr als 100.000 Dateien wird nicht gescannt (Fehler im Modul-Log).
 - In zeitgesteuerten Workflows scannt der Watchfolder nur während eines Laufs; Dateien, die in der Wartezeit ankommen, werden beim nächsten Lauf erfasst.
 
-Warten, Datei kopieren, Datei verschieben und Umbenennen lassen sich im Workflow platzieren und einstellen. Datei kopieren, Datei verschieben und Umbenennen führt ein Worker aus (zunächst der Server-Worker); Pfade gelten aus Sicht des Workers. Warten erledigt die Engine selbst. Assets aus einem lokalen Watchfolder bleiben auf ihrem Rechner: Ihre Jobs übernimmt nur dieser Rechner, bis ein Modul die Datei auf einen Netzpfad schreibt; danach verteilt Marathon wieder nach Fähigkeiten.
+Datei kopieren, Datei verschieben, Umbenennen, Transcode und Löschen führt ein Worker aus (zunächst der Server-Worker); Pfade gelten aus Sicht des Workers. Warten, Metadaten setzen und Sammelpunkt erledigt die Engine selbst. Assets aus einem lokalen Watchfolder bleiben auf ihrem Rechner: Ihre Jobs übernimmt nur dieser Rechner, bis ein Modul die Datei auf einen Netzpfad schreibt; danach verteilt Marathon wieder nach Fähigkeiten.
 
 ### Warten (Kategorie „Steuerung“)
 
@@ -516,11 +525,12 @@ Hält jedes Asset eine einstellbare Zeit an und gibt es dann über „Erfolg“ 
 
 ### Datei kopieren (Kategorie „Dateien“)
 
-Kopiert die Datei des Assets unter ihrem Originalnamen in den Zielordner. Ausgänge „Erfolg“, „Original“ und „Fehler“. Ist „Original“ nicht verbunden, wird das Original als „Erledigt“ abgeschlossen.
+Kopiert die Datei des Assets in den Zielordner. Ohne Dateiname-Muster bleibt der Originalname erhalten; mit Muster wird der erzeugte Name verwendet. Ausgänge „Erfolg“, „Original“ und „Fehler“. Ist „Original“ nicht verbunden, wird das Original als „Erledigt“ abgeschlossen.
 
 | Einstellung | Bedeutung | Standard |
 |---|---|---|
-| Zielordner | Netzpfad oder lokaler Pfad eines Rechners (mit Rechner-Chip wie beim Watchfolder) | – |
+| Zielordner | Netzpfad oder lokaler Pfad eines Rechners (mit Rechner-Chip wie beim Watchfolder); Muster erlaubt | – |
+| Dateiname | Muster für den ganzen Dateinamen | leer (Originalname), z. B. `{identifier}__{title}.{ext}` |
 | Checksumme | `Keine`, `MD5` oder `SHA-256` | Keine |
 | Namenskonflikt lösen | Ist der Name im Ziel belegt, wird `_1`, `_2` … vor der Endung angehängt | aus |
 | Parallele Verarbeitung | So viele Assets bearbeitet ein Job gleichzeitig, jedes in einem eigenen Strom (1–16) | 1 |
@@ -530,31 +540,60 @@ Kopiert die Datei des Assets unter ihrem Originalnamen in den Zielordner. Ausgä
 - „Original“: Das bisherige Asset läuft über „Original“ weiter; ist dieser Ausgang nicht verbunden, wird das Original als „Erledigt“ abgeschlossen. Das Log nennt „Kopiert nach …“.
 - Ohne „Namenskonflikt lösen“ führt ein belegter Name zu „Fehler“. Vorhandene Dateien werden nie überschrieben.
 - Bei Abbruch oder Fehler wird eine unvollständige Kopie entfernt.
+- Enthält der Zielordner ein Muster, muss der statische Teil vor dem ersten Platzhalter existieren; fehlende Ordner darunter werden angelegt.
 
 ### Datei verschieben (Kategorie „Dateien“)
 
-Verschiebt die Datei des Assets unter ihrem Originalnamen in den Zielordner. Ausgänge „Erfolg“ und „Fehler“; danach zeigt das Asset auf den neuen Pfad.
+Verschiebt die Datei des Assets in den Zielordner. Ohne Dateiname-Muster bleibt der Originalname erhalten; mit Muster wird der erzeugte Name verwendet. Ausgänge „Erfolg“ und „Fehler“; danach zeigt das Asset auf den neuen Pfad.
 
 | Einstellung | Bedeutung | Standard |
 |---|---|---|
-| Zielordner | Netzpfad oder lokaler Pfad eines Rechners (mit Rechner-Chip wie beim Watchfolder) | – |
+| Zielordner | Netzpfad oder lokaler Pfad eines Rechners (mit Rechner-Chip wie beim Watchfolder); Muster erlaubt | – |
+| Dateiname | Muster für den ganzen Dateinamen | leer (Originalname), z. B. `{identifier}__{title}.{ext}` |
 | Parallele Verarbeitung | So viele Assets bearbeitet ein Job gleichzeitig, jedes in einem eigenen Strom (1–16) | 1 |
 
 - Auf demselben Laufwerk bzw. derselben Freigabe verschiebt das Betriebssystem die Datei direkt.
 - Liegt das Ziel auf einem anderen Laufwerk, wird die Datei kopiert und die Quelle gelöscht – ohne Checksumme. Das Log weist darauf hin.
 - Ist der Name im Ziel belegt, geht das Asset auf „Fehler“.
+- Enthält der Zielordner ein Muster, muss der statische Teil vor dem ersten Platzhalter existieren; fehlende Ordner darunter werden angelegt.
 
 ### Umbenennen (Kategorie „Dateien“)
 
-Setzt ein Präfix vor den Dateinamen und ein Suffix vor die Dateiendung, z. B. `clip.mxf` mit Präfix `P_` und Suffix `_v2` → `P_clip_v2.mxf`. Ausgänge „Erfolg“ und „Fehler“; danach zeigt das Asset auf den neuen Namen.
+Setzt ein Präfix vor den Dateinamen und ein Suffix vor die Dateiendung, oder ersetzt den ganzen Dateinamen durch ein Muster. Ausgänge „Erfolg“ und „Fehler“; danach zeigt das Asset auf den neuen Namen.
 
 | Einstellung | Bedeutung | Standard |
 |---|---|---|
 | Präfix | Text vor dem Dateinamen | leer |
 | Suffix | Text vor der Dateiendung | leer |
+| Muster | Ersetzt den ganzen Dateinamen, z. B. `{identifier}__{title}.{ext}` | leer |
 | Namenskonflikt lösen | Ist der neue Name belegt, wird `_1`, `_2` … angehängt; sonst „Fehler“ | aus |
 
-Präfix oder Suffix muss gesetzt sein. Nicht erlaubt sind `/ \ : * ? " < > |` und Steuerzeichen.
+Wenn kein Muster gesetzt ist, muss Präfix oder Suffix angegeben sein. Muster und Präfix/Suffix lassen sich nicht kombinieren. Nicht erlaubt sind `/ \ : * ? " < > |` und Steuerzeichen.
+
+### Metadaten setzen (Kategorie „Daten“)
+
+Setzt Metadaten des Assets auf feste Werte oder Muster. Trage unter „Einträge“ je einen „Schlüssel“ und „Wert“ ein. Alle Werte werden zuerst berechnet; fehlt ein Musterwert, wird nichts geschrieben und das Asset läuft über „Fehler“.
+
+### Transcode (Kategorie „Medien“)
+
+Rechnet aus dem Master in einem Lauf alle Renditions. Lege je Rendition einen Namen und ein Profil fest. Für jede Rendition entsteht ein Ausgang; der Proxy läuft als neues Asset über diesen Ausgang weiter. Der Master läuft über „Original“ weiter.
+
+- „Ausgabeordner“ bestimmt, wo die Proxys geschrieben werden. „Dateiname“ ist ein Muster ohne Endung; `{rendition}` steht für den Namen der Rendition.
+- Profile liegen als TOML-Dateien unter `marathon/modules/transcode/profiles/` und lassen sich dort anpassen.
+- „Encoder“ bietet „Automatisch“ und „CPU“. „Automatisch“ nutzt NVENC, wenn der Worker es kann; sonst wird CPU verwendet. „CPU“ erzwingt den CPU-Encoder.
+- `ffmpeg` und `ffprobe` werden als Zusatzprogramm `ffmpeg` benötigt. Lege die Dateien für den Server-Worker unter `.data/client-tools/ffmpeg/` ab; Worker-Clients erhalten das Zusatzprogramm von dort automatisch.
+
+### Sammelpunkt (Kategorie „Steuerung“)
+
+Hält das Asset an, bis alle aus ihm entstandenen Assets erledigt sind. Sind alle erledigt, läuft es über „Weiter“; ist ein entstandenes Asset fehlgeschlagen, läuft es über „Fehler“.
+
+### Löschen (Kategorie „Dateien“)
+
+Löscht die Datei oder den Ordner des Assets oder einen Pfad aus einem Metadatum – nur unterhalb des erlaubten Bereichs. Stelle „Erlaubter Bereich“ auf einen vorhandenen Ordner. Gelöscht wird nur ein Zielpfad innerhalb dieses Ordners, nicht der Ordner selbst; Pfade außerhalb oder über Verknüpfungen werden nicht gelöscht. „Was löschen“ wählt die Datei oder den Ordner des Assets oder einen Pfad aus einem Metadatum.
+
+### Beispielablauf Release A
+
+Watchfolder → Transcode (3 Renditions) → je Rendition Verschieben; „Original“ → Sammelpunkt → Löschen. Der Master wird erst gelöscht, wenn alle Proxys verschoben sind.
 
 ### Prioliste (Kategorie „Daten“)
 
@@ -566,12 +605,15 @@ Liste von Einträgen mit Namen, z. B. „Kollektion Defa“, „Kollektion Cinte
 
 ## Presets
 
-Seite „Presets“ in der Seitenleiste, direkt nach „Workflows“:
+Auf der Seite „Presets“ sehen Admins alle Presets und Nutzer ihre eigenen. „Neues Preset“ legt ein Preset mit Name (bis 100 Zeichen) und Beschreibung (bis 2000 Zeichen) an. Presets lassen sich derzeit nicht löschen.
 
-Admins sehen alle Presets, Nutzer ihre eigenen. Für Presets gibt es keine Freigaben. Die Tabelle zeigt die Spalten „Name“, „Beschreibung“, „Besitzer“ und „Geändert“. Presets, die ein Admin anlegt, haben den Besitzer „Admin“.
+Auf der Seite „Module“ (nur Admins) wählst Du einen Baustein und verwaltest seine Presets. Beim Anlegen oder Bearbeiten kannst Du die Einstellungen dieses Bausteins festlegen und einzelne Einstellungen sperren.
 
-- „Neues Preset“ legt ein Preset mit Name (bis 100 Zeichen) und Beschreibung (bis 2000 Zeichen) an.
-- Presets lassen sich ansehen, aber weder bearbeiten noch löschen; sie sind keinem Baustein zugeordnet.
+Im Workflow-Modul kannst Du im Feld „Preset“ ein Preset für diesen Baustein wählen. „Kein Preset“ entfernt die Preset-Zuordnung und behält die aktuellen Werte. Gesperrte Einstellungen können Nutzer nicht ändern; Admins sehen sie schreibgeschützt.
+
+Wurde das Preset geändert, zeigt das Modul den Hinweis „Preset „{Name}“ wurde geändert.“. „Übernehmen“ übernimmt die Änderungen des neueren Stands; bereits im Modul abweichend eingestellte, nicht gesperrte Werte bleiben erhalten. Speichere anschließend den Workflow.
+
+Im Bearbeitungsmodus öffnet „Als Preset speichern“ die Optionen, ein „Neues Preset“ anzulegen oder ein Preset dieses Bausteins zu überschreiben, das Du ändern darfst.
 
 ## Tests (optional)
 
