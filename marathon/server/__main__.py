@@ -7,7 +7,6 @@ from typing import Any, Callable
 from fastapi import FastAPI
 import uvicorn
 
-from marathon.server import watcher
 from marathon.server.app import create_app
 from marathon.server.config import ConfigError, load_server_config
 from marathon.server.scheduler import tick_interval_s
@@ -91,7 +90,6 @@ def main() -> int:
     app = create_app(
         scheduler_interval_s=tick_interval_s,
         sync_catalog=True,
-        watch_interval_s=watcher.tick_interval_s,
         engine_config=config.engine,
         run_engine=True,
         run_live=True,

@@ -5,15 +5,14 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 - Ein Release ist ein kleiner, lauffähiger Schritt.
 - `[ ]` offen. Umgesetzte Punkte werden gestrichen, nicht abgehakt; die Historie liegt in Git.
 - Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
-- Abgleich mit dem Code: Stand Workflow-Steuerung (Pause, Stopp, Ausgang „Original“) umgesetzt, 07.12.2026
+- Abgleich mit dem Code: Stand Lokale Watchfolder & Rechnerwechsel umgesetzt, 08.12.2026
 
 ---
 
 ## Fahrplan
 
-1. **Lokale Watchfolder & Rechnerwechsel** („Dieser Rechner“ im Dialog umgesetzt; offen: Watchfolder auf Workern, Pfadmodell, Rechnerwechsel)
-2. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
-3. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
+1. **Marathon-Nachbau:** Bausteine für Stapelverarbeitung → Transcode → QC → EditShare & Veritone → Restore (ARK)
+2. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
 
 Der Prüfplan läuft nebenher; kein Punkt darin hält einen Release auf.
 
@@ -61,6 +60,10 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
   - Einen Workflow mit Watchfolder, Warten und Kopieren laufen lassen; einmal „Pause“, später „Starten“; dann „Stopp“ mit offenen Assets. Bei einem Worker „Pause“ und „Stopp“ ausprobieren, auch im Tray.
   - Erwartet: Bei Pause laufen Jobs und Wartezeiten zu Ende, danach „pausiert“; „Starten“ setzt fort. Stopp fragt mit der Zahl der Assets nach, danach sind sie *Abgebrochen*, die Zähler stehen auf 0, die Dateien im Watchfolder kommen beim nächsten Start neu.
   - Worauf achten: Sind Knöpfe, Rückfrage (rotes „Stoppen“) und Status in Workflow-Liste, Workflow-Ansicht, Dashboard und Worker-Seite verständlich? Sitzt das Stopp-Symbol mittig?
+- [ ] **P13 Lokale Watchfolder und Rechnerwechsel** – *Kann, in Prod mit zwei Windows-Rechnern mit Worker-Client*
+  - Beide Clients haben die Fähigkeit „Watchfolder“ und „Datei kopieren“. An Rechner 1 einen Workflow mit Watchfolder auf „Dieser Rechner“ (z. B. `D:\Ingest`) und Kopieren auf eine Netzwerkfreigabe anlegen, starten und Dateien ablegen. Stoppen, an Rechner 2 öffnen und „Auf diesen Rechner umstellen“; einmal mit einem Ordner, der dort fehlt. Wieder an Rechner 1 über „Starten“ den Startdialog nutzen. Zuletzt unter „Dieser Rechner“ ein gemapptes Laufwerk als Ziel wählen und den Client eines Rechners beenden.
+  - Erwartet: Der Chip zeigt den Rechnernamen. Der gewählte Rechner findet die Dateien, „neu“ und „erfasst“ zählen mit, das Kopieren läuft auf demselben Rechner. Nach dem Umstellen gehören die Pfade zu Rechner 2; ein fehlender Ordner steht am Modul mit Zugang zum Dialog, und der Startdialog startet dann nicht. Das gemappte Laufwerk erscheint als `Z: (\\server\freigabe)`, das Ziel wird ein Netzwerkpfad ohne Chip. Ohne laufenden Client nennt das Modul den Grund.
+  - Worauf achten: Sind Banner, Hinweise am Modul und Startdialog verständlich? Ist jederzeit klar, auf welchem Rechner ein Workflow läuft?
 - [ ] **P2 Freigaben & Besitz aus Sicht einer zweiten Person** – *Kann, jederzeit*
   - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Palette, Asset-Detail, Bearbeitungssperre, Besitzer; unter „Presets“ sieht er nur seine eigenen.
   - Worauf achten: Ist der Teilen-Dialog verständlich? Sind die Sperrhinweise klar?
@@ -73,41 +76,6 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 ## Geplant
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt.
-
-### Nächster Release: Lokale Watchfolder & Rechnerwechsel
-
-- Entschieden: Lokale Laufwerke („Dieser Rechner“) – Marathon fragt den Client auf dem Rechner des Nutzers – kommen mit diesem Release (Martin)
-
-Vertrag: `docs/spec/local-watchfolder.md`, `docs/spec/file-dialog.md` (Quelle `Dieser Rechner`); offene Punkte unten gehen vor
-
-#### Watchfolder auf Workern
-
-- [ ] Watchfolder wird eine Fähigkeit der Worker und ersetzt den Server-Hintergrunddienst (`watcher.py`); ist kein passender Worker verfügbar, wartet der Scan mit Eintrag im Modul-Log
-  - Entschieden: Scan als Nebenanfrage wie die Ordnerauflistung, kein Job: Der Worker bekommt den Auftrag, einen Ordner zu scannen, und liefert die Dateiliste; der Server wertet sie mit `plan_scan`/`apply_scan` aus (Martin)
-  - Entschieden: „Ab Werk oberste Prio“ entfällt (Martin)
-  - Entschieden: Netzwerkpfade scannt der Server-Worker; nur wenn er nicht verfügbar ist, der beste verfügbare Worker mit `watchfolder` nach Rang. Lokale Pfade scannt ausschließlich der eingestellte Worker (Martin)
-  - Entschieden: `watchfolder` kommt in die Fähigkeiten aller bestehenden Worker (inkl. Server-Worker) und in `[server_worker] skills` (Martin)
-- [ ] Strukturiertes Pfadmodell `{ location: "network" | "local", worker_id, path }` statt Worker-Name im Pfad-String; in der UI lesbar als Chip `[Worker-Name] D:\Ingest`; Netzwerkpfade scannt der Server-Worker, lokale Pfade ausschließlich die gewählte `worker_id`
-  - Entschieden: Feldname `location` (Martin)
-  - Entschieden: Das Pfadmodell gilt für alle Pfade, die ein Worker liest oder schreibt: Watchfolder, Ziele von Kopieren und Verschieben und alle künftigen Modulpfade. Backup-Ordner und Backup-Datei bleiben einfache Server-Pfade; das Update hat keinen Pfad (Martin)
-  - Entschieden: Bestehende Pfade werden einmalig umgestellt: `\\…` → `network`, alles andere → `local` ohne Rechner („[Kein Rechner]“); Marathon ist noch nicht in Prod (CodeZilla)
-  - Entschieden: Gemappte Laufwerke übersetzt der Worker-Client beim Auflisten von „Dieser Rechner“ in den Freigabepfad (`WNetGetConnectionW`); der Dialog zeigt sie als „Z: (\\server\freigabe)“, darunter gewählte Pfade werden als `network` gespeichert. Nicht auflösbare Laufwerke und eingetippte `Z:\…`-Pfade bleiben `local`. Ob der Server-Worker die Freigabe erreicht, wird nicht vorab geprüft; Fehler stehen wie bei jedem Netzwerkpfad im Modul-Log (Martin, Details CodeZilla)
-  - Entschieden: Im Pfad-Textfeld lässt sich immer ein Pfad eingeben, auch ohne Client (Martin)
-  - Entschieden: Ein eingetippter lokaler Pfad wird ohne Rechner gespeichert und erscheint als „[Kein Rechner] C:\Assets“; starten lässt sich der Workflow erst nach „Auf diesen Rechner umstellen“ am Zielrechner oder der Wahl eines Workers durch einen Admin (Martin)
-- [ ] Nahtloser Rechnerwechsel (Rechner 1 → Rechner 2): Beim Anlegen lokaler Pfade wird der aktuell erkannte lokale Rechner vorgeschlagen; öffnet der Nutzer den Workflow an einem anderen Rechner, bietet Marathon per 1-Klick-Umschaltung (und beim Starten eines gestoppten Workflows) an, den Workflow auf den aktuellen Rechner umzustellen – inkl. Live-Prüfung, ob der lokale Pfad dort existiert
-  - Entschieden: Umstellen nur bei gestopptem Workflow ohne laufende oder abbrechende Jobs. Offene Assets hat der Stopp bereits auf „Abgebrochen“ gesetzt (nicht fehlgeschlagen); das Umstellen selbst ändert keine Assets (Martin)
-  - Entschieden: Alle lokalen Pfade eines Workflows gehören zu demselben Rechner; geprüft beim Speichern und beim Start (CodeZilla)
-- [ ] Sticky Locality: lokal erfasste Assets bleiben an ihre `worker_id` gebunden, bis ein Modul die Datei auf einen Netzwerkpfad schreibt; danach normale Verteilung nach Fähigkeiten-Rang
-  - Entschieden: Schreibt ein Modul auf ein lokales Ziel, wird das Asset an diesen Worker gebunden (CodeZilla)
-  - Entschieden: Passt die Bindung nicht zum Rechner des Moduls (etwa nach „Erneut verarbeiten“ in einen anderen Workflow), endet das Asset als *Fehlgeschlagen* mit „Asset liegt auf {Rechner}, Modul arbeitet auf {Rechner}“ (CodeZilla)
-  - Entschieden: Gebundener Worker gelöscht → *Fehlgeschlagen* mit „Worker oder Pfad existiert nicht mehr“ (Martin)
-  - Entschieden: Gebundener Worker lange nicht verfügbar → kein Hinweis am Asset; der Workflow läuft erst weiter, wenn der Worker verfügbar ist (Martin)
-- [ ] Kontextsensitive Fehlermeldungen direkt am Watchfolder-Modul: kein Worker-Client auf dem aktuellen Rechner erkannt → Link zum Client-Download; zugewiesener Worker ist ein anderer Rechner → 1-Klick-Umstellung auf diesen Rechner; zugewiesener Worker ist offline, gestoppt oder nicht verfügbar → Grund + Link zu den Worker-Einstellungen
-  - Entschieden (Release Zugang & Nutzer): Normale Nutzer sehen alle Worker lesend; der Client-Download ist für alle angemeldeten Nutzer da
-- [ ] Watchfolder-Spalten auf `neu` (links, Funde des laufenden Scans; danach → `erfasst`) und `erfasst` (rechts) umgestellt, `wartet` entfällt; gefundene Assets gehen direkt weiter
-  - Entschieden: `neu` zeigt nur stabile Assets des laufenden Scans, die an das nächste Modul weitergegeben werden (Martin)
-- [ ] Einheitliche Zähler: `wartet` ist immer die Warteschlange eines Moduls (bereit, noch nicht verarbeitet), `erledigt` die vom Modul verarbeiteten Assets. Das Warten-Modul zeigt die regulären Zähler; ein Asset geht aus der Warteschlange sofort in die Wartezeit, zählt dort als `läuft` und danach über `Erfolg` als `erledigt`
-  - Entschieden: Die Wartezeit gilt je Asset; Feinschliff beim Ausbau der Module (Martin)
 
 ### Marathon-Nachbau – fehlende Module
 

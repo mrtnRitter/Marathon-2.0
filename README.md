@@ -301,7 +301,7 @@ Datei `config/marathon.toml`; `[prod_client]` gilt nur in Dev und wird in `confi
 | `[engine] pickup_timeout_s` | Abhol-Frist für zugeteilte Jobs (1–600 s) | `10` |
 | `[engine] max_attempts` | Unterbrochene Versuche je Asset und Modul (1–10) | `3` |
 | `[server_worker] enabled` | Server-Worker mit dem Server starten | `true` |
-| `[server_worker] skills` | Fähigkeiten des Server-Workers ab Werk, oben = höchste Prio (Modultyp-IDs, ohne Doppelte) | `["copy_file", "move_file", "rename_file"]` |
+| `[server_worker] skills` | Fähigkeiten des Server-Workers ab Werk, oben = höchste Prio (Modultyp-IDs, ohne Doppelte) | `["copy_file", "move_file", "rename_file", "watchfolder"]` |
 | `[folder_dialog] servers` | Dateiserver für den Datei-Dialog ab Werk: Liste aus `{ name = "…", address = "…" }`, höchstens 20. Ist die Liste leer und die frühere `server_address`-Einstellung gesetzt, gilt sie als einzelner Eintrag (Name und Adresse entsprechen der Adresse). | `[]` |
 | `[proxy] public_url` | Adresse, unter der Marathon erreichbar ist (nur `https://`, ohne Pfad); bestimmt Zertifikat und Port des mitgelieferten Proxys | `"https://localhost"` |
 | `[proxy] builtin` | Mitgelieferten Proxy (Caddy) starten; `false` = externer Reverse-Proxy | `true` |
@@ -478,16 +478,18 @@ Die Workflow-Palette zeigt allen Nutzern alle Bausteine aus `marathon/modules/`:
 
 | Einstellung | Bedeutung | Standard |
 |---|---|---|
-| Ordner | Absoluter Pfad, z. B. `D:\Ingest`, verbundenes Laufwerk `Z:\Ingest` oder Netzpfad `\\server\freigabe\ordner`. Direkt eingeben oder über den Ordner-Button wählen. | – |
+| Ordner | Netzpfad `\\server\freigabe\ordner` oder lokaler Pfad eines Rechners, z. B. `D:\Ingest`; lokale Pfade zeigen den Rechner als Chip, z. B. `[Rechner 1] D:\Ingest`. Direkt eingeben oder über den Ordner-Button wählen; ein eingetippter lokaler Pfad erscheint als `[Kein Rechner]`. | – |
 | Include-Endungen | Nur diese Endungen übernehmen, z. B. `.mxf, .mov`. Leer = alle Dateien. | leer |
 | Exclude-Endungen | Diese Endungen nie übernehmen. Eine Endung darf nicht in beiden Listen stehen. | leer |
 | Wartezeit | So lange müssen Größe und Zeitstempel unverändert sein; zugleich Abstand der Ordnerprüfung (5–86400 s). | 60 s |
 | Unterordner einbeziehen | Auch Dateien in Unterordnern übernehmen. | aus |
 
-- Pfade gelten aus Sicht des Servers. Das Konto, unter dem der Server läuft, braucht Lesezugriff auf den Ordner bzw. die Netzfreigabe.
+- Gescannt wird auf Workern. Netzpfade scannt der Server-Worker (ist er nicht bereit, ein anderer Worker mit der Fähigkeit „Watchfolder“); sein Konto braucht Lesezugriff auf die Freigabe. Lokale Pfade scannt nur der Rechner aus dem Chip; dort muss der Marathon-Client laufen und „Watchfolder“ in seinen Fähigkeiten stehen. Alle lokalen Pfade eines Workflows müssen auf demselben Rechner liegen.
 - Der Datei-Dialog zeigt Ordner und Dateien. Links unter „Server“ stehen die eingetragenen Dateiserver; ein Klick öffnet `\<Adresse>` mit den Freigaben. Ohne Eintrag erscheint „Kein Dateiserver eingetragen“; Admins können von dort zu Einstellungen → „Dateiserver“ wechseln.
 - Quelle „Dieser Rechner“: Der Marathon-Client muss auf diesem Rechner laufen. Beim ersten Klick fragt Dein Browser um Erlaubnis für den Zugriff auf diesen Rechner; nach erteilter Erlaubnis erkennt der Dialog ihn bei späteren Öffnungen automatisch und zeigt seine Laufwerke und Ordner. Ist kein Client erreichbar, erscheint bei nicht verweigerter Erlaubnis ein Hinweis mit „Client herunterladen“.
 - Wenn Du die Erlaubnis verweigerst, ändere sie in den Website-Einstellungen des Browsers oder nutze im Tray-Menü „Mit diesem Browser verbinden“. Admins sehen zusätzlich alle übrigen online und zugelassenen Worker. Ordner des Marathon-Servers erscheinen nie. Dev-Server nehmen keine Worker-Clients an; „Dieser Rechner“ bleibt dort im Datei-Dialog sichtbar, kann aber keine Laufwerke auflisten. Die lokale Erkennung und Laufwerksliste sind deshalb nur in Prod nutzbar.
+- Ein gemapptes Laufwerk erscheint unter „Dieser Rechner“ als `Z: (\\server\freigabe)`; ein darunter gewählter Ordner wird als Netzpfad gespeichert. Ein eingetipptes `Z:\…` bleibt ein lokaler Pfad.
+- **Rechnerwechsel:** Öffnest Du einen Workflow mit lokalen Pfaden an einem anderen Rechner, bieten der Workflow-Kopf und das Modul „Auf diesen Rechner (Name) umstellen“. Marathon prüft dabei, ob die Ordner dort vorhanden sind; fehlende stehen am Modul. Umstellen geht nur bei gestopptem Workflow ohne laufende Jobs und ohne ungespeicherte Änderungen. Startest Du einen gestoppten Workflow in der Workflow-Ansicht an einem anderen Rechner, fragt Marathon „Auf welchem Rechner starten?“.
 - Laufwerke des Marathon-Servers werden nie angezeigt. Freigaben lassen sich nur anzeigen, wenn Marathon unter Windows läuft; unter Linux den Backup-Ordner als eingehängten Pfad eintragen.
 - Die Kopfzeile enthält „Zurück“ (`←`), „Vor“ (`→`), „Nach oben“ (`↑`) und „Aktualisieren“ (`↻`).
 - Die Pfadleiste zeigt klickbare Abschnitte; der erste zeigt den Dateiserver-Namen. Mit `Strg+L`, `Alt+D` oder einem Klick auf freie Fläche lässt sich der Pfad bearbeiten. Vorschläge können mit `↓` und `↑` ausgewählt, mit `Tab` übernommen, mit `Enter` geöffnet und mit `Esc` beendet werden.
@@ -497,12 +499,12 @@ Die Workflow-Palette zeigt allen Nutzern alle Bausteine aus `marathon/modules/`:
 - Im Datei-Modus übernimmt ein Doppelklick oder „Öffnen“ die Datei; nicht passende Dateien sind gedimmt.
 - Die Statuszeile zeigt die Zahl der Einträge. Bei mehr als 10.000 Einträgen erscheint ein Hinweis, dass nur die ersten 10.000 angezeigt werden.
 - Jede Datei wird je Pfad einmal übernommen. Eine unter gleichem Namen ersetzte Datei wird derzeit nicht erneut übernommen. Wird ein Asset gelöscht und liegt die Datei noch im Ordner, wird sie erneut übernommen.
-- Das Modul zeigt in „Überwachen“, wie viele Dateien es erfasst hat (Assets, die noch existieren) und wie viele warten.
+- Das Modul zeigt in „Überwachen“ „neu“ (Assets aus dem zuletzt abgeschlossenen Scan) und „erfasst“ (die übrigen erfassten Assets, die noch existieren).
 - Der Dialog öffnet den vorgegebenen Startpfad, wenn dieser unter einem eingetragenen Dateiserver liegt; andernfalls bleibt zunächst kein Ordner geöffnet. Dieselbe Regel gilt für Pfadfelder der Module.
-- Ist der Ordner nicht erreichbar (oder antwortet er 60 s nicht), steht das einmal im Modul-Log; danach folgt „Ordner wieder erreichbar“.
+- Ist der Ordner nicht erreichbar, kein passender Worker bereit oder antwortet der Worker nicht innerhalb von 60 s, steht der Grund einmal im Modul-Log; nach dem nächsten erfolgreichen Scan folgt „Ordner wieder erreichbar“. Ein Ordner mit mehr als 100.000 Dateien wird nicht gescannt (Fehler im Modul-Log).
 - In zeitgesteuerten Workflows scannt der Watchfolder nur während eines Laufs; Dateien, die in der Wartezeit ankommen, werden beim nächsten Lauf erfasst.
 
-Warten, Datei kopieren, Datei verschieben und Umbenennen lassen sich im Workflow platzieren und einstellen. Datei kopieren, Datei verschieben und Umbenennen führt ein Worker aus (zunächst der Server-Worker); Pfade gelten aus Sicht des Workers. Warten erledigt die Engine selbst.
+Warten, Datei kopieren, Datei verschieben und Umbenennen lassen sich im Workflow platzieren und einstellen. Datei kopieren, Datei verschieben und Umbenennen führt ein Worker aus (zunächst der Server-Worker); Pfade gelten aus Sicht des Workers. Warten erledigt die Engine selbst. Assets aus einem lokalen Watchfolder bleiben auf ihrem Rechner: Ihre Jobs übernimmt nur dieser Rechner, bis ein Modul die Datei auf einen Netzpfad schreibt; danach verteilt Marathon wieder nach Fähigkeiten.
 
 ### Warten (Kategorie „Steuerung“)
 
@@ -518,7 +520,7 @@ Kopiert die Datei des Assets unter ihrem Originalnamen in den Zielordner. Ausgä
 
 | Einstellung | Bedeutung | Standard |
 |---|---|---|
-| Zielordner | Absoluter Pfad, Laufwerksbuchstabe oder Netzpfad | – |
+| Zielordner | Netzpfad oder lokaler Pfad eines Rechners (mit Rechner-Chip wie beim Watchfolder) | – |
 | Checksumme | `Keine`, `MD5` oder `SHA-256` | Keine |
 | Namenskonflikt lösen | Ist der Name im Ziel belegt, wird `_1`, `_2` … vor der Endung angehängt | aus |
 | Parallele Verarbeitung | So viele Assets bearbeitet ein Job gleichzeitig, jedes in einem eigenen Strom (1–16) | 1 |
@@ -535,7 +537,7 @@ Verschiebt die Datei des Assets unter ihrem Originalnamen in den Zielordner. Aus
 
 | Einstellung | Bedeutung | Standard |
 |---|---|---|
-| Zielordner | Absoluter Pfad, Laufwerksbuchstabe oder Netzpfad | – |
+| Zielordner | Netzpfad oder lokaler Pfad eines Rechners (mit Rechner-Chip wie beim Watchfolder) | – |
 | Parallele Verarbeitung | So viele Assets bearbeitet ein Job gleichzeitig, jedes in einem eigenen Strom (1–16) | 1 |
 
 - Auf demselben Laufwerk bzw. derselben Freigabe verschiebt das Betriebssystem die Datei direkt.
@@ -601,7 +603,7 @@ marathon/worker/       Worker-Laufzeit (python -m marathon.worker)
 marathon/client/       Worker-Client für Windows (Tray, Installation, Verfügbarkeit, Zusatzprogramme, Update)
 marathon/modules/      Module (je Ordner ein Modultyp, z. B. watchfolder/; _job.py Ausführungsvertrag, _files.py Datei-Helfer)
 marathon/server/       Server; static/ enthält die gebaute Oberfläche
-  engine/              Engine: Weiterleiten, Jobs, Takt, Worker-Protokoll
+  engine/              Engine: Weiterleiten, Jobs, Takt, Watchfolder-Scans, Worker-Protokoll
   api/                 API-Bereiche (/api/v1)
   db/                  Datenbank: Verbindung, Migrationen, Abfragen
 ui/                    Quellcode der Oberfläche

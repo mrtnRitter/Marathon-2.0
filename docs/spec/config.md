@@ -21,7 +21,7 @@ max_attempts = 3
 
 [server_worker]
 enabled = true
-skills = ["copy_file", "move_file", "rename_file"]
+skills = ["copy_file", "move_file", "rename_file", "watchfolder"]
 
 [folder_dialog]
 servers = []

@@ -1,4 +1,4 @@
-Teilweise umgesetzt – „Rechner im Browser erkennen“ und „Ordner auf Workern auflisten“ umgesetzt am 07.12.2026 (`0003_local_worker`); übrige Abschnitte geplant, offene Punkte in `docs/mission_log.md`
+Umgesetzt – Release „Lokale Watchfolder & Rechnerwechsel“, 08.12.2026 (`0005_local_paths`); „Rechner im Browser erkennen“ und „Ordner auf Workern auflisten“ seit 07.12.2026 (`0003_local_worker`)
 
 # Lokale Rechner und Watchfolder
 
@@ -39,14 +39,16 @@ Ziel: Marathon weiß, an welchem Rechner der Nutzer gerade sitzt, ohne Bindung z
 - `GET /api/v1/local-worker/entries?worker_id=<id>&path=<pfad>&include_files=true|false` (angemeldet, Standard `include_files=true`). Zugriff mit Nachweis (wie oben) für genau diese `worker_id` oder als Admin; sonst und für `server-worker` immer `403` „Kein Zugriff auf diesen Rechner“. Unbekannter Worker `404` „Rechner nicht gefunden“; nicht zugelassener Worker `403` „Dieser Worker wartet auf Freigabe durch einen Administrator“.
 - `path` leer = Laufwerke; sonst `X:\…`. `/` wird zu `\`, abschließende `\` entfallen außer bei `X:\`. Andere Formen oder Abschnitte, die nach `rstrip(" .")` leer, `.` oder `..` sind: `422` „Nur Laufwerke dieses Rechners, z. B. D:\Ingest“.
 - Der Server legt eine Zeile in `worker_fs_requests` an (`expires_at` = jetzt + 10 s) und wartet höchstens 10 s, Prüfung alle 0,2 s, abbrechbar bei Verbindungsende und Server-Shutdown. Danach löscht er die Zeile; ohne Ergebnis `504` „Dieser Rechner antwortet nicht – läuft der Marathon-Client?“.
-- Antwort wie `GET /api/v1/fs/entries` (`path`, `parent`, `entries`, `total_count`, `truncated`) plus `worker_id`. `parent`: `null` für die Laufwerke, `""` für `X:\`, sonst der Elternordner (`X:\` für `X:\Ordner`). Laufwerke sind Ordner ohne Größe und Datum mit `name` `X:` und `path` `X:\`; Einträge darunter `X:\Name` bzw. `X:\Ordner\Name`.
+- Antwort wie `GET /api/v1/fs/entries` (`path`, `parent`, `entries`, `total_count`, `truncated`) plus `worker_id`. `parent`: `null` für die Laufwerke, `""` für `X:\`, sonst der Elternordner (`X:\` für `X:\Ordner`). Laufwerke sind Ordner ohne Größe und Datum mit `name` `X:` und `path` `X:\`; ein gemapptes Laufwerk mit auflösbarem Freigabepfad hat zusätzlich `unc` (siehe „Lokale Pfade und Rechnerwechsel“). Einträge darunter `X:\Name` bzw. `X:\Ordner\Name`.
 - Fehler des Workers: `not_found` → `404` „Ordner nicht gefunden: {path}“; `no_access` → `403` „Kein Zugriff auf {path}“; `unreadable` → `502` „Ordner nicht lesbar: {path}“, bei den Laufwerken „Laufwerke nicht lesbar“; `busy` → `504` wie beim Zeitlimit.
 - `POST /worker/poll` liefert zusätzlich `fs: [{id, path, include_files}]` mit allen nicht abgeholten, nicht abgelaufenen Anfragen dieses Workers und setzt `picked_at`; der Schlüssel fehlt ohne Anfragen, eine nichtleere Liste löst eine sofortige Antwort aus. Protokoll bleibt 3; ältere Clients ignorieren `fs`, die Anfrage läuft dann ins Zeitlimit.
 - Der Worker antwortet mit `POST /api/v1/worker/fs-requests/{id}/result` (Worker-Token) und `{result}` oder `{error}`. Unbekannte, fremde oder abgelaufene Anfragen: `404` „Anfrage unbekannt“; der Worker verwirft sein Ergebnis dann.
-- Worker: höchstens 4 Auflistungen gleichzeitig, weitere sofort `busy`; Poll und Jobs warten nie auf eine Auflistung. Auflistung per `os.scandir` und `stat(follow_symlinks=False)`, nicht lesbare Einträge übersprungen, Ordner vor Dateien, sonst nach Namen ohne Groß-/Kleinschreibung, höchstens 10.000 Einträge, `total_count` zählt alle. Laufwerke per `os.listdrives()`, sonst `GetLogicalDriveStringsW`. Antwortet unabhängig vom Worker-Zustand (gestoppt, Drain, nicht verfügbar).
+- Worker: höchstens 4 Auflistungen gleichzeitig, weitere sofort `busy`; Poll und Jobs warten nie auf eine Auflistung. Auflistung per `os.scandir` und `stat(follow_symlinks=False)`, nicht lesbare Einträge übersprungen, Ordner vor Dateien, sonst nach Namen ohne Groß-/Kleinschreibung, höchstens 10.000 Einträge, `total_count` zählt alle. Laufwerke per `os.listdrives()`, sonst `GetLogicalDriveStringsW`; `unc` per `WNetGetConnectionW`. Antwortet unabhängig vom Worker-Zustand (gestoppt, Drain, nicht verfügbar).
 - Der Engine-Takt löscht Anfragen, deren `created_at` älter als 60 s ist.
 
 ## Lokale Pfade und Rechnerwechsel
+
+### Pfadobjekt
 
 Ein lokaler Pfad wird als strukturiertes Objekt gespeichert:
 
@@ -58,42 +60,79 @@ Ein lokaler Pfad wird als strukturiertes Objekt gespeichert:
 }
 ```
 
-Netzwerkpfade wie `\\server\freigabe\…` verwenden `location = "network"` und `worker_id = null`. Ein lokaler Pfad ohne `worker_id` ist unvollständig; der Workflow lässt sich erst nach Wahl eines Rechners starten. In der Oberfläche erscheinen Netzwerkpfade normal; lokale Pfade zeigen einen live über die Worker-ID aufgelösten Chip `[<aktueller Worker-Name>] D:\Ingest`, der Umbenennungen übersteht.
+`location` folgt aus dem Pfad: Beginnt er mit `\\`, gilt `network`, sonst `local` (`marathon/common/path_ref.py`, `ui/src/lib/path_ref.ts`). Netzwerkpfade wie `\\server\freigabe\…` haben `worker_id = null`. Ein lokaler Pfad ohne `worker_id` ist unvollständig; der Workflow lässt sich erst nach Wahl eines Rechners starten. In der Oberfläche erscheinen Netzwerkpfade normal; lokale Pfade zeigen einen live über die Worker-ID aufgelösten Chip `[<aktueller Worker-Name>] D:\Ingest`, der Umbenennungen übersteht.
 
-Das Pfadmodell gilt für alle Pfade, die ein Worker liest oder schreibt: Watchfolder, Ziele von Kopieren und Verschieben und alle künftigen Modulpfade. Backup-Ordner und Backup-Datei bleiben einfache Server-Pfade ([backup.md](backup.md)); das Update hat keinen Pfad. Bestehende Modulpfade werden einmalig umgestellt: `\\…` → `network`, alles andere → `local` ohne `worker_id`.
+Das Pfadmodell gilt für alle Pfade, die ein Worker liest oder schreibt: Watchfolder (`path`), Ziele von Kopieren und Verschieben (`target`) und alle künftigen Modulpfade (Einstellungen mit `type: "path"`). Backup-Ordner und Backup-Datei bleiben einfache Server-Pfade ([backup.md](backup.md)); das Update hat keinen Pfad. Bestehende Modulpfade stellt `0005_local_paths` einmalig um: `\\…` → `network`, alles andere → `local` ohne `worker_id`.
 
-Alle lokalen Pfade eines Workflows gehören zu demselben Rechner. Beim Speichern und beim Start ergeben abweichende `worker_id` den Fehler „Alle lokalen Pfade eines Workflows müssen auf demselben Rechner liegen“.
+Alle lokalen Pfade eines Workflows gehören zu demselben Rechner. Abweichende `worker_id` ergeben beim Speichern `422` „Alle lokalen Pfade eines Workflows müssen auf demselben Rechner liegen“. Der Start meldet den Konflikt wie andere ungültige Einstellungen: „Workflow kann nicht gestartet werden. Einstellungen prüfen: {Module}“.
 
-Gemappte Laufwerke übersetzt der Worker-Client beim Auflisten der Laufwerke per `WNetGetConnectionW` in den Freigabepfad. Der Dialog zeigt sie als „Z: (\\server\freigabe)“; ein darunter gewählter Pfad wird als `network` mit dem Freigabepfad gespeichert. Nicht auflösbare Laufwerke und eingetippte `Z:\…`-Pfade bleiben `local`. Ob der Server-Worker die Freigabe erreicht, wird nicht vorab geprüft.
+Gemappte Laufwerke übersetzt der Worker-Client beim Auflisten der Laufwerke per `WNetGetConnectionW` in den Freigabepfad und liefert ihn als `unc` am Laufwerkseintrag. Der Dialog zeigt sie als `Z: (\\server\freigabe)`; ein darunter gewählter Pfad wird als `network` mit dem Freigabepfad gespeichert. Ein `\\…`-Pfad aus einer lokalen Quelle bleibt immer `network`. Nicht auflösbare Laufwerke und eingetippte `Z:\…`-Pfade bleiben `local`. Ob der Server-Worker die Freigabe erreicht, wird nicht vorab geprüft.
 
-Ein lokaler Pfad bekommt seine `worker_id` nur über die Auswahl im Datei-Dialog (Quelle „Dieser Rechner“ oder für Admins ein Worker). Ein im Textfeld eingegebener oder geänderter lokaler Pfad (`X:\…`) wird ohne Rechner gespeichert und erscheint als `[Kein Rechner] C:\Assets`; ein Pfad lässt sich dort immer eingeben, auch ohne Client. Öffnet ein Nutzer mit `edit` einen Workflow mit lokalem Pfad an einem anderen oder ohne zugeordneten Rechner, erscheinen im Workflow-Kopf und direkt am lokalen Modul der Hinweis und die Aktion „Auf diesen Rechner (Rechner 2) umstellen“.
+Ein lokaler Pfad bekommt seine `worker_id` nur über die Auswahl im Datei-Dialog (Quelle „Dieser Rechner“ oder für Admins ein Worker). Ein im Textfeld eingegebener oder geänderter lokaler Pfad (`X:\…`) wird ohne Rechner gespeichert und erscheint als `[Kein Rechner] C:\Assets`; ein Pfad lässt sich dort immer eingeben, auch ohne Client.
 
-Beim Start eines gestoppten Workflows an einem anderen Rechner bietet ein kurzer Dialog „Auf diesem Rechner (Rechner 2) starten“ oder „Auf Rechner 1 starten“. Umstellen geht nur bei gestopptem Workflow ohne laufende oder abbrechende Jobs; sonst `409` „Workflow erst stoppen und laufende Jobs abwarten“. Offene Assets hat der Stopp bereits auf „Abgebrochen“ gesetzt; das Umstellen selbst ändert keine Assets.
+### Umstellen und Start an einem anderen Rechner
 
-`POST /api/v1/workflows/{id}/bind-local-worker` verlangt einen Presence-Token für den Zielrechner oder eine Admin-Rolle. Es weist alle lokalen Module des Workflows dem Ziel-Worker zu und prüft über einen kurzlebigen Pfadtest, ob die eingestellten Pfade dort vorhanden sind. Fehlende Ordner erscheinen am Modul mit einer Meldung und direktem Zugang zum Datei- und Ordner-Dialog des Zielrechners.
+- Öffnet ein Nutzer mit `edit` einen Workflow mit lokalem Pfad an einem anderen oder ohne zugeordneten Rechner, erscheinen ein Banner im Workflow-Kopf und ein Hinweis direkt am lokalen Modul mit der Aktion „Auf diesen Rechner (Rechner 2) umstellen“. Bei ungespeicherten Änderungen im Editor ist die Aktion gesperrt („Erst speichern oder verwerfen“). Nach Erfolg meldet die Oberfläche „Workflow auf {worker_name} umgestellt“.
+- Startet ein Nutzer einen gestoppten Workflow in der Workflow-Ansicht an einem anderen Rechner, fragt der Dialog „Auf welchem Rechner starten?“ mit „Auf diesem Rechner (Rechner 2) starten“, „Auf Rechner 1 starten“ und „Abbrechen“. „Auf diesem Rechner …“ stellt zuerst um und startet nur, wenn alle Pfadtests `ok` sind; sonst meldet die Oberfläche „Ordner fehlen auf {worker_name} – bitte prüfen“, und der Workflow bleibt gestoppt. Bis Graph und Rechner-Erkennung vorliegen, ist „Starten“ bei gestopptem Workflow gesperrt. Workflow-Liste und Dashboard starten ohne Dialog mit dem eingestellten Rechner.
+- Umstellen geht nur bei gestopptem Workflow ohne Jobs in `assigned`, `running` oder `cancelling`; sonst `409` „Workflow erst stoppen und laufende Jobs abwarten“. Offene Assets hat der Stopp bereits auf „Abgebrochen“ gesetzt; das Umstellen selbst ändert keine Assets.
+
+### `POST /api/v1/workflows/{id}/bind-local-worker`
+
+Eingabe `{worker_id}`. Verlangt wird ein Presence-Nachweis für den Zielrechner (wie bei „Ordner auf Workern auflisten“) oder eine Admin-Rolle. Workflow und `edit`-Recht werden vor dem Ziel-Worker geprüft.
+
+| Fall | Antwort |
+|---|---|
+| Workflow unbekannt | `404` „Workflow nicht gefunden“ |
+| kein `edit`-Recht | `403` „Keine Berechtigung für diesen Workflow“ |
+| `server-worker` oder ohne passenden Nachweis | `403` „Kein Zugriff auf diesen Rechner“ |
+| Worker unbekannt | `404` „Rechner nicht gefunden“ |
+| Worker nicht zugelassen | `403` „Dieser Worker wartet auf Freigabe durch einen Administrator“ |
+| Workflow nicht gestoppt oder mit aktiven Jobs | `409` „Workflow erst stoppen und laufende Jobs abwarten“ |
+| Bearbeitungssperre einer anderen Person | `409` „Wird gerade bearbeitet von {E-Mail}“ |
+| keine lokalen Pfade | `422` „Workflow hat keine lokalen Pfade“ |
+
+- Erfolg `200` mit `{graph, checks}`: Marathon speichert eine neue Graph-Version, in der jeder lokale Pfad `worker_id` = Ziel erhält; Netzwerkpfade bleiben unverändert. Die Workflow-Historie erhält „Auf Rechner {worker_name} umgestellt“. Die neue Zuordnung wird auch gespeichert, wenn Pfadtests scheitern.
+- Pfadtest: je lokalem Pfad eine Ordner-Anfrage ohne Dateien an den Ziel-Worker wie bei „Ordner auf Workern auflisten“. Pfade werden dabei normalisiert (`D:/Good/` → `D:\Good`), gleiche Pfade nur einmal geprüft. Alle Tests teilen eine Frist von 10 s.
+- `checks` enthält je lokalem Pfad `{module_id, key, path, status, message}` mit normalisiertem `path`: `ok` mit `message = null`, `missing` mit „Ordner nicht gefunden: {path}“ oder `error` mit der Meldung der Ordner-Anfrage, etwa „Dieser Rechner antwortet nicht – läuft der Marathon-Client?“ oder „Nur Laufwerke dieses Rechners, z. B. D:\Ingest“.
+- Fehlende Ordner erscheinen am Modul mit der Meldung und direktem Zugang zum Datei- und Ordner-Dialog des Zielrechners.
 
 ## Watchfolder-Ausführung und Sticky Locality
 
-`watchfolder` wird als Worker-Fähigkeit geführt, ohne Sonderrang. Bestehende Worker (einschließlich `server-worker`) und `[server_worker] skills` erhalten sie beim Update. Der bisherige Hintergrund-Thread (`watcher.py`) entfällt.
+`watchfolder` wird als Worker-Fähigkeit geführt, ohne Sonderrang. Bestehende Worker (einschließlich `server-worker`) und `[server_worker] skills` erhalten sie mit `0005_local_paths`; eine ausdrücklich gesetzte `[server_worker] skills`-Liste ohne `watchfolder` bleibt unverändert. Der Worker-Client meldet `watchfolder` immer in `capabilities`; neue Worker-Clients brauchen die Fähigkeit wie jede andere in ihren `skills`. Der bisherige Hintergrund-Thread (`watcher.py`) entfällt.
 
-Der Scan ist kein Job, sondern eine Nebenanfrage wie „Ordner auf Workern auflisten“: Bei einem fälligen Scan erhält der zuständige Worker den Auftrag, den Ordner zu scannen, und liefert die Dateiliste zurück; der Server wertet sie mit `plan_scan`/`apply_scan` aus. Poll und Jobs des Workers warten nie auf einen Scan. Netzwerkpfade scannt der `server-worker`; nur wenn er nicht verfügbar ist, der beste verfügbare Worker mit `watchfolder` nach Fähigkeiten-Rang. Lokale Pfade scannt ausschließlich der eingestellte `worker_id`.
+### Scan als Nebenanfrage
 
-Jedes Asset aus einem lokalen Watchfolder erhält `assets.locality_worker_id = watchfolder.worker_id`. Solange diese Bindung besteht, kommen für Folgejobs ausschließlich Jobs auf diesem Worker infrage. Schreibt ein Modul wie `copy_file` oder `move_file` die resultierende Datei auf einen Netzwerkpfad (`\\…`), wird `locality_worker_id = NULL`; schreibt es auf einen lokalen Pfad, wird das Asset an dessen `worker_id` gebunden. Ohne Bindung gilt die normale Verteilung nach Fähigkeiten-Rang.
+Der Scan ist kein Job, sondern eine Nebenanfrage wie „Ordner auf Workern auflisten“: Bei einem fälligen Scan erhält der zuständige Worker den Auftrag, den Ordner zu scannen, und liefert die Dateiliste zurück; der Server wertet sie mit `plan_scan`/`apply_scan` aus. Poll und Jobs des Workers warten nie auf einen Scan.
 
-- Passt die Bindung nicht zum Rechner eines lokalen Moduls (etwa nach „Erneut verarbeiten“ in einen anderen Workflow), endet das Asset als *Fehlgeschlagen* mit „Asset liegt auf {Rechner}, Modul arbeitet auf {Rechner}“.
+- Engine-Takt (`run_watch_scans` in `engine/watch_scan.py`): zuerst abgeschlossene Anfragen auswerten, dann für fällige Watchfolder-Module Anfragen anlegen. Hat ein Modul noch eine offene Anfrage (unbeantwortet und nicht abgelaufen oder beantwortet und noch nicht ausgewertet), entsteht keine neue; ihr `next_scan_at` folgt dem neuen Fälligkeitstermin.
+- Worker-Wahl: Geeignet ist ein Worker mit `status = 'ready'`, `online`, `approved`, `client_available` und `watchfolder` in `skills` und `capabilities`. Netzwerkpfade scannt der geeignete `server-worker`, sonst der beste geeignete Worker nach Rang von `watchfolder` in `skills`, dann Name und ID. Lokale Pfade scannt ausschließlich der eingestellte `worker_id`.
+- Ohne geeigneten Worker entsteht keine Anfrage; der Scan wartet bis zum nächsten Termin, und das Modul erhält den Grund als Fehler: „Kein Worker für den Watchfolder verfügbar“ (Netzwerkpfad) oder für lokale Pfade „Kein Rechner gewählt – „Auf diesen Rechner umstellen“ oder einen Worker wählen“, „Worker oder Pfad existiert nicht mehr“, „{Name} ist offline“, „{Name} wartet auf Freigabe durch einen Administrator“, „{Name} ist gestoppt“, „{Name} wird pausiert“, „{Name} wird gestoppt“, „{Name} ist nicht verfügbar“ oder „{Name} kann keine Watchfolder prüfen“.
+- Anfrage: Zeile in `worker_scan_requests` mit `expires_at` = jetzt + 60 s. `POST /worker/poll` liefert `scan: [{id, path, recursive, include, exclude}]` mit allen nicht abgeholten, nicht abgelaufenen Anfragen dieses Workers und setzt `picked_at`; ohne Anfragen fehlt der Schlüssel, eine nichtleere Liste löst eine sofortige Antwort aus. Protokoll bleibt 3.
+- Worker: höchstens 2 Scans gleichzeitig; ein weiterer antwortet sofort mit dem Fehler „Ordner antwortet nicht: {path} (vorherige Prüfung läuft noch)“. Eine bereits laufende Anfrage wird nicht doppelt gestartet. Die Auflistung dauert höchstens 45 s; mehr als 100.000 Dateien ergeben den Fehler „Ordner enthält mehr als 100.000 Dateien: {path}“ statt einer gekürzten Liste. Das Senden des Ergebnisses ist auf 30 s begrenzt und wird nicht wiederholt. Ein Stopp beendet Auflistung und Warten sofort; danach wird nichts mehr gesendet, ein bereits laufendes Senden darf noch ankommen.
+- Ergebnis: `POST /api/v1/worker/scan-requests/{id}/result` (Worker-Token) mit `{files: [{path, size, mtime_ns}]}` oder `{error}`. Ungültige Daten `422` „Ungültiges Anfrageergebnis“; unbekannte, fremde, abgelaufene oder bereits beantwortete Anfragen `404` „Anfrage unbekannt“.
+- Auswertung: Eine Dateiliste geht mit den Einstellungen und dem Fälligkeitstermin der Anfrage in `apply_scan`; ein Fehler wird Modulfehler; eine abgelaufene Anfrage ohne Antwort ergibt „{worker_name} antwortet nicht – Scan von {path} abgebrochen“. Ist der Workflow nicht mehr aktiv, wird die Anfrage ohne Auswertung verworfen. Ausgewertete Anfragen werden gelöscht.
+- Ein Modulfehler steht einmal je neuer Meldung im Modul-Log; der nächste erfolgreiche Scan schreibt „Ordner wieder erreichbar: {path}“.
+
+### Sticky Locality
+
+Jedes Asset aus einem lokalen Watchfolder erhält `assets.locality_worker_id = watchfolder.worker_id`. Solange diese Bindung besteht, kommen für Folgejobs ausschließlich Jobs auf diesem Worker infrage. Schreibt ein Modul wie `copy_file` oder `move_file` die resultierende Datei auf einen Netzwerkpfad (`\\…`), wird `locality_worker_id = NULL`; schreibt es auf einen lokalen Pfad, wird das Asset an den ausführenden Worker gebunden. Ohne Bindung gilt die normale Verteilung nach Fähigkeiten-Rang.
+
+- Passt die Bindung nicht zum Rechner eines lokalen Moduls (etwa nach „Erneut verarbeiten“ in einen anderen Workflow), endet das Asset als *Fehlgeschlagen* mit „Asset liegt auf {Rechner}, Modul arbeitet auf {Rechner}“. Das gilt auch, wenn der gebundene Worker zugleich gelöscht ist.
 - Ist der gebundene Worker gelöscht, endet das Asset als *Fehlgeschlagen* mit „Worker oder Pfad existiert nicht mehr“.
 - Ist der gebundene Worker lange nicht verfügbar, wartet das Asset ohne eigenen Hinweis.
 
 ## Hinweise und Status
 
-Im Editor und in der Überwachung gelten folgende Hinweise am Watchfolder-Modul:
+Im Editor und in der Überwachung gelten folgende Hinweise am lokalen Modul; den Hinweis zum Workflow zeigt zusätzlich ein Banner im Workflow-Kopf (Logik in `ui/src/lib/local_hints.ts`):
 
 1. Ein lokaler Pfad ohne laufenden Worker-Client und ohne gültige `worker_id` zeigt „Worker-Client herunterladen“.
 2. Ist die konfigurierte `worker_id` nicht der lokal erkannte Rechner, erscheinen ein Hinweis und für Nutzer mit `edit` die Aktion „Auf diesen Rechner umstellen“.
 3. Ein Worker, der offline, `stopped`, `draining` oder `stopping`, nicht zugelassen oder nicht verfügbar ist, zeigt den konkreten Grund und einen Link zu seinen Einstellungen. Für den erkannten lokalen Rechner führt der Zugang über `/worker-control` beziehungsweise zum Tray-Icon; Admins erhalten den Link `/workers/<worker_id>`.
-4. Ist beim fälligen Scan kein Worker verfügbar, wartet der Scan und schreibt „Kein Worker für den Watchfolder verfügbar“ oder den konkreten Grund ins Modul-Log.
+4. Ist beim fälligen Scan kein Worker verfügbar, wartet der Scan und schreibt „Kein Worker für den Watchfolder verfügbar“ oder den konkreten Grund ins Modul-Log (siehe „Scan als Nebenanfrage“).
 
-„Wartet“ ist an jedem Modul die Warteschlange (bereit, noch nicht verarbeitet), „erledigt“ zählt die vom Modul verarbeiteten Assets. Beim Watchfolder zeigt „neu“ die stabilen Assets des laufenden Scans, die an das nächste Modul weitergegeben werden; nach Scan-Abschluss gehen sie in „erfasst“ über. Der Watchfolder hat keine Spalte „wartet“. Das Warten-Modul zeigt die regulären Zähler: Ein Asset geht aus der Warteschlange sofort in die Wartezeit (je Asset), zählt dort als „läuft“ und danach über den Ausgang „Erfolg“ als „erledigt“.
+Solange die Erkennung des lokalen Rechners aussteht, zeigt ein Pfad ohne Rechner keinen Hinweis.
+
+„Wartet“ ist an jedem Modul die Warteschlange (bereit, noch nicht verarbeitet), „erledigt“ zählt die vom Modul verarbeiteten Assets. Beim Watchfolder zeigt „neu“ die Assets des zuletzt abgeschlossenen Scans (`watch_modules.last_new_count`, Zähler `new`), die an das nächste Modul weitergegeben wurden; mit dem nächsten Scan gehen sie in „erfasst“ (`discovered` ohne `new`) über. Der Watchfolder hat keine Spalte „wartet“. Das Warten-Modul zeigt die regulären Zähler: Ein Asset geht aus der Warteschlange sofort in die Wartezeit (je Asset), zählt dort als „läuft“ und danach über den Ausgang „Erfolg“ als „erledigt“.
 
 ## Abnahmekriterien
 
