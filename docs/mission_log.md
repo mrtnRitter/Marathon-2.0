@@ -112,18 +112,84 @@ Adresse: Modul – Element – Frage. Martin entscheidet Verhalten und Umstände
 
 **Für Martin**
 
-- [ ] **F1** Bericht – Ausgabe – Tagesbericht, Detailberichte je Stufe und Fehlerlisten: in der Seite „Reports“ ansehen (mit Export), oder schreibt ein Baustein „Bericht“ sie wie heute täglich als Datei bzw. per Mail? Wer liest sie im Alltag? *Vorschlag:* Seite „Reports“ mit Export; Versand per Mail später mit dem Modul „Mailversand“ – *vor der Abnahme*
-- [ ] **F2** Abnahme – Bestand – Laufenden Bestand aus dem alten Marathon übernehmen (Stufe, Historie, Ingest-Einträge) oder mit einer neuen Suche starten? Bei neuer Suche laufen schon ausgelieferte Clips erneut an, sofern „Datei finden“ ihren Proxy im Zielordner nicht vorab erkennt. *Vorschlag:* neue Suche; vor Restore und Transcode prüft „Datei finden“ vorhandene Proxys und Master – *vor der Abnahme*
+- [ ] **F1** Bericht – Ausgabe – Tagesbericht, Detailberichte je Stufe und Fehlerlisten: in der Seite „Reports“ ansehen (mit Export), oder schreibt ein Baustein „Bericht“ sie wie heute täglich als Datei bzw. per Mail? Wer liest sie im Alltag? *Vorschlag:* Seite „Reports“ mit Export; Versand per Mail später mit dem Modul „Mailversand“ – vor der Abnahme 
+  - [ ] -- es soll tatsächlich ein Module Reports geben, dieses ist als Sammler für Assets und deren Status zu verstehen. Stell das Modul und die Seite "Reports" hinten an, es hat eine niedrige Prio.
+- [ ] **F2** Abnahme – Bestand – Laufenden Bestand aus dem alten Marathon übernehmen (Stufe, Historie, Ingest-Einträge) oder mit einer neuen Suche starten? Bei neuer Suche laufen schon ausgelieferte Clips erneut an, sofern „Datei finden“ ihren Proxy im Zielordner nicht vorab erkennt. *Vorschlag:* neue Suche; vor Restore und Transcode prüft „Datei finden“ vorhandene Proxys und Master – *vor der Abnahme* 
+  - [ ] -- alten Bestand nicht übernehmen - wir bauen den Workflow als Benchmark nach, er wird produktiv nie laufen (er läuft ja schon als Marathon 1, außerdem besteht die Gefahr, den aktulle Stand durch überschreiben kaputt zu machen - das riskiere ich auf gar keinen Fall!
 - [ ] **F3** Liste – Ausgang „Liste“ – Wofür brauchst Du Assets auf einer Liste konkret: zum Ansehen und Exportieren (z. B. Fehlerliste), als Quelle eines anderen Workflows (z. B. Testliste) oder zum Sammeln, bis sie gemeinsam weiterlaufen? *Vorschlag:* Ansehen/Export und Quelle jetzt; Sammeln kommt mit den Sammeljobs (Release Restore) – *Bausteine*
-- [ ] **F4** Liste – Pflege – Wer pflegt FFE-Liste, Zielordner je Kollektion und Testliste: weiter als Datei auf einer Freigabe (die FFE-Liste kommt z. B. von außen), oder in Marathon in der Oberfläche wie die Prioliste? *Vorschlag:* Datei (CSV oder JSON) auf einer Freigabe; das Modul liest sie bei jeder Änderung neu – *Bausteine*
+  - [ ] -- zum Ansehen und Übergeben in anderen Workflow oder neue Workflow-Module (das entspräche dann eher dm Sammeln). Beispiel: Restore klappt in 200 Fällen nicht, weil das Band fehlt - dann will ich diese Asstes sammeln, das Band einlegen und neu restoren lassen - ich will nicht alle fehlgeschlagenen Assets neu laufen lassen, sondern nur exakt diese - Listen sollen außerdem weiter Sortierungen erlauben - 1x große Suche, dann mehrfache Filterungen mit Weichen in verschiedene Pfade des Flows.
+- [ ] **F4** Liste – Pflege – Wer pflegt FFE-Liste, Zielordner je Kollektion und Testliste: weiter als Datei auf einer Freigabe (die FFE-Liste kommt z. B. von außen), oder in Marathon in der Oberfläche wie die Prioliste? *Vorschlag:* Datei (CSV oder JSON) auf einer Freigabe; das Modul liest sie bei jeder Änderung neu – *Bausteine*  
+  - [ ] -- Die Übersetznug der FFE Filmliste und den Jobs dazu in Marathon 2 wäre eine if-Condition: Suche X, if x.assets.name ist element von liste.ffe, dann transcode mit preset "ffe_filmtafel". Die Liste würde hier also als Bedingung im if-Modul leben. 
+Als externe Datei braucht es ein Modul Interpreter,
+der zb. aus einer Excel Metadaten ziehen kann (asset.name) und diese Metadaten als Bedingung in ein if-Modul einspeist.
+Den Weg über den Interpreter finde ich sauberer und passender zu unserer Gesamtphilosophy.
 - [ ] **F5** Datei finden – Auslösung – Heute laufen `ingest-master` und `ingest-proxy` nur auf Befehl. Soll das Modul automatisch prüfen, sobald ein Asset es erreicht (ein später abgelegter Master kommt dann zu spät, das Asset ist schon im Restore), oder warten die Assets dort, bis Du „Jetzt prüfen“ klickst? – *Bausteine*
+  - [ ] -- Datei finden würde man mit Marathon 2.0 mit einem Watchfolder abdecken. Bei Ingest-master und Ingest-Proxy ging es darum,
+bereits gemachte Vorarbeiten mit in die zentrale Json zu überführen, um doppelte Restores oder Transcodes zu vermeiden.
+Neben der Suchabfrage als Quelle würde ich also zwei Watchfolders haben, deren Assets ebenfalls registriert werden würden. 
+Die Watchfolders müssen allerdings nur einmal laufen - somit kann man auch ein eigenen extra Modul "Fileingest" machen,
+das im Workflow eben genau einmal mit Workflowstart oder manuell läuft, keine Asstes bekommt, aber welche erzeugt.
+Auch hier fände ich ein Extra-Moduel den besseren Weg. 
 - [ ] **F6** Verschieben – Prüfungsablage (`keep_old_master`) – Brauchst Du `manuelle Überprüfung/<Clipname>/alt` und `…/neu` weiter? Wenn ja: reicht es, die Ablage im Workflow per Weiche zu nutzen und nach dem Vergleich von Hand aufzuräumen, oder soll Marathon wie heute beim Ausschalten automatisch `neu` nach `master_dir` verschieben und `alt` löschen? – *Bausteine*
-- [ ] **F7** Presets – Änderung – Wirkt ein geändertes oder überschriebenes Preset sofort auf alle Module, die es nutzen, auch in laufenden Workflows (Verweis), oder übernimmt ein Modul beim Auswählen eine Kopie, die sich danach nicht mehr ändert? *Vorschlag:* Verweis; maßgeblich ist der Stand beim Erstellen des Jobs – *Transcode*
+  - [ ] --Ich würde es mit Marathon so bauen, dass der restored Master vor einer Weiche stoppt. Der bestandene QC stellt die Weiche auf Go.
+Der restorde Master erreicht dann das Modul löschen. Nur wenn QC bestanden ist, kann gelöscht werden - so wie heute bei Marathon 1.
+Würde ich den alten Master nochmal sehen wollen, würde ich das Löschmodul deaktivieren, bzw.
+mit einem Verschieben austauschen, um die Master sammeln zu können. Brauch ich diese Prüfung nicht mehr, bau ich den Löschen weg.
+Die gesammelten Master kann ich dann von Hand löschen, oder mit einem weiteren Flow, der im Sammelpfad einfach alles löscht.
+- [ ] **F7** Presets – Änderung – Wirkt ein geändertes oder überschriebenes Preset sofort auf alle Module, die es nutzen, auch in laufenden Workflows (Verweis), oder übernimmt ein Modul beim Auswählen eine Kopie, die sich danach nicht mehr ändert? *Vorschlag:* Verweis; maßgeblich ist der Stand beim Erstellen des Jobs – *Transcode
+  - [ ] -- Wir behandeln Änderungen an Presets wie Änderungen an den Modulen, also keine automatische Übernahme, dafür mit Hinweis im Workflow.
 - [ ] **F8** EditShare-Suche – Zeitpunkt – Sucht die Quelle nach dem Zeitplan des Workflows, auf Knopfdruck oder beides (alt: nur `update-index` auf Befehl)? *Vorschlag:* beides – *EditShare & Veritone*
-- [ ] **F9** EditShare-Suche – wiederholte Suche – Wie heute: fehlende Felder (z. B. Veritone-ID) ergänzen, vorhandene Werte behalten und Abweichungen nur melden, nicht mehr gefundene Clips anhalten (*Angehalten*, „Nicht mehr im Index“; bereite Clips nur melden) und wiedergefundene erst nach „Erneut verarbeiten“ freigeben? – *EditShare & Veritone*
+  - [ ] -- Die Suche bekommt einen eigenen Zeitplan, bei Workflows Lauf (das gilt auch, wenn der Workflow nach Zeitplan gestartet wird) und Manuell.
+- [ ] **F9** EditShare-Suche – wiederholte Suche – Wie heute: fehlende Felder (z. B. Veritone-ID) ergänzen, vorhandene Werte behalten und Abweichungen nur melden, nicht mehr gefundene Clips anhalten (*Angehalten*, „Nicht mehr im Index“; bereite Clips nur melden) und wiedergefundene erst nach „Erneut verarbeiten“ freigeben? – *EditShare & Veritone* -- ok
 - [ ] **F10** EditShare-Suche – unvollständige Metadaten – Wie heute: Clips mit fehlenden oder widersprüchlichen Metadaten oder Dateiangaben (Identifier mehrfach, Titel fehlt, Barcode mehrfach bei Veritone) werden kein Asset und stehen in der Fehlerliste der Suche? – *EditShare & Veritone*
+  - [ ] --Nicht ganz aber vielleicht doch. Entscheidend ist, wie die Suche funktioniert. Suche ich nach Asset x und brauche als Return x.name, x.veriton_id
+und so weiter - ist die Suche dann gültig, wenn dort Werte fehlen? Der Searcher liefert in solchen Fällen einfach leere Felder, was auch richtig ist,
+denn das Asset wurde ja gefunden. Ich denke, um das Suchmodul nicht zu überladen und um besser sehen zu können, welche Metadaten fehlen,
+sollte die Suche funktionieren wie heute (der Searcher ist die Vorlage!). Für den Marathon-Workflow hätte ich ein nachgeschaltetes Modul,
+das auf das Vorhandensein der kritischen Metadaten prüft und als Weiche zur Freigabe der Assets funktioniert. 
+Ich denke, so ist es auch heute im Code? Wir suchen, dann gibt es ein if-else-Block und nach dessen Prüfung entscheidet, ob das Assets in der Json
+oder in der Fehlerliste steht?
 - [ ] **F11** Letzte Prüfung – Auslösung – Heute gibt `send-to-ftp` nur auf Befehl frei. Soll die Letzte Prüfung (und damit der FTP-Versand) automatisch nach der Auslieferung laufen, oder warten die Assets davor, bis Du „Freigeben“ klickst? – *EditShare & Veritone*
-- [ ] **F12** Restore (ARK) – gleichzeitige Jobs – Wie viele Restore-Aufträge verträgt ARK real gleichzeitig (Bandlaufwerke), und liefen ein großer und ein kleiner Job heute gleichzeitig über dieselbe ARK-Anbindung? Davon hängt ab, ob der Kern eine Höchstzahl je Modul braucht oder die Zahl der Worker mit der Fähigkeit reicht – *Restore (ARK)*
+  - [ ] -- -- das würde ich mit Marathon 2 anders lösen: ich hätte jetzt 10k Clips in der finalen Ablage und mein Manager sagt: schick die jetzt an den FTP,
+aber nur Clips, die auch wirklich Ton haben (zuvor haben wir stumme Clips mit verarbeitet. 
+Ich würde also den Ausgabeordner als neue Quelle nehmen zusammen mit einem QC und Kopieren.
+Was fehlt ist der Abgleich, welche Clips schon auf dem FTP sind. Bei Marathon 1 schreiben wir den Status in die Json.
+Ich müsste also bei Marathon 2 im gleichen Workflow bleiben, den Ausgabeordner aber nochmal als Quelle nehmen können (Fileingest, manuell gestartet),
+oder mit einem zweiten Workflow den Status der Assets im ersten verändern können. 
+Ich denke, das betrifft auch den Punkt Liste. Man könnte mit dem Listenmodul sagen: sammle alle Assets, die fertig sind, das ist der Input für 
+eine if, welche da sagt: asset auf der Liste und Assets im Filepath (dafür braucht man ein Modul, dass im Dateisystem nachsehen kann) müssen beide True sein,
+dann darf das Asset weiterverarbeitet werden, geht also an einen QC und der Erfolgsausgang geht zu einem kopieren + Eintrag in der Liste, dass dieses Asset auf dem FTP ist.
+Diesen Abschnitt kann man beliebig oft wiederholen, ohne dupletten zu erzeugen und wenn das listentool workflow übergreifend ist, ginge es eben auch aus einem anderen Workflow heraus.
+Ich bin für Vorschläge offen
+- [ ] **F12** Restore (ARK) – gleichzeitige Jobs – Wie viele Restore-Aufträge verträgt ARK real gleichzeitig (Bandlaufwerke), und liefen ein großer und ein kleiner Job heute gleichzeitig über dieselbe ARK-Anbindung? Davon hängt ab, ob der Kern eine Höchstzahl je Modul braucht oder die Zahl der Worker mit der Fähigkeit reicht – *Restore (ARK)
+  - [ ] --beim Ark haben sich die großen Jobs nicht gewährt. Ich arbeite gerade mit 2 kleinen Jobs, da wir 2 Laufwerke haben.
+
+Weitere Anmerkungen: 
+
+. zu den Modulen wird es viele Detailänderungen geben, daher: lass eine erste Runde bauen, ich schau mir jedes Modul an, wir passen bauen Änderungen später ein
+. wenn ich über das ARK nachdenke, oder auch die Suche, möchte ich gern doch wieder die Möglichkeit haben, ein Modul gegen Veränderung zu sperren, andere
+Teile des Workflows aber für den User frei lassen - wir hatte den Modulbuilder verworfen, da er keinen Mehrwert brachte. Als leichter Version des Freigabe-Systems,
+das wir dort verwenden wollten, schlage ich vor: es gibt doch wieder die Ansicht "Module" in der Seitenleiste. Der Admin sieht immer alle Modulle mit allen
+Einstellungen und kann dort Einstellungen sperren oder freigeben. Für das ARK könnten wir dort sehr spezielle Voreinstellungen treffen (2 kleine Jobs a 50 files,
+max_queue=2, Timeout= 60, Space_üprig lassen ...), die der normale User nicht sehen braucht und nicht verändern braucht. 
+Diese Einstellungen können wir aber auch über ein Template zusammenfassen (das wäre sinnvoll, weil ich bei einem anderen Restore-Job zb. 300 Titel pro Restore
+eingestellt habe, da es sich um viele kleine Dateien handelte, nicht wie bei Marathon - es gibt also keinen pauschalen Wert). 
+Dann könnte der Nutze wiederrum das Template gemäß seines Anwendungsfalls einstellen (einzelne Datein, Bulk big, bulk small, ...).
+Auch hier offen für Vorschläge und gerne erstmal was bauen, wir ändern später
+
+Top-Prio hat alles, was für diesen Workflow nötig ist:
+
+Ich habe einen Ordner auf einem NAS mit Master-Clips.
+Diese sollen zu Proxys mit mehreren verschiedenen MBit/s gerechnet werden (min. 3 Presets: 1.5 VRB, 5, 10).
+Ggf. braucht es eine Vorprüfung und abschließenden QC.
+Gerechnete Proxys sollen zu einem bestimmmten Pfad verschoben werden und dieses Ablagepfad soll in der Editshare Datenbank in einem bestimmten 
+Metadatenfeld hinterlegt werden. 
+Ggf. soll nach Erfolg dieser Prozedur der Master gelöscht werden. 
+
+Vielleicht wäre es sinnvoll, die Gedanken zum Marathon-Workflow im Hinterkopf zu behalten und als Richtschnur zu nehmen, aber uns erstmal auf 
+genau diesen Workflow konzentrieren.
+Später erzängen wir Modul für Module, was es für den Marathon-Workflow noch brauchen würde
+
 
 **Entschieden (CodeZilla)**
 
