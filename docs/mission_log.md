@@ -11,7 +11,7 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 
 ## Fahrplan
 
-1. **Prio-Workflow Proxy-Renditions:** R1 Metadaten & Muster → R2 Presets & Sperren → R3 Transcode → R4 EditShare → R5 Sammelpunkt & Löschen → R6 QC
+1. **Prio-Workflow Proxy-Renditions:** Release A (R1 Metadaten & Muster → R2 Presets & Sperren → R3 Transcode → R5 Sammelpunkt & Löschen) → Release B (R4 EditShare, R6 QC)
 2. **Marathon-Nachbau:** danach Modul für Modul; Marathon bleibt Richtschnur für einen hochkomplexen Workflow
 3. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
 
@@ -87,6 +87,8 @@ Ziel (Martin): Master-Clips aus einem NAS-Ordner werden zu Proxys in mindestens 
 Workflow: Watchfolder (NAS) → Transcode (Renditions 10, 5, 1.5 VBR aus einem Lesevorgang) → je Rendition: Verschieben → EditShare (Felder schreiben); der Master läuft über „Original“ → Sammelpunkt → Löschen.
 
 - Offen: Woran erkennt Marathon den EditShare-Clip zu einem Master aus dem NAS-Ordner? Unbekannt, blockiert nur R4 (Martin)
+- Entschieden: zwei Releases mit je einem Chat. **Release A** = R1, R2, R3, R5: lokal prüfbar, ohne offene Fragen, läuft über Nacht; Abnahme: Watchfolder → Transcode (3 Renditions) → Verschieben, Master über Sammelpunkt → Löschen. **Release B** = R4, R6: hängt an externen Systemen (EditShare, AQC-Übernahme) und an der offenen Clip-Zuordnung (Martin, Schnitt CodeZilla)
+- Release A ohne Rückfragen: Was sich nicht klären lässt, wird geparkt und im Log vermerkt; keine Tests gegen echte Systeme; NVENC und der Lauf auf einem echten Client kommen in den Prüfplan (CodeZilla)
 
 #### R1 Metadaten & Muster
 
