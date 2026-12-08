@@ -263,7 +263,7 @@ def test_reprocess_history_without_module_context_is_null(db_engine):
 
 
 def test_watchfolder_discovery_history_uses_watch_module(db_engine):
-    settings = {"path": "/mnt/in", "wait_s": 5}
+    settings = {"path": {"location": "local", "worker_id": "server-worker", "path": "/mnt/in"}, "wait_s": 5}
     workflow_id = _workflow(
         db_engine,
         [_module("watch", "watchfolder", "Ingest", settings)],

@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   can_go_back,
   can_go_forward,
+  entry_label,
   filter_entries,
   folder_choice,
   history_back,
@@ -252,4 +253,9 @@ test('path_input_source distinguishes local drive paths from UNC paths', () => {
   assert.equal(path_input_source('z:\\Assets\\Raw'), 'local')
   assert.equal(path_input_source('\\\\server\\share'), 'server')
   assert.equal(path_input_source('relative\\path'), null)
+})
+
+test('entry_label includes a mapped UNC path when available', () => {
+  assert.equal(entry_label({ ...entry('Z:', 'Z:\\\\', false), unc: '\\\\srv\\share' }), 'Z: (\\\\srv\\share)')
+  assert.equal(entry_label(entry('D:', 'D:\\\\', false)), 'D:')
 })

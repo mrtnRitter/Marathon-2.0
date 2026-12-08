@@ -18,7 +18,7 @@ from marathon.server.watcher import run_watch_tick
 def test_failed_watch_scan_completes_scheduled_run_and_returns_to_waiting(db_engine, tmp_path):
     now = datetime.now(timezone.utc)
     settings = {
-        "path": str(tmp_path / "missing-folder"),
+        "path": {"location": "local", "worker_id": "server-worker", "path": str(tmp_path / "missing-folder")},
         "include": "",
         "exclude": "",
         "wait_s": 5,
@@ -86,7 +86,7 @@ def test_scheduled_run_waits_for_stable_watchfolder_asset_and_completion(db_engi
     source_file = folder / "clip.mov"
     source_file.write_bytes(b"unfinished")
     settings = {
-        "path": str(folder),
+        "path": {"location": "local", "worker_id": "server-worker", "path": str(folder)},
         "include": "",
         "exclude": "",
         "wait_s": 5,

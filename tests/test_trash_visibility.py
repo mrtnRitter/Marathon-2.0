@@ -147,7 +147,7 @@ def test_tick_and_scheduler_skip_trashed_workflow(db_engine, monkeypatch):
 
 def test_watchfolder_skips_deleted_workflow_and_stale_scan(db_engine):
     workflow_id = "watch-trashed"
-    settings = {"path": "/tmp/watch-trashed", "include": "", "exclude": "", "wait_s": 5, "recursive": False}
+    settings = {"path": {"location": "local", "worker_id": "server-worker", "path": "/tmp/watch-trashed"}, "include": "", "exclude": "", "wait_s": 5, "recursive": False}
     with db_engine.begin() as connection:
         sync_module_types(connection, load_catalog())
         connection.execute(text(

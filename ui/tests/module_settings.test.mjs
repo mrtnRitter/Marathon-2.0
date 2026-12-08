@@ -92,3 +92,12 @@ test('has_setting_errors reflects setting validation', () => {
     path: 'D:\\In', include: '.mxf', exclude: '.MXF', wait_s: 60, recursive: true,
   }), true)
 })
+
+test('setting_errors validates path objects by their path without requiring a worker', () => {
+  assert.deepEqual(setting_errors(watchfolder_type, {
+    path: { location: 'local', worker_id: null, path: 'D:\\Ingest' },
+  }), {})
+  assert.deepEqual(setting_errors(watchfolder_type, {
+    path: { location: 'local', worker_id: 'wrk_1', path: 'Ingest' },
+  }), { path: "Pfad muss absolut sein, z. B. D:\\Ingest oder \\\\server\\freigabe" })
+})

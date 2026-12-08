@@ -44,7 +44,7 @@ def insert_watch_workflow(connection, workflow_id, *, active=True, module_id="wa
             "workflow_id": workflow_id,
             "module_id": module_id,
             "module_name": module_name,
-            "settings": settings if settings is not None else {"path": "/mnt/in", "wait_s": 5},
+            "settings": settings if settings is not None else {"path": {"location": "local", "worker_id": "server-worker", "path": "/mnt/in"}, "wait_s": 5},
         },
     )
 
@@ -111,7 +111,7 @@ def test_claim_due_modules_updates_schedule_and_skips_not_due(db_engine):
         assert claim.workflow_id == "wf-watch"
         assert claim.module_id == "watch-1"
         assert claim.module_name == "Ingest"
-        assert claim.settings == {"path": "/mnt/in", "wait_s": 5}
+        assert claim.settings == {"path": {"location": "local", "worker_id": "server-worker", "path": "/mnt/in"}, "wait_s": 5}
         assert claim.next_scan_at == now.replace(second=5)
         assert get_watch_row(connection)["next_scan_at"] == claim.next_scan_at
         assert claim_due_modules(connection, now) == []
@@ -270,7 +270,7 @@ def test_apply_ignores_paused_or_reconfigured_workflow(db_engine, change):
                 "UPDATE workflow_modules SET settings = :settings "
                 "WHERE workflow_id = 'wf-watch' AND version = 1 AND id = 'watch-1'"
             ).bindparams(bindparam("settings", type_=JSONB()))
-            connection.execute(statement, {"settings": {"path": "/mnt/other", "wait_s": 5}})
+            connection.execute(statement, {"settings": {"path": {"location": "local", "worker_id": "server-worker", "path": "/mnt/other"}, "wait_s": 5}})
         assert apply_scan(connection, claim, {"/mnt/in/new.mxf": FileStat(1, 1)}, now) is None
         assert get_watch_row(connection)["last_scan_at"] is None
         assert connection.execute(text("SELECT COUNT(*) FROM assets")).scalar_one() == 0

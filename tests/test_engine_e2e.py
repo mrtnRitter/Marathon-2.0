@@ -172,8 +172,12 @@ def _worker_registered(db_engine) -> bool:
         ).scalar_one_or_none() is not None
 
 
+def _worker_path(path) -> dict:
+    return {"location": "local", "worker_id": "server-worker", "path": str(path)}
+
+
 def _watch_settings(source_dir) -> dict:
-    return {"path": str(source_dir), "include": "", "exclude": "", "wait_s": 5, "recursive": False}
+    return {"path": _worker_path(source_dir), "include": "", "exclude": "", "wait_s": 5, "recursive": False}
 
 
 # TESTS
@@ -194,8 +198,8 @@ def test_copy_then_move_end_to_end(db_engine, tmp_path):
             "Copy then move",
             [
                 _module("watch", "watchfolder", _watch_settings(source_dir)),
-                _module("copy", "copy_file", {"target": str(copy_dir)}),
-                _module("move", "move_file", {"target": str(move_dir)}),
+                _module("copy", "copy_file", {"target": _worker_path(copy_dir)}),
+                _module("move", "move_file", {"target": _worker_path(move_dir)}),
             ],
             [_connection("watch", "success", "copy"), _connection("copy", "success", "move")],
         )
@@ -244,7 +248,7 @@ def test_pause_waits_for_running_job_end_to_end(db_engine, tmp_path):
             "Pause running job",
             [
                 _module("watch", "watchfolder", _watch_settings(source_dir)),
-                _module("copy", "copy_file", {"target": str(source_dir)}),
+                _module("copy", "copy_file", {"target": _worker_path(source_dir)}),
             ],
             [_connection("watch", "success", "copy")],
         )

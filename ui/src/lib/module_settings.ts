@@ -1,4 +1,6 @@
 import type { FieldValue, ModuleType } from '../data/types'
+// @ts-expect-error Native Node tests require the explicit TypeScript extension.
+import { to_path_ref } from './path_ref.ts'
 
 export function parse_extensions(raw: string): { values: string[]; invalid: string | null } {
   const values: string[] = []
@@ -61,7 +63,7 @@ export function setting_errors(module_type: ModuleType, settings: Record<string,
       else if (spec.min !== undefined && number < spec.min) errors[spec.key] = `Mindestens ${spec.min}${spec.unit ? ` ${spec.unit}` : ''}`
       else if (spec.max !== undefined && number > spec.max) errors[spec.key] = `Höchstens ${spec.max}${spec.unit ? ` ${spec.unit}` : ''}`
     } else if (spec.type === 'path') {
-      const error = validate_path(String(value ?? ''))
+      const error = validate_path(to_path_ref(value).path)
       if (error) errors[spec.key] = error
     } else if (spec.type === 'extensions') {
       const parsed = parse_extensions(String(value ?? ''))

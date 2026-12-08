@@ -33,7 +33,7 @@ def _add_watch_workflow(
     module_ids: tuple[str, ...] = ("watch-1",),
 ) -> None:
     """Insert a workflow with one or more watchfolder modules."""
-    settings = {"path": str(path), "include": "", "exclude": "", "wait_s": 5, "recursive": False}
+    settings = {"path": {"location": "local", "worker_id": "server-worker", "path": str(path)}, "include": "", "exclude": "", "wait_s": 5, "recursive": False}
     module_insert = text(
         "INSERT INTO workflow_modules "
         "(workflow_id, version, id, type_id, name, position_x, position_y, settings) "

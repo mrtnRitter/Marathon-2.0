@@ -1,4 +1,5 @@
 import type { BrowserEntry, FileServer } from '../lib/file_browser'
+import type { PathRef } from '../lib/path_ref'
 // Data contract between UI and the server API (/api/v1). Field names match the Python side.
 
 export type AssetStatus = 'pending' | 'in_progress' | 'done' | 'failed' | 'on_hold' | 'cancelled'
@@ -152,7 +153,7 @@ export interface UserSession {
   current: boolean
 }
 
-export type FieldValue = string | number | boolean | PrioEntry[]
+export type FieldValue = string | number | boolean | PrioEntry[] | PathRef
 
 export interface EntryListing {
   path: string

@@ -13,6 +13,7 @@ from marathon.common.availability import AvailabilityError, default_availability
 from marathon.server.config import EngineConfig
 from marathon.server.engine.flow import asset_file_path
 from marathon.server.db.worker_fs_requests import take_fs_requests
+from marathon.server.db.worker_scan_requests import take_scan_requests
 from marathon.server.engine.jobs import (
     JobNotFound,
     JobWorkerMismatch,
@@ -223,9 +224,13 @@ def poll_commands(
     ):
         response["client_update"] = dict(client_update)
     if worker["approved"]:
-        fs_requests = take_fs_requests(connection, worker_id, datetime.now(timezone.utc))
+        now = datetime.now(timezone.utc)
+        fs_requests = take_fs_requests(connection, worker_id, now)
         if fs_requests:
             response["fs"] = fs_requests
+        scan_requests = take_scan_requests(connection, worker_id, now)
+        if scan_requests:
+            response["scan"] = scan_requests
     return response
 
 

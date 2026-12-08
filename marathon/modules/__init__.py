@@ -1,12 +1,14 @@
 """Discover and validate Marathon module descriptors."""
 
 # IMPORTS
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from importlib import import_module
 from pkgutil import iter_modules
 from types import ModuleType
 from typing import Any
+
+from marathon.common.path_ref import PathRef, parse_path_ref
 
 
 # CONFIG
@@ -67,3 +69,32 @@ def catalog_module(type_id: str) -> ModuleType | None:
         ),
         None,
     )
+
+
+def module_path_refs(type_id: str, settings: Mapping[str, Any]) -> list[tuple[str, PathRef]]:
+    """Return parseable path settings from a module descriptor in descriptor order."""
+    module = catalog_module(type_id)
+    if module is None:
+        return []
+
+    refs = []
+    for spec in module.MODULE["settings"]:
+        if spec.get("type") != "path":
+            continue
+        key = spec["key"]
+        try:
+            ref = parse_path_ref(settings.get(key, spec["default"]))
+        except ValueError:
+            continue
+        refs.append((key, ref))
+    return refs
+
+
+def local_worker_ids(modules: Iterable[Mapping[str, Any]]) -> set[str]:
+    """Return the selected worker IDs for all local module paths."""
+    return {
+        ref.worker_id
+        for module in modules
+        for _, ref in module_path_refs(module["type_id"], module["settings"])
+        if ref.location == "local" and ref.worker_id is not None
+    }

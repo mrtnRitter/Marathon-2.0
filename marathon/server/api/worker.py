@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
@@ -16,6 +16,7 @@ from marathon.server.api.client import client_update_offer
 from marathon.server.api.deps import get_engine
 from marathon.server.config import EngineConfig
 from marathon.server.db.worker_fs_requests import fs_error_kinds, store_fs_result
+from marathon.server.db.worker_scan_requests import scan_result_max_files, store_scan_result
 from marathon.server.engine.jobs import (
     JobNotFound,
     JobWorkerMismatch,
@@ -231,7 +232,7 @@ async def post_worker_poll(
             return _empty_poll
         if (
             response["jobs"] or response["cancel"] or "availability" in response
-            or "client_update" in response or response.get("fs")
+            or "client_update" in response or response.get("fs") or response.get("scan")
         ):
             return response
         remaining = deadline - loop.time()
@@ -261,6 +262,49 @@ def post_worker_fs_result(
     with engine.begin() as connection:
         accepted = store_fs_result(
             connection, request_id, authenticated_worker_id, _utc_now(), result, error
+        )
+    if not accepted:
+        raise HTTPException(status_code=404, detail="Anfrage unbekannt")
+    return {"ok": True}
+
+
+@router.post("/scan-requests/{request_id}/result")
+def post_worker_scan_result(
+    request_id: str,
+    payload: Any = Body(...),
+    authenticated_worker_id: str = Depends(require_worker),
+    engine: Engine = Depends(get_engine),
+) -> dict[str, bool]:
+    """Store a scan result from its owning worker."""
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=422, detail="Ungültiges Anfrageergebnis")
+
+    files = None
+    error = None
+    if set(payload) == {"files"} and isinstance(payload["files"], list):
+        files = payload["files"]
+        if len(files) > scan_result_max_files or any(
+            not isinstance(item, dict)
+            or set(item) != {"path", "size", "mtime_ns"}
+            or not isinstance(item["path"], str)
+            or not item["path"]
+            or len(item["path"]) > 4096
+            or type(item["size"]) is not int
+            or item["size"] < 0
+            or type(item["mtime_ns"]) is not int
+            for item in files
+        ):
+            raise HTTPException(status_code=422, detail="Ungültiges Anfrageergebnis")
+    elif set(payload) == {"error"} and isinstance(payload["error"], str):
+        error = payload["error"].strip()
+        if not 1 <= len(error) <= 500:
+            raise HTTPException(status_code=422, detail="Ungültiges Anfrageergebnis")
+    else:
+        raise HTTPException(status_code=422, detail="Ungültiges Anfrageergebnis")
+
+    with engine.begin() as connection:
+        accepted = store_scan_result(
+            connection, request_id, authenticated_worker_id, _utc_now(), files, error
         )
     if not accepted:
         raise HTTPException(status_code=404, detail="Anfrage unbekannt")

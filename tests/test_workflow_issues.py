@@ -101,7 +101,7 @@ def test_start_invalid_returns_409(api_client, db_engine):
 
 
 def test_start_valid_still_works(api_client, tmp_path):
-    workflow_id, response = _save_watchfolder(api_client, path=str(tmp_path))
+    workflow_id, response = _save_watchfolder(api_client, path={"location": "local", "worker_id": "worker-test", "path": str(tmp_path)})
     assert response.status_code == 200, response.json()
 
     started = api_client.put(f"/api/v1/workflows/{workflow_id}/active", json={"active": True})
@@ -112,7 +112,7 @@ def test_start_valid_still_works(api_client, tmp_path):
 
 
 def test_save_invalid_pauses_active_workflow(api_client, db_engine, tmp_path):
-    workflow_id, response = _save_watchfolder(api_client, path=str(tmp_path))
+    workflow_id, response = _save_watchfolder(api_client, path={"location": "local", "worker_id": "worker-test", "path": str(tmp_path)})
     assert response.status_code == 200, response.json()
     started = api_client.put(f"/api/v1/workflows/{workflow_id}/active", json={"active": True})
     assert started.status_code == 200, started.json()

@@ -11,6 +11,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Connection
 
+from marathon.modules import local_worker_ids, module_path_refs
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.workflow_checks import invalid_modules, workflow_issues
 from marathon.server.engine.jobs import remove_missing_modules, request_pause
@@ -59,6 +60,12 @@ def _validate_workflow_name(connection: Connection, name: str, workflow_id: str)
     if duplicate is not None:
         raise WorkflowValidationError("Ein Workflow mit diesem Namen existiert bereits")
     return normalized_name
+
+
+def _validate_local_worker_ids(modules: list[dict[str, Any]]) -> None:
+    """Reject workflows whose local paths select multiple workers."""
+    if len(local_worker_ids(modules)) > 1:
+        raise WorkflowValidationError("Alle lokalen Pfade eines Workflows müssen auf demselben Rechner liegen")
 
 
 def _validate_module_ids(modules: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -119,6 +126,8 @@ def _validate_graph(
         if output_key in connected_outputs:
             raise WorkflowValidationError(f"Ausgang {output_id} an Modul {source_id} ist mehrfach verbunden")
         connected_outputs.add(output_key)
+
+    _validate_local_worker_ids(modules)
 
 
 def resolve_graph(
@@ -262,6 +271,15 @@ def duplicate_workflow(
             "unit": source["schedule_unit"],
             "start": source["schedule_start"],
         }
+    source_modules = connection.execute(
+        text(
+            "SELECT type_id, settings FROM workflow_modules "
+            "WHERE workflow_id = :workflow_id AND version = :version"
+        ),
+        {"workflow_id": workflow_id, "version": source["current_version"]},
+    ).mappings().all()
+    _validate_local_worker_ids([dict(module) for module in source_modules])
+
     schedule_fields = _schedule_values(schedule, now)
     duplicate_id = f"wf-{uuid4().hex[:12]}"
     connection.execute(
@@ -366,6 +384,25 @@ def set_workflow_active(connection: Connection, workflow_id: str, active: bool) 
     issues = workflow_issues(connection, workflow_id)
     if issues:
         raise WorkflowNotStartable(issues)
+    modules = connection.execute(
+        text(
+            "SELECT module.id, module.name, module.type_id, module.settings "
+            "FROM workflows AS workflow "
+            "JOIN workflow_modules AS module ON module.workflow_id = workflow.id "
+            "AND module.version = workflow.current_version "
+            "WHERE workflow.id = :workflow_id "
+            "ORDER BY module.name, module.id"
+        ),
+        {"workflow_id": workflow_id},
+    ).mappings().all()
+    modules = [dict(module) for module in modules]
+    if len(local_worker_ids(modules)) > 1:
+        names = list(dict.fromkeys(
+            module["name"]
+            for module in modules
+            if any(ref.location == "local" for _, ref in module_path_refs(module["type_id"], module["settings"]))
+        ))
+        raise WorkflowNotStartable(names)
     if workflow["active"]:
         return True
 
