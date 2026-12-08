@@ -324,14 +324,15 @@ def test_step_error_does_not_stop_tick(db_engine, monkeypatch, caplog):
     monkeypatch.setattr(tick, "expire_pickups", raise_error)
     monkeypatch.setattr(tick, "finish_pausing", lambda *args: calls.append("paused") or 1)
     monkeypatch.setattr(tick, "finish_worker_stops", lambda *args: calls.append("stopped") or 1, raising=False)
+    monkeypatch.setattr(tick, "run_watch_scans", lambda *args: calls.append("watch_scans") or 1)
     monkeypatch.setattr(tick, "advance_assets", lambda *args: calls.append("advanced") or 1)
     monkeypatch.setattr(tick, "assign_jobs", lambda *args: calls.append("assigned") or 1)
 
     with caplog.at_level("WARNING", logger="marathon.engine"):
         result = run_engine_tick(db_engine, NOW, EngineConfig())
 
-    assert calls == ["lost", "expired", "paused", "stopped", "advanced", "assigned"]
-    assert result == {"lost": 1, "expired": 0, "paused": 1, "stopped": 1, "advanced": 1, "assigned": 1}
+    assert calls == ["lost", "expired", "paused", "stopped", "watch_scans", "advanced", "assigned"]
+    assert result == {"lost": 1, "expired": 0, "paused": 1, "stopped": 1, "watch_scans": 1, "advanced": 1, "assigned": 1}
     assert "Engine-Schritt expired fehlgeschlagen (RuntimeError)" in caplog.text
 
 def test_advisory_lock_skips_steps(db_engine):
@@ -343,7 +344,7 @@ def test_advisory_lock_skips_steps(db_engine):
         finally:
             blocker.rollback()
 
-    assert result == {"lost": 0, "expired": 0, "paused": 0, "stopped": 0, "advanced": 0, "assigned": 0}
+    assert result == {"lost": 0, "expired": 0, "paused": 0, "stopped": 0, "watch_scans": 0, "advanced": 0, "assigned": 0}
 
 def test_runner_stop_is_prompt(db_engine, monkeypatch):
     from marathon.server.engine import tick

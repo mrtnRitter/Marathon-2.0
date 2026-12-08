@@ -64,7 +64,7 @@ def add_watch_module(db_engine, workflow_id="wf-watch", *, active=True, module_i
 def get_watch_row(connection, workflow_id="wf-watch", module_id="watch-1"):
     return connection.execute(
         text(
-            "SELECT next_scan_at, last_scan_at, last_error FROM watch_modules "
+            "SELECT next_scan_at, last_scan_at, last_error, last_new_count FROM watch_modules "
             "WHERE workflow_id = :workflow_id AND module_id = :module_id"
         ),
         {"workflow_id": workflow_id, "module_id": module_id},
@@ -181,6 +181,7 @@ def test_apply_waits_for_stability_then_creates_one_asset(db_engine):
         first_claim = claim_due_modules(connection, now)[0]
         assert apply_scan(connection, first_claim, {path: stat}, now) == []
         assert get_watch_row(connection)["last_scan_at"] == now
+        assert get_watch_row(connection)["last_new_count"] == 0
 
     second_time = now.replace(second=5)
     with db_engine.begin() as connection:
@@ -188,6 +189,7 @@ def test_apply_waits_for_stability_then_creates_one_asset(db_engine):
         asset_ids = apply_scan(connection, second_claim, {path: stat}, second_time)
         assert get_watch_row(connection)["last_scan_at"] == second_time
         assert len(asset_ids) == 1
+        assert get_watch_row(connection)["last_new_count"] == 1
         asset_id = asset_ids[0]
         assert re.fullmatch(r"as-[0-9a-f]{12}", asset_id)
 
@@ -196,6 +198,7 @@ def test_apply_waits_for_stability_then_creates_one_asset(db_engine):
         third_claim = claim_due_modules(connection, third_time)[0]
         assert apply_scan(connection, third_claim, {path: stat}, third_time) == []
         assert get_watch_row(connection)["last_scan_at"] == third_time
+        assert get_watch_row(connection)["last_new_count"] == 0
         assets = connection.execute(
             text("SELECT id, name, status, current_module_id, step_status, metadata FROM assets WHERE workflow_id = 'wf-watch'")
         ).mappings().all()

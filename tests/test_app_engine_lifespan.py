@@ -3,6 +3,7 @@
 # IMPORTS
 import logging
 import os
+from threading import enumerate as active_threads
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -159,7 +160,6 @@ def test_lifespan_stops_components_in_contract_order(monkeypatch, db_engine, tmp
         return FakeTask
 
     monkeypatch.setattr(server_app, "ScheduleRunner", fake_task("scheduler"))
-    monkeypatch.setattr(server_app, "WatchRunner", fake_task("watcher"))
     monkeypatch.setattr(server_app, "EngineRunner", fake_task("engine"))
     monkeypatch.setattr(server_app, "WorkerSupervisor", fake_task("worker"))
     app = server_app.create_app(
@@ -177,14 +177,13 @@ def test_lifespan_stops_components_in_contract_order(monkeypatch, db_engine, tmp
     with TestClient(app):
         pass
 
+    assert not any(thread.name == "marathon-watcher" for thread in active_threads())
     assert events == [
         "scheduler.start",
-        "watcher.start",
         "engine.start",
         "worker.start",
         "worker.stop",
         "engine.stop",
-        "watcher.stop",
         "scheduler.stop",
     ]
 

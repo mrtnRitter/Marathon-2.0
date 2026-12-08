@@ -270,9 +270,10 @@ def apply_scan(
 
     asset_insert = text(
         "INSERT INTO assets "
-        "(id, workflow_id, name, status, current_module_id, step_status, list_position, metadata) "
+        "(id, workflow_id, name, status, current_module_id, step_status, list_position, metadata, locality_worker_id) "
         "VALUES (:id, :workflow_id, :name, 'pending', :module_id, NULL, "
-        "(SELECT COALESCE(MAX(list_position), 0) + 1 FROM assets WHERE workflow_id = :workflow_id), :metadata)"
+        "(SELECT COALESCE(MAX(list_position), 0) + 1 FROM assets WHERE workflow_id = :workflow_id), "
+        ":metadata, :locality_worker_id)"
     ).bindparams(bindparam("metadata", type_=JSONB()))
     asset_ids = []
     for path in plan.ready:
@@ -292,6 +293,7 @@ def apply_scan(
                 "name": name,
                 "module_id": claim.module_id,
                 "metadata": metadata,
+                "locality_worker_id": settings.worker_id,
             },
         )
         connection.execute(
@@ -332,6 +334,14 @@ def apply_scan(
         if updated_path != path:
             raise RuntimeError(f"Watchfolder-Datei wurde bereits übernommen: {path}")
         asset_ids.append(asset_id)
+
+    connection.execute(
+        text(
+            "UPDATE watch_modules SET last_new_count = :count "
+            "WHERE workflow_id = :workflow_id AND module_id = :module_id"
+        ),
+        {"count": len(asset_ids), "workflow_id": claim.workflow_id, "module_id": claim.module_id},
+    )
 
     if watched["last_error"] is not None:
         connection.execute(

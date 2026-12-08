@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends
 
 from marathon.server.api import (
     access, assets, auth, backup, client, detail, events, fs, presets, read, report, settings,
-    system, trash, update, users, worker, worker_control, worker_enroll, workers, workflows, local_worker, local_fs,
+    system, trash, update, users, worker, worker_control, worker_enroll, workers, workflows, local_worker, local_fs, workflow_bind,
 )
 from marathon.server.api.deps import current_user
 
@@ -14,7 +14,7 @@ protected_router = APIRouter(dependencies=[Depends(current_user)])
 for router in (
     access.router, assets.router, backup.router, detail.router, events.router, fs.router, presets.router,
     read.router, report.router, settings.router, update.router, workers.router, workflows.router,
-    users.router, trash.router, local_worker.router, local_fs.router,
+    users.router, trash.router, local_worker.router, local_fs.router, workflow_bind.router,
 ):
     protected_router.include_router(router)
 

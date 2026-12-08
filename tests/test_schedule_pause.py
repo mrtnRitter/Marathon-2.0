@@ -2,16 +2,43 @@
 
 # IMPORTS
 from datetime import datetime, timedelta, timezone
-from threading import Event
 from uuid import uuid4
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
+from sqlalchemy.dialects.postgresql import JSONB
 
 from marathon.modules import load_catalog
 from marathon.server.db.catalog_writes import sync_module_types
 from marathon.server.db.workflow_writes import create_workflow, save_graph
+from marathon.server.db.worker_scan_requests import store_scan_result
+from marathon.server.engine.watch_scan import run_watch_scans
 from marathon.server.scheduler import run_schedule_tick
-from marathon.server.watcher import run_watch_tick
+
+
+# TEST HELPERS
+def _add_worker(connection):
+    statement = text(
+        "INSERT INTO workers "
+        "(id, name, status, skills, capabilities, online, approved, client_available, client_version) "
+        "VALUES ('server-worker', 'Server', 'ready', :skills, :capabilities, true, true, true, '') "
+        "ON CONFLICT (id) DO UPDATE SET status = 'ready', online = true, approved = true, "
+        "client_available = true, skills = :skills, capabilities = :capabilities"
+    ).bindparams(bindparam("skills", type_=JSONB), bindparam("capabilities", type_=JSONB))
+    connection.execute(statement, {"skills": ["watchfolder"], "capabilities": ["watchfolder"]})
+
+
+def _complete_watch_scan(db_engine, workflow_id, now, *, files=None, error=None):
+    with db_engine.begin() as connection:
+        requested = run_watch_scans(connection, now)
+    with db_engine.begin() as connection:
+        request = connection.execute(
+            text("SELECT id, worker_id FROM worker_scan_requests WHERE workflow_id = :id"),
+            {"id": workflow_id},
+        ).mappings().one()
+        assert store_scan_result(connection, request["id"], request["worker_id"], now, files, error)
+    with db_engine.begin() as connection:
+        applied = run_watch_scans(connection, now)
+    return requested, applied
 
 
 # TESTS
@@ -38,6 +65,7 @@ def test_failed_watch_scan_completes_scheduled_run_and_returns_to_waiting(db_eng
         sync_module_types(connection, load_catalog())
         workflow_id = create_workflow(connection, f"Schedule pause {uuid4().hex[:8]}", "")
         save_graph(connection, workflow_id, 1, [module], [])
+        _add_worker(connection)
         connection.execute(
             text(
                 "UPDATE workflows SET active = true, schedule_every = 1, schedule_unit = 'hours', "
@@ -55,21 +83,21 @@ def test_failed_watch_scan_completes_scheduled_run_and_returns_to_waiting(db_eng
         started = run_schedule_tick(connection, now)
     assert started == {"started": [workflow_id], "waiting": []}
 
-    scan = run_watch_tick(db_engine, lambda: datetime.now(timezone.utc), Event())
-    assert scan["claimed"] == 1
-    assert scan["errors"] == 1
-    assert scan["assets"] == 0
-    assert scan["stale"] == 0
+    requested, applied = _complete_watch_scan(
+        db_engine, workflow_id, now, error="Ordner nicht erreichbar"
+    )
+    assert requested == 1
+    assert applied == 1
     with db_engine.connect() as connection:
         watch = connection.execute(
             text("SELECT last_scan_at, last_error FROM watch_modules WHERE workflow_id = :id AND module_id = 'watch-1'"),
             {"id": workflow_id},
         ).mappings().one()
         assert watch["last_scan_at"] is not None
-        assert watch["last_error"] is not None
+        assert watch["last_error"] == "Ordner nicht erreichbar"
 
     with db_engine.begin() as connection:
-        finished = run_schedule_tick(connection, datetime.now(timezone.utc) + timedelta(seconds=1))
+        finished = run_schedule_tick(connection, now + timedelta(seconds=1))
     assert finished == {"started": [], "waiting": [workflow_id]}
 
 
@@ -106,6 +134,7 @@ def test_scheduled_run_waits_for_stable_watchfolder_asset_and_completion(db_engi
         sync_module_types(connection, load_catalog())
         workflow_id = create_workflow(connection, f"Stable schedule {uuid4().hex[:8]}", "")
         save_graph(connection, workflow_id, 1, [module], [])
+        _add_worker(connection)
         connection.execute(
             text(
                 "UPDATE workflows SET active = true, schedule_every = 1, schedule_unit = 'hours', "
@@ -119,13 +148,15 @@ def test_scheduled_run_waits_for_stable_watchfolder_asset_and_completion(db_engi
             },
         )
 
-    assert run_watch_tick(db_engine, lambda: base - timedelta(seconds=1), Event())["claimed"] == 0
+    with db_engine.begin() as connection:
+        assert run_watch_scans(connection, base - timedelta(seconds=1)) == 0
     with db_engine.begin() as connection:
         started = run_schedule_tick(connection, run_started_at)
     assert started == {"started": [workflow_id], "waiting": []}
 
-    first_scan = run_watch_tick(db_engine, lambda: first_scan_at, Event())
-    assert first_scan == {"claimed": 1, "assets": 0, "errors": 0, "stale": 0}
+    first = [{"path": str(source_file), "size": 10, "mtime_ns": 1_000_000_000}]
+    requested, applied = _complete_watch_scan(db_engine, workflow_id, first_scan_at, files=first)
+    assert (requested, applied) == (1, 1)
     with db_engine.connect() as connection:
         watched_file = connection.execute(
             text(
@@ -140,8 +171,8 @@ def test_scheduled_run_waits_for_stable_watchfolder_asset_and_completion(db_engi
         before_stable = run_schedule_tick(connection, run_started_at + timedelta(seconds=1))
     assert before_stable == {"started": [], "waiting": []}
 
-    second_scan = run_watch_tick(db_engine, lambda: stable_scan_at, Event())
-    assert second_scan == {"claimed": 1, "assets": 1, "errors": 0, "stale": 0}
+    requested, applied = _complete_watch_scan(db_engine, workflow_id, stable_scan_at, files=first)
+    assert (requested, applied) == (1, 1)
     with db_engine.connect() as connection:
         asset = connection.execute(
             text("SELECT id, status FROM assets WHERE workflow_id = :workflow_id"),

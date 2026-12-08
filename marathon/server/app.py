@@ -43,7 +43,6 @@ from marathon.server.backup import BackupRunner
 from marathon.server.engine.tick import EngineRunner
 from marathon.server.live import LiveHub, NotifyListener, open_listen_connection
 from marathon.server.scheduler import ScheduleRunner
-from marathon.server.watcher import WatchRunner
 from marathon.server.ui import create_ui_router, default_static_dir
 from marathon.server.mail import MailSender
 from marathon.server.worker_auth import load_or_create_token
@@ -57,7 +56,6 @@ _logger = logging.getLogger("marathon.server")
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Run configured background tasks and dispose of owned resources."""
     runner = None
-    watcher = None
     engine_runner = None
     supervisor = None
     update_waiter = None
@@ -156,9 +154,6 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 app.state.scheduler_interval_s,
             )
             runner.start()
-        if app.state.watch_interval_s is not None:
-            watcher = WatchRunner(lambda: app_engine(app), app.state.watch_interval_s)
-            watcher.start()
         if app.state.run_engine:
             engine_runner = EngineRunner(lambda: app_engine(app), app.state.engine_config)
             engine_runner.start()
@@ -219,7 +214,6 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             ("Server-Worker", supervisor),
             ("Proxy", proxy_supervisor),
             ("Engine", engine_runner),
-            ("Watcher", watcher),
             ("Scheduler", runner),
         ):
             if task is None:

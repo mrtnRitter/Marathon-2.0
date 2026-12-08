@@ -13,6 +13,7 @@ from sqlalchemy.engine import Connection, Engine
 from marathon.server.config import EngineConfig
 from marathon.server.db.worker_fs_requests import purge_fs_requests
 from marathon.server.engine.flow import asset_file_path, enter_asset, fail_asset, load_graph, route_asset
+from marathon.server.engine.watch_scan import run_watch_scans
 from marathon.server.engine.jobs import (
     apply_asset_result,
     create_batch_job,
@@ -418,6 +419,7 @@ def run_engine_tick(
         ("expired", lambda connection: expire_pickups(connection, now)),
         ("paused", finish_pausing),
         ("stopped", finish_worker_stops),
+        ("watch_scans", lambda connection: run_watch_scans(connection, now)),
         ("advanced", lambda connection: advance_assets(connection, now, config)),
         ("assigned", lambda connection: assign_jobs(connection, now, config)),
     )

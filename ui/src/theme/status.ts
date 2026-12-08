@@ -45,8 +45,9 @@ export const job_status_meta: Record<JobStatus, StatusMeta> = {
 
 export const job_statuses = Object.keys(job_status_meta) as JobStatus[]
 
-export const module_counter_meta: Record<'discovered' | 'waiting' | 'running' | 'done' | 'failed', StatusMeta> = {
-  discovered: { label: 'erfasst', color: 'var(--accent)' },
+export const module_counter_meta: Record<'new' | 'discovered' | 'waiting' | 'running' | 'done' | 'failed', StatusMeta> = {
+  new: { label: 'neu', color: 'var(--accent)' },
+  discovered: { label: 'erfasst', color: color('done') },
   waiting: { label: 'wartet', color: color('pending') },
   running: { label: 'läuft', color: color('in-progress') },
   done: { label: 'erledigt', color: color('done') },

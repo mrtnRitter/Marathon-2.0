@@ -44,13 +44,21 @@ def get_graph(
                 WHERE asset.workflow_id = runtime.workflow_id
                   AND asset.current_module_id = runtime.id AND asset.status = 'failed'
                   AND (workflow.counters_since IS NULL OR asset.updated_at >= workflow.counters_since)) AS failed,
-               (SELECT COUNT(*) FROM watch_files AS watch_file
-                JOIN assets AS discovered_asset ON discovered_asset.id = watch_file.asset_id
-                WHERE watch_file.workflow_id = runtime.workflow_id
-                  AND watch_file.module_id = runtime.id
-                  AND (workflow.counters_since IS NULL OR discovered_asset.created_at >= workflow.counters_since)) AS discovered
+               CASE WHEN runtime.type_id = 'watchfolder'
+                          AND (workflow.counters_since IS NULL OR watch_module.last_scan_at >= workflow.counters_since)
+                    THEN COALESCE(watch_module.last_new_count, 0) ELSE 0 END AS new,
+               GREATEST((SELECT COUNT(*) FROM watch_files AS watch_file
+                         JOIN assets AS discovered_asset ON discovered_asset.id = watch_file.asset_id
+                         WHERE watch_file.workflow_id = runtime.workflow_id
+                           AND watch_file.module_id = runtime.id
+                           AND (workflow.counters_since IS NULL OR discovered_asset.created_at >= workflow.counters_since))
+                        - CASE WHEN runtime.type_id = 'watchfolder'
+                                    AND (workflow.counters_since IS NULL OR watch_module.last_scan_at >= workflow.counters_since)
+                               THEN COALESCE(watch_module.last_new_count, 0) ELSE 0 END, 0) AS discovered
         FROM workflow_modules AS runtime
         JOIN workflows AS workflow ON workflow.id = runtime.workflow_id
+        LEFT JOIN watch_modules AS watch_module ON watch_module.workflow_id = runtime.workflow_id
+                                                AND watch_module.module_id = runtime.id
         WHERE runtime.workflow_id = :workflow_id AND runtime.version = :version
         ORDER BY runtime.id
     """), {"workflow_id": workflow_id, "version": version}).mappings()
@@ -83,7 +91,7 @@ def get_graph(
             "locked": row["locked"],
             "counters": {
                 key: counters.get(key, 0) or 0
-                for key in ("waiting", "running", "done", "failed", "discovered")
+                for key in ("waiting", "running", "done", "failed", "discovered", "new")
             },
         })
     connection_rows = connection.execute(text(

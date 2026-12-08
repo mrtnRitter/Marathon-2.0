@@ -105,7 +105,7 @@ def test_unknown_revision_and_column_mismatch_leave_database_unchanged(db_engine
         settings = next(table for table in manifest["tables"] if table["name"] == "settings")
         settings["columns"].append("unknown_column")
     _rewrite_manifest(path, mismatch, add_unknown_column)
-    with pytest.raises(DumpError, match=r"Export passt nicht zum Datenbankstand 0004: settings"):
+    with pytest.raises(DumpError, match=r"Export passt nicht zum Datenbankstand 0005: settings"):
         import_database(db_engine, mismatch)
     with db_engine.connect() as connection:
         assert connection.execute(text("SELECT value FROM settings WHERE key = 'keep'")).scalar_one() == {"safe": True}
@@ -133,7 +133,7 @@ def test_import_copy_failure_rolls_back_schema_and_data(db_engine, tmp_path: Pat
     assert "settings" in inspect(db_engine).get_table_names()
     with db_engine.connect() as connection:
         assert connection.execute(text("SELECT value FROM settings WHERE key = 'keep'")).scalar_one() == {"safe": True}
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0004"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0005"
 
 
 def test_export_cancellation_removes_partial_file(db_engine, tmp_path: Path):
@@ -176,7 +176,7 @@ def test_cli_export_import_and_invalid_archive(db_engine, db_config, tmp_path: P
     with db_engine.begin() as connection:
         connection.execute(text("UPDATE users SET display_name = 'changed' WHERE id = 'dump-user'"))
     assert main(["import", str(archive)]) == 0
-    assert capsys.readouterr().out == "Datenbank importiert (Revision 0004)\n"
+    assert capsys.readouterr().out == "Datenbank importiert (Revision 0005)\n"
     with db_engine.connect() as connection:
         assert connection.execute(text("SELECT display_name FROM users WHERE id = 'dump-user'")).scalar_one() == source_message
 

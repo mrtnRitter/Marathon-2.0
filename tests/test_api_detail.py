@@ -275,3 +275,65 @@ def test_asset_timeline_uses_each_job_asset_output(db_engine, tmp_path):
             entry = next(row for row in response.json()["timeline"] if row["job_id"] == "j-multi-output")
             outputs_by_asset[asset_id] = entry["output_label"]
         assert outputs_by_asset == {"a-running": "Erfolg", "a-waiting": "Fehler"}
+
+def test_graph_watchfolder_new_discovered_and_wait_counters(db_engine, tmp_path):
+    insert_records(db_engine, fixed_now)
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO module_types (id, name, category, icon, description, has_input, outputs, settings, sort_order) "
+            "VALUES ('watchfolder', 'Watchfolder', 'Input', 'folder', '', false, '[]'::jsonb, '[]'::jsonb, 2), "
+            "('wait', 'Warten', 'Control', 'timer', '', true, '[]'::jsonb, '[]'::jsonb, 3)"
+        ))
+        connection.execute(text(
+            "UPDATE workflow_modules SET type_id = CASE id WHEN 'm1' THEN 'watchfolder' ELSE 'wait' END "
+            "WHERE workflow_id = 'wf-a' AND version = 2 AND id IN ('m1', 'm3')"
+        ))
+        connection.execute(text(
+            "UPDATE assets SET current_module_id = 'm3', step_status = 'running', wait_until = :wait_until, "
+            "created_at = :created_at, updated_at = :created_at WHERE id = 'a-running'"
+        ), {"wait_until": fixed_now + timedelta(minutes=5), "created_at": fixed_now})
+        connection.execute(text(
+            "INSERT INTO watch_modules (workflow_id, module_id, next_scan_at, last_scan_at, last_new_count) "
+            "VALUES ('wf-a', 'm1', :next_scan_at, NULL, 2)"
+        ), {"next_scan_at": fixed_now})
+        connection.execute(text(
+            "INSERT INTO watch_files (workflow_id, module_id, path, size, mtime_ns, stable_since, asset_id) "
+            "VALUES ('wf-a', 'm1', '/one.mov', 10, 1, :stable_since, 'a-running'), "
+            "('wf-a', 'm1', '/two.mov', 10, 2, :stable_since, 'a-running'), "
+            "('wf-a', 'm1', '/three.mov', 10, 3, :stable_since, 'a-running')"
+        ), {"stable_since": fixed_now})
+    (tmp_path / "index.html").write_text("<html></html>", encoding="utf-8")
+    app = create_app(static_dir=tmp_path, engine=db_engine)
+    sign_in(app)
+    with TestClient(app) as client:
+        graph = client.get("/api/v1/workflows/wf-a/graph").json()
+        counters = {module["id"]: module["counters"] for module in graph["modules"]}
+        assert counters["m1"]["new"] == 2
+        assert counters["m1"]["discovered"] == 1
+        assert counters["m2"]["new"] == 0
+        assert counters["m3"]["new"] == 0
+        assert counters["m3"]["running"] == 1
+
+        with db_engine.begin() as connection:
+            connection.execute(text(
+                "UPDATE workflows SET counters_since = :counters_since WHERE id = 'wf-a'"
+            ), {"counters_since": fixed_now})
+            connection.execute(text(
+                "UPDATE watch_modules SET last_scan_at = :last_scan_at "
+                "WHERE workflow_id = 'wf-a' AND module_id = 'm1'"
+            ), {"last_scan_at": fixed_now})
+        graph = client.get("/api/v1/workflows/wf-a/graph").json()
+        counters = {module["id"]: module["counters"] for module in graph["modules"]}
+        assert counters["m1"]["new"] == 2
+        assert counters["m1"]["discovered"] == 1
+
+        with db_engine.begin() as connection:
+            connection.execute(text(
+                "UPDATE watch_modules SET last_scan_at = :last_scan_at "
+                "WHERE workflow_id = 'wf-a' AND module_id = 'm1'"
+            ), {"last_scan_at": fixed_now - timedelta(seconds=1)})
+        graph = client.get("/api/v1/workflows/wf-a/graph").json()
+        counters = {module["id"]: module["counters"] for module in graph["modules"]}
+        assert counters["m1"]["new"] == 0
+        assert counters["m1"]["discovered"] == 3
+

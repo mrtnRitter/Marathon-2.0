@@ -211,6 +211,7 @@ export interface ModuleCounters {
   done: number
   failed: number
   discovered: number
+  new: number
 }
 
 export interface WorkflowModule {

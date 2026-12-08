@@ -11,7 +11,7 @@ const module_type = {
 const base_module = {
   id: 'instance-1', type_id: module_type.id, name: 'Kopie', description: '', position: { x: 0, y: 0 },
   settings: { target: '/out' }, locked: false,
-  counters: { waiting: 1, running: 0, done: 2, failed: 0, discovered: 0 },
+  counters: { waiting: 1, running: 0, done: 2, failed: 0, discovered: 0, new: 0 },
 }
 
 const graph = (modules = [base_module]) => ({ workflow_id: 'workflow-1', version: 1, modules, connections: [] })
@@ -31,6 +31,12 @@ test('to_nodes uses the unknown type fallback without outputs or settings', () =
   assert.equal(node.data.module_type.description, 'Unbekannter Modultyp')
   assert.deepEqual(node.data.module_type.outputs, [])
   assert.deepEqual(node.data.module_type.settings, [])
+})
+
+test('new_module initializes all counters including new', () => {
+  const module = new_module(module_type, { x: 10, y: 20 }, 0)
+
+  assert.deepEqual(module.counters, { waiting: 0, running: 0, done: 0, failed: 0, discovered: 0, new: 0 })
 })
 
 test('new_module uses module type defaults and the direct module shape', () => {

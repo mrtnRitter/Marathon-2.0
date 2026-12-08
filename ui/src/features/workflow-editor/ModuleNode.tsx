@@ -4,7 +4,7 @@ import { Icon } from '../../components/Icon'
 import { module_counter_meta, output_color } from '../../theme/status'
 import { EditorActionsContext, EditorModeContext, type ModuleFlowNode } from './editor_types'
 
-const short_label = { discovered: 'erfasst', waiting: 'wartet', running: 'läuft', done: 'erledigt', failed: 'Fehler' }
+const short_label = { new: 'neu', discovered: 'erfasst', waiting: 'wartet', running: 'läuft', done: 'erledigt', failed: 'Fehler' }
 
 /** Module box: input on top, labeled outputs at the bottom, live counters in monitor mode. */
 export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
@@ -14,7 +14,7 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
   const update_node_internals = useUpdateNodeInternals()
   const previous_connection_state = useRef(connection_in_progress)
   const { module, module_type } = data
-  const counter_keys = module_type.id === 'wait' ? ['running', 'done', 'failed'] as const : module_type.id === 'watchfolder' ? ['discovered', 'waiting'] as const : ['waiting', 'running', 'done', 'failed'] as const
+  const counter_keys = module_type.id === 'watchfolder' ? ['new', 'discovered'] as const : ['waiting', 'running', 'done', 'failed'] as const
   const description = module.description?.trim() ?? ''
   const running = module.counters.running > 0
   const lock_icon = <Icon name="lock" size={13} />

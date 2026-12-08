@@ -5,6 +5,7 @@ import asyncio
 import logging
 import re
 from datetime import datetime, timezone
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.engine import Engine
@@ -91,6 +92,47 @@ def _raise_worker_error(error: str, path: str) -> None:
     raise HTTPException(status_code=504, detail=_timeout_error)
 
 
+async def await_worker_listing(
+    request: Request,
+    engine: Engine,
+    worker_id: str,
+    path: str,
+    include_files: bool,
+    deadline: float,
+) -> tuple[str, Any]:
+    """Wait for one listing until its shared event-loop deadline."""
+    loop = asyncio.get_running_loop()
+    request_id = await run_in_threadpool(
+        _create_request, engine, worker_id, path, include_files
+    )
+    shutdown_event = request.app.state.shutdown_event
+
+    async def should_stop() -> bool:
+        if shutdown_event.is_set():
+            return True
+        disconnected = await request.is_disconnected()
+        return shutdown_event.is_set() or disconnected
+
+    try:
+        while True:
+            completed, record = await _run_threadpool_until(
+                deadline, should_stop, _read_request, engine, request_id
+            )
+            if not completed or record is None:
+                return "timeout", None
+            if record["result"] is not None:
+                return "result", record["result"]
+            if record["error"] is not None:
+                return "error", record["error"]
+
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                return "timeout", None
+            await asyncio.sleep(min(0.2, remaining))
+    finally:
+        deletion = loop.run_in_executor(None, _delete_request, engine, request_id)
+        deletion.add_done_callback(lambda future: _log_delete_failure(future, request_id))
+
 # MAIN
 @router.get("/entries")
 async def get_local_worker_entries(
@@ -121,36 +163,15 @@ async def get_local_worker_entries(
 
     loop = asyncio.get_running_loop()
     deadline = loop.time() + fs_request_timeout_s
-    request_id = await run_in_threadpool(
-        _create_request, engine, worker_id, normalized_path, include_files
+    kind, value = await await_worker_listing(
+        request, engine, worker_id, normalized_path, include_files, deadline
     )
-    shutdown_event = request.app.state.shutdown_event
+    if kind == "result":
+        return {**value, "worker_id": worker_id}
+    if kind == "error":
+        _raise_worker_error(value, normalized_path)
+    raise HTTPException(status_code=504, detail=_timeout_error)
 
-    async def should_stop() -> bool:
-        if shutdown_event.is_set():
-            return True
-        disconnected = await request.is_disconnected()
-        return shutdown_event.is_set() or disconnected
-
-    try:
-        while True:
-            completed, record = await _run_threadpool_until(
-                deadline, should_stop, _read_request, engine, request_id
-            )
-            if not completed or record is None:
-                raise HTTPException(status_code=504, detail=_timeout_error)
-            if record["result"] is not None:
-                return {**record["result"], "worker_id": worker_id}
-            if record["error"] is not None:
-                _raise_worker_error(record["error"], normalized_path)
-
-            remaining = deadline - loop.time()
-            if remaining <= 0:
-                raise HTTPException(status_code=504, detail=_timeout_error)
-            await asyncio.sleep(min(0.2, remaining))
-    finally:
-        deletion = loop.run_in_executor(None, _delete_request, engine, request_id)
-        deletion.add_done_callback(lambda future: _log_delete_failure(future, request_id))
 
 
 # EXEC

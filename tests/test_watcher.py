@@ -245,10 +245,10 @@ def test_one_module_failure_does_not_block_next_module(db_engine, tmp_path, monk
         assert connection.execute(text("SELECT count(*) FROM assets WHERE workflow_id = 'wf-watch'")).scalar_one() == 1
 
 
-def test_app_starts_and_stops_watcher_only_when_configured(db_engine, tmp_path):
+def test_app_does_not_start_watcher_in_lifecycle(db_engine, tmp_path):
     app = create_app(static_dir=tmp_path, engine=db_engine, watch_interval_s=0.05)
     with TestClient(app):
-        assert any(thread.name == "marathon-watcher" and thread.is_alive() for thread in threading.enumerate())
+        assert not any(thread.name == "marathon-watcher" and thread.is_alive() for thread in threading.enumerate())
     assert not any(thread.name == "marathon-watcher" and thread.is_alive() for thread in threading.enumerate())
 
     app_without_watcher = create_app(static_dir=tmp_path, engine=db_engine)
@@ -257,7 +257,7 @@ def test_app_starts_and_stops_watcher_only_when_configured(db_engine, tmp_path):
 
 
 
-def test_server_main_starts_and_stops_watcher_with_test_database(db_engine, tmp_path, monkeypatch):
+def test_server_main_does_not_start_watcher_with_test_database(db_engine, tmp_path, monkeypatch):
     static_dir = tmp_path / "static"
     static_dir.mkdir()
     (static_dir / "index.html").write_text("<html></html>", encoding="utf-8")
@@ -275,7 +275,7 @@ def test_server_main_starts_and_stops_watcher_with_test_database(db_engine, tmp_
 
     def run_test_server(app, host, port):
         with TestClient(app):
-            assert any(thread.name == "marathon-watcher" and thread.is_alive() for thread in threading.enumerate())
+            assert not any(thread.name == "marathon-watcher" and thread.is_alive() for thread in threading.enumerate())
 
     monkeypatch.setattr(server_main, "create_app", create_test_app)
     monkeypatch.setattr(server_main, "serve", run_test_server)
