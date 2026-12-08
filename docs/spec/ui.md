@@ -4,7 +4,9 @@ Das Datenmodell für Freigaben und Sperren steht in [access.md](access.md), für
 
 ## Navigation und Rollen
 
-Die Seitenleiste enthält keinen Eintrag „Module“. „Presets“ steht direkt nach „Workflows“. Normale Nutzer sehen weder „Einstellungen“ noch „Nutzer“; Admins sehen beide Bereiche.
+„Presets“ steht direkt nach „Workflows“, „Module“ direkt nach „Presets“. Normale Nutzer sehen weder „Module“ noch „Einstellungen“ noch „Nutzer“; Admins sehen alle drei.
+
+Einstellungsfelder vom Typ `rows` erscheinen als Tabelle mit den Spalten der Einstellung, einer Schaltfläche zum Entfernen je Zeile und der Schaltfläche `add_label` darunter; mit `row_id: true` erhält jede neue Zeile eine zufällige `id` aus `r_` und 8 Hex-Zeichen. Ausgänge aus Einstellungen ([engine.md](engine.md)) erscheinen wie feste Ausgänge am Modul; im Überwachungsmodus steht hinter dem Label die Zahl aus `counters.outputs`, wenn vorhanden.
 
 Admins verwalten alle Workflows, Worker, Einstellungen und Nutzer. Normale Nutzer sehen eigene und freigegebene Workflows, Assets und Reports sowie Worker nur lesend. Die Live-Verbindung übermittelt Ereignisse zu geänderten Tabellen, keine Datensätze; die Oberfläche lädt die gefilterten Daten erneut über die API. In Dev zeigt die linke Hauptleiste unter Logo und Name den Banner „Dev-Server“, eingeklappt „Dev“; Details stehen in [dev-prod.md](dev-prod.md).
 

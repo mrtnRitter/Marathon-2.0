@@ -4,7 +4,7 @@
 
 Ein Deskriptor unter `marathon/modules/` kann `execution` auf `worker`, `engine` oder `none` setzen. Fehlt der Schlüssel, gilt `none`; andere Werte führen zu `CatalogError`. `build_catalog()` liefert den Wert mit, `sync_module_types()` speichert ihn in `module_types.execution`.
 
-Ausgänge mit `data: true` sind keine Asset-Wege: Die Engine folgt ihnen nicht und wertet sie nicht als eingehende Verbindung. Das gilt für den Ausgang `list` der Prioliste. Aktuell laufen `wait` in der Engine, `copy_file`, `move_file` und `rename_file` auf Workern; `watchfolder` scannt als Nebenanfrage auf Workern ([local-watchfolder.md](local-watchfolder.md)), `priolist` wird nicht ausgeführt. `wait` verwendet `settings.wait_s`, Standard 60 Sekunden. `copy_file` meldet das bisherige Asset über den Ausgang `original` (Label „Original“), die Kopie läuft als neues Asset über `success`. `copy_file` und `move_file` bieten `parallel`, eine Ganzzahl von 1 bis 16, Standard 1.
+Ausgänge mit `data: true` sind keine Asset-Wege: Die Engine folgt ihnen nicht und wertet sie nicht als eingehende Verbindung. Das gilt für den Ausgang `list` der Prioliste. Aktuell laufen `wait`, `collect` und `set_metadata` in der Engine, `copy_file`, `move_file`, `rename_file`, `delete_file` und `transcode` auf Workern; `watchfolder` scannt als Nebenanfrage auf Workern ([local-watchfolder.md](local-watchfolder.md)), `priolist` wird nicht ausgeführt. `wait` verwendet `settings.wait_s`, Standard 60 Sekunden. `copy_file` meldet das bisherige Asset über den Ausgang `original` (Label „Original“), die Kopie läuft als neues Asset über `success`. `copy_file` und `move_file` bieten `parallel`, eine Ganzzahl von 1 bis 16, Standard 1.
 
 ## Zustände und Übergänge
 
@@ -65,3 +65,33 @@ Die Funktionen in `marathon/server/engine/jobs.py` laufen in der Transaktion des
 `run_engine_tick()` in `marathon/server/engine/tick.py` verarbeitet getrennte Schritte in dieser Reihenfolge: Worker-Ausfälle, abgelaufene Abholfristen, Abschluss pausierender Workflows, Abschluss gestoppter Worker, Watchfolder-Scans (`run_watch_scans` in `engine/watch_scan.py`), wartende und abgelaufene Assets, anschließend Job-Zuteilung. Ein Schritt verwendet eine eigene Transaktion, begrenzt Sperr- und Abfragewartezeiten und überspringt ihn, wenn die Engine-Sperre nicht verfügbar ist. Fehler in einem Schritt verhindern die folgenden Schritte nicht.
 
 Jobs erhalten Worker mit `ready`, `online`, `approved` und `client_available`. Fähigkeiten (`skills`) werden in ihrer Rangfolge gegen `capabilities` geprüft; ausgewählt wird der beste passende Worker nach Rang, Name und ID. Die Engine durchläuft aktive Workflows fair nach `last_assigned_at` und vergibt höchstens einen neuen Job je Workflow und Durchgang. Die Einstellung `parallel` bündelt bis zu 16 Assets desselben Moduls.
+
+## Release A: Kernregeln
+
+Bausteine und Muster: [metadata.md](metadata.md), [transcode.md](transcode.md), [collect-delete.md](collect-delete.md); Presets: [presets.md](presets.md).
+
+### Ausgänge aus Einstellungen
+
+- Ein Deskriptor kann `outputs_from = {"setting", "label_key", "description"}` setzen. `build_catalog()` prüft die Form (`CatalogError` sonst) und liefert den Schlüssel mit (`None`, wenn er fehlt); `sync_module_types()` speichert ihn in `module_types.outputs_from`; `GET /api/v1/module-types` liefert ihn.
+- `module_outputs(outputs, outputs_from, settings) -> list[dict]` in `marathon/modules/__init__.py`: Für jeden Eintrag der Liste `settings[outputs_from["setting"]]` mit Text-`id` ein Ausgang `{"id", "label": eintrag[label_key] oder id, "description"}`, in Listenreihenfolge, danach die festen Ausgänge. Einträge ohne gültige `id` und IDs fester Ausgänge entfallen; doppelte IDs zählen einmal.
+- Die Ausgangs-ID ist stabil je Eintrag (`row_id`); Umbenennen ändert nur das Label. Engine (`load_graph`), Speichern des Graphen (Prüfung der Verbindungen) und Oberfläche verwenden dieselbe Regel. Entfällt ein Eintrag, entfernt der Editor dessen Verbindungen; der Server lehnt Verbindungen von unbekannten Ausgängen weiter mit „Unbekannter Ausgang {output_id} an Modul {source_id}“ ab.
+- Graph-Zähler: `counters.outputs` ist `{output_id: n}` mit der Zahl der Assets, die das Modul über diesen Ausgang neu erzeugt hat (`origin_module_id`, `origin_output_id`); bei gesetztem `counters_since` nur Assets mit `created_at >= counters_since`. Ausgänge ohne neue Assets fehlen.
+
+### Abbruch ohne Verbindung
+
+Ein Ausgang mit `fail_unconnected: true` beendet das Asset ohne verbundenes Ziel als fehlgeschlagen mit „Ausgang „{Label}“ ohne Verbindung“ (E12); der Grund steht bereits als Log des Moduls in der Historie. Kein weiterer Versuch, nur „Erneut verarbeiten“.
+
+### Versuchsregel bei Modulfehlern
+
+- Ein Modul löst `RetryableError` (`marathon/modules/_job.py`) aus, wenn ein neuer Versuch sinnvoll ist. Der Worker meldet `{"outcome": "error", "error": text, "retry": true}`.
+- Server: Ist `attempts + 1 < max_attempts`, steigt `attempts` um eins, Log `warn` „Versuch {n} von {max} fehlgeschlagen: {text}“ und das Asset wartet erneut am selben Modul. Sonst gilt der Fehler wie bisher (Ausgang `error`, sonst fehlgeschlagen) mit „Nach {n} Versuchen fehlgeschlagen: {text}“. `n = attempts + 1`.
+- Fehler ohne `retry` verhalten sich unverändert.
+
+### Sofort-Module
+
+- Ein Engine-Deskriptor mit `instant: True` wird beim Eintritt in aktiven Workflows im Schritt der wartenden Assets sofort ausgeführt: ein Job (`status = 'succeeded'`, ohne Worker) mit einer Zeile in `job_assets`, `run(ModuleJob(...))` mit Pfad, Einstellungen, nicht gesetztem Stopp-Ereignis und Metadaten, danach dieselbe Ergebnisübernahme wie für Worker-Ergebnisse (Metadaten mit Historie, Weiterleitung). Eine Ausnahme gilt als Modulfehler.
+- Aktuell: `set_metadata`.
+
+### Sammelpunkt
+
+Engine-Job ohne Wartezeit, Auswertung im Tick-Schritt `collect` ([collect-delete.md](collect-delete.md)). Reihenfolge der Tick-Schritte: Worker-Ausfälle, abgelaufene Abholfristen, Abschluss pausierender Workflows, Abschluss gestoppter Worker, Watchfolder-Scans, wartende und abgelaufene Assets, Sammelpunkte, Job-Zuteilung.

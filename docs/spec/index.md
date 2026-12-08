@@ -33,7 +33,7 @@ Der Server entscheidet, der Worker führt aus. Ein Worker kennt keinen Workflow,
 ## 1.3 Datenhaltung, Oberfläche, Installation und Aktualisierung
 
 - PostgreSQL speichert den aktuellen Zustand und die zugehörigen Logs und Historieneinträge.
-- Die Oberfläche verwendet ein Dark Theme, zentrale Farben und Statusfarben aus `ui/src/theme/` sowie lokal ausgelieferte JetBrains Mono. Die Hauptnavigation entspricht `ui/src/app/navigation.ts`: Unter „Übersicht“ stehen Dashboard, Workflows, Presets, Assets und Reports; unter „System“ Worker, Papierkorb, Einstellungen und Nutzer. Papierkorb, Einstellungen und Nutzer sind nur für Admins sichtbar. Ein Eintrag „Module“ existiert nicht. Ein Workflow bietet Module und Assets; das Asset-Detail zeigt Kopfdaten, Metadaten, Zeitstrahl und Logs.
+- Die Oberfläche verwendet ein Dark Theme, zentrale Farben und Statusfarben aus `ui/src/theme/` sowie lokal ausgelieferte JetBrains Mono. Die Hauptnavigation entspricht `ui/src/app/navigation.ts`: Unter „Übersicht“ stehen Dashboard, Workflows, Presets, Module, Assets und Reports; unter „System“ Worker, Papierkorb, Einstellungen und Nutzer. Module, Papierkorb, Einstellungen und Nutzer sind nur für Admins sichtbar. Ein Workflow bietet Module und Assets; das Asset-Detail zeigt Kopfdaten, Metadaten, Zeitstrahl und Logs.
 - `build.py` richtet die Laufzeitabhängigkeiten im Projektordner ein. Dazu gehören `.venv`, gepinnte Requirements, lokales PostgreSQL unter `.tools/postgres`, lokales Node.js unter `.tools/node` zum Bauen und die gebaute Oberfläche unter `marathon/server/static`. Zur Laufzeit wird nichts aus dem Internet nachgeladen.
 - Als Architekturvorgabe für einen späteren Rollout besteht der Worker-Client aus einem kleinen Starter und einer austauschbaren Laufzeit. Vorgesehen sind versionierte Pakete, Prüfsummenprüfung, geordnetes Auslaufen laufender Jobs und Rückkehr zur vorherigen Version, falls die neue Laufzeit nicht startet.
 
@@ -43,7 +43,7 @@ Der Server entscheidet, der Worker führt aus. Ein Worker kennt keinen Workflow,
 |---|---|---|---|
 | Grundsätze und Kern | [index.md](index.md) | umgesetzt | — |
 | Konfiguration | [config.md](config.md) | umgesetzt | — |
-| Datenbank | [database.md](database.md) | umgesetzt, mit Export und Import | `0001_initial`, `0002_presets` |
+| Datenbank | [database.md](database.md) | umgesetzt, mit Export und Import | `0001_initial` bis `0006_release_a` |
 | Engine | [engine.md](engine.md) | umgesetzt | `0001_initial` |
 | Worker | [worker.md](worker.md) | umgesetzt | Worker-Protokoll 3 |
 | Worker-Client | [worker-client.md](worker-client.md) | umgesetzt | Worker-Protokoll 3 |
@@ -51,7 +51,10 @@ Der Server entscheidet, der Worker führt aus. Ein Worker kennt keinen Workflow,
 | Freigaben und Besitz | [access.md](access.md) | umgesetzt | `0001_initial` |
 | Workflows | [workflows.md](workflows.md) | umgesetzt | `0001_initial` |
 | Oberfläche | [ui.md](ui.md) | umgesetzt | — |
-| Presets | [presets.md](presets.md) | umgesetzt | `0002_presets` |
+| Presets und Sperren | [presets.md](presets.md) | geplant (Release A, R2) | `0002_presets`, `0006_release_a` |
+| Metadaten, Muster und Herkunft | [metadata.md](metadata.md) | geplant (Release A, R1) | `0006_release_a`; Worker-Protokoll 3 mit optionalem `metadata` und `retry` |
+| Transcode | [transcode.md](transcode.md) | geplant (Release A, R3) | `0006_release_a` |
+| Sammelpunkt und Löschen | [collect-delete.md](collect-delete.md) | geplant (Release A, R5) | `0006_release_a` |
 | Dev und Prod | [dev-prod.md](dev-prod.md) | umgesetzt | keine Migration; Worker-Protokoll 3 mit optionalem `client_update` |
 | Prod-Installer | [prod-installer.md](prod-installer.md) | umgesetzt | keine Migration; Protokoll unverändert |
 | Lokale Watchfolder und Rechnerwechsel | [local-watchfolder.md](local-watchfolder.md) | umgesetzt | `0003_local_worker`, `0005_local_paths`; Worker-Protokoll 3 mit optionalem `fs` und `scan` |
