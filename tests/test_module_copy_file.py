@@ -12,7 +12,14 @@ from marathon.modules.copy_file import MODULE, run, validate_settings
 
 
 # FUNC
+def _local_target(path):
+    return {"location": "local", "worker_id": "wrk_1", "path": str(path)}
+
+
 def _job(source, settings, stop=None):
+    settings = dict(settings)
+    if isinstance(settings.get("target"), str):
+        settings["target"] = _local_target(settings["target"])
     return ModuleJob(str(source), settings, stop or threading.Event())
 
 
@@ -43,23 +50,23 @@ def test_module_catalog_entry():
 
 
 def test_validate_settings(tmp_path):
-    assert validate_settings({"target": str(tmp_path)}) == {}
+    assert validate_settings({"target": _local_target(tmp_path)}) == {}
     assert validate_settings({}) == {"target": "Ordner fehlt"}
-    assert validate_settings({"target": str(tmp_path), "checksum": "CRC"}) == {
+    assert validate_settings({"target": _local_target(tmp_path), "checksum": "CRC"}) == {
         "checksum": "Ungültige Auswahl",
     }
-    assert validate_settings({"target": str(tmp_path), "numbered": "ja"}) == {
+    assert validate_settings({"target": _local_target(tmp_path), "numbered": "ja"}) == {
         "numbered": "Ja oder Nein erwartet",
     }
 
 @pytest.mark.parametrize("parallel", [1, 16])
 def test_validate_parallel_setting_accepts_bounds(tmp_path, parallel):
-    assert validate_settings({"target": str(tmp_path), "parallel": parallel}) == {}
+    assert validate_settings({"target": _local_target(tmp_path), "parallel": parallel}) == {}
 
 
 @pytest.mark.parametrize("parallel", [0, 17, 2.5, True, "2"])
 def test_validate_parallel_setting_rejects_invalid_values(tmp_path, parallel):
-    assert validate_settings({"target": str(tmp_path), "parallel": parallel}) == {
+    assert validate_settings({"target": _local_target(tmp_path), "parallel": parallel}) == {
         "parallel": "Ganze Zahl von 1 bis 16",
     }
 
@@ -67,7 +74,7 @@ def test_validate_parallel_setting_rejects_invalid_values(tmp_path, parallel):
 def test_run_invalid_parallel_raises_labeled_value_error(tmp_path):
     source = tmp_path / "a.mxf"
     with pytest.raises(ValueError, match="Parallele Verarbeitung: Ganze Zahl von 1 bis 16"):
-        run(_job(source, {"target": str(tmp_path), "parallel": 0}))
+        run(_job(source, {"target": _local_target(tmp_path), "parallel": 0}))
 
 
 def test_run_copies_without_checksum(tmp_path):

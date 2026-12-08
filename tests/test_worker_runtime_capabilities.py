@@ -20,7 +20,7 @@ def test_worker_capabilities_filters_execution(monkeypatch: pytest.MonkeyPatch) 
         "load_catalog",
         lambda: [{"id": "local", "execution": "local"}, {"id": "worker", "execution": "worker"}],
     )
-    assert worker_runtime.worker_capabilities() == ["worker"]
+    assert worker_runtime.worker_capabilities() == ["worker", "watchfolder"]
 
 
 def test_register_and_poll_report_availability_and_revision(server: WorkerTestServer) -> None:

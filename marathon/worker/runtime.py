@@ -15,6 +15,8 @@ from urllib.request import Request, urlopen
 
 from marathon.common.version import app_version
 from marathon.worker import fs_listing
+from marathon.modules.watchfolder.rules import WatchSettings
+from marathon.modules.watchfolder.scan import FileStat, FolderUnavailable, ScanStopped, list_folder
 from marathon.modules import catalog_module, load_catalog
 from marathon.modules._job import JobStopped, ModuleJob, ModuleResult, SpawnedAsset
 
@@ -23,6 +25,10 @@ from marathon.modules._job import JobStopped, ModuleJob, ModuleResult, SpawnedAs
 api_prefix = "/api/v1"
 logger = logging.getLogger("marathon.worker")
 fs_listing_slot_timeout_s = 15.0
+scan_slots = 2
+scan_listing_timeout_s = 45.0
+scan_result_timeout_s = 30
+scan_max_files = 100_000
 
 
 # FUNC
@@ -36,7 +42,12 @@ class _RunningJob:
 
 def worker_capabilities() -> list[str]:
     """Return catalog IDs explicitly marked for worker execution."""
-    return [spec["id"] for spec in load_catalog() if spec.get("execution") == "worker"]
+    capabilities = [
+        spec["id"]
+        for spec in load_catalog()
+        if spec.get("execution") == "worker" and spec["id"] != "watchfolder"
+    ]
+    return [*capabilities, "watchfolder"]
 
 
 class WorkerRuntime:
@@ -99,6 +110,9 @@ class WorkerRuntime:
         self._jobs_lock = threading.Lock()
         self._stop = threading.Event()
         self._fs_listing_semaphore = threading.BoundedSemaphore(4)
+        self._scan_semaphore = threading.BoundedSemaphore(scan_slots)
+        self._scan_request_ids: set[str] = set()
+        self._scan_request_ids_lock = threading.Lock()
 
     def _post(self, path: str, payload: Mapping[str, Any], timeout_s: float) -> tuple[int | None, dict[str, Any]]:
         request = Request(
@@ -513,6 +527,95 @@ class WorkerRuntime:
             if has_slot:
                 self._fs_listing_semaphore.release()
 
+    def _process_scan_request(
+        self,
+        request_id: str,
+        path: str,
+        recursive: bool,
+        include: list[str],
+        exclude: list[str],
+        stop: threading.Event,
+        has_slot: bool,
+    ) -> None:
+        try:
+            if stop.is_set():
+                return
+            if not has_slot:
+                payload: dict[str, Any] = {
+                    "error": f"Ordner antwortet nicht: {path} (vorherige Prüfung läuft noch)"
+                }
+            else:
+                settings = WatchSettings(path, tuple(include), tuple(exclude), 0, recursive)
+                try:
+                    files = list_folder(settings, scan_listing_timeout_s, stop)
+                except ScanStopped:
+                    return
+                except FolderUnavailable as error:
+                    payload = {"error": str(error)}
+                else:
+                    if stop.is_set():
+                        return
+                    if len(files) > scan_max_files:
+                        payload = {"error": f"Ordner enthält mehr als 100.000 Dateien: {path}"}
+                    else:
+                        payload = {
+                            "files": [
+                                {"path": file_path, "size": stat.size, "mtime_ns": stat.mtime_ns}
+                                for file_path, stat in files.items()
+                            ]
+                        }
+            if stop.is_set():
+                return
+            status, _ = self._post_interruptible(
+                f"/worker/scan-requests/{request_id}/result", payload, scan_result_timeout_s, stop
+            )
+            if stop.is_set():
+                return
+            if status is None or not 200 <= status < 300:
+                logger.warning("Scan-Ergebnis für Anfrage %s konnte nicht gesendet werden (HTTP %s)", request_id, status)
+        except Exception:
+            logger.exception("Fehler beim Scan für Anfrage %s", request_id)
+        finally:
+            if has_slot:
+                self._scan_semaphore.release()
+            with self._scan_request_ids_lock:
+                self._scan_request_ids.discard(request_id)
+
+    def _start_scan_request(self, request: Mapping[str, Any], stop: threading.Event) -> None:
+        request_id = request.get("id")
+        path = request.get("path")
+        recursive = request.get("recursive")
+        include = request.get("include")
+        exclude = request.get("exclude")
+        if (
+            not isinstance(request_id, str) or not request_id
+            or not isinstance(path, str) or not path
+            or not isinstance(recursive, bool)
+            or not isinstance(include, list) or not all(isinstance(value, str) for value in include)
+            or not isinstance(exclude, list) or not all(isinstance(value, str) for value in exclude)
+        ):
+            return
+        if stop.is_set():
+            return
+        with self._scan_request_ids_lock:
+            if request_id in self._scan_request_ids:
+                return
+            self._scan_request_ids.add(request_id)
+        has_slot = self._scan_semaphore.acquire(blocking=False)
+        thread = threading.Thread(
+            target=self._process_scan_request,
+            args=(request_id, path, recursive, include, exclude, stop, has_slot),
+            name="marathon-worker-scan",
+            daemon=True,
+        )
+        try:
+            thread.start()
+        except RuntimeError:
+            with self._scan_request_ids_lock:
+                self._scan_request_ids.discard(request_id)
+            if has_slot:
+                self._scan_semaphore.release()
+
     def _handle_poll(self, response: Mapping[str, Any], stop: threading.Event) -> tuple[int | None, bool]:
         activity = False
         cancellations = response.get("cancel", [])
@@ -526,6 +629,10 @@ class WorkerRuntime:
         for request in fs_requests if isinstance(fs_requests, list) else []:
             if isinstance(request, Mapping):
                 self._start_fs_request(request, stop)
+        scan_requests = response.get("scan", [])
+        for request in scan_requests if isinstance(scan_requests, list) else []:
+            if isinstance(request, Mapping):
+                self._start_scan_request(request, stop)
         jobs = response.get("jobs", [])
         if not self._available:
             return None, activity

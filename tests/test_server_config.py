@@ -38,7 +38,7 @@ def test_defaults_without_sections(tmp_path):
     assert config.worker_client == WorkerClientConfig()
     assert config.client_build == ClientBuildConfig()
     assert config.folder_dialog.servers == ()
-    assert config.server_worker.skills == ("copy_file", "move_file", "rename_file")
+    assert config.server_worker.skills == ("copy_file", "move_file", "rename_file", "watchfolder")
 
 
 def test_repo_config_file_loads():

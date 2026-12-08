@@ -13,8 +13,12 @@ from marathon.modules.move_file import MODULE, run, validate_settings
 
 
 # FUNC
+def _local_target(path):
+    return {"location": "local", "worker_id": "wrk_1", "path": str(path)}
+
+
 def _job(asset_path: Path, target: Path, stop: threading.Event | None = None) -> ModuleJob:
-    return ModuleJob(str(asset_path), {"target": str(target)}, stop or threading.Event())
+    return ModuleJob(str(asset_path), {"target": _local_target(target)}, stop or threading.Event())
 
 
 def test_catalog_contains_move_file_module():
@@ -36,23 +40,23 @@ def test_catalog_contains_move_file_module():
 
 
 def test_validate_settings_requires_absolute_target(tmp_path):
-    assert validate_settings({"target": str(tmp_path)}) == {}
+    assert validate_settings({"target": _local_target(tmp_path)}) == {}
     assert validate_settings({}) == {"target": "Ordner fehlt"}
 
 @pytest.mark.parametrize("parallel", [1, 16])
 def test_validate_parallel_setting_accepts_bounds(tmp_path, parallel):
-    assert validate_settings({"target": str(tmp_path), "parallel": parallel}) == {}
+    assert validate_settings({"target": _local_target(tmp_path), "parallel": parallel}) == {}
 
 
 @pytest.mark.parametrize("parallel", [0, 17, 2.5, True, "2"])
 def test_validate_parallel_setting_rejects_invalid_values(tmp_path, parallel):
-    assert validate_settings({"target": str(tmp_path), "parallel": parallel}) == {
+    assert validate_settings({"target": _local_target(tmp_path), "parallel": parallel}) == {
         "parallel": "Ganze Zahl von 1 bis 16",
     }
 
 
 def test_run_invalid_parallel_raises_labeled_value_error(tmp_path):
-    job = ModuleJob("source", {"target": str(tmp_path), "parallel": 0}, threading.Event())
+    job = ModuleJob("source", {"target": _local_target(tmp_path), "parallel": 0}, threading.Event())
     with pytest.raises(ValueError, match="Parallele Verarbeitung: Ganze Zahl von 1 bis 16"):
         run(job)
 
@@ -191,7 +195,7 @@ def test_run_strips_whitespace_from_target_setting(tmp_path):
     target_dir.mkdir()
     source.write_text("content", encoding="utf-8")
     target = target_dir / source.name
-    job = ModuleJob(str(source), {"target": f"  {target_dir}  "}, threading.Event())
+    job = ModuleJob(str(source), {"target": _local_target(f"  {target_dir}  ")}, threading.Event())
 
     result = run(job)
 

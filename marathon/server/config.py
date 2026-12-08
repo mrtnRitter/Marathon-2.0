@@ -228,7 +228,7 @@ class EditLockConfig:
 @dataclass(frozen=True)
 class ServerWorkerConfig:
     enabled: bool = True
-    skills: tuple[str, ...] = ("copy_file", "move_file", "rename_file")
+    skills: tuple[str, ...] = ("copy_file", "move_file", "rename_file", "watchfolder")
 
 
 @dataclass(frozen=True)
@@ -425,7 +425,7 @@ def load_server_config(config_file: Path = default_config_file) -> ServerConfig:
         raise ConfigError(
             f"[server_worker] enabled in {source_file('server_worker', 'enabled')} muss true oder false sein"
         )
-    skills = worker_data.get("skills", ["copy_file", "move_file", "rename_file"])
+    skills = worker_data.get("skills", ["copy_file", "move_file", "rename_file", "watchfolder"])
     if (
         not isinstance(skills, list)
         or any(not isinstance(skill, str) or not _skill_id_pattern.fullmatch(skill) for skill in skills)

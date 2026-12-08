@@ -138,7 +138,9 @@ def test_seed_skips_auth_and_smtp(db_engine):
             text("SELECT count(*) FROM settings WHERE key = 'folder_dialog.server_address'")
         ).scalar_one()
         user_count = connection.execute(text("SELECT count(*) FROM users")).scalar_one()
+        worker_skills = connection.execute(text("SELECT skills FROM workers WHERE id = 'server-worker'")).scalar_one()
 
     assert auth_or_smtp_settings == 0
     assert legacy_setting_count == 0
     assert user_count == 0
+    assert worker_skills == ["copy_file", "move_file", "rename_file", "watchfolder"]

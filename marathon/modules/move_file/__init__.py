@@ -7,7 +7,7 @@ from typing import Any
 
 from marathon.modules._files import NameConflict, move_file
 from marathon.modules._job import ModuleJob, ModuleResult, check_stop
-from marathon.modules.watchfolder.rules import validate_path
+from marathon.common.path_ref import parse_path_ref, validate_path_ref
 
 
 # CONFIG
@@ -50,7 +50,7 @@ MODULE = {
 def validate_settings(settings: Mapping[str, Any]) -> dict[str, str]:
     """Validate move-file settings and return field-specific error messages."""
     errors = {}
-    target_error = validate_path(str(settings.get("target", defaults["target"])))
+    target_error = validate_path_ref(settings.get("target", defaults["target"]))
     if target_error:
         errors["target"] = target_error
     parallel = settings.get("parallel", defaults["parallel"])
@@ -72,7 +72,7 @@ def run(job: ModuleJob) -> ModuleResult:
     if not source.is_file():
         return ModuleResult(output="error", log=(f"Quelldatei nicht gefunden: {source}",))
 
-    target_dir = Path(str(job.settings.get("target", defaults["target"])).strip())
+    target_dir = Path(parse_path_ref(job.settings.get("target", defaults["target"])).path)
     if not target_dir.is_dir():
         return ModuleResult(output="error", log=(f"Zielordner nicht gefunden: {target_dir}",))
 

@@ -3,16 +3,15 @@
 # IMPORTS
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-import re
 from typing import Any
+
+from marathon.common.path_ref import parse_path_ref, validate_path, validate_path_ref
 
 # CONFIG
 defaults = {"path": "", "include": "", "exclude": "", "wait_s": 60, "recursive": False}
 min_wait_s = 5
 max_wait_s = 86400
 _INVALID_EXTENSION_CHARS = frozenset('/\\:*?"<>|')
-_NETWORK_PATH_PATTERN = re.compile(r"^\\\\[^\\/]+[\\/][^\\/]+")
-_DRIVE_PATH_PATTERN = re.compile(r"^[A-Za-z]:[\\/]")
 _ERROR_LABELS = {
     "path": "Ordner",
     "include": "Include-Endungen",
@@ -29,6 +28,7 @@ class WatchSettings:
     exclude: tuple[str, ...]
     wait_s: float
     recursive: bool
+    worker_id: str | None = None
 
 
 def parse_extensions(raw: str) -> list[str]:
@@ -50,24 +50,10 @@ def parse_extensions(raw: str) -> list[str]:
     return extensions
 
 
-def validate_path(raw: str) -> str | None:
-    """Return a validation message for a non-absolute path, or None."""
-    path = raw.strip()
-    if not path:
-        return "Ordner fehlt"
-    if path.startswith("\\\\"):
-        if _NETWORK_PATH_PATTERN.match(path):
-            return None
-        return "Netzpfad braucht Server und Freigabe: \\\\server\\freigabe"
-    if _DRIVE_PATH_PATTERN.match(path) or path.startswith("/"):
-        return None
-    return "Pfad muss absolut sein, z. B. D:\\Ingest oder \\\\server\\freigabe"
-
-
 def validate_settings(settings: Mapping[str, Any]) -> dict[str, str]:
     """Validate watchfolder values and return field-specific error messages."""
     errors = {}
-    path_error = validate_path(str(settings.get("path", defaults["path"])))
+    path_error = validate_path_ref(settings.get("path", defaults["path"]))
     if path_error:
         errors["path"] = path_error
 
@@ -110,12 +96,14 @@ def read_settings(settings: Mapping[str, Any]) -> WatchSettings:
     for key, label in _ERROR_LABELS.items():
         if key in errors:
             raise ValueError(f"{label}: {errors[key]}")
+    ref = parse_path_ref(settings.get("path", defaults["path"]))
     return WatchSettings(
-        path=str(settings.get("path", defaults["path"])).strip(),
+        path=ref.path,
         include=tuple(parse_extensions(settings.get("include", defaults["include"]))),
         exclude=tuple(parse_extensions(settings.get("exclude", defaults["exclude"]))),
         wait_s=float(settings.get("wait_s", defaults["wait_s"])),
         recursive=settings.get("recursive", defaults["recursive"]),
+        worker_id=ref.worker_id,
     )
 
 

@@ -14,6 +14,10 @@ from marathon.modules.watchfolder.rules import (
 
 
 # TESTS
+def _local_path(path):
+    return {"location": "local", "worker_id": "wrk_1", "path": path}
+
+
 
 @pytest.mark.parametrize(
     ("raw", "expected"),
@@ -65,7 +69,7 @@ def test_validate_path_rejects_relative_paths(path):
 
 
 def test_validate_settings_rejects_non_text_extension_values():
-    assert validate_settings({"path": r"D:\In", "include": 5}) == {"include": "Text erwartet"}
+    assert validate_settings({"path": _local_path(r"D:\In"), "include": 5}) == {"include": "Text erwartet"}
 
 
 @pytest.mark.parametrize(
@@ -74,34 +78,34 @@ def test_validate_settings_rejects_non_text_extension_values():
 )
 def test_read_settings_rejects_non_text_extension_values(key, label):
     with pytest.raises(ValueError, match=f"^{label}: Text erwartet$"):
-        read_settings({"path": r"D:\In", key: 5})
+        read_settings({"path": _local_path(r"D:\In"), key: 5})
 
 
 def test_validate_settings_reports_extension_overlap():
-    assert validate_settings({"path": r"D:\In", "include": ".mxf, .mov", "exclude": ".MOV"}) == {
+    assert validate_settings({"path": _local_path(r"D:\In"), "include": ".mxf, .mov", "exclude": ".MOV"}) == {
         "exclude": ".mov steht bereits in der Include-Liste"
     }
-    assert validate_settings({"path": r"D:\In", "include": ".mxf,.mov", "exclude": ".mov,.mxf"}) == {
+    assert validate_settings({"path": _local_path(r"D:\In"), "include": ".mxf,.mov", "exclude": ".mov,.mxf"}) == {
         "exclude": ".mov, .mxf stehen bereits in der Include-Liste"
     }
 
 
 def test_validate_settings_uses_defaults_and_validates_wait_and_recursive():
     assert validate_settings({}) == {"path": "Ordner fehlt"}
-    assert validate_settings({"path": r"D:\In", "wait_s": 4}) == {"wait_s": "Mindestens 5 s"}
-    assert validate_settings({"path": r"D:\In", "wait_s": 86401}) == {"wait_s": "Höchstens 86400 s"}
-    assert validate_settings({"path": r"D:\In", "wait_s": True}) == {"wait_s": "Zahl erwartet"}
-    assert validate_settings({"path": r"D:\In", "wait_s": "60"}) == {"wait_s": "Zahl erwartet"}
-    assert validate_settings({"path": r"D:\In", "wait_s": 5}) == {}
-    assert validate_settings({"path": r"D:\In", "wait_s": 7.5}) == {}
-    assert validate_settings({"path": r"D:\In", "recursive": "ja"}) == {
+    assert validate_settings({"path": _local_path(r"D:\In"), "wait_s": 4}) == {"wait_s": "Mindestens 5 s"}
+    assert validate_settings({"path": _local_path(r"D:\In"), "wait_s": 86401}) == {"wait_s": "Höchstens 86400 s"}
+    assert validate_settings({"path": _local_path(r"D:\In"), "wait_s": True}) == {"wait_s": "Zahl erwartet"}
+    assert validate_settings({"path": _local_path(r"D:\In"), "wait_s": "60"}) == {"wait_s": "Zahl erwartet"}
+    assert validate_settings({"path": _local_path(r"D:\In"), "wait_s": 5}) == {}
+    assert validate_settings({"path": _local_path(r"D:\In"), "wait_s": 7.5}) == {}
+    assert validate_settings({"path": _local_path(r"D:\In"), "recursive": "ja"}) == {
         "recursive": "Ja oder Nein erwartet"
     }
 
 
 def test_read_settings_normalizes_values_and_reports_first_error():
-    assert read_settings({"path": r" D:\In ", "include": "mxf"}) == WatchSettings(
-        r"D:\In", (".mxf",), (), 60.0, False
+    assert read_settings({"path": _local_path(r" D:\In "), "include": "mxf"}) == WatchSettings(
+        r"D:\In", (".mxf",), (), 60.0, False, "wrk_1"
     )
     with pytest.raises(ValueError, match=r"^Ordner: Ordner fehlt$"):
         read_settings({})
