@@ -102,9 +102,58 @@ Ziel: Der Ablauf des alten Marathon (`PROGRESS-MAM/Marathon`) läuft als ein Wor
 
 - Ohne eigenes Modul: `retry-<stufe>` → „Assets erneut verarbeiten“; Test-Modus → eigener Workflow mit Testliste; `delete-folder` → Backlog „Arbeitsordner je Job & Cleanup-Modul“
 - [ ] Berichte wie im alten Marathon: Tagesbericht (Zahlen je Stufe und Kollektion, FTP), Detailbericht je Stufe mit den Fehlern je Asset und den häufigsten QC-Kriterien, Fehlerlisten von Suche, Abgleich und Ingest
-  - Offen: Ausbau der Seite „Reports“ oder ein Baustein „Bericht“ (Datei, Mail)?
+  - Frage F1
 - [ ] Abnahme: Der Workflow „Marathon“ läuft in Dev mit allen Schritten der Tabelle
-  - Offen: Laufenden Bestand aus dem alten Marathon übernehmen (Stufe, Historie, Ingest-Einträge) oder mit einer neuen Suche starten?
+  - Frage F2
+
+#### Offene Fragen Marathon-Nachbau
+
+Adresse: Modul – Element – Frage. Martin entscheidet Verhalten und Umstände der echten Anwendung (F); technische Fragen entscheidet CodeZilla (E). Eine beantwortete Frage wandert als „Entschieden:“ an ihren Punkt und wird hier gestrichen. Vor dem Release Bausteine nötig: F3, F4, F5, F6.
+
+**Für Martin**
+
+- [ ] **F1** Bericht – Ausgabe – Tagesbericht, Detailberichte je Stufe und Fehlerlisten: in der Seite „Reports“ ansehen (mit Export), oder schreibt ein Baustein „Bericht“ sie wie heute täglich als Datei bzw. per Mail? Wer liest sie im Alltag? *Vorschlag:* Seite „Reports“ mit Export; Versand per Mail später mit dem Modul „Mailversand“ – *vor der Abnahme*
+- [ ] **F2** Abnahme – Bestand – Laufenden Bestand aus dem alten Marathon übernehmen (Stufe, Historie, Ingest-Einträge) oder mit einer neuen Suche starten? Bei neuer Suche laufen schon ausgelieferte Clips erneut an, sofern „Datei finden“ ihren Proxy im Zielordner nicht vorab erkennt. *Vorschlag:* neue Suche; vor Restore und Transcode prüft „Datei finden“ vorhandene Proxys und Master – *vor der Abnahme*
+- [ ] **F3** Liste – Ausgang „Liste“ – Wofür brauchst Du Assets auf einer Liste konkret: zum Ansehen und Exportieren (z. B. Fehlerliste), als Quelle eines anderen Workflows (z. B. Testliste) oder zum Sammeln, bis sie gemeinsam weiterlaufen? *Vorschlag:* Ansehen/Export und Quelle jetzt; Sammeln kommt mit den Sammeljobs (Release Restore) – *Bausteine*
+- [ ] **F4** Liste – Pflege – Wer pflegt FFE-Liste, Zielordner je Kollektion und Testliste: weiter als Datei auf einer Freigabe (die FFE-Liste kommt z. B. von außen), oder in Marathon in der Oberfläche wie die Prioliste? *Vorschlag:* Datei (CSV oder JSON) auf einer Freigabe; das Modul liest sie bei jeder Änderung neu – *Bausteine*
+- [ ] **F5** Datei finden – Auslösung – Heute laufen `ingest-master` und `ingest-proxy` nur auf Befehl. Soll das Modul automatisch prüfen, sobald ein Asset es erreicht (ein später abgelegter Master kommt dann zu spät, das Asset ist schon im Restore), oder warten die Assets dort, bis Du „Jetzt prüfen“ klickst? – *Bausteine*
+- [ ] **F6** Verschieben – Prüfungsablage (`keep_old_master`) – Brauchst Du `manuelle Überprüfung/<Clipname>/alt` und `…/neu` weiter? Wenn ja: reicht es, die Ablage im Workflow per Weiche zu nutzen und nach dem Vergleich von Hand aufzuräumen, oder soll Marathon wie heute beim Ausschalten automatisch `neu` nach `master_dir` verschieben und `alt` löschen? – *Bausteine*
+- [ ] **F7** Presets – Änderung – Wirkt ein geändertes oder überschriebenes Preset sofort auf alle Module, die es nutzen, auch in laufenden Workflows (Verweis), oder übernimmt ein Modul beim Auswählen eine Kopie, die sich danach nicht mehr ändert? *Vorschlag:* Verweis; maßgeblich ist der Stand beim Erstellen des Jobs – *Transcode*
+- [ ] **F8** EditShare-Suche – Zeitpunkt – Sucht die Quelle nach dem Zeitplan des Workflows, auf Knopfdruck oder beides (alt: nur `update-index` auf Befehl)? *Vorschlag:* beides – *EditShare & Veritone*
+- [ ] **F9** EditShare-Suche – wiederholte Suche – Wie heute: fehlende Felder (z. B. Veritone-ID) ergänzen, vorhandene Werte behalten und Abweichungen nur melden, nicht mehr gefundene Clips anhalten (*Angehalten*, „Nicht mehr im Index“; bereite Clips nur melden) und wiedergefundene erst nach „Erneut verarbeiten“ freigeben? – *EditShare & Veritone*
+- [ ] **F10** EditShare-Suche – unvollständige Metadaten – Wie heute: Clips mit fehlenden oder widersprüchlichen Metadaten oder Dateiangaben (Identifier mehrfach, Titel fehlt, Barcode mehrfach bei Veritone) werden kein Asset und stehen in der Fehlerliste der Suche? – *EditShare & Veritone*
+- [ ] **F11** Letzte Prüfung – Auslösung – Heute gibt `send-to-ftp` nur auf Befehl frei. Soll die Letzte Prüfung (und damit der FTP-Versand) automatisch nach der Auslieferung laufen, oder warten die Assets davor, bis Du „Freigeben“ klickst? – *EditShare & Veritone*
+- [ ] **F12** Restore (ARK) – gleichzeitige Jobs – Wie viele Restore-Aufträge verträgt ARK real gleichzeitig (Bandlaufwerke), und liefen ein großer und ein kleiner Job heute gleichzeitig über dieselbe ARK-Anbindung? Davon hängt ab, ob der Kern eine Höchstzahl je Modul braucht oder die Zahl der Worker mit der Fähigkeit reicht – *Restore (ARK)*
+
+**Entschieden (CodeZilla)**
+
+- **E1** Erneut verarbeiten – Startpunkt – startet am Modul, an dem das Asset endete; ersetzt `retry-<stufe>`; Auswahl über Filter nach Modul und Status in der Asset-Ansicht
+- **E2** Metadaten – Schlüssel – `snake_case`: `clip_id`, `identifier`, `title`, `collection`, `veritone_id`, `masters`, `ffe_tafel`, `silence_expected`, `restore_master`; jede Änderung durch ein Modul steht mit altem und neuem Wert in der Historie
+- **E3** Muster – Syntax – `{schlüssel}` aus den Metadaten, dazu `{name}` und `{ext}` der Datei des Assets; fehlt ein Wert oder ist er leer, Ausgang „Fehler“ mit dem Schlüssel im Log; ein Muster-Helfer für alle Module
+- **E4** Weiche – Regeln – von oben nach unten: Feld, Bedingung (gleich, beginnt mit, enthält, vorhanden, leer), optional ohne Groß-/Kleinschreibung; je Regel ein Ausgang plus „Sonst“; die erste passende Regel gilt
+- **E5** Weiche – Clip ohne Veritone-ID – Weiche „`veritone_id` vorhanden“ → nein → Warten → zurück zur Weiche; die ID ergänzt die wiederholte Suche (F9)
+- **E6** Liste – Abgrenzung – Daten-Baustein mit Schlüsselspalte: Nachschlagen setzt Metadaten (Ausgänge „Treffer“, „Kein Treffer“, „Mehrdeutig“) oder dient als Quelle (je Zeile ein Asset); Sammeljobs sind Teil der Job-Vergabe im Kern (Release Restore); „Assets hinzufügen: Listenimport“ = Liste als Quelle; CSV-Testdaten entstehen in den Tests (`*.csv` ist ignoriert)
+- **E7** Liste – FFE-Abgleich – wenn das Asset das Modul erreicht (steht vor Transcode und QC; maßgeblich ist der Wert beim Erstellen des Jobs wie alt); Treffer genau über `defa_id` = Identifier und `title` = Titel inklusive Groß-/Kleinschreibung; „Mehrdeutig“ und „Kein Treffer“ setzen `ffe_tafel = false`, das Asset läuft weiter; Einträge ohne Asset zeigt das Modul als Fehlerliste; eine ungültige Liste hält das Modul mit Meldung an, ohne Metadaten zu ändern
+- **E8** Datei finden – Abgleich – Ordner und Muster mit `*` (z. B. `{identifier}__*`), ohne Groß-/Kleinschreibung, nur direkt im Ordner; übersprungen werden Unterordner, Systemdateien, leere Dateien und `.tmp`, `.part`, `.partial`, `.json`, `.txt`, `.log`; „Mehrdeutig“ auch, wenn zwei Assets im Workflow denselben Wert haben; die gefundene Datei wird Datei des Assets und bleibt liegen (Ingest-Master werden nie verschoben)
+- **E9** Muster – Zielordner und Namen – unzulässige Zeichen `<>:"/\|?*` und Steuerzeichen in eingesetzten Werten werden `_`; fehlende Zielordner nach Muster werden angelegt; vorhandene Ziele werden nie überschrieben (Ausgang „Fehler“, außer „Namenskonflikt lösen“)
+- **E10** Löschen – Grenze – löscht Datei oder Ordner des Assets bzw. einen Pfad aus einem Metadatum nur unterhalb eines Pflichtordners „Erlaubter Bereich“; außerhalb Ausgang „Fehler“; Verknüpfungen und Junctions werden nicht verfolgt
+- **E11** Prioliste – Metadatum – Einträge sind Werte eines gewählten Metadatums (z. B. `collection`); nicht aufgeführte Werte folgen nach Eingangszeit; je Modul eine Prioliste über den bestehenden Datenausgang
+- **E12** Transcode, QC – Ausgänge ohne Verbindung – „Abgelehnt“ und „Nicht bestanden“ beenden das Asset ohne Verbindung als *Fehlgeschlagen* mit Grund (Kennzeichen am Ausgang im Deskriptor, Regel in der Engine); kein weiterer Versuch, nur „Erneut verarbeiten“
+- **E13** Transcode – Referenzdateien – Tafel-PNG und FFE-Clips liegen in einem Ordner auf einer Freigabe, der im Preset steht; der Worker liest sie dort
+- **E14** Transcode – Neuer Master – eigenes Asset über den Ausgang „Neuer Master“ mit kopierten Metadaten (wie „Original“ beim Kopieren); der Proxy läuft über „Erfolg“ und trägt den Restore-Master als `restore_master` für Löschen oder Verschieben nach dem QC
+- **E15** Transcode – Proxy-Name – nach Muster; ein anderer Name oder eine zweite, nicht gemeldete Mediendatei ergibt „Fehler“ (wie alt)
+- **E16** Transcode – Zusatzprogramm – `ffmpeg`/`ffprobe` über `job.tool()`; das Modul nutzt NVENC, wenn der Worker es kann, sonst die CPU-Variante des Presets
+- **E17** Presets – Bezug und Rechte – ein Preset gehört genau einem Baustein (`module_type_id` und Einstellungen); ändern und überschreiben dürfen Besitzer und Admins, andere speichern als neues Preset
+- **E18** QC – Prüfplan und Stille – Prüfplan-Preset wie AQC `qc_plan`; `ffe_tafel` schaltet die FFE-Tools zu, Referenzbild aus dem Preset-Ordner; „Stille erwartet“ ist das Metadatum `silence_expected`, gesetzt über eine Liste (Kollektion und Identifier-Präfix, alt `expected_silence`/`silent_clips`), gelesen von Transcode und QC; im Prüfplan „Ton“ gilt die Ausnahme nicht (wie AQC)
+- **E19** QC – Prüfbericht – am Job-Ergebnis gespeichert, im Asset-Detail als Tabelle Kriterium – Soll – Ist; Grundlage des Detailberichts QC
+- **E20** Test-Modus – eigener Workflow mit Liste als Quelle und ohne ausliefernde Module; keine Wirkung auf die Produktion
+- **E21** EditShare-Suche – Umfang – Kollektionen als Einstellung der Quelle; Kriterien und Feldzuordnung wie `core/search.py` und `core/index.py`; je neuer `clip_id` ein Asset, eine vorhandene `clip_id` (auch erledigt) ergibt kein neues Asset
+- **E22** Letzte Prüfung – Kriterien wie alt (genau ein EditShare-Clip, Kollektion, Identifier, Titel und Veritone-ID wie in den Metadaten, Identifier eindeutig in der Kollektion, Barcode genau ein Veritone-Asset); Ausgänge „Bestanden“, „Nicht bestanden“, „Fehler“ (Dienst nicht erreichbar)
+- **E23** EditShare-Feld setzen – Fehler – Versuchsregel, danach Ausgang „Fehler“; im Workflow „Marathon“ führt „Fehler“ über Warten zurück zum Modul (wie das alte Wiederholen je Zyklus), wiederholte Fehler stehen im Modul-Log
+- **E24** Zugangsdaten – Ort und Rechte – Einstellungen → neuer Abschnitt „Anbindungen“ (EditShare, Veritone, später ARK), nur für Admins wie SMTP, nur in der Datenbank; der Worker erhält sie nur mit dem Job, speichert sie nicht und schreibt sie nie ins Log
+- **E25** Restore (ARK) – Bandauswahl – im Baustein; der Kern liefert die wartenden Assets mit Metadaten und die Sammeljob-Schnittstelle
+- **E26** Restore (ARK) – Datei des Assets – nach dem Restore der Clip-Ordner
+- **E27** Restore (ARK) – Stopp – Stopp bricht den laufenden ARK-Auftrag ab, soweit `ES-ARK-API` es erlaubt; bei Pause läuft er zu Ende wie jeder Job
 
 ### Release Bausteine für Stapelverarbeitung
 
@@ -115,25 +164,27 @@ Generische Bausteine und Kern-Voraussetzungen für den Marathon-Nachbau; Vorauss
 - [ ] Weiche nach Metadaten (z. B. `ffe_tafel`, Kollektion, Präfix des Identifiers, Veritone-ID vorhanden)
 - [ ] Baustein „Liste“ / „Suche“ für CSV- oder JSON-Listen mit Schlüssel: Ausgang ist die gefilterte Liste; eine Liste kann auch Ausgang sein, die Assets stehen dann darauf und werden gesammelt oder laufen als neuer Input in ein anderes Modul (Martin)
   - Für den Nachbau: FFE-Liste (genau ein Treffer über `defa_id` und Titel setzt `ffe_tafel`, mehrere Treffer → Fehlerliste), Zielordner je Kollektion, Testliste als Quelle
-  - Offen: Abgrenzung zu den Sammeljobs (Release Restore) und zu „Assets hinzufügen: Listenimport“ im Backlog
+  - Fragen F3, F4; entschieden E6, E7
 - [ ] Datei finden nach Muster: sucht in einem Ordner die Datei zu einem Asset (z. B. `{identifier}__*`, ohne Groß-/Kleinschreibung) und macht sie zur Datei des Assets; Ausgänge „Gefunden“, „Nicht gefunden“, „Mehrdeutig“ (ersetzt `ingest-master` und `ingest-proxy`)
-  - Offen: prüft automatisch an seiner Stelle im Workflow (Vorschlag) oder nur auf Befehl wie heute?
+  - Frage F5; entschieden E8
 - [ ] Muster aus Metadaten für Namen und Zielordner in Umbenennen, Kopieren und Verschieben (z. B. `{veritone_id}_{clip_id}_10Mbit.mp4`, `{identifier}__{title}.mp4`, Zielordner je Kollektion, Prüfungsablage `manuelle Überprüfung/<Clipname>/alt` und `…/neu`); unzulässige Zeichen `<>:"/\|?*` werden `_`
 - [ ] Löschen: Datei des Assets oder ein Pfad aus den Metadaten (z. B. Restore-Master nach der Auslieferung)
-  - Vorschlag: löscht nur unterhalb eines eingestellten Ordners (alt: Ingest-Master werden nie gelöscht)
+  - Entschieden E10
 - [ ] Prioliste: Reihenfolge je Modul nach Metadatum (z. B. Kollektion; ersetzt `res/priority.txt`), Metadaten je Eintrag bearbeiten
+  - Entschieden E11
 
 ### Release Transcode
 
 Quelle: `PROGRESS-MAM/Transcoder`; Ergebnisregeln aus der README des alten Marathon („Worker-Ergebnis und Auslieferung“).
 
 - [ ] Baustein „Transcode“ mit Preset (z. B. „Proxy 10 Mbit“); Ausgänge „Erfolg“, „Abgelehnt“ (z. B. nicht kompatibler Master, unsichere Analyse; kein weiterer Versuch) und „Fehler“
-  - Offen: „Abgelehnt“ ohne Verbindung. Vorschlag: Das Asset endet als *Fehlgeschlagen* mit Grund; „Assets erneut verarbeiten“ ersetzt `retry-transcode`
+  - Entschieden E12
 - [ ] Liest aus den Metadaten `ffe_tafel` (FFE-Tafel bzw. Referenzclips) und „Stille erwartet“ (Kollektion und Präfix des Identifiers); Name des Proxys nach Muster
-  - Offen: Ablage der Referenzdateien (Tafel-PNG, FFE-Clips) – Pfad im Preset?
+  - Entschieden E13, E18
 - [ ] Neuer Master (repariert oder mit FFE-Tafel), falls der Transcode einen erzeugt
-  - Offen: eigenes Asset über einen Ausgang „Neuer Master“ oder Pfad in den Metadaten?
+  - Frage F6; entschieden E14
 - [ ] Presets ausbauen: bestehende verändern, Bezug zum Baustein; ein Modul, das mit Preset arbeitet, bietet in den Moduleinstellungen „als Preset speichern“ (neues Preset, bestehendes überschreiben); Gerüst: `docs/spec/presets.md` (Martin)
+  - Frage F7; entschieden E17
 - [ ] Erstes Modul mit Zusatzprogramm: Abgleich der Zusatzprogramme auf einem echten Client und `job.tool("<name>")` prüfen; GPU oder CPU je Worker regelt das Modul; für den Server-Worker über die Fähigkeiten-Rangliste als letzte Wahl
 
 ### Release QC
@@ -151,14 +202,13 @@ Quelle: `PROGRESS-MAM/AQC`.
 Quellen: `PROGRESS-MAM/ES-Search`, `TOOLBOX`, altes Marathon (`core/search.py`, `veritone.py`, `index.py`, `ftpcheck.py`, `editshare.py`).
 
 - [ ] Quelle „EditShare-Suche“: EditShare-Suche ∩ Veritone (Barcode = Identifier in derselben Kollektion); legt je Clip ein Asset mit Metadaten an (`clip_id`, Identifier, Titel, Kollektion, `veritone_id`, Masterdateien mit Hash, Größe und Bändern) und erkennt schon erfasste Clips an der `clip_id`
-  - Offen: Wann sucht sie – nach Zeitplan, auf Knopfdruck oder beides (alt: nur `update-index` auf Befehl)?
-  - Offen: Wiederholte Suche – fehlende Felder ergänzen, Abweichungen melden und nicht mehr gefundene Clips anhalten wie heute („Nicht mehr im Index“)?
-  - Offen: Clips mit unvollständigen oder widersprüchlichen Metadaten – kein Asset und Eintrag in einer Fehlerliste wie heute?
+  - Fragen F8, F9, F10; entschieden E21
 - [ ] Letzte Prüfung: prüft je Asset neu in EditShare und Veritone (vor dem FTP); Ausgänge „Bestanden“, „Nicht bestanden“
+  - Frage F11; entschieden E22
 - [ ] EditShare-Feld setzen: Feld und Wert nach Muster (z. B. `39d 10 Mbit Proxy Path` = UNC-Pfad des Proxys)
-  - Vorschlag: Scheitert das Setzen, gilt die Versuchsregel, danach Ausgang „Fehler“ (alt: Wiederholung in jedem Zyklus, ab dem dritten im Bericht)
+  - Entschieden E23
 - [ ] Zugangsdaten für EditShare und Veritone (später ARK): nur in der Datenbank, Eingabe nur über die Oberfläche wie bei SMTP
-  - Offen: Ort in den Einstellungen und Rechte (nur Admins?); Vorschlag: Der Worker erhält sie nur für seinen Job
+  - Entschieden E24
 - [ ] Fachbibliotheken (`TOOLBOX`, Anbindung EditShare, Veritone, ARK) kommen mit Kern und Worker-Client (Entscheidung Dev & Prod: neue Abhängigkeiten = Kern-Update)
 
 ### Release Restore (ARK)
@@ -167,9 +217,8 @@ Quellen: `PROGRESS-MAM/ES-Restore`, `ES-ARK-API`, altes Marathon (`core/restore.
 
 - [ ] Sammeljobs im Kern: Ein Modul fasst wartende Assets nach einem Schlüssel zu einem Job zusammen; Ergebnisse je Asset schon während des Jobs (alt: Teilberichte)
 - [ ] Baustein „Restore (ARK)“: Sammeljob nach Hauptband – große Jobs nach Prioliste, kleine Jobs bis zu einer Höchstzahl Clips, Hauptbänder laufender Jobs sind gesperrt; ein Versuch je Asset; vollständig, wenn jede Datei restauriert und so groß wie in EditShare ist
-  - Offen: Bandauswahl im Baustein oder als Regel im Kern? Vorschlag: im Baustein; der Kern liefert die wartenden Assets mit Metadaten
-  - Offen: Ein Clip hat mehrere Masterdateien (Video, Ton, Daten). Vorschlag: Datei des Assets ist nach dem Restore der Clip-Ordner
-  - Offen: Höchstzahl gleichzeitiger Jobs je Modul (alt `[limits]`: große und kleine Restore-Jobs) – im Kern nötig, oder reicht die Zahl der Worker mit der Fähigkeit?
+  - Entschieden E25, E26
+  - Frage F12
 - [ ] Speicherreserve, Stillstand und gesperrte Bänder regelt der Baustein wie ES-Restore heute
 
 ### Nacharbeit Worker-Client & Steuerung (später)
