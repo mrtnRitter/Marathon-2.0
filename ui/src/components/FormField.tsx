@@ -1,8 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { get_workers } from '../data/api'
 import { PrioListField } from './PrioListField'
 import { FileBrowserDialog } from './FileBrowserDialog'
 import { Icon } from './Icon'
 import type { FieldSpec, FieldValue, PrioEntry } from '../data/types'
+import { path_chip, selected_path_ref, to_path_ref, typed_path_ref } from '../lib/path_ref'
 import './FormField.css'
 
 interface Props {
@@ -18,6 +20,26 @@ interface Props {
 export function FormField({ spec, value, on_change, disabled = false, error, addon }: Props) {
   const current = value ?? spec.default ?? (spec.type === 'boolean' ? false : spec.type === 'priolist' ? [] : '')
   const [folder_dialog_open, set_folder_dialog_open] = useState(false)
+  const [worker_names, set_worker_names] = useState<Record<string, string> | null>(null)
+  const path_ref = spec.type === 'path' ? to_path_ref(current) : null
+  const path_chip_label = path_ref === null || (path_ref.worker_id !== null && worker_names === null)
+    ? null
+    : path_chip(path_ref, worker_names ?? {})
+
+  useEffect(() => {
+    if (spec.type !== 'path') {
+      set_worker_names(null)
+      return
+    }
+    let active = true
+    set_worker_names(null)
+    void get_workers()
+      .then(workers => {
+        if (active) set_worker_names(Object.fromEntries(workers.map(({ id, name }) => [id, name])))
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [spec.type])
   const id = `field-${spec.key}`
   const has_error = Boolean(error)
   const control_class = has_error ? 'input input-error' : 'input'
@@ -27,11 +49,12 @@ export function FormField({ spec, value, on_change, disabled = false, error, add
     text: <input id={id} className={control_class} aria-invalid={has_error || undefined} value={String(current)} disabled={disabled} onChange={event => on_change(event.target.value)} />,
     path: (
       <>
-        <div className="form-field-row">
-          <input id={id} className={control_class} aria-invalid={has_error || undefined} value={String(current)} disabled={disabled} onChange={event => on_change(event.target.value)} placeholder="D:\Ingest oder \\server\freigabe" />
+        <div className="form-field-row form-field-path-row">
+          {path_chip_label !== null && <span className="form-field-path-chip">{path_chip_label}</span>}
+          <input id={id} className={control_class} aria-invalid={has_error || undefined} value={path_ref?.path ?? ''} disabled={disabled} onChange={event => on_change(typed_path_ref(event.target.value))} placeholder="D:\Ingest oder \\server\freigabe" />
           {!disabled && <button type="button" className="button" title="Ordner wählen" aria-label="Ordner wählen" onClick={() => set_folder_dialog_open(true)}><Icon name="folder-open" /></button>}
         </div>
-        <FileBrowserDialog open={folder_dialog_open} mode="folder" initial_path={String(current)} on_select={path => on_change(path)} on_close={() => set_folder_dialog_open(false)} />
+        <FileBrowserDialog open={folder_dialog_open} mode="folder" initial_path={path_ref?.path} on_select={(path, worker) => on_change(selected_path_ref(path, worker))} on_close={() => set_folder_dialog_open(false)} />
       </>
     ),
     extensions: <input id={id} className={control_class} aria-invalid={has_error || undefined} value={String(current)} disabled={disabled} onChange={event => on_change(event.target.value)} placeholder=".mxf, .mov" />,

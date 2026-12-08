@@ -4,6 +4,7 @@ import {
   can_go_back,
   can_go_forward,
   entry_label,
+  mapped_drives,
   filter_entries,
   folder_choice,
   history_back,
@@ -258,4 +259,15 @@ test('path_input_source distinguishes local drive paths from UNC paths', () => {
 test('entry_label includes a mapped UNC path when available', () => {
   assert.equal(entry_label({ ...entry('Z:', 'Z:\\\\', false), unc: '\\\\srv\\share' }), 'Z: (\\\\srv\\share)')
   assert.equal(entry_label(entry('D:', 'D:\\\\', false)), 'D:')
+})
+
+
+test('mapped_drives extracts mapped drive roots and UNC paths', () => {
+  const entries = [
+    { ...entry('Z:', 'Z:\\', false), unc: '\\\\server\\share' },
+    entry('D:', 'D:\\', false),
+  ]
+  assert.deepEqual(mapped_drives(entries), [
+    { drive: 'Z:', unc: '\\\\server\\share' },
+  ])
 })

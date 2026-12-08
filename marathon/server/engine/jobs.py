@@ -11,6 +11,7 @@ from sqlalchemy import Text, bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.engine import Connection
 
+from marathon.common.path_ref import path_location
 from marathon.server.engine.flow import (
     Graph,
     asset_file_path,
@@ -230,13 +231,29 @@ def _apply_error(
         fail_asset(connection, asset_id, error)
 
 
-def _set_asset_path(connection: Connection, asset: dict[str, Any], path: str) -> None:
+def _set_asset_path(
+    connection: Connection,
+    asset: dict[str, Any],
+    path: str,
+    worker_id: str | None,
+) -> None:
     metadata = asset["metadata"] or {}
     current_path = asset_file_path(metadata)
+    locality_worker_id = None if path_location(path) == "network" else worker_id
     if metadata.get("path") == path and current_path == path:
+        connection.execute(
+            text("UPDATE assets SET locality_worker_id = :worker_id WHERE id = :id"),
+            {"id": asset["id"], "worker_id": locality_worker_id},
+        )
         return
-    statement = text("UPDATE assets SET metadata = metadata || jsonb_build_object('path', :path) WHERE id = :id")
-    connection.execute(statement.bindparams(bindparam("path", type_=Text)), {"id": asset["id"], "path": path})
+    statement = text(
+        "UPDATE assets SET metadata = metadata || jsonb_build_object('path', :path), "
+        "locality_worker_id = :worker_id WHERE id = :id"
+    )
+    connection.execute(
+        statement.bindparams(bindparam("path", type_=Text)),
+        {"id": asset["id"], "path": path, "worker_id": locality_worker_id},
+    )
 
 
 def _spawn_asset(
@@ -255,9 +272,9 @@ def _spawn_asset(
     asset_id = f"as-{uuid4().hex[:12]}"
     statement = text(
         "INSERT INTO assets (id, workflow_id, name, status, current_module_id, step_status, "
-        "metadata, list_position, created_at, updated_at) "
+        "metadata, list_position, created_at, updated_at, locality_worker_id) "
         "VALUES (:id, :workflow_id, :name, 'in_progress', :module_id, 'waiting', :metadata, "
-        ":list_position, :now, :now)"
+        ":list_position, :now, :now, :worker_id)"
     ).bindparams(bindparam("metadata", type_=JSONB))
     connection.execute(
         statement,
@@ -268,6 +285,7 @@ def _spawn_asset(
             "module_id": job["module_id"],
             "metadata": {"path": path},
             "list_position": list_position,
+            "worker_id": None if path_location(path) == "network" else job["worker_id"],
             "now": now,
         },
     )
@@ -302,7 +320,7 @@ def _apply_result_to_asset(
 
     path = result.get("asset_path")
     if path is not None:
-        _set_asset_path(connection, asset, str(path))
+        _set_asset_path(connection, asset, str(path), job["worker_id"])
 
     for spawned in result.get("spawned", []):
         _spawn_asset(connection, job, graph, spawned, now)

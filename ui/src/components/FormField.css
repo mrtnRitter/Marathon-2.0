@@ -15,3 +15,5 @@
 .form-field-row { display: flex; align-items: center; gap: var(--space-2); }
 .form-field-row > .input, .form-field-row > select { flex: 1; min-width: 0; }
 .form-field-unit { flex-shrink: 0; color: var(--text-muted); font-size: var(--font-size-sm); }
+
+.form-field-path-chip { flex-shrink: 0; padding: 2px 7px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-muted); font-size: var(--font-size-xs); white-space: nowrap; }

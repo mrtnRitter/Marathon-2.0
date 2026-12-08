@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
+from marathon.modules import module_path_refs
 from marathon.server.config import EngineConfig
 from marathon.server.db.worker_fs_requests import purge_fs_requests
 from marathon.server.engine.flow import asset_file_path, enter_asset, fail_asset, load_graph, route_asset
@@ -290,7 +291,7 @@ def _worker_for_type(
 def _waiting_assets(connection: Connection, workflow_id: str) -> list[dict[str, Any]]:
     rows = connection.execute(
         text(
-            "SELECT id, current_module_id, metadata FROM assets "
+            "SELECT id, current_module_id, metadata, locality_worker_id FROM assets "
             "WHERE workflow_id = :workflow_id AND status = 'in_progress' AND step_status = 'waiting' "
             "ORDER BY list_position, id LIMIT 200 FOR UPDATE SKIP LOCKED"
         ),
@@ -304,6 +305,31 @@ def _parallel_size(module: Any) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 16 else 1
 
 
+def _module_local_worker_id(module: Any) -> str | None:
+    return next((
+        ref.worker_id
+        for _, ref in module_path_refs(module.type_id, module.settings)
+        if ref.location == "local" and ref.worker_id is not None
+    ), None)
+
+
+def _assignment_target(
+    asset: dict[str, Any],
+    module_worker_id: str | None,
+    worker_names: dict[str, str],
+) -> tuple[str | None, str | None]:
+    asset_worker_id = asset.get("locality_worker_id")
+    if asset_worker_id and module_worker_id and asset_worker_id != module_worker_id:
+        asset_name = worker_names.get(asset_worker_id, asset_worker_id)
+        module_name = worker_names.get(module_worker_id, module_worker_id)
+        return f"Asset liegt auf {asset_name}, Modul arbeitet auf {module_name}", None
+
+    target_worker_id = asset_worker_id or module_worker_id
+    if target_worker_id is not None and target_worker_id not in worker_names:
+        return "Worker oder Pfad existiert nicht mehr", None
+    return None, target_worker_id
+
+
 def _assign_workflow_asset(
     connection: Connection,
     workflow_id: str,
@@ -315,32 +341,71 @@ def _assign_workflow_asset(
     pickup_timeout_s: float,
 ) -> tuple[bool, int]:
     assets = _waiting_assets(connection, workflow_id)
+    if not assets:
+        return False, 0
+
+    worker_names = {
+        row["id"]: row["name"]
+        for row in connection.execute(text("SELECT id, name FROM workers")).mappings()
+    }
+    module_worker_ids: dict[str, str | None] = {}
+    failed_asset_ids: set[str] = set()
     processed = 0
     for index, asset in enumerate(assets):
+        if asset["id"] in failed_asset_ids:
+            continue
         module = graph.modules.get(asset["current_module_id"])
         if module is None or module.execution != "worker":
             continue
         if not asset_file_path(asset["metadata"] or {}):
             fail_asset(connection, asset["id"], "Asset hat keine Datei")
+            failed_asset_ids.add(asset["id"])
             processed += 1
             continue
-        worker = _worker_for_type(workers, module.type_id, assigned_worker_ids)
+
+        if module.id not in module_worker_ids:
+            module_worker_ids[module.id] = _module_local_worker_id(module)
+        error, target_worker_id = _assignment_target(
+            asset, module_worker_ids[module.id], worker_names
+        )
+        if error is not None:
+            fail_asset(connection, asset["id"], error)
+            failed_asset_ids.add(asset["id"])
+            processed += 1
+            continue
+
+        eligible_workers = (
+            [worker for worker in workers if worker["id"] == target_worker_id]
+            if target_worker_id is not None else workers
+        )
+        worker = _worker_for_type(eligible_workers, module.type_id, assigned_worker_ids)
         if worker is None:
             continue
 
-        batch_ids = []
-        for candidate in assets[index:]:
-            if candidate["current_module_id"] != module.id:
+        batch_ids = [asset["id"]]
+        batch_size = _parallel_size(module)
+        for candidate in assets[index + 1:]:
+            if len(batch_ids) >= batch_size:
+                break
+            if candidate["current_module_id"] != module.id or candidate["id"] in failed_asset_ids:
                 continue
             if not asset_file_path(candidate["metadata"] or {}):
                 fail_asset(connection, candidate["id"], "Asset hat keine Datei")
+                failed_asset_ids.add(candidate["id"])
                 processed += 1
                 continue
+            error, candidate_target = _assignment_target(
+                candidate, module_worker_ids[module.id], worker_names
+            )
+            if error is not None:
+                fail_asset(connection, candidate["id"], error)
+                failed_asset_ids.add(candidate["id"])
+                processed += 1
+                continue
+            if candidate_target != target_worker_id:
+                continue
             batch_ids.append(candidate["id"])
-            if len(batch_ids) == _parallel_size(module):
-                break
-        if not batch_ids:
-            continue
+
         try:
             create_batch_job(connection, batch_ids, graph, worker["id"], now, pickup_timeout_s)
         except (ValueError, LookupError):

@@ -1,3 +1,5 @@
+import type { MappedDrive } from './path_ref'
+
 export type BrowserEntry = { name: string; path: string; is_dir: boolean; size: number | null; modified_at: string | null; ext: string; unc?: string }
 export type FileServer = { name: string; address: string }
 export type BrowserMode = 'folder' | 'file'
@@ -9,6 +11,13 @@ export type BrowserView = 'list' | 'details'
 export function entry_label(entry: BrowserEntry): string {
   return entry.unc === undefined ? entry.name : `${entry.name} (${entry.unc})`
 }
+/** Returns mapped drive roots and their UNC paths from a directory listing. */
+export function mapped_drives(entries: BrowserEntry[]): MappedDrive[] {
+  return entries
+    .filter((entry): entry is BrowserEntry & { unc: string } => entry.unc !== undefined)
+    .map(({ name, unc }) => ({ drive: name, unc }))
+}
+
 export type IconGroup = 'folder' | 'video' | 'audio' | 'image' | 'document' | 'archive' | 'file'
 export type History = { entries: string[]; index: number }
 export type PathSource = 'local' | 'server'

@@ -31,8 +31,12 @@ import {
   sort_entries,
   status_text,
   view_storage_key,
+  entry_label,
+  mapped_drives,
 } from '../lib/file_browser'
 import type { BrowserEntry, BrowserMode, BrowserSource, BrowserView, FileServer, History, PathSource, SortDirection, SortKey } from '../lib/file_browser'
+import type { MappedDrive } from '../lib/path_ref'
+import { translate_mapped } from '../lib/path_ref'
 import { next_sort } from '../lib/file_browser_view'
 import { starts_path_edit } from '../lib/path_bar'
 import './FileBrowserDialog.css'
@@ -69,6 +73,10 @@ function same_source(left: BrowserSource | null, right: BrowserSource): boolean 
   return left.kind === 'server' || (right.kind === 'local' && left.worker_id === right.worker_id)
 }
 
+function source_key(source: BrowserSource): string {
+  return source.kind === 'local' ? 'local:' + source.worker_id : 'server'
+}
+
 function listing_cache_key(path: string, source: BrowserSource): string {
   return `${source.kind === 'local' ? `local:${source.worker_id}` : 'server'}:${cache_key(path)}`
 }
@@ -85,6 +93,7 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
   const history_ref = useRef<History>(empty_history)
   const user_source_action_ref = useRef(false)
   const cache_ref = useRef(new Map<string, EntryListing>())
+  const mapped_drives_ref = useRef(new Map<string, MappedDrive[]>())
   const title_id = useId()
   const user = use_auth_user()
   const [servers, set_servers] = useState<FileServer[]>([])
@@ -165,6 +174,9 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
         if (!is_active_request(request_id, session_id, controller.signal)) return
         set_listing(result)
         set_current_path(result.path)
+        if (path === '' && next_source.kind === 'local') {
+          mapped_drives_ref.current.set(source_key(next_source), mapped_drives(result.entries))
+        }
         cache_ref.current.set(listing_cache_key(result.path, next_source), result)
         if (push) set_history_value(history_push(history_ref.current, result.path))
         set_error(null)
@@ -254,6 +266,7 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
     const session_abort = new AbortController()
     session_abort_ref.current = session_abort
     cache_ref.current.clear()
+    mapped_drives_ref.current.clear()
     set_servers([])
     set_workers([])
     set_detected_worker(null)
@@ -351,6 +364,9 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
     entry_count: listing?.entries.length ?? 0,
     shown_count: visible_entries.length,
   })
+  const display_entries = source?.kind === 'local' && current_path === ''
+    ? visible_entries.map(entry => ({ ...entry, name: entry_label(entry) }))
+    : visible_entries
   const marked_path = marked?.path ?? null
   const action = open_action(marked, accept_extensions)
   const choose_folder = listing === null || (source?.kind === 'local' && listing.path === '' && marked === null)
@@ -371,7 +387,9 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
 
   function select_path(path: string, selected_source = source) {
     if (selected_source?.kind === 'local') {
-      props.on_select(path, { worker_id: selected_source.worker_id, worker_name: selected_source.worker_name })
+      const unc_path = translate_mapped(path, mapped_drives_ref.current.get(source_key(selected_source)) ?? [])
+      if (unc_path !== null) props.on_select(unc_path)
+      else props.on_select(path, { worker_id: selected_source.worker_id, worker_name: selected_source.worker_name })
     } else {
       props.on_select(path)
     }
@@ -587,7 +605,7 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
             </div>
           ) : (
             <FileBrowserView
-              entries={visible_entries}
+              entries={display_entries}
               view={view}
               sort_key={sort_key}
               sort_direction={sort_direction}
