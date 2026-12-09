@@ -38,6 +38,7 @@ Brücke je Asset (ersetzt den direkten Aufruf `module.run`):
 - Die Brücke ermittelt ihre `capabilities` über `module_host --catalog` (Zeitlimit 30 s) und hängt `watchfolder` an, das die Brücke selbst ausführt. Ohne Laufzeit oder bei Fehler: nur `["watchfolder"]`, Tray-Status „Laufzeit fehlt“.
 - Nach jeder Tool-Synchronisierung, die `marathon-runtime` geändert hat, ermittelt die Brücke die Fähigkeiten neu und meldet sie mit der nächsten Anmeldung (`register`).
 - Ein neuer Stand von `marathon-runtime` wird erst aktiv, wenn kein Modul-Host läuft; der bisherige Stand bleibt bis dahin erhalten und wird erst danach entfernt (gilt für alle Zusatzprogramme, damit keine laufende Datei ersetzt wird).
+- Ablauf der Aktivierung in der Brücke: Der Abgleich legt neue Stände bereit, ohne sie zu aktivieren. Liegt ein bereitgelegter Stand vor, meldet die Brücke sich als nicht verfügbar (Grund im Tray: „Zusatzprogramme werden aktualisiert“), wartet, bis der Server das bestätigt, kein Asset mehr läuft und alle Ergebnisse gesendet sind, beendet dann ihre Laufzeit-Schleife, aktiviert alle bereitgelegten Stände, entfernt die alten und startet die Schleife neu; die nächste Anmeldung meldet die neu ermittelten Fähigkeiten. Ein Beenden der Brücke während des Wartens bricht die Aktivierung ab; die bereitgelegten Stände bleiben für den nächsten Start.
 
 ## Bau der Laufzeit
 
