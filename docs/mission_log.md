@@ -149,7 +149,9 @@ Vorlage: `PROGRESS-MAM/AQC` (Prüftools, Prüfplanlogik).
 - [ ] Prüfbericht je Asset im Asset-Detail (E19)
 - [ ] Für den Server-Worker über die Fähigkeiten-Rangliste als letzte Wahl (B4)
 - Entschieden: Nachbau in Marathon wie beim Transcoder: Prüftools mit ffprobe, ffmpeg und numpy in `marathon/modules/qc/`; AQC ist nur Vorlage, Ergebnisse dürfen abweichen (Martin)
-- Entschieden: QC ist ein Baustein wie Transcode; ffprobe und ffmpeg kommen über die Client-Tools, numpy kommt in Worker-Client und Server-Worker (Kern-Update). Ein Stopp beendet die Prüfung sofort, 600 s ohne Fortschritt ergeben einen neuen Versuch (Martin, Schnitt CodeZilla)
+- Entschieden: Der Rechenteil mit numpy (Marathon-Code unter `marathon/modules/qc/`) wird mit `build.py` als Zusatzprogramm `qc` gebaut und kommt wie ffmpeg über die Client-Tools; der Baustein im Worker plant, ruft `qc` auf und wertet aus. Der Client bleibt leicht, Änderungen am Rechenteil brauchen kein Client-Update (Martin, Schnitt CodeZilla)
+- Entschieden: Muster für spätere Bausteine mit eigenen Python-Bibliotheken: Rechenteil als Zusatzprogramm über die Client-Tools (CodeZilla)
+- Entschieden: Ein Stopp beendet die Prüfung sofort, 600 s ohne Fortschritt ergeben einen neuen Versuch (CodeZilla)
 - Entschieden: Prüfplan als Zeilen „Prüftool – Konfiguration – muss scheitern“; die Konfigurationen liegen bis zum Release „Oberfläche aufräumen & Profile“ als TOML wie die Transcode-Profile (CodeZilla)
 - Entschieden: FFE-Tafel und erwartete Stille bleiben im Release QC des Marathon-Nachbaus (CodeZilla)
 
@@ -337,8 +339,6 @@ Aus der Abnahme des Releases Worker-Client & Steuerung.
 
 ### Module
 
-- [ ] Python-Abhängigkeiten einzelner Bausteine (z. B. numpy für QC) über die Client-Tools nachladen, damit der Worker-Client eine leichte Brücke bleibt (Martin)
-  - Offen: Weg für Pakete im Worker-Client (heute eine Exe ohne nachladbare Python-Pakete)
 - [ ] Modulpanel mit ausklappbaren Kategorien zur Sortierung
 - [ ] Watchfolder: ersetzte Datei – altes Asset beenden („Quelldatei kann nicht mehr zugeordnet werden“), neues Asset mit Hinweis auf die verlorene Vorgängerdatei
   - Offen: Welcher Status ist „beendet“ – Erledigt oder Fehlgeschlagen?
