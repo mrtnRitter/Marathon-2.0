@@ -28,7 +28,7 @@ def make_store(base: Path, manifest: list[dict], contents: dict[tuple[str, str],
     return ToolStore(base, lambda: manifest, download)
 
 
-def test_first_sync_writes_verified_files_and_tool_path(tmp_path: Path) -> None:
+def test_first_version_is_active_immediately(tmp_path: Path) -> None:
     files = {"bin/ffmpeg": b"ffmpeg bytes", "README.txt": b"tool docs"}
     manifest = [make_manifest("ffmpeg", "0123456789abcdef", files)]
     store = make_store(tmp_path, manifest, {("ffmpeg", path): data for path, data in files.items()})
@@ -74,10 +74,13 @@ def test_same_size_corruption_is_reverified_and_repaired(tmp_path: Path) -> None
     assert result.updated == ["ffmpeg"]
     assert result.failed == {}
     assert downloaded == [("ffmpeg", "bin/ffmpeg")]
-    assert target.read_bytes() == b"verified"
+    assert target.read_bytes() == b"tampered"
+    assert store.pending() == frozenset({"ffmpeg"})
+    assert store.activate_pending() == frozenset({"ffmpeg"})
+    assert (store.tool_path("ffmpeg") / "bin/ffmpeg").read_bytes() == b"verified"
 
 
-def test_new_version_activates_and_removes_old_version(tmp_path: Path) -> None:
+def test_sync_stages_new_version_without_activation(tmp_path: Path) -> None:
     store = make_store(tmp_path, [], {})
     old_files = {"ffmpeg": b"old"}
     store.fetch_manifest = lambda: [make_manifest("ffmpeg", "0123456789abcdef", old_files)]
@@ -91,10 +94,120 @@ def test_new_version_activates_and_removes_old_version(tmp_path: Path) -> None:
 
     tool_dir = tmp_path / "tools" / "ffmpeg"
     assert result.updated == ["ffmpeg"]
-    assert (tool_dir / "current.txt").read_text() == "fedcba9876543210"
+    assert (tool_dir / "current.txt").read_text() == "0123456789abcdef"
     assert (tool_dir / "fedcba9876543210" / "ffmpeg").read_bytes() == b"new"
-    assert not (tool_dir / "0123456789abcdef").exists()
+    assert store.pending() == frozenset({"ffmpeg"})
+    assert store.tool_path("ffmpeg") == tool_dir / "0123456789abcdef"
 
+
+
+def test_activate_pending_switches_and_removes_old_version(tmp_path: Path) -> None:
+    old_files = {"ffmpeg": b"old"}
+    store = make_store(tmp_path, [make_manifest("ffmpeg", "0123456789abcdef", old_files)], {("ffmpeg", "ffmpeg"): b"old"})
+    store.sync(threading.Event())
+    store.fetch_manifest = lambda: [make_manifest("ffmpeg", "fedcba9876543210", {"ffmpeg": b"new"})]
+    store.download = lambda name, path, target, stop: (target.parent.mkdir(parents=True, exist_ok=True), target.write_bytes(b"new"))
+    store.sync(threading.Event())
+
+    assert store.activate_pending() == frozenset({"ffmpeg"})
+    tool_dir = tmp_path / "tools" / "ffmpeg"
+    assert (tool_dir / "current.txt").read_text() == "fedcba9876543210"
+    assert store.tool_path("ffmpeg") == tool_dir / "fedcba9876543210"
+    assert not (tool_dir / "0123456789abcdef").exists()
+    assert store.pending() == frozenset()
+
+
+def test_failed_old_version_removal_keeps_new_active_and_retries(tmp_path: Path, monkeypatch) -> None:
+    import marathon.client.tools as client_tools
+
+    old_files = {"ffmpeg": b"old"}
+    store = make_store(tmp_path, [make_manifest("ffmpeg", "0123456789abcdef", old_files)], {("ffmpeg", "ffmpeg"): b"old"})
+    store.sync(threading.Event())
+    store.fetch_manifest = lambda: [make_manifest("ffmpeg", "fedcba9876543210", {"ffmpeg": b"new"})]
+    store.download = lambda name, path, target, stop: (target.parent.mkdir(parents=True, exist_ok=True), target.write_bytes(b"new"))
+    store.sync(threading.Event())
+
+    old_dir = tmp_path / "tools" / "ffmpeg" / "0123456789abcdef"
+    original_rmtree = client_tools.shutil.rmtree
+    fail_removal = True
+
+    def rmtree(path, *args, **kwargs):
+        if Path(path) == old_dir and fail_removal:
+            raise PermissionError("file is locked")
+        return original_rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(client_tools.shutil, "rmtree", rmtree)
+    assert store.activate_pending() == frozenset({"ffmpeg"})
+    assert store.tool_path("ffmpeg").name == "fedcba9876543210"
+    assert old_dir.exists()
+
+    fail_removal = False
+    assert store.activate_pending() == frozenset()
+    assert not old_dir.exists()
+
+
+def test_pointer_change_error_stays_pending_and_retries(tmp_path: Path, monkeypatch) -> None:
+    import marathon.client.tools as client_tools
+
+    old_version = "0123456789abcdef"
+    new_version = "fedcba9876543210"
+    store = make_store(
+        tmp_path,
+        [make_manifest("ffmpeg", old_version, {"ffmpeg": b"old"})],
+        {("ffmpeg", "ffmpeg"): b"old"},
+    )
+    store.sync(threading.Event())
+    store.fetch_manifest = lambda: [make_manifest("ffmpeg", new_version, {"ffmpeg": b"new"})]
+    store.download = lambda name, path, target, stop: (target.parent.mkdir(parents=True, exist_ok=True), target.write_bytes(b"new"))
+    store.sync(threading.Event())
+
+    original_replace = client_tools.os.replace
+    current_file = tmp_path / "tools" / "ffmpeg" / "current.txt"
+
+    def replace_then_fail_pointer(source, destination):
+        result = original_replace(source, destination)
+        if Path(destination) == current_file:
+            raise OSError("pointer committed but acknowledgement failed")
+        return result
+
+    monkeypatch.setattr(client_tools.os, "replace", replace_then_fail_pointer)
+    assert store.activate_pending() == frozenset()
+    assert store.pending() == frozenset({"ffmpeg"})
+    assert store.tool_path("ffmpeg").name == new_version
+
+    monkeypatch.setattr(client_tools.os, "replace", original_replace)
+    assert store.activate_pending() == frozenset({"ffmpeg"})
+    assert store.pending() == frozenset()
+    assert not (tmp_path / "tools" / "ffmpeg" / old_version).exists()
+
+
+def test_pending_survives_restart(tmp_path: Path) -> None:
+    old_files = {"ffmpeg": b"old"}
+    store = make_store(tmp_path, [make_manifest("ffmpeg", "0123456789abcdef", old_files)], {("ffmpeg", "ffmpeg"): b"old"})
+    store.sync(threading.Event())
+    new_files = {"ffmpeg": b"new"}
+    store.fetch_manifest = lambda: [make_manifest("ffmpeg", "fedcba9876543210", new_files)]
+    store.download = lambda name, path, target, stop: (target.parent.mkdir(parents=True, exist_ok=True), target.write_bytes(b"new"))
+    store.sync(threading.Event())
+
+    restarted = make_store(tmp_path, [], {})
+    assert restarted.pending() == frozenset({"ffmpeg"})
+    assert restarted.activate_pending() == frozenset({"ffmpeg"})
+    assert restarted.pending() == frozenset()
+
+
+def test_tool_path_returns_only_active_versions(tmp_path: Path) -> None:
+    old_files = {"ffmpeg": b"old"}
+    store = make_store(tmp_path, [make_manifest("ffmpeg", "0123456789abcdef", old_files)], {("ffmpeg", "ffmpeg"): b"old"})
+    store.sync(threading.Event())
+    store.fetch_manifest = lambda: [make_manifest("ffmpeg", "fedcba9876543210", {"ffmpeg": b"new"})]
+    store.download = lambda name, path, target, stop: (target.parent.mkdir(parents=True, exist_ok=True), target.write_bytes(b"new"))
+    store.sync(threading.Event())
+
+    assert store.tool_path("ffmpeg").name == "0123456789abcdef"
+    assert store.pending() == frozenset({"ffmpeg"})
+    with pytest.raises(ToolError):
+        store.tool_path("not-installed")
 
 def test_bad_checksum_keeps_old_version_and_removes_part(tmp_path: Path) -> None:
     old_files = {"ffmpeg": b"old"}
@@ -124,16 +237,119 @@ def test_unsafe_paths_fail_per_tool(tmp_path: Path, path: str) -> None:
     assert not (tmp_path / "tools" / "ffmpeg" / "current.txt").exists()
 
 
-def test_removed_tool_is_deleted(tmp_path: Path) -> None:
+def test_removed_tool_is_deferred_until_activation(tmp_path: Path) -> None:
     files = {"ffmpeg": b"old"}
     store = make_store(tmp_path, [make_manifest("ffmpeg", "0123456789abcdef", files)], {("ffmpeg", "ffmpeg"): b"old"})
     store.sync(threading.Event())
     store.fetch_manifest = lambda: []
 
     result = store.sync(threading.Event())
+    tool_dir = tmp_path / "tools" / "ffmpeg"
 
     assert result.failed == {}
-    assert not (tmp_path / "tools" / "ffmpeg").exists()
+    assert tool_dir.exists()
+    assert store.pending() == frozenset({"ffmpeg"})
+    assert store.activate_pending() == frozenset({"ffmpeg"})
+    assert not tool_dir.exists()
+
+
+@pytest.mark.parametrize("crash_point", ["temp-write", "pointer-replace", "pending-remove", "old-remove"])
+def test_restart_keeps_existing_active_directory_after_activation_crash(tmp_path: Path, monkeypatch, crash_point: str) -> None:
+    import marathon.client.tools as client_tools
+
+    store = make_store(tmp_path, [make_manifest("ffmpeg", "0123456789abcdef", {"ffmpeg": b"old"})], {("ffmpeg", "ffmpeg"): b"old"})
+    store.sync(threading.Event())
+    store.fetch_manifest = lambda: [make_manifest("ffmpeg", "fedcba9876543210", {"ffmpeg": b"new"})]
+    store.download = lambda name, path, target, stop: (target.parent.mkdir(parents=True, exist_ok=True), target.write_bytes(b"new"))
+    store.sync(threading.Event())
+    tool_dir = tmp_path / "tools" / "ffmpeg"
+    old_dir = tool_dir / "0123456789abcdef"
+    pending_file = tool_dir / "pending.json"
+
+    class PowerLoss(BaseException):
+        pass
+
+    def crash(*_args, **_kwargs):
+        raise PowerLoss()
+
+    if crash_point == "temp-write":
+        original_write_text = Path.write_text
+
+        def write_then_crash(path, *args, **kwargs):
+            result = original_write_text(path, *args, **kwargs)
+            if path == tool_dir / "current.txt.tmp":
+                crash()
+            return result
+
+        monkeypatch.setattr(Path, "write_text", write_then_crash)
+    elif crash_point == "pointer-replace":
+        original_replace = client_tools.os.replace
+
+        def replace_then_crash(source, destination):
+            result = original_replace(source, destination)
+            if Path(destination) == tool_dir / "current.txt":
+                crash()
+            return result
+
+        monkeypatch.setattr(client_tools.os, "replace", replace_then_crash)
+    elif crash_point == "pending-remove":
+        original_unlink = Path.unlink
+
+        def unlink_then_crash(path, *args, **kwargs):
+            result = original_unlink(path, *args, **kwargs)
+            if path == pending_file:
+                crash()
+            return result
+
+        monkeypatch.setattr(Path, "unlink", unlink_then_crash)
+    else:
+        original_rmtree = client_tools.shutil.rmtree
+
+        def remove_then_crash(path, *args, **kwargs):
+            result = original_rmtree(path, *args, **kwargs)
+            if Path(path) == old_dir:
+                crash()
+            return result
+
+        monkeypatch.setattr(client_tools.shutil, "rmtree", remove_then_crash)
+
+    with pytest.raises(PowerLoss):
+        store.activate_pending()
+
+    restarted = make_store(tmp_path, [], {})
+    active = restarted.tool_path("ffmpeg")
+    assert active.is_dir()
+    assert (active / "ffmpeg").read_bytes() in {b"old", b"new"}
+
+
+def test_startup_recovers_dangling_current_from_pending(tmp_path: Path) -> None:
+    store = make_store(tmp_path, [make_manifest("ffmpeg", "0123456789abcdef", {"ffmpeg": b"old"})], {("ffmpeg", "ffmpeg"): b"old"})
+    store.sync(threading.Event())
+    store.fetch_manifest = lambda: [make_manifest("ffmpeg", "fedcba9876543210", {"ffmpeg": b"new"})]
+    store.download = lambda name, path, target, stop: (target.parent.mkdir(parents=True, exist_ok=True), target.write_bytes(b"new"))
+    store.sync(threading.Event())
+
+    tool_dir = tmp_path / "tools" / "ffmpeg"
+    (tool_dir / "0123456789abcdef").rename(tool_dir / ".backup-0123456789abcdef")
+    restarted = make_store(tmp_path, [], {})
+
+    active = restarted.tool_path("ffmpeg")
+    assert active.is_dir()
+    assert (active / "ffmpeg").read_bytes() == b"new"
+
+
+def test_startup_recovers_dangling_current_from_backup(tmp_path: Path) -> None:
+    store = make_store(tmp_path, [make_manifest("ffmpeg", "0123456789abcdef", {"ffmpeg": b"old"})], {("ffmpeg", "ffmpeg"): b"old"})
+    store.sync(threading.Event())
+    tool_dir = tmp_path / "tools" / "ffmpeg"
+    (tool_dir / "0123456789abcdef").rename(tool_dir / ".backup-0123456789abcdef")
+    (tool_dir / "pending.json").unlink(missing_ok=True)
+
+    restarted = make_store(tmp_path, [], {})
+
+    active = restarted.tool_path("ffmpeg")
+    assert active == tool_dir / ".backup-0123456789abcdef"
+    assert (active / "ffmpeg").read_bytes() == b"old"
 
 
 def test_manifest_failure_is_reported(tmp_path: Path) -> None:

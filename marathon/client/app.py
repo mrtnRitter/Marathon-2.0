@@ -33,7 +33,7 @@ from marathon.client.local_state import (
     save_credentials,
 )
 from marathon.client.sensors import SystemSensors
-from marathon.client.tools import ToolStore
+from marathon.client.tools import ToolError, ToolStore
 from marathon.client.tray import TrayController
 from marathon.client.update import UpdateManager, block_reason
 from marathon.common.local_bridge import local_bridge_port
@@ -47,6 +47,8 @@ _error_already_exists = 183
 _sync_access = 0x00100000
 _registration_backoff_s = (1, 2, 5, 10, 30, 60)
 _notice_timeout_s = 30.0
+_maintenance_reason = "Zusatzprogramme werden aktualisiert"
+_maintenance_ack_timeout_s = 90.0
 
 
 # FUNC
@@ -201,6 +203,8 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
 
     worker_stop = threading.Event()
     shutdown_event = threading.Event()
+    maintenance_requested = threading.Event()
+    maintenance_acknowledged = threading.Event()
     exit_event = threading.Event()
     exit_lock = threading.Lock()
     state_lock = threading.RLock()
@@ -221,6 +225,9 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
     evaluator = AvailabilityEvaluator()
     availability_state = (False, "Verfügbarkeit wird geprüft")
     runtime_holder: list[WorkerRuntime | None] = [None]
+    runtime_stop_holder: list[threading.Event | None] = [None]
+    runtime_thread_holder: list[threading.Thread | None] = [None]
+    runtime_missing_holder = [False]
     update_holder: list[UpdateManager | None] = [None]
     healthy_confirmed = False
 
@@ -249,8 +256,7 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
             notice_message = None
             notice_expires = None
             notice_timer = None
-            current = dict(latest_status)
-        _safe_set_status(current)
+        _publish_status()
 
     def _publish_status(state: dict[str, Any] | None = None) -> None:
         nonlocal latest_status, notice_message, notice_expires, notice_timer
@@ -268,6 +274,10 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
             current = dict(latest_status)
             if notice_message:
                 current["message"] = notice_message
+            elif maintenance_requested.is_set():
+                current["message"] = _maintenance_reason
+            elif runtime_missing_holder[0]:
+                current["message"] = "Laufzeit fehlt"
         _safe_set_status(current)
 
     def _set_notice(message: str, *, permanent: bool = False) -> None:
@@ -312,7 +322,11 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
             if not exit_event.is_set():
                 exit_code = code
                 exit_event.set()
-        worker_stop.set()
+        with state_lock:
+            worker_stop.set()
+            current_runtime_stop = runtime_stop_holder[0]
+        if current_runtime_stop is not None:
+            current_runtime_stop.set()
         if tray is not None:
             try:
                 tray.stop()
@@ -399,6 +413,16 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
         nonlocal healthy_confirmed
         if state.get("rejected"):
             _set_notice(f"Anmeldung beim Server fehlgeschlagen: {state['rejected']}")
+        if (
+            maintenance_requested.is_set()
+            and state.get("connected") is True
+            and state.get("status") is not None
+            and state.get("rejected") is None
+            and state.get("available") is False
+            and state.get("reason") == _maintenance_reason
+            and state.get("running") == 0
+        ):
+            maintenance_acknowledged.set()
         _publish_status(state)
         if state.get("connected") and state.get("status") is not None and not healthy_confirmed:
             with state_lock:
@@ -443,6 +467,8 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
         return current_runtime is None or current_runtime.running_jobs() == 0
 
     def _get_availability() -> tuple[bool, str]:
+        if maintenance_requested.is_set():
+            return False, _maintenance_reason
         with state_lock:
             current_update = update_holder[0]
             current_state = availability_state
@@ -455,11 +481,93 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
                 return False, block_reason
         return current_state
 
-    def _tool_sync_loop(tools: ToolStore) -> None:
+    def _clear_maintenance() -> None:
+        maintenance_requested.clear()
+        available, reason = _get_availability()
+        with notice_lock:
+            if latest_status.get("reason") == _maintenance_reason:
+                latest_status["available"] = available
+                latest_status["reason"] = reason
+        _publish_status()
+
+    def _wait_for_event(event: threading.Event, timeout_s: float) -> bool:
+        deadline = dependencies.monotonic() + timeout_s
+        while not worker_stop.is_set():
+            remaining = deadline - dependencies.monotonic()
+            if remaining <= 0:
+                return False
+            if event.wait(min(0.05, remaining)):
+                return True
+        return False
+
+    def _tool_sync_loop(tools: ToolStore, restart_runtime: Callable[[], threading.Thread | None]) -> None:
         while not worker_stop.is_set():
             try:
                 result = tools.sync(worker_stop)
                 main_log.info("Zusatzprogramme abgeglichen: aktualisiert=%s fehlgeschlagen=%s", result.updated, result.failed)
+                if tools.pending():
+                    maintenance_acknowledged.clear()
+                    maintenance_requested.set()
+                    _publish_status()
+                    if not _wait_for_event(maintenance_acknowledged, _maintenance_ack_timeout_s):
+                        if worker_stop.is_set():
+                            return
+                        _clear_maintenance()
+                        if dependencies.wait(worker_stop, 600):
+                            return
+                        continue
+                    if worker_stop.is_set():
+                        return
+                    with state_lock:
+                        current_runtime = runtime_holder[0]
+                        current_runtime_stop = runtime_stop_holder[0]
+                        current_runtime_thread = runtime_thread_holder[0]
+                    if current_runtime is None or current_runtime_stop is None or current_runtime_thread is None:
+                        return
+                    while not worker_stop.is_set() and current_runtime.running_jobs() != 0:
+                        maintenance_acknowledged.clear()
+                        if worker_stop.wait(0.05):
+                            return
+                    if worker_stop.is_set():
+                        return
+                    current_runtime_stop.set()
+                    while current_runtime_thread.is_alive() and not worker_stop.is_set():
+                        current_runtime_thread.join(0.1)
+                    if worker_stop.is_set():
+                        return
+                    current_runtime_thread.join()
+                    with thread_lock:
+                        if current_runtime_thread in threads:
+                            threads.remove(current_runtime_thread)
+                    with state_lock:
+                        if runtime_holder[0] is current_runtime:
+                            runtime_holder[0] = None
+                            runtime_stop_holder[0] = None
+                            runtime_thread_holder[0] = None
+                    with state_lock:
+                        if worker_stop.is_set():
+                            return
+                    while not worker_stop.is_set():
+                        try:
+                            tools.activate_pending()
+                            has_pending = bool(tools.pending())
+                        except Exception:
+                            main_log.exception("Bereitgelegte Zusatzprogramme konnten nicht aktiviert werden")
+                            has_pending = True
+                        if not has_pending:
+                            break
+                        if worker_stop.wait(1.0):
+                            return
+                    if worker_stop.is_set():
+                        return
+                    try:
+                        restarted_thread = restart_runtime()
+                    except Exception:
+                        main_log.exception("Worker-Laufzeit konnte nach der Wartung nicht neu gestartet werden")
+                        restarted_thread = None
+                    if restarted_thread is not None and not worker_stop.is_set():
+                        maintenance_acknowledged.clear()
+                        _clear_maintenance()
             except Exception:
                 if not worker_stop.is_set():
                     main_log.exception("Zusatzprogramme konnten nicht abgeglichen werden")
@@ -552,36 +660,27 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
                 update_holder[0] = current_update
             if worker_stop.is_set():
                 return
-            sensors = dependencies.sensor_factory()
-            current_runtime = dependencies.runtime_factory(
-                bootstrap.server_url,
-                active_credentials.worker_token,
-                active_credentials.worker_id,
-                name=dependencies.hostname(),
-                capabilities=worker_capabilities(),
-                ssl_context=ssl_context,
-                availability=_get_availability,
-                on_status=_on_status,
-                on_availability_config=_on_availability_config,
-                on_update_offer=current_update.offer,
-                tool_path=tools.tool_path,
-            )
-            with state_lock:
-                runtime_holder[0] = current_runtime
+            while tools.pending() and not worker_stop.is_set():
+                try:
+                    tools.activate_pending()
+                except Exception:
+                    main_log.exception("Bereitgelegte Zusatzprogramme konnten vor dem Start nicht aktiviert werden")
+                if tools.pending() and worker_stop.wait(0.1):
+                    return
             if worker_stop.is_set():
                 return
+            sensors = dependencies.sensor_factory()
 
             _launch_thread(lambda: _availability_loop(sensors), "marathon-client-availability")
-            _launch_thread(lambda: _tool_sync_loop(tools), "marathon-client-tools")
             _launch_thread(
                 lambda: _presence_loop(active_api, active_credentials.worker_id),
                 "marathon-client-presence",
             )
 
-            def _run_runtime() -> None:
+            def _run_runtime(current_runtime: WorkerRuntime, runtime_stop: threading.Event) -> None:
                 nonlocal credentials, api, presence_state
                 try:
-                    result = current_runtime.run(worker_stop)
+                    result = current_runtime.run(runtime_stop)
                 except Exception:
                     main_log.exception("Worker-Laufzeit wurde unerwartet beendet")
                     return
@@ -607,15 +706,82 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
                     permanent=True,
                 )
 
-            _launch_thread(_run_runtime, "marathon-client-runtime")
+            def _start_runtime_thread() -> threading.Thread | None:
+                if worker_stop.is_set():
+                    return None
+
+                def host_command() -> list[str]:
+                    try:
+                        python_exe = tools.tool_path("marathon-runtime") / "python" / "python.exe"
+                    except ToolError as error:
+                        raise FileNotFoundError(str(error)) from error
+                    return [str(python_exe), "-m", "marathon.worker.module_host"]
+
+                try:
+                    capabilities = worker_capabilities(host_command)
+                except Exception:
+                    main_log.exception("Worker-Fähigkeiten konnten nicht aus der Laufzeit gelesen werden")
+                    capabilities = ["watchfolder"]
+                with state_lock:
+                    runtime_missing_holder[0] = capabilities == ["watchfolder"]
+                _publish_status()
+                if worker_stop.is_set():
+                    return None
+                current_runtime = dependencies.runtime_factory(
+                    bootstrap.server_url,
+                    active_credentials.worker_token,
+                    active_credentials.worker_id,
+                    name=dependencies.hostname(),
+                    capabilities=capabilities,
+                    ssl_context=ssl_context,
+                    availability=_get_availability,
+                    on_status=_on_status,
+                    on_availability_config=_on_availability_config,
+                    on_update_offer=current_update.offer,
+                    tool_path=tools.tool_path,
+                    host_command=host_command,
+                )
+                runtime_stop = threading.Event()
+                runtime_thread = threading.Thread(
+                    target=_run_runtime,
+                    args=(current_runtime, runtime_stop),
+                    name="marathon-client-runtime",
+                    daemon=True,
+                )
+                with state_lock:
+                    if worker_stop.is_set():
+                        return None
+                    runtime_holder[0] = current_runtime
+                    runtime_stop_holder[0] = runtime_stop
+                    runtime_thread_holder[0] = runtime_thread
+                with thread_lock:
+                    if worker_stop.is_set():
+                        return None
+                    threads.append(runtime_thread)
+                    try:
+                        runtime_thread.start()
+                    except RuntimeError:
+                        threads.remove(runtime_thread)
+                        main_log.exception("Worker-Laufzeit konnte nicht gestartet werden")
+                        return None
+                return runtime_thread
+
+            if _start_runtime_thread() is None:
+                return
+            _launch_thread(lambda: _tool_sync_loop(tools, _start_runtime_thread), "marathon-client-tools")
         except Exception:
             main_log.exception("Client konnte nicht gestartet werden")
 
     def _shutdown() -> None:
+        shutdown_deadline = time.monotonic() + 14.5
         with thread_lock:
             shutdown_event.set()
             worker_stop.set()
             current_threads = list(threads)
+        with state_lock:
+            current_runtime_stop = runtime_stop_holder[0]
+        if current_runtime_stop is not None:
+            current_runtime_stop.set()
         with state_lock:
             presence_state = None
             current_bridge = bridge
@@ -635,12 +801,13 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
             thread for thread in current_threads
             if thread not in runtime_threads and thread.name != "marathon-client-presence"
         ]
-        for thread in runtime_threads:
-            if thread is not threading.current_thread():
-                thread.join(15.0)
-        for thread in other_threads:
-            if thread is not threading.current_thread():
-                thread.join(2.0)
+        for thread in runtime_threads + other_threads:
+            if thread is threading.current_thread():
+                continue
+            remaining = shutdown_deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            thread.join(min(remaining, 15.0 if thread in runtime_threads else 2.0))
         with notice_lock:
             if notice_timer is not None:
                 notice_timer.cancel()

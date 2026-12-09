@@ -453,14 +453,31 @@ def _finish_job_asset(
     *,
     output: str | None = None,
     error: str | None = None,
+    report: Mapping[str, Any] | None = None,
+    rate: float | None = None,
+    rate_unit: str | None = None,
 ) -> None:
-    connection.execute(
-        text(
-            "UPDATE job_assets SET outcome = :outcome, output_id = :output, error = :error, finished_at = :now "
-            "WHERE job_id = :job_id AND asset_id = :asset_id AND outcome IS NULL"
-        ),
-        {"job_id": job_id, "asset_id": asset_id, "outcome": outcome, "output": output, "error": error, "now": now},
+    fields = ["outcome = :outcome", "output_id = :output", "error = :error", "finished_at = :now"]
+    values: dict[str, Any] = {
+        "job_id": job_id, "asset_id": asset_id, "outcome": outcome,
+        "output": output, "error": error, "now": now,
+    }
+    if report is not None:
+        fields.append("report = :report")
+        values["report"] = dict(report)
+    if rate is not None:
+        fields.append("rate = :rate")
+        values["rate"] = rate
+    if rate_unit is not None:
+        fields.append("rate_unit = :rate_unit")
+        values["rate_unit"] = rate_unit
+    statement = text(
+        f"UPDATE job_assets SET {', '.join(fields)} "
+        "WHERE job_id = :job_id AND asset_id = :asset_id AND outcome IS NULL"
     )
+    if report is not None:
+        statement = statement.bindparams(bindparam("report", type_=JSONB))
+    connection.execute(statement, values)
 
 
 def _finish_job(
@@ -546,8 +563,14 @@ def _record_asset_result(
     output: str | None = None,
     error: str | None = None,
     display_outcome: str | None = None,
+    report: Mapping[str, Any] | None = None,
+    rate: float | None = None,
+    rate_unit: str | None = None,
 ) -> None:
-    _finish_job_asset(connection, job["id"], asset_id, outcome, now, output=output, error=error)
+    _finish_job_asset(
+        connection, job["id"], asset_id, outcome, now, output=output, error=error,
+        report=report, rate=rate, rate_unit=rate_unit,
+    )
     label = _result_label(connection, job, display_outcome or outcome, output)
     level = "error" if outcome == "error" or output == "error" else "info"
     _log(
@@ -938,7 +961,7 @@ def run_instant_module(connection: Connection, asset_id: str, graph: Graph, now:
         _record_asset_result(connection, job, asset_id, "error", now, error=error_text)
     else:
         _apply_result_to_asset(connection, job, graph, asset, result_data, now)
-        _record_asset_result(connection, job, asset_id, "result", now, output=result.output)
+        _record_asset_result(connection, job, asset_id, "result", now, output=result.output, report=result.report)
         _write_job(connection, job_id, {"output_id": result.output})
     return job_id
 
@@ -1040,7 +1063,8 @@ def _apply_asset_result_locked(
         output = result.get("output") if outcome == "result" else None
         display_outcome = result.get("outcome") if result.get("outcome") == "cancelled" else outcome
         _record_asset_result(
-            connection, job, asset_id, outcome, now, output=output, error=error, display_outcome=display_outcome
+            connection, job, asset_id, outcome, now, output=output, error=error, display_outcome=display_outcome,
+            report=result.get("report"), rate=result.get("rate"), rate_unit=result.get("rate_unit"),
         )
         _finish_job(connection, job, now, force_cancel=job["status"] == "cancelling")
         return True
@@ -1105,6 +1129,9 @@ def _apply_asset_result_locked(
         output=output if outcome == "result" else None,
         error=error,
         display_outcome=display_outcome,
+        report=result.get("report"),
+        rate=result.get("rate"),
+        rate_unit=result.get("rate_unit"),
     )
     _finish_job(connection, job, now, force_cancel=job["status"] == "cancelling" and outcome == "cancelled")
     return True

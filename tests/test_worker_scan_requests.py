@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 import marathon.worker.runtime as worker_runtime
-from marathon.modules.watchfolder.scan import FileStat, FolderUnavailable, ScanStopped
+from marathon.worker.runtime import FileStat, FolderUnavailable, ScanStopped
 from marathon.worker.runtime import WorkerRuntime
 from worker_runtime_helpers import WorkerTestServer, start_runtime, stop_runtime, wait_until
 

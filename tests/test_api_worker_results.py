@@ -1,5 +1,6 @@
 """Worker job progress and result API tests."""
 
+import pytest
 from sqlalchemy import text
 
 from api_worker_helpers import api_client, _batch_job, _headers, _job, _row, _worker, headers
@@ -49,6 +50,115 @@ def test_progress_endpoint(api_client, db_engine):
                               json={"worker_id": "worker-1", "progress": 50})
     assert foreign.status_code == 403
     assert missing.status_code == 404
+
+
+def test_progress_endpoint_stores_and_overwrites_optional_metrics(api_client, db_engine):
+    job_id, _, _ = _job(db_engine, status="running")
+    route = f"/api/v1/worker/jobs/{job_id}/progress"
+
+    first = api_client.post(route, headers=headers, json={
+        "worker_id": "worker-1", "done": 0.25, "rate": 1.5, "unit": "MB/s", "eta_s": 8,
+    })
+    assert first.status_code == 200
+    assert first.json() == {"cancel": False}
+    with db_engine.connect() as connection:
+        progress = connection.execute(
+            text("SELECT done, rate, rate_unit, eta_s FROM job_progress WHERE job_id = :job_id"),
+            {"job_id": job_id},
+        ).mappings().one()
+    assert dict(progress) == {"done": 0.25, "rate": 1.5, "rate_unit": "MB/s", "eta_s": 8}
+    assert _row(db_engine, "jobs", "id", job_id)["progress"] == 0
+
+    second = api_client.post(route, headers=headers, json={
+        "worker_id": "worker-1", "done": 0.75, "rate": 3.25, "unit": "fps", "eta_s": 2,
+    })
+    assert second.status_code == 200
+    assert second.json() == {"cancel": False}
+    with db_engine.connect() as connection:
+        progress = connection.execute(
+            text("SELECT done, rate, rate_unit, eta_s FROM job_progress WHERE job_id = :job_id"),
+            {"job_id": job_id},
+        ).mappings().one()
+    assert dict(progress) == {"done": 0.75, "rate": 3.25, "rate_unit": "fps", "eta_s": 2}
+    assert _row(db_engine, "jobs", "id", job_id)["progress"] == 0
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("done", -0.01), ("done", 1.01), ("rate", -0.01), ("unit", "MB"),
+    ("eta_s", -1),
+])
+def test_progress_endpoint_rejects_invalid_optional_metrics(api_client, db_engine, field, value):
+    job_id, _, _ = _job(db_engine, status="running")
+    response = api_client.post(
+        f"/api/v1/worker/jobs/{job_id}/progress", headers=headers,
+        json={"worker_id": "worker-1", "progress": 1, field: value},
+    )
+    assert response.status_code == 422
+
+
+def test_progress_for_inactive_job_is_ignored_and_requests_cancel(api_client, db_engine):
+    job_id, _, _ = _job(db_engine, status="running")
+    with db_engine.begin() as connection:
+        connection.execute(text("UPDATE jobs SET status = 'succeeded', progress = 100 WHERE id = :id"), {"id": job_id})
+
+    response = api_client.post(
+        f"/api/v1/worker/jobs/{job_id}/progress", headers=headers,
+        json={"worker_id": "worker-1", "progress": 25, "done": 0.25, "rate": 2, "unit": "x"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"cancel": True}
+    assert _row(db_engine, "jobs", "id", job_id)["progress"] == 100
+    with db_engine.connect() as connection:
+        stored = connection.execute(
+            text("SELECT count(*) FROM job_progress WHERE job_id = :id"), {"id": job_id},
+        ).scalar_one()
+    assert stored == 0
+
+
+def test_asset_result_rejects_invalid_rate_unit(api_client, db_engine):
+    job_id, _, _ = _job(db_engine, status="running")
+    response = api_client.post(
+        f"/api/v1/worker/jobs/{job_id}/result", headers=headers,
+        json={"worker_id": "worker-1", "outcome": "result", "output": "success", "rate_unit": "MB"},
+    )
+    assert response.status_code == 422
+
+
+def test_asset_result_persists_report_and_rate_fields(api_client, db_engine):
+    job_id, _, asset_ids = _batch_job(db_engine, status="running")
+    first_asset, second_asset = sorted(asset_ids)
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE job_assets SET report = CAST(:report AS jsonb), rate = :rate, rate_unit = :unit "
+                 "WHERE job_id = :job_id AND asset_id = :asset_id"),
+            {"job_id": job_id, "asset_id": second_asset, "report": '{"keep": true}', "rate": 4.5, "unit": "x"},
+        )
+
+    first = api_client.post(
+        f"/api/v1/worker/jobs/{job_id}/assets/{first_asset}/result", headers=headers,
+        json={"worker_id": "worker-1", "outcome": "result", "output": "success",
+              "rate": 8.5, "rate_unit": "MB/s", "report": {"checks": ["ok"]}},
+    )
+    assert first.status_code == 200
+    with db_engine.connect() as connection:
+        stored = connection.execute(
+            text("SELECT report, rate, rate_unit FROM job_assets WHERE job_id = :job_id AND asset_id = :asset_id"),
+            {"job_id": job_id, "asset_id": first_asset},
+        ).mappings().one()
+    assert dict(stored) == {"report": {"checks": ["ok"]}, "rate": 8.5, "rate_unit": "MB/s"}
+
+    second = api_client.post(
+        f"/api/v1/worker/jobs/{job_id}/assets/{second_asset}/result", headers=headers,
+        json={"worker_id": "worker-1", "outcome": "result", "output": "success"},
+    )
+    assert second.status_code == 200
+    with db_engine.connect() as connection:
+        stored = connection.execute(
+            text("SELECT report, rate, rate_unit FROM job_assets WHERE job_id = :job_id AND asset_id = :asset_id"),
+            {"job_id": job_id, "asset_id": second_asset},
+        ).mappings().one()
+    assert dict(stored) == {"report": {"keep": True}, "rate": 4.5, "rate_unit": "x"}
 
 
 def test_result_endpoint(api_client, db_engine):

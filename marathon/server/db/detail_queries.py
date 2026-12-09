@@ -1,6 +1,6 @@
 """Read-only queries for workflow, module, and asset detail views."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import Text, bindparam, text
@@ -155,13 +155,100 @@ def get_graph(
     return {"workflow_id": workflow["id"], "version": version, "modules": modules, "connections": connections}
 
 
+def get_workflow_progress(
+    connection: Connection,
+    workflow_id: str,
+    now: datetime | None = None,
+) -> dict[str, Any] | None:
+    """Return active per-module progress for a workflow, or None when missing."""
+    workflow = connection.execute(text(
+        "SELECT id, current_version FROM workflows "
+        "WHERE id = :workflow_id AND deleted_at IS NULL"
+    ), {"workflow_id": workflow_id}).mappings().one_or_none()
+    if workflow is None:
+        return None
+
+    current_time = now or datetime.now(timezone.utc)
+    if current_time.tzinfo is None:
+        current_time = current_time.replace(tzinfo=timezone.utc)
+    version = workflow["current_version"]
+    modules: dict[str, dict[str, Any]] = {}
+
+    job_rows = connection.execute(text("""
+        SELECT job.module_id, COUNT(*) AS running,
+               AVG(progress.done) AS done, AVG(progress.rate) AS rate,
+               (array_agg(progress.rate_unit ORDER BY progress.updated_at DESC, job.id DESC)
+                FILTER (WHERE progress.job_id IS NOT NULL))[1] AS unit,
+               MAX(progress.eta_s) AS eta_s,
+               COUNT(progress.job_id) AS progress_count
+        FROM jobs AS job
+        LEFT JOIN job_progress AS progress ON progress.job_id = job.id
+        WHERE job.workflow_id = :workflow_id
+          AND job.status IN ('assigned', 'running', 'cancelling')
+        GROUP BY job.module_id
+    """), {"workflow_id": workflow_id}).mappings()
+    for row in job_rows:
+        modules[row["module_id"]] = {
+            "kind": "job",
+            "running": row["running"],
+            "done": row["done"] if row["progress_count"] else None,
+            "rate": row["rate"] if row["progress_count"] else None,
+            "unit": row["unit"] if row["progress_count"] else None,
+            "eta_s": row["eta_s"] if row["progress_count"] else None,
+        }
+
+    wait_rows = connection.execute(text("""
+        SELECT asset.current_module_id AS module_id, COUNT(*) AS running,
+               MIN(asset.wait_until) AS earliest_wait_until,
+               module.settings->>'wait_s' AS wait_s
+        FROM assets AS asset
+        JOIN workflow_modules AS module
+          ON module.workflow_id = asset.workflow_id
+         AND module.version = :version
+         AND module.id = asset.current_module_id
+         AND module.type_id = 'wait'
+        WHERE asset.workflow_id = :workflow_id
+          AND asset.status = 'in_progress'
+          AND asset.step_status = 'running'
+          AND asset.wait_until IS NOT NULL
+        GROUP BY asset.current_module_id, module.settings
+    """), {"workflow_id": workflow_id, "version": version}).mappings()
+    for row in wait_rows:
+        wait_s = float(row["wait_s"] or 60)
+        if wait_s <= 0:
+            wait_s = 60
+        remaining_s = max(0.0, (row["earliest_wait_until"] - current_time).total_seconds())
+        modules.setdefault(row["module_id"], {
+            "kind": "wait",
+            "running": row["running"],
+            "remaining_s": remaining_s,
+            "done": min(1.0, max(0.0, 1 - remaining_s / wait_s)),
+        })
+
+    scan_rows = connection.execute(text("""
+        SELECT module_id, GREATEST(0, EXTRACT(EPOCH FROM (:now - MIN(picked_at)))) AS elapsed_s
+        FROM worker_scan_requests
+        WHERE workflow_id = :workflow_id
+          AND picked_at IS NOT NULL
+          AND result IS NULL AND error IS NULL
+          AND expires_at > :now
+        GROUP BY module_id
+    """), {"workflow_id": workflow_id, "now": current_time}).mappings()
+    for row in scan_rows:
+        modules.setdefault(row["module_id"], {
+            "kind": "scan", "elapsed_s": float(row["elapsed_s"]),
+        })
+    return {"modules": modules}
+
+
 def get_module_activity(
     connection: Connection,
     workflow_id: str,
     module_id: str,
     user: AuthUser | None = None,
+    window: str = "start",
 ) -> dict[str, Any] | None:
-    """Return activity for a current workflow module, or None when missing."""
+    """Return current module activity and rates, or None when the module is missing."""
     module = connection.execute(text(
         "SELECT workflow.current_version AS version, workflow.counters_since "
         "FROM workflows AS workflow "
@@ -181,27 +268,99 @@ def get_module_activity(
             or asset["updated_at"] >= module["counters_since"]
         )
     ]
+    asset_ids = [asset["id"] for asset in assets]
     jobs = []
-    if assets:
-        asset_ids = [asset["id"] for asset in assets]
-        rows = connection.execute(text(
-            "SELECT job.id, job.module_id, job.status, worker.name AS worker, worker.id AS worker_id, "
-            "job.attempt, job.progress, array_agg(job_asset.asset_id ORDER BY job_asset.asset_id) AS asset_ids "
-            "FROM jobs AS job JOIN job_assets AS job_asset ON job_asset.job_id = job.id "
-            "JOIN assets AS asset ON asset.id = job_asset.asset_id "
-            "LEFT JOIN workers AS worker ON worker.id = job.worker_id "
-            "WHERE job.workflow_id = :workflow_id AND job.module_id = :module_id "
-            "AND asset.workflow_id = :workflow_id AND asset.current_module_id = :module_id "
-            "AND job_asset.asset_id = ANY(:asset_ids) "
-            "GROUP BY job.id, job.module_id, job.status, worker.name, worker.id, job.attempt, job.progress, job.created_at "
-            "ORDER BY job.created_at, job.id"
-        ).bindparams(bindparam("asset_ids", type_=ARRAY(Text()))), {
+    if asset_ids:
+        rows = connection.execute(text("""
+            SELECT job.id, job.module_id, job.status, worker.name AS worker, worker.id AS worker_id,
+                   job.attempt, job.progress,
+                   array_agg(job_asset.asset_id ORDER BY job_asset.asset_id) AS asset_ids,
+                   CASE WHEN job.status IN ('assigned', 'running', 'cancelling')
+                        THEN progress.rate
+                        WHEN job.status IN ('succeeded', 'failed', 'cancelled', 'interrupted')
+                        THEN completed_rate.rate END AS rate,
+                   CASE WHEN job.status IN ('assigned', 'running', 'cancelling')
+                        THEN progress.rate_unit
+                        WHEN job.status IN ('succeeded', 'failed', 'cancelled', 'interrupted')
+                        THEN completed_rate.rate_unit END AS unit
+            FROM jobs AS job
+            JOIN job_assets AS job_asset ON job_asset.job_id = job.id
+            JOIN assets AS asset ON asset.id = job_asset.asset_id
+            LEFT JOIN workers AS worker ON worker.id = job.worker_id
+            LEFT JOIN job_progress AS progress ON progress.job_id = job.id
+            LEFT JOIN LATERAL (
+                SELECT AVG(rate) AS rate,
+                       (array_agg(rate_unit ORDER BY finished_at DESC NULLS LAST, asset_id DESC)
+                        FILTER (WHERE rate_unit IS NOT NULL))[1] AS rate_unit
+                FROM job_assets AS rated_asset
+                WHERE rated_asset.job_id = job.id
+            ) AS completed_rate ON true
+            WHERE job.workflow_id = :workflow_id AND job.module_id = :module_id
+              AND asset.workflow_id = :workflow_id AND asset.current_module_id = :module_id
+              AND job_asset.asset_id = ANY(:asset_ids)
+            GROUP BY job.id, job.module_id, job.status, worker.name, worker.id,
+                     job.attempt, job.progress, job.created_at,
+                     progress.rate, progress.rate_unit, completed_rate.rate, completed_rate.rate_unit
+            ORDER BY job.created_at, job.id
+        """).bindparams(bindparam("asset_ids", type_=ARRAY(Text())),), {
             "workflow_id": workflow_id, "module_id": module_id, "asset_ids": asset_ids,
         }).mappings()
         jobs = [dict(row) for row in rows]
 
+    if asset_ids:
+        rate_rows = connection.execute(text("""
+            SELECT DISTINCT ON (job_asset.asset_id)
+                   job_asset.asset_id, job_asset.rate, job_asset.rate_unit
+            FROM job_assets AS job_asset
+            JOIN jobs AS job ON job.id = job_asset.job_id
+            WHERE job.workflow_id = :workflow_id AND job.module_id = :module_id
+              AND job_asset.asset_id = ANY(:asset_ids)
+              AND job_asset.outcome = 'result'
+            ORDER BY job_asset.asset_id, job_asset.finished_at DESC NULLS LAST,
+                     job.finished_at DESC NULLS LAST, job.id DESC
+        """).bindparams(bindparam("asset_ids", type_=ARRAY(Text())),), {
+            "workflow_id": workflow_id, "module_id": module_id, "asset_ids": asset_ids,
+        }).mappings()
+        asset_rates = {row["asset_id"]: (row["rate"], row["rate_unit"]) for row in rate_rows}
+    else:
+        asset_rates = {}
+    for asset in assets:
+        asset["rate"], asset["unit"] = asset_rates.get(asset["id"], (None, None))
+
     worker_ids = {job.pop("worker_id") for job in jobs if job["worker_id"] is not None}
     workers = [worker for worker in list_workers(connection) if worker["id"] in worker_ids]
+    current_time = datetime.now(timezone.utc)
+    if window == "start":
+        window_start = module["counters_since"]
+    else:
+        window_seconds = {"day": 86400, "hour": 3600, "minute": 60}[window]
+        window_start = current_time - timedelta(seconds=window_seconds)
+    if worker_ids:
+        rate_rows = connection.execute(text("""
+            SELECT job.worker_id, AVG(job_asset.rate) AS avg_rate,
+                   (array_agg(job_asset.rate_unit
+                              ORDER BY COALESCE(job_asset.finished_at, job.finished_at, job.created_at) DESC,
+                                       job.id DESC)
+                    FILTER (WHERE job_asset.rate_unit IS NOT NULL))[1] AS unit
+            FROM jobs AS job
+            JOIN job_assets AS job_asset ON job_asset.job_id = job.id
+            WHERE job.workflow_id = :workflow_id AND job.module_id = :module_id
+              AND job.worker_id = ANY(:worker_ids)
+              AND job_asset.rate IS NOT NULL
+              AND (CAST(:window_start AS timestamptz) IS NULL OR
+                   COALESCE(job_asset.finished_at, job.finished_at, job.created_at) >=
+                   CAST(:window_start AS timestamptz))
+            GROUP BY job.worker_id
+        """).bindparams(bindparam("worker_ids", type_=ARRAY(Text())),), {
+            "workflow_id": workflow_id, "module_id": module_id,
+            "worker_ids": list(worker_ids), "window_start": window_start,
+        }).mappings()
+        worker_rates = {row["worker_id"]: (row["avg_rate"], row["unit"]) for row in rate_rows}
+    else:
+        worker_rates = {}
+    for worker in workers:
+        worker["avg_rate"], worker["unit"] = worker_rates.get(worker["id"], (None, None))
+
     rows = connection.execute(text(
         "SELECT ts, level, text, asset, worker FROM ("
         "SELECT log.id, log.ts, log.level, log.text, asset.name AS asset, worker.name AS worker "

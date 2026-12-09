@@ -10,7 +10,7 @@ from typing import Any
 
 # CONFIG
 profiles_dir = Path(__file__).with_name("profiles")
-profile_tools = {"stream_specs", "digital_silence"}
+profile_tools = {"stream_specs", "digital_silence", "audible_sound", "sound_quality"}
 
 
 # TYPES
@@ -49,9 +49,17 @@ def load_profile(name: str) -> dict[str, Any]:
             "tool", "stream", "bitrate_source", "codec", "codec_name", "width", "height", "scan", "field_order",
             "fps", "avg_frame_rate", "r_frame_rate", "bitrate", "sample_rate", "channels", "channel_layout",
         }
-    else:
+    elif tool == "digital_silence":
         required = {"tool", "threshold", "min_active"}
         allowed = {"tool", "threshold", "min_active", "window"}
+    elif tool == "audible_sound":
+        required = {"tool", "threshold", "min_dynamics", "min_active", "window"}
+        allowed = required
+    else:
+        required = {
+            "tool", "threshold", "min_dynamics", "window", "min_high", "max_loudness", "max_true_peak",
+        }
+        allowed = required
     unknown = set(data) - allowed
     if unknown:
         key = sorted(unknown)[0]

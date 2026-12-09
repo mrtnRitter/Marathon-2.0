@@ -88,7 +88,16 @@ class FakeUpdate:
 class FakeTools:
     def sync(self, stop):
         stop.wait(3)
-        return type("Result", (), {"updated": 0, "failed": 0})()
+        return type("Result", (), {"updated": [], "failed": {}})()
+
+    def pending(self):
+        return frozenset()
+
+    def activate_pending(self):
+        return frozenset()
+
+    def tool_path(self, name):
+        return Path("/fake") / name
 
     def tool_path(self, name):
         return Path("/fake") / name

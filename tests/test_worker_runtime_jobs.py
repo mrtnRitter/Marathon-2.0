@@ -493,6 +493,9 @@ def test_progress_post_is_background_and_contains_module_values(server: WorkerTe
         assert payloads[0] == {
             "worker_id": "w", "done": 0.7, "rate": 2.5, "unit": "MB/s", "eta_s": 3,
         }
+        stop.set()
+        thread.join(1)
+        assert not thread.is_alive()
     finally:
         release_progress.set()
         stop_runtime(stop, thread)
@@ -593,3 +596,115 @@ def test_stop_during_blocked_tool_resolution_is_prompt() -> None:
         assert resolver_finished.wait(1)
         worker.join(1)
     assert not errors
+
+
+def test_progress_throttles_replaces_pending_and_aggregates() -> None:
+    from marathon.worker import runtime as runtime_module
+
+    first_started = threading.Event()
+    release_first = threading.Event()
+    second_sent = threading.Event()
+    calls: list[tuple[float, dict[str, Any]]] = []
+    runtime = WorkerRuntime("http://localhost", "token", "w", "worker", [], request_timeout_s=1)
+    state = runtime_module._RunningJob(job_id="j1")
+
+    def post(_path: str, payload: dict[str, Any], _timeout: float) -> tuple[int, dict[str, Any]]:
+        calls.append((time.monotonic(), dict(payload)))
+        if len(calls) == 1:
+            first_started.set()
+            release_first.wait(2)
+        elif len(calls) == 2:
+            second_sent.set()
+        return 200, {}
+
+    runtime._post = post
+    runtime._queue_progress(state, "a1", {"done": 0.2, "rate": 1, "unit": "MB/s", "eta_s": 4})
+    try:
+        assert first_started.wait(1)
+        runtime._queue_progress(state, "a1", {"done": 0.4, "rate": 2, "unit": "MB/s", "eta_s": 3})
+        runtime._queue_progress(state, "a2", {"done": 0.9, "rate": 4, "unit": "MB/s", "eta_s": 10})
+        release_first.set()
+        assert second_sent.wait(2)
+        runtime._stop_progress(state)
+        assert len(calls) == 2
+        assert calls[1][0] - calls[0][0] >= 0.95
+        assert calls[1][1] == {
+            "worker_id": "w", "done": 0.65, "rate": 6.0, "unit": "MB/s", "eta_s": 10,
+        }
+    finally:
+        release_first.set()
+        runtime._stop_progress(state)
+
+
+def test_stopping_progress_does_not_wait_for_inflight_request() -> None:
+    from marathon.worker import runtime as runtime_module
+
+    request_started = threading.Event()
+    release_request = threading.Event()
+    runtime = WorkerRuntime("http://localhost", "token", "w", "worker", [], request_timeout_s=1)
+    state = runtime_module._RunningJob(job_id="j1")
+
+    def hanging_post(_path: str, _payload: dict[str, Any], _timeout: float) -> tuple[int, dict[str, Any]]:
+        request_started.set()
+        release_request.wait(5)
+        return 200, {}
+
+    runtime._post = hanging_post
+    runtime._queue_progress(state, "a1", {"done": 0.5})
+    try:
+        assert request_started.wait(1)
+        started = time.monotonic()
+        runtime._stop_progress(state)
+        assert time.monotonic() - started < 0.1
+        assert state.progress_pending is None
+    finally:
+        release_request.set()
+        runtime._stop_progress(state)
+
+
+def test_hanging_progress_request_does_not_delay_result_or_stop(server: WorkerTestServer) -> None:
+    progress_started = threading.Event()
+    release_progress = threading.Event()
+
+    def hanging_progress(_payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        progress_started.set()
+        release_progress.wait(5)
+        return 200, {"cancel": False}
+
+    server.routes["other"] = hanging_progress
+    offer_jobs(server, [protocol3_job("j1", [{"id": "a1", "name": "one", "path": "/one"}])])
+    stop, thread, _runtime = start_runtime(server, settings={
+        "test_mode": "progress", "progress": [{"done": 0.7, "rate": 2.5, "unit": "MB/s", "eta_s": 3}],
+    })
+    try:
+        assert progress_started.wait(1)
+        assert wait_until(lambda: bool(asset_result_requests(server)), timeout=1)
+        assert not release_progress.is_set()
+        stop.set()
+        thread.join(1)
+        assert not thread.is_alive()
+        assert server.matching("/result")
+    finally:
+        release_progress.set()
+        stop_runtime(stop, thread)
+
+
+def test_progress_server_error_does_not_delay_asset_result(server: WorkerTestServer) -> None:
+    progress_started = threading.Event()
+
+    def progress_failure(_payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        progress_started.set()
+        return 503, {}
+
+    server.routes["other"] = progress_failure
+    offer_jobs(server, [protocol3_job("j1", [{"id": "a1", "name": "one", "path": "/one"}])])
+    stop, thread, _runtime = start_runtime(server, settings={
+        "test_mode": "progress", "progress": [{"done": 0.7, "rate": 2.5, "unit": "MB/s", "eta_s": 3}],
+    })
+    try:
+        assert wait_until(lambda: bool(asset_result_requests(server)))
+        assert progress_started.wait(1)
+        assert asset_result_requests(server)[0]["payload"]["outcome"] == "result"
+    finally:
+        stop_runtime(stop, thread)
+

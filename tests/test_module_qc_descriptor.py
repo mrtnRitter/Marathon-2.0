@@ -49,11 +49,11 @@ def test_qc_descriptor_matches_spec():
         ],
         "help": "Alle Prüfungen laufen nacheinander; das Asset besteht, wenn jede Prüfung besteht",
         "columns": [
-            {"key": "tool", "label": "Prüftool", "type": "select", "options": ["stream_specs", "digital_silence"]},
+            {"key": "tool", "label": "Prüftool", "type": "select", "options": ["stream_specs", "digital_silence", "audible_sound", "sound_quality"]},
             {
                 "key": "profile", "label": "Profil", "type": "select",
                 "options": [
-                    "audio_aac_stereo", "keine_stille", "video_1080p_10mbit",
+                    "audio_aac_stereo", "hoerbarer_ton", "keine_stille", "ton_qualitaet", "video_1080p_10mbit",
                     "video_1080p_1_5mbit_vbr", "video_1080p_5mbit",
                 ],
             },
@@ -99,6 +99,16 @@ def test_qc_descriptor_matches_spec():
         (
             "keine_stille",
             {"tool": "digital_silence", "threshold": "-60dB", "min_active": "1%", "window": "1s"},
+        ),
+        (
+            "hoerbarer_ton",
+            {"tool": "audible_sound", "threshold": "-60dB", "min_dynamics": "6dB",
+             "min_active": "10%", "window": "2s"},
+        ),
+        (
+            "ton_qualitaet",
+            {"tool": "sound_quality", "threshold": "-60dB", "min_dynamics": "6dB", "window": "2s",
+             "min_high": "-20dB", "max_loudness": "-22.5LUFS", "max_true_peak": "-1dBTP"},
         ),
     ],
 )

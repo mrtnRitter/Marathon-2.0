@@ -239,8 +239,12 @@ def job_progress(
     connection: Connection,
     job_id: str,
     worker_id: str,
-    progress: int,
+    progress: int | None,
     log: Sequence[str],
+    done: float | None = None,
+    rate: float | None = None,
+    unit: str | None = None,
+    eta_s: float | None = None,
 ) -> bool:
     """Record active job progress and return whether the worker should stop."""
     job = connection.execute(
@@ -252,10 +256,21 @@ def job_progress(
     if job["worker_id"] != worker_id:
         raise JobWorkerMismatch(f"Job gehört einem anderen Worker: {job_id}")
     if job["status"] in active_job_statuses:
-        connection.execute(
-            text("UPDATE jobs SET progress = :progress WHERE id = :job_id"),
-            {"job_id": job_id, "progress": progress},
-        )
+        if progress is not None:
+            connection.execute(
+                text("UPDATE jobs SET progress = :progress WHERE id = :job_id"),
+                {"job_id": job_id, "progress": progress},
+            )
+        if any(value is not None for value in (done, rate, unit, eta_s)):
+            connection.execute(
+                text(
+                    "INSERT INTO job_progress (job_id, done, rate, rate_unit, eta_s) "
+                    "VALUES (:job_id, :done, :rate, :unit, :eta_s) "
+                    "ON CONFLICT (job_id) DO UPDATE SET done = EXCLUDED.done, rate = EXCLUDED.rate, "
+                    "rate_unit = EXCLUDED.rate_unit, eta_s = EXCLUDED.eta_s, updated_at = now()"
+                ),
+                {"job_id": job_id, "done": done, "rate": rate, "unit": unit, "eta_s": eta_s},
+            )
         if log:
             connection.execute(
                 text(

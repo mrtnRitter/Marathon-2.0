@@ -17,6 +17,8 @@ from marathon.modules.qc.plan import CheckResult, check_record, failure_log_line
 _tool_modules = {
     "stream_specs": "marathon.modules.qc.stream_specs",
     "digital_silence": "marathon.modules.qc.digital_silence",
+    "audible_sound": "marathon.modules.qc.audible_sound",
+    "sound_quality": "marathon.modules.qc.sound_quality",
 }
 default_plan = [
     {"id": "r_video", "tool": "stream_specs", "profile": "video_1080p_10mbit", "must_fail": "Nein"},
@@ -24,7 +26,7 @@ default_plan = [
     {"id": "r_silence", "tool": "digital_silence", "profile": "keine_stille", "must_fail": "Nein"},
 ]
 defaults = {"plan": default_plan}
-_TOOL_NAMES = ("stream_specs", "digital_silence")
+_TOOL_NAMES = ("stream_specs", "digital_silence", "audible_sound", "sound_quality")
 _PLAN_ID = re.compile(r"[a-z0-9_]{1,40}\Z")
 
 

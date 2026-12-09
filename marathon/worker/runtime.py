@@ -11,6 +11,7 @@ import queue
 import signal
 import ssl
 import subprocess
+import stat as stat_module
 import sys
 import tempfile
 import threading
@@ -21,10 +22,6 @@ from urllib.request import Request, urlopen
 
 from marathon.common.version import app_version
 from marathon.worker import fs_listing
-from marathon.modules.watchfolder.rules import WatchSettings
-from marathon.modules.watchfolder.scan import FileStat, FolderUnavailable, ScanStopped, list_folder
-from marathon.modules import catalog_module, load_catalog
-from marathon.modules._job import JobStopped, ModuleJob, ModuleResult, RetryableError, SpawnedAsset
 
 
 # CONFIG
@@ -43,9 +40,148 @@ catalog_timeout_s = 30.0
 progress_interval_s = 1.0
 host_poll_interval_s = 0.05
 taskkill_timeout_s = 5.0
+_active_listings: set[tuple[str, bool]] = set()
+_active_listings_lock = threading.Lock()
 
 
 # FUNC
+@dataclass(frozen=True)
+class WatchSettings:
+    """Minimal scan settings required by worker-side folder requests."""
+
+    path: str
+    include: tuple[str, ...]
+    exclude: tuple[str, ...]
+    wait_s: float
+    recursive: bool
+    worker_id: str | None = None
+
+
+@dataclass(frozen=True)
+class FileStat:
+    """File size and modification time returned for a folder scan."""
+
+    size: int
+    mtime_ns: int
+
+
+class FolderUnavailable(Exception):
+    """Raised when a requested folder cannot be read or does not respond."""
+
+
+class ScanStopped(Exception):
+    """Raised when a caller stops waiting for a folder listing."""
+
+
+def _matches_extensions(file_name: str, include: Sequence[str], exclude: Sequence[str]) -> bool:
+    name = file_name.casefold()
+    return (not include or any(name.endswith(extension) for extension in include)) and not any(
+        name.endswith(extension) for extension in exclude
+    )
+
+
+def _folder_error(path: str, error: OSError, is_root: bool) -> FolderUnavailable:
+    if is_root and isinstance(error, (FileNotFoundError, NotADirectoryError)):
+        return FolderUnavailable(f"Ordner nicht gefunden: {path}")
+    if is_root and isinstance(error, PermissionError):
+        return FolderUnavailable(f"Kein Zugriff auf {path}")
+    return FolderUnavailable(f"Ordner nicht lesbar: {path} ({error})")
+
+
+def _list_folder_sync(settings: WatchSettings) -> dict[str, FileStat]:
+    listing: dict[str, FileStat] = {}
+
+    def visit(directory: str, is_root: bool = False) -> None:
+        try:
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    try:
+                        is_directory = entry.is_dir(follow_symlinks=False)
+                    except FileNotFoundError:
+                        continue
+                    if is_directory:
+                        if settings.recursive:
+                            visit(os.path.join(directory, entry.name))
+                        continue
+                    if not _matches_extensions(entry.name, settings.include, settings.exclude):
+                        continue
+                    try:
+                        file_stat = entry.stat()
+                    except FileNotFoundError:
+                        continue
+                    if stat_module.S_ISREG(file_stat.st_mode):
+                        listing[os.path.join(directory, entry.name)] = FileStat(file_stat.st_size, file_stat.st_mtime_ns)
+        except FolderUnavailable:
+            raise
+        except OSError as error:
+            raise _folder_error(settings.path, error, is_root) from error
+
+    visit(settings.path, is_root=True)
+    return listing
+
+
+def list_folder(
+    settings: WatchSettings,
+    timeout_s: float,
+    stop: threading.Event | None = None,
+) -> dict[str, FileStat]:
+    """List matching files with the established cancellation and timeout behavior."""
+    path = settings.path
+    key = (path, settings.recursive)
+    if stop is not None and stop.is_set():
+        raise ScanStopped()
+    with _active_listings_lock:
+        if stop is not None and stop.is_set():
+            raise ScanStopped()
+        if key in _active_listings:
+            raise FolderUnavailable(f"Ordner antwortet nicht: {path} (vorherige Prüfung läuft noch)")
+        _active_listings.add(key)
+
+    completed = threading.Event()
+    result: list[dict[str, FileStat] | BaseException] = []
+
+    def run_listing() -> None:
+        try:
+            result.append(_list_folder_sync(settings))
+        except BaseException as error:
+            result.append(error)
+        finally:
+            with _active_listings_lock:
+                _active_listings.discard(key)
+            completed.set()
+
+    worker = threading.Thread(target=run_listing, name="watchfolder-listing", daemon=True)
+    try:
+        worker.start()
+    except BaseException as error:
+        with _active_listings_lock:
+            _active_listings.discard(key)
+        raise FolderUnavailable(f"Ordner nicht lesbar: {path} ({error})") from error
+
+    deadline = time.monotonic() + max(0.0, timeout_s)
+    while True:
+        if stop is not None and stop.is_set():
+            raise ScanStopped()
+        if completed.is_set():
+            break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise FolderUnavailable(f"Ordner antwortet nicht: {path}")
+        completed.wait(min(0.2, remaining))
+
+    outcome = result[0]
+    if isinstance(outcome, BaseException):
+        if isinstance(outcome, FolderUnavailable):
+            raise outcome
+        raise FolderUnavailable(f"Ordner nicht lesbar: {path} ({outcome})") from outcome
+    return outcome
+
+
+def _unused_module_resolver(_module_id: str) -> None:
+    """Keep the legacy resolver callback inert; modules execute in the host."""
+    return None
+
+
 @dataclass
 class _RunningJob:
     job_id: str
@@ -122,7 +258,7 @@ class WorkerRuntime:
         worker_id: str,
         name: str,
         capabilities: Sequence[str],
-        resolve_module: Callable[[str], Any | None] = catalog_module,
+        resolve_module: Callable[[str], Any | None] = _unused_module_resolver,
         request_timeout_s: float = 10.0,
         retry_delays_s: Sequence[float] = (1, 2, 5, 10),
         result_retry_s: float = 2.0,

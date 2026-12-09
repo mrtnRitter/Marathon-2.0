@@ -1,14 +1,16 @@
 """Workflow graph, module activity, and asset detail endpoints."""
 
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.engine import Engine
 
 from marathon.server.api.deps import current_user, get_engine
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.object_access import require_access
-from marathon.server.db.detail_queries import get_asset_detail, get_graph, get_module_activity
+from marathon.server.db.detail_queries import (
+    get_asset_detail, get_graph, get_module_activity, get_workflow_progress,
+)
 
 
 router = APIRouter(tags=["detail"])
@@ -33,16 +35,32 @@ def get_workflow_graph(
 def get_workflow_module_activity(
     workflow_id: str,
     module_id: str,
+    window: Literal["start", "day", "hour", "minute"] = Query(default="start"),
     user: AuthUser = Depends(current_user),
     engine: Engine = Depends(get_engine),
 ) -> dict[str, Any]:
     """Return activity for a current workflow module or a not-found response."""
     with engine.connect() as connection:
         require_access(connection, user, "workflow", workflow_id, "view")
-        activity = get_module_activity(connection, workflow_id, module_id, user)
+        activity = get_module_activity(connection, workflow_id, module_id, user, window)
     if activity is None:
         raise HTTPException(status_code=404, detail="Modul nicht gefunden")
     return activity
+
+
+@router.get("/workflows/{workflow_id}/progress")
+def get_workflow_progress_view(
+    workflow_id: str,
+    user: AuthUser = Depends(current_user),
+    engine: Engine = Depends(get_engine),
+) -> dict[str, Any]:
+    """Return current progress for modules with active work."""
+    with engine.connect() as connection:
+        require_access(connection, user, "workflow", workflow_id, "view")
+        progress = get_workflow_progress(connection, workflow_id)
+    if progress is None:
+        raise HTTPException(status_code=404, detail="Workflow nicht gefunden")
+    return progress
 
 
 @router.get("/assets/{asset_id}")

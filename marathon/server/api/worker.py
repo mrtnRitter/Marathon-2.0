@@ -67,8 +67,12 @@ class ProgressInput(BaseModel):
     """Progress and log updates for an active job."""
 
     worker_id: str
-    progress: int = Field(ge=0, le=100)
+    progress: int | None = Field(default=None, ge=0, le=100)
     log: list[str] = Field(default_factory=list)
+    done: float | None = Field(default=None, ge=0, le=1)
+    rate: float | None = Field(default=None, ge=0)
+    unit: Literal["MB/s", "fps", "x"] | None = None
+    eta_s: float | None = Field(default=None, ge=0)
 
 
 class SpawnedInput(BaseModel):
@@ -92,6 +96,9 @@ class ResultInput(BaseModel):
     error: str | None = None
     metadata: dict[str, Any] | None = None
     retry: bool | None = None
+    report: dict[str, Any] | None = None
+    rate: float | None = None
+    rate_unit: Literal["MB/s", "fps", "x"] | None = None
 
 
 class FsResultInput(BaseModel):
@@ -344,7 +351,17 @@ def post_worker_job_progress(
     check_worker_id(authenticated_worker_id, payload.worker_id)
     try:
         with engine.begin() as connection:
-            cancel = job_progress(connection, job_id, payload.worker_id, payload.progress, payload.log)
+            cancel = job_progress(
+                connection,
+                job_id,
+                payload.worker_id,
+                payload.progress,
+                payload.log,
+                payload.done,
+                payload.rate,
+                payload.unit,
+                payload.eta_s,
+            )
     except JobNotFound as exc:
         raise HTTPException(status_code=404, detail="Job nicht gefunden") from exc
     except JobWorkerMismatch as exc:

@@ -17,7 +17,8 @@ def _row(**values):
 
 def test_qc_profiles_have_specified_names_and_values():
     assert plan.profile_names() == [
-        "audio_aac_stereo", "keine_stille", "video_1080p_10mbit", "video_1080p_1_5mbit_vbr", "video_1080p_5mbit",
+        "audio_aac_stereo", "hoerbarer_ton", "keine_stille", "ton_qualitaet", "video_1080p_10mbit",
+        "video_1080p_1_5mbit_vbr", "video_1080p_5mbit",
     ]
     video = plan.load_profile("video_1080p_10mbit")
     assert video == {
@@ -101,3 +102,25 @@ def test_failure_log_is_capped_at_twenty_lines():
     result = plan.truncate_log(lines)
     assert len(result) == 20
     assert result[-1] == "… und 6 weitere"
+
+
+@pytest.mark.parametrize(("tool", "required"), [
+    ("audible_sound", {"threshold", "min_dynamics", "min_active", "window"}),
+    ("sound_quality", {"threshold", "min_dynamics", "window", "min_high", "max_loudness", "max_true_peak"}),
+])
+@pytest.mark.parametrize("problem", ["missing", "unknown"])
+def test_new_qc_profiles_reject_missing_and_unknown_entries(tmp_path, monkeypatch, tool, required, problem):
+    from marathon.modules.qc import plan
+
+    profile_dir = tmp_path / "profiles"
+    profile_dir.mkdir()
+    monkeypatch.setattr(plan, "profiles_dir", profile_dir)
+    data = {"tool": tool} | {key: "-1" for key in required - {"tool"}}
+    if problem == "missing":
+        data.pop(sorted(required - {"tool"})[0])
+    else:
+        data["unexpected"] = "1"
+    profile_text = "\n".join(f'{key} = "{value}"' for key, value in data.items()) + "\n"
+    (profile_dir / "invalid.toml").write_text(profile_text, encoding="utf-8")
+    with pytest.raises(ValueError, match="Profil invalid:"):
+        plan.load_profile("invalid")

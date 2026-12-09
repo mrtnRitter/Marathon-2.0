@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import re
 import subprocess
 import tempfile
 from threading import Event, Thread
@@ -192,6 +193,125 @@ class MediaAccess:
         slot, count = self._audio_slot(stream_index)
         self.report_progress((slot + min(1.0, decoded_s / self.duration)) / count)
 
+    def _start_pipe(
+        self,
+        command: list[str],
+        *,
+        read_size: int,
+        split_lines: bool,
+    ) -> tuple[
+        subprocess.Popen[bytes], BinaryIO, Thread, Event,
+        queue.Queue[tuple[str, bytes | BaseException | None]], list[float],
+    ]:
+        """Start ffmpeg and one bounded reader thread for either byte chunks or lines."""
+        if self._active_process is not None:
+            raise RuntimeError("Es läuft bereits ein QC-Dekodiervorgang.")
+        stderr_file = tempfile.TemporaryFile()
+        try:
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=stderr_file,
+                bufsize=0,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
+            )
+        except OSError as error:
+            stderr_file.close()
+            raise MediaDecodeError(str(error)) from error
+        if process.stdout is None:
+            stderr_file.close()
+            _stop_process(process, graceful=False)
+            raise MediaDecodeError("ffmpeg-Ausgabepipe fehlt")
+
+        messages: queue.Queue[tuple[str, bytes | BaseException | None]] = queue.Queue(maxsize=4)
+        stop_reader = Event()
+        last_data = [time.monotonic()]
+        self._active_process = process
+        self._active_stdout = process.stdout
+        self._active_stderr = stderr_file
+        self._active_stop = stop_reader
+
+        def publish(message: tuple[str, bytes | BaseException | None]) -> bool:
+            while not stop_reader.is_set():
+                try:
+                    messages.put(message, timeout=0.1)
+                    return True
+                except queue.Full:
+                    continue
+            return False
+
+        def read_pipe() -> None:
+            pending = b""
+            try:
+                while not stop_reader.is_set():
+                    chunk = process.stdout.read(read_size)
+                    if not chunk:
+                        break
+                    last_data[0] = time.monotonic()
+                    if split_lines:
+                        lines = (pending + chunk).split(b"\n")
+                        pending = lines.pop()
+                        for line in lines:
+                            if not publish(("data", line.removesuffix(b"\r"))):
+                                return
+                    elif not publish(("data", chunk)):
+                        return
+                if split_lines and pending and not stop_reader.is_set():
+                    publish(("data", pending.removesuffix(b"\r")))
+                publish(("eof", None))
+            except (OSError, ValueError) as error:
+                publish(("error", error))
+
+        reader = Thread(target=read_pipe, name="marathon-qc-pipe-reader", daemon=True)
+        self._active_reader = reader
+        reader.start()
+        return process, stderr_file, reader, stop_reader, messages, last_data
+
+    def _pipe_data(
+        self,
+        messages: queue.Queue[tuple[str, bytes | BaseException | None]],
+        last_data: list[float],
+    ) -> Iterator[bytes]:
+        """Yield reader output while applying shared stop and stall checks."""
+        while True:
+            if self.job.stop.is_set():
+                self._stop_active(graceful=True)
+                check_stop(self.job.stop)
+            try:
+                kind, payload = messages.get(timeout=poll_interval_s)
+            except queue.Empty:
+                if time.monotonic() - last_data[0] >= stall_timeout_s:
+                    self._stop_active(graceful=False)
+                    raise RetryableError("ffmpeg reagiert nicht mehr")
+                continue
+            if kind == "error":
+                raise MediaDecodeError(str(payload))
+            if kind == "eof":
+                return
+            if isinstance(payload, bytes):
+                yield payload
+
+    def _wait_for_pipe(self, process: subprocess.Popen[bytes], stderr_file: BinaryIO,
+                       last_data: list[float], stream_index: int) -> None:
+        """Wait for ffmpeg, enforcing the same stop, stall, exit, and progress rules."""
+        while process.poll() is None:
+            if self.job.stop.is_set():
+                self._stop_active(graceful=True)
+                check_stop(self.job.stop)
+            if time.monotonic() - last_data[0] >= stall_timeout_s:
+                self._stop_active(graceful=False)
+                raise RetryableError("ffmpeg reagiert nicht mehr")
+            try:
+                process.wait(timeout=poll_interval_s)
+            except subprocess.TimeoutExpired:
+                continue
+        if process.returncode != 0:
+            stderr_file.seek(0)
+            raise MediaDecodeError(_last_line(stderr_file.read()))
+        if self.duration is not None:
+            self._update_decoded_progress(stream_index, self.duration)
+
     def read_pcm(
         self,
         stream_index: int,
@@ -202,8 +322,6 @@ class MediaAccess:
         check_stop(self.job.stop)
         if sample_rate < 1 or chunk_s <= 0:
             raise ValueError("Samplerate und Chunkdauer müssen positiv sein.")
-        if self._active_process is not None:
-            raise RuntimeError("Es läuft bereits ein QC-Dekodiervorgang.")
         stream = None
         for row in self.probe.get("streams", ()):
             if not isinstance(row, Mapping):
@@ -227,77 +345,14 @@ class MediaAccess:
             str(self.ffmpeg), "-v", "error", "-i", str(self.file), "-map", f"0:{stream_index}",
             "-ac", str(channels), "-ar", str(sample_rate), "-c:a", "pcm_f32le", "-f", "f32le", "pipe:1",
         ]
-        stderr_file = tempfile.TemporaryFile()
-        try:
-            process = subprocess.Popen(
-                command,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=stderr_file,
-                bufsize=0,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
-            )
-        except OSError as error:
-            stderr_file.close()
-            raise MediaDecodeError(str(error)) from error
-        if process.stdout is None:
-            stderr_file.close()
-            _stop_process(process, graceful=False)
-            raise MediaDecodeError("ffmpeg-Ausgabepipe fehlt")
-        messages: queue.Queue[tuple[str, bytes | BaseException | None]] = queue.Queue(maxsize=4)
-        stop_reader = Event()
-        self._active_process = process
-        self._active_stdout = process.stdout
-        self._active_stderr = stderr_file
-        self._active_stop = stop_reader
-        last_data = [time.monotonic()]
-
-        def publish(message: tuple[str, bytes | BaseException | None]) -> bool:
-            while not stop_reader.is_set():
-                try:
-                    messages.put(message, timeout=0.1)
-                    return True
-                except queue.Full:
-                    continue
-            return False
-
-        def read_pipe() -> None:
-            try:
-                while not stop_reader.is_set():
-                    chunk = process.stdout.read(chunk_bytes)
-                    if not chunk:
-                        publish(("eof", None))
-                        return
-                    last_data[0] = time.monotonic()
-                    if not publish(("data", chunk)):
-                        return
-            except (OSError, ValueError) as error:
-                publish(("error", error))
-
-        reader = Thread(target=read_pipe, name="marathon-qc-pcm-reader", daemon=True)
-        self._active_reader = reader
-        reader.start()
+        process, stderr_file, reader, stop_reader, messages, last_data = self._start_pipe(
+            command, read_size=chunk_bytes, split_lines=False,
+        )
         decoded_s = 0.0
         pending = bytearray()
         complete = False
         try:
-            while True:
-                if self.job.stop.is_set():
-                    self._stop_active(graceful=True)
-                    check_stop(self.job.stop)
-                try:
-                    kind, payload = messages.get(timeout=poll_interval_s)
-                except queue.Empty:
-                    if time.monotonic() - last_data[0] >= stall_timeout_s:
-                        self._stop_active(graceful=False)
-                        raise RetryableError("ffmpeg reagiert nicht mehr")
-                    continue
-                if kind == "error":
-                    raise MediaDecodeError(str(payload))
-                if kind == "eof":
-                    break
-                if not isinstance(payload, bytes):
-                    continue
+            for payload in self._pipe_data(messages, last_data):
                 pending.extend(payload)
                 while len(pending) >= chunk_bytes:
                     chunk = bytes(pending[:chunk_bytes])
@@ -313,22 +368,33 @@ class MediaAccess:
                 decoded_s += len(pending) / frame_bytes / sample_rate
                 self._update_decoded_progress(stream_index, decoded_s)
                 yield bytes(pending)
-            while process.poll() is None:
-                if self.job.stop.is_set():
-                    self._stop_active(graceful=True)
-                    check_stop(self.job.stop)
-                if time.monotonic() - last_data[0] >= stall_timeout_s:
-                    self._stop_active(graceful=False)
-                    raise RetryableError("ffmpeg reagiert nicht mehr")
-                try:
-                    process.wait(timeout=poll_interval_s)
-                except subprocess.TimeoutExpired:
-                    continue
-            if process.returncode != 0:
-                stderr_file.seek(0)
-                raise MediaDecodeError(_last_line(stderr_file.read()))
-            if self.duration is not None:
-                self._update_decoded_progress(stream_index, self.duration)
+            self._wait_for_pipe(process, stderr_file, last_data, stream_index)
+            complete = True
+        finally:
+            self._finish_active(process, reader, stop_reader, stderr_file, graceful=not complete)
+
+    def read_filter_lines(self, stream_index: int, audio_filter: str) -> Iterator[str]:
+        """Yield filter metadata lines while enforcing the PCM pipe's stop and stall rules."""
+        check_stop(self.job.stop)
+        if not isinstance(audio_filter, str) or not audio_filter.strip():
+            raise ValueError("Audiofilter darf nicht leer sein.")
+        self._audio_slot(stream_index)
+        command = [
+            str(self.ffmpeg), "-v", "error", "-i", str(self.file), "-map", f"0:{stream_index}",
+            "-af", audio_filter, "-f", "null", "-",
+        ]
+        process, stderr_file, reader, stop_reader, messages, last_data = self._start_pipe(
+            command, read_size=4096, split_lines=True,
+        )
+        complete = False
+        pts_pattern = re.compile(r"pts_time:([-+]?(?:\d+(?:\.\d*)?|\.\d+))")
+        try:
+            for payload in self._pipe_data(messages, last_data):
+                line = payload.decode("utf-8", errors="replace")
+                if match := pts_pattern.search(line):
+                    self._update_decoded_progress(stream_index, float(match.group(1)))
+                yield line
+            self._wait_for_pipe(process, stderr_file, last_data, stream_index)
             complete = True
         finally:
             self._finish_active(process, reader, stop_reader, stderr_file, graceful=not complete)
