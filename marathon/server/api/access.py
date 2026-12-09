@@ -19,6 +19,7 @@ from marathon.server.db.object_access import (
     owner_display,
     owner_record,
     object_types,
+    share_object_types,
     replace_shares,
     require_access,
     set_owner,
@@ -59,11 +60,13 @@ def _prepare_object(
     object_id: str,
     minimum: str,
     admin_only: bool = False,
+    shares: bool = False,
 ) -> None:
     """Validate object type and visibility in the specified contract order."""
-    if object_type not in object_types:
+    supported_types = share_object_types if shares else object_types
+    if object_type not in supported_types:
         raise HTTPException(status_code=404, detail="Unbekannter Objekttyp")
-    if admin_only and not user.is_admin:
+    if (admin_only or object_type == "preset") and not user.is_admin:
         raise HTTPException(status_code=403, detail="Nur für Admins")
     require_access(connection, user, object_type, object_id, minimum)
 
@@ -88,7 +91,7 @@ def get_shares(
     engine: Engine = Depends(get_engine),
 ) -> dict[str, Any]:
     with engine.begin() as connection:
-        _prepare_object(connection, user, object_type, object_id, "owner")
+        _prepare_object(connection, user, object_type, object_id, "owner", shares=True)
         return _shares_response(connection, object_type, object_id)
 
 
@@ -101,7 +104,7 @@ def put_shares(
     engine: Engine = Depends(get_engine),
 ) -> dict[str, Any]:
     with engine.begin() as connection:
-        _prepare_object(connection, user, object_type, object_id, "owner")
+        _prepare_object(connection, user, object_type, object_id, "owner", shares=True)
         try:
             replace_shares(
                 connection,

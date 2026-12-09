@@ -31,7 +31,9 @@ def get_graph(
         "module.position_x, module.position_y, module.settings, module.locked, "
         "preset.id AS preset_id, preset.name AS preset_name, "
         "preset_revision.revision AS preset_revision, preset.revision AS current_revision, "
-        "preset_revision.locked_keys AS preset_locked_keys "
+        "preset_revision.locked_keys AS preset_locked_keys, "
+        "preset_revision.hidden_keys AS preset_hidden_keys, "
+        "preset.is_standard AS preset_is_standard, preset.deleted_at IS NOT NULL AS preset_deleted "
         "FROM workflow_modules AS module "
         "LEFT JOIN presets AS preset "
         "ON preset.id = module.settings->'_preset'->>'id' "
@@ -121,6 +123,9 @@ def get_graph(
                 "revision": row["preset_revision"],
                 "current_revision": row["current_revision"],
                 "locked_keys": row["preset_locked_keys"],
+                "hidden_keys": row["preset_hidden_keys"],
+                "is_standard": row["preset_is_standard"],
+                "deleted": row["preset_deleted"],
             }
         modules.append({
             "id": row["id"],

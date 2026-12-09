@@ -354,6 +354,10 @@ def test_release_a_locked_transcode_preset_and_revision_warning(db_engine, tmp_p
         preset = created.json()
         assert preset["settings"]["encoder"] == "CPU"
         assert preset["locked_keys"] == ["encoder"]
+        shared = client.put(f"/api/v1/access/preset/{preset['id']}/shares", json={
+            "shares": [{"user_id": users["editor"].id, "access": "use"}],
+        })
+        assert shared.status_code == 200, shared.text
 
         sign_in(app, users["editor"])
         workflow_response = client.post("/api/v1/workflows", json={"name": "Preset E2E"})
@@ -384,6 +388,7 @@ def test_release_a_locked_transcode_preset_and_revision_warning(db_engine, tmp_p
             "description": preset["description"],
             "settings": updated_settings,
             "locked_keys": ["encoder"],
+            "hidden_keys": [],
         })
         assert updated.status_code == 200, updated.text
         graph = client.get(f"/api/v1/workflows/{workflow['id']}/graph")

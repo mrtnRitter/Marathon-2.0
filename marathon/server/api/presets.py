@@ -3,17 +3,19 @@
 # IMPORTS
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.engine import Engine
 
 from marathon.server.api.deps import current_user, get_engine
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.preset_writes import (
+    PresetConflict,
     PresetForbidden,
     PresetNotFound,
     PresetValidationError,
     create_preset,
+    delete_preset,
     get_preset_revision,
     list_presets,
     update_preset,
@@ -22,13 +24,14 @@ from marathon.server.db.preset_writes import (
 
 # MODELS
 class PresetInput(BaseModel):
-    """Metadata and optional module values supplied when creating a preset."""
+    """Metadata and module values supplied when creating a preset."""
 
     name: str
     description: str = ""
     module_type_id: str | None = None
     settings: dict[str, Any] = Field(default_factory=dict)
     locked_keys: list[str] = Field(default_factory=list)
+    hidden_keys: list[str] = Field(default_factory=list)
 
 
 class PresetUpdate(BaseModel):
@@ -38,6 +41,7 @@ class PresetUpdate(BaseModel):
     description: str = ""
     settings: dict[str, Any]
     locked_keys: list[str]
+    hidden_keys: list[str]
     module_type_id: str | None = None
 
 
@@ -53,7 +57,15 @@ def _raise_preset_http_error(error: Exception) -> None:
         raise HTTPException(status_code=403, detail=str(error)) from error
     if isinstance(error, PresetValidationError):
         raise HTTPException(status_code=422, detail=str(error)) from error
+    if isinstance(error, PresetConflict):
+        raise HTTPException(status_code=409, detail=str(error)) from error
     raise error
+
+
+def _require_admin(user: AuthUser) -> None:
+    """Reject preset management requests from non-administrators."""
+    if not user.is_admin:
+        raise HTTPException(status_code=403, detail="Nur für Admins")
 
 
 @router.get("/presets")
@@ -74,13 +86,14 @@ def post_preset(
     engine: Engine = Depends(get_engine),
 ) -> dict[str, Any]:
     """Create a preset and its first revision."""
+    _require_admin(user)
     try:
         with engine.begin() as connection:
             return create_preset(
                 connection, user, payload.name, payload.description, payload.module_type_id,
-                payload.settings, payload.locked_keys,
+                payload.settings, payload.locked_keys, payload.hidden_keys,
             )
-    except (PresetValidationError, PresetForbidden, PresetNotFound) as exc:
+    except (PresetValidationError, PresetForbidden, PresetConflict, PresetNotFound) as exc:
         _raise_preset_http_error(exc)
 
 
@@ -92,14 +105,31 @@ def put_preset(
     engine: Engine = Depends(get_engine),
 ) -> dict[str, Any]:
     """Update a preset and append its next revision."""
+    _require_admin(user)
     try:
         with engine.begin() as connection:
             return update_preset(
                 connection, user, preset_id, payload.name, payload.description,
-                payload.settings, payload.locked_keys, payload.module_type_id,
+                payload.settings, payload.locked_keys, payload.hidden_keys, payload.module_type_id,
             )
-    except (PresetValidationError, PresetForbidden, PresetNotFound) as exc:
+    except (PresetValidationError, PresetForbidden, PresetConflict, PresetNotFound) as exc:
         _raise_preset_http_error(exc)
+
+
+@router.delete("/presets/{preset_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_preset_route(
+    preset_id: str,
+    user: AuthUser = Depends(current_user),
+    engine: Engine = Depends(get_engine),
+) -> Response:
+    """Move a preset to the trash."""
+    _require_admin(user)
+    try:
+        with engine.begin() as connection:
+            delete_preset(connection, user, preset_id)
+    except (PresetForbidden, PresetConflict, PresetNotFound) as exc:
+        _raise_preset_http_error(exc)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/presets/{preset_id}/revisions/{revision}")

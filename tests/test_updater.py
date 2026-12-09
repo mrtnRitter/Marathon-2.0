@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import build
 import marathon.updater as updater
 
 
@@ -514,3 +515,87 @@ def test_staged_client_directory_must_not_be_a_symlink(tmp_path, monkeypatch):
 
     with pytest.raises(ValueError, match='^Update-Ablage beschädigt: client$'):
         updater._load_manifest(staged)
+
+def _add_staged_records(staged, contents_by_path, *, version=None):
+    manifest_path = staged / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if version is not None:
+        manifest["version"] = version
+    for relative, contents in contents_by_path.items():
+        path = staged.joinpath(*Path(relative).parts)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(contents)
+        manifest["files"].append({
+            "path": relative,
+            "size": len(contents),
+            "sha256": hashlib.sha256(contents).hexdigest(),
+        })
+    manifest["files"].sort(key=lambda record: record["path"])
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def test_staged_client_tools_runtime_is_integrity_checked(tmp_path, monkeypatch):
+    _, _, staged = make_update(tmp_path, monkeypatch)
+    _add_staged_records(staged, {
+        "client/MarathonWorker.exe": b"client executable",
+        "client/client.json": b"{}",
+        "client-tools/marathon-runtime/runtime.json": b'{"version":"2.3.4"}',
+        "client-tools/marathon-runtime/python/python.exe": b"embedded python",
+    })
+
+    assert len(updater._load_manifest(staged)) == 7
+    runtime_python = staged / "client-tools" / "marathon-runtime" / "python" / "python.exe"
+    runtime_python.write_bytes(b"tampered")
+
+    with pytest.raises(ValueError, match=r"^Update-Ablage beschädigt: client-tools/marathon-runtime/python/python\.exe$"):
+        updater._load_manifest(staged)
+
+
+def test_update_finish_rejects_damaged_runtime_and_rolls_back(tmp_path, monkeypatch):
+    root, update_dir, staged = make_update(tmp_path, monkeypatch)
+    _add_staged_records(staged, {
+        "client/MarathonWorker.exe": b"client executable",
+        "client/client.json": b"{}",
+        "client-tools/marathon-runtime/runtime.json": b'{"version":"1.2.3"}',
+    }, version="2.3.4")
+    installed_runtime = root / ".data" / "client-tools" / "marathon-runtime"
+    installed_runtime.mkdir(parents=True)
+    (installed_runtime / "runtime.json").write_text('{"version":"1.2.3"}\n', encoding="utf-8")
+    runtime_errors = []
+    published = []
+    monkeypatch.setattr(build, "publish_runtime", lambda source: published.append(Path(source)))
+    calls = []
+
+    def runner(command, **kwargs):
+        calls.append((list(command), kwargs.copy()))
+        if command[1:4] == ["-m", "marathon.server.db", "export"]:
+            Path(command[4]).write_bytes(b"database dump")
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+        if command[1:4] == ["-m", "marathon.server.db", "import"]:
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+        if "--update-finish" in command:
+            wheels_dir = Path(command[command.index("--wheels") + 1])
+            try:
+                build.update_finish(wheels_dir)
+            except build.BuildError as error:
+                runtime_errors.append(str(error))
+                return subprocess.CompletedProcess(command, 1, stdout="", stderr="")
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+        raise AssertionError(command)
+
+    result = updater.apply_update(root, python="system-python", runner=runner)
+
+    assert runtime_errors == ["Laufzeit im Update-Paket ist beschädigt"]
+    assert published == []
+    assert (installed_runtime / "runtime.json").read_text(encoding="utf-8") == '{"version":"1.2.3"}\n'
+    assert result["ok"] is False
+    assert result["message"].startswith(
+        "Update auf 2.3.4 fehlgeschlagen, Version 1.2.3 wiederhergestellt: "
+    )
+    assert (root / "obsolete.txt").read_text(encoding="utf-8") == "old app\n"
+    assert not (root / "marathon" / "new.py").exists()
+    assert (root / ".venv" / "old.txt").read_text(encoding="utf-8") == "old venv\n"
+    assert any(command[1:4] == ["-m", "marathon.server.db", "import"] for command, _ in calls)
+    assert not staged.exists()
+    assert (update_dir / "result.json").is_file()
+

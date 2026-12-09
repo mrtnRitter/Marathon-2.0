@@ -102,9 +102,25 @@ def _valid_package_path(path: str) -> bool:
         return False
     if parts[0] == "client":
         return len(parts) == 2 and parts[1] in client_file_names
+    if parts[0] == "client-tools":
+        return len(parts) >= 3 and parts[1] == "marathon-runtime" and all(part != "." for part in parts)
     if not path.startswith(("app/", "wheels/")):
         return False
     return not path.startswith("wheels/") or (len(parts) == 2 and path.endswith(".whl"))
+
+
+def _client_tools_payload_files(directory: Path) -> dict[str, Path]:
+    directory = Path(directory)
+    if directory.is_symlink() or not directory.is_dir():
+        raise _damage_path("client-tools")
+    files = {}
+    for path in sorted(directory.rglob("*")):
+        relative = path.relative_to(directory).as_posix()
+        if path.is_symlink():
+            raise _damage_path(f"client-tools/{relative}")
+        if path.is_file():
+            files[relative] = path
+    return files
 
 
 def _file_metadata(path: Path) -> tuple[int, str]:
@@ -142,9 +158,10 @@ def build_package(app_files: Mapping[str, Path], wheel_files: Sequence[Path], ve
                   commit: str, key_path: Path, out_dir: Path,
                   created_at: datetime | None = None, *,
                   client_files: Mapping[str, Path] | None = None,
+                  client_tools_files: Mapping[str, Path] | None = None,
                   python: str = package_python,
                   platforms: Sequence[str] = package_platforms) -> Path:
-    """Create a signed update ZIP at out_dir and return its path."""
+    """Create a signed update ZIP; client tool paths are relative to client_tools_files."""
     if not isinstance(version, str) or _version_pattern.fullmatch(version) is None:
         raise PackageError("Version muss dem Format X.Y.Z entsprechen")
     if not isinstance(commit, str) or _commit_pattern.fullmatch(commit) is None:
@@ -170,6 +187,16 @@ def build_package(app_files: Mapping[str, Path], wheel_files: Sequence[Path], ve
         for name in client_file_names:
             package_path = f"client/{name}"
             payload_files[package_path] = Path(client_files[name])
+    if client_tools_files is not None:
+        if client_files is None:
+            raise _damage_path("client-tools/marathon-runtime")
+        for relative, source_path in client_tools_files.items():
+            package_path = f"client-tools/{relative}"
+            if not _valid_package_path(package_path):
+                raise _damage_path(package_path)
+            payload_files[package_path] = Path(source_path)
+        if "client-tools/marathon-runtime/runtime.json" not in payload_files:
+            raise _damage_path("client-tools/marathon-runtime/runtime.json")
 
     out_dir = Path(out_dir)
     package_path = out_dir / f"marathon-{version}.mpkg"
@@ -305,6 +332,11 @@ def _validate_archive_layout(archive: zipfile.ZipFile, manifest: Mapping[str, An
         included_path = next(iter(client_paths))
         missing_name = next(name for name in client_file_names if f"client/{name}" != included_path)
         raise _damage_path(f"client/{missing_name}")
+    runtime_paths = {path for path in paths if path.startswith("client-tools/marathon-runtime/")}
+    if runtime_paths and not client_paths:
+        raise _damage_path("client-tools/marathon-runtime")
+    if runtime_paths and "client-tools/marathon-runtime/runtime.json" not in runtime_paths:
+        raise _damage_path("client-tools/marathon-runtime/runtime.json")
 
     infos = archive.infolist()
     by_name: dict[str, zipfile.ZipInfo] = {}
@@ -487,6 +519,7 @@ def _parser() -> argparse.ArgumentParser:
     build_parser.add_argument("--files", type=Path, required=True)
     build_parser.add_argument("--wheels", type=Path, required=True)
     build_parser.add_argument("--client", type=Path)
+    build_parser.add_argument("--client-tools", type=Path)
     build_parser.add_argument("--key", type=Path, required=True)
     build_parser.add_argument("--out", type=Path, required=True)
     return parser
@@ -511,6 +544,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         client_files = None if arguments.client is None else {
             name: arguments.client / name for name in client_file_names
         }
+        client_tools_files = (
+            None if arguments.client_tools is None else _client_tools_payload_files(arguments.client_tools)
+        )
         package_path = build_package(
             app_files,
             wheel_files,
@@ -519,6 +555,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             arguments.key,
             arguments.out,
             client_files=client_files,
+            client_tools_files=client_tools_files,
         )
         print(f"Update-Paket: {package_path}")
         return 0

@@ -74,9 +74,10 @@ def test_catalog_execution_values():
     catalog = {spec["id"]: spec["execution"] for spec in load_catalog()}
 
     assert {module_id: catalog[module_id] for module_id in (
-        "watchfolder", "wait", "copy_file", "move_file", "rename_file", "priolist"
+        "watchfolder", "wait", "copy_file", "move_file", "rename_file", "priolist", "qc"
     )} == {
         "watchfolder": "none",
+        "qc": "worker",
         "wait": "engine",
         "copy_file": "worker",
         "move_file": "worker",

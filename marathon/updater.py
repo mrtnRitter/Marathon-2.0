@@ -131,10 +131,13 @@ def _load_manifest(staged: Path) -> list[dict]:
             or package_path.as_posix() != relative
             or "\\" in relative
             or len(package_path.parts) < 2
-            or package_path.parts[0] not in ("app", "wheels", "client")
+            or package_path.parts[0] not in ("app", "wheels", "client", "client-tools")
             or any(part in ("", ".", "..") for part in package_path.parts)
             or (package_path.parts[0] == "client" and (
                 len(package_path.parts) != 2 or package_path.parts[1] not in _client_file_names
+            ))
+            or (package_path.parts[0] == "client-tools" and (
+                len(package_path.parts) < 3 or package_path.parts[1] != "marathon-runtime"
             ))
             or relative in records
         ):
@@ -146,6 +149,11 @@ def _load_manifest(staged: Path) -> list[dict]:
         included_path = next(iter(client_paths))
         missing_name = next(name for name in _client_file_names if f"client/{name}" != included_path)
         raise ValueError(f"Update-Ablage beschädigt: client/{missing_name}")
+    runtime_paths = {path for path in records if path.startswith("client-tools/marathon-runtime/")}
+    if runtime_paths and not client_paths:
+        raise ValueError("Update-Ablage beschädigt: client-tools/marathon-runtime")
+    if runtime_paths and "client-tools/marathon-runtime/runtime.json" not in runtime_paths:
+        raise ValueError("Update-Ablage beschädigt: client-tools/marathon-runtime/runtime.json")
 
     for directory in (staged / "app", staged / "wheels"):
         if not directory.is_dir() or directory.is_symlink():
@@ -155,10 +163,20 @@ def _load_manifest(staged: Path) -> list[dict]:
         not client_dir.is_dir() or client_dir.is_symlink()
     ):
         raise ValueError("Update-Ablage beschädigt: client")
+    client_tools_dir = staged / "client-tools"
+    if (client_tools_dir.exists() or client_tools_dir.is_symlink()) and (
+        not client_tools_dir.is_dir() or client_tools_dir.is_symlink()
+    ):
+        raise ValueError("Update-Ablage beschädigt: client-tools")
+    runtime_dir = client_tools_dir / "marathon-runtime"
+    if (runtime_dir.exists() or runtime_dir.is_symlink()) and (
+        not runtime_dir.is_dir() or runtime_dir.is_symlink()
+    ):
+        raise ValueError("Update-Ablage beschädigt: client-tools/marathon-runtime")
     actual = set()
-    for directory_name in ("app", "wheels", "client"):
+    for directory_name in ("app", "wheels", "client", "client-tools"):
         directory = staged / directory_name
-        if directory_name == "client" and not directory.exists():
+        if directory_name in ("client", "client-tools") and not directory.exists():
             continue
         for path in directory.rglob("*"):
             relative = path.relative_to(staged).as_posix()

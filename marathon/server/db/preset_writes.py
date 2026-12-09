@@ -29,14 +29,24 @@ class PresetNotFound(LookupError):
 
 
 class PresetForbidden(PermissionError):
-    """Raised when the user cannot change a preset."""
+    """Raised when the user cannot manage presets."""
+
+
+class PresetConflict(RuntimeError):
+    """Raised when a preset action conflicts with a standard preset."""
 
 
 # FUNC
+def _require_admin(user: AuthUser) -> None:
+    """Require administrator rights for preset management."""
+    if not user.is_admin:
+        raise PresetForbidden("Nur für Admins")
+
+
 def _validate_metadata(name: str, description: str) -> tuple[str, str]:
     """Trim and validate preset name and description in contract order."""
     cleaned_name = name.strip()
-    cleaned_description = description.strip()
+    cleaned_description = description
     if not cleaned_name:
         raise PresetValidationError("Name fehlt")
     if len(cleaned_name) > 100:
@@ -62,16 +72,15 @@ def _normalize_module_values(
     module: ModuleType,
     settings: Mapping[str, Any] | None,
     locked_keys: Sequence[str] | None,
-    user: AuthUser,
-    previous_locked_keys: Sequence[str] | None = None,
-) -> tuple[dict[str, Any], list[str]]:
-    """Validate supplied values and return complete settings and ordered locks."""
-    descriptor = module.MODULE
-    setting_specs = descriptor["settings"]
+    hidden_keys: Sequence[str] | None,
+) -> tuple[dict[str, Any], list[str], list[str]]:
+    """Validate module values and return full settings and ordered key lists."""
+    setting_specs = module.MODULE["settings"]
     setting_order = [spec["key"] for spec in setting_specs]
     known_keys = set(setting_order)
     supplied_settings = settings or {}
     supplied_locks = locked_keys or []
+    supplied_hidden = hidden_keys or []
 
     for key in supplied_settings:
         if key not in known_keys:
@@ -88,17 +97,14 @@ def _normalize_module_values(
                 if key in errors:
                     raise PresetValidationError(f"{labels[key]}: {errors[key]}")
 
-    for key in supplied_locks:
+    for key in (*supplied_locks, *supplied_hidden):
         if key not in known_keys:
             raise PresetValidationError(f"Unbekannte Einstellung: {key}")
     requested_locks = set(supplied_locks)
-    if not user.is_admin:
-        if previous_locked_keys is None and requested_locks:
-            raise PresetForbidden("Nur Admins dürfen Einstellungen sperren")
-        if previous_locked_keys is not None and requested_locks != set(previous_locked_keys):
-            raise PresetForbidden("Nur Admins dürfen Einstellungen sperren")
+    requested_hidden = set(supplied_hidden)
     ordered_locks = [key for key in setting_order if key in requested_locks]
-    return complete_settings, ordered_locks
+    ordered_hidden = [key for key in setting_order if key in requested_hidden]
+    return complete_settings, ordered_locks, ordered_hidden
 
 
 def _preset_entry(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -121,6 +127,8 @@ def _preset_entry(row: Mapping[str, Any]) -> dict[str, Any]:
         "revision": row["revision"],
         "settings": row["settings"],
         "locked_keys": row["locked_keys"],
+        "hidden_keys": row["hidden_keys"],
+        "is_standard": row["is_standard"],
     }
 
 
@@ -132,26 +140,32 @@ def _preset_rows(
     include_hidden: bool = False,
     lock: bool = False,
 ) -> list[dict[str, Any]]:
-    """Load visible presets, optionally filtering or locking one row."""
-    conditions = []
+    """Load active presets, optionally applying visibility and row locking."""
+    conditions = ["preset.deleted_at IS NULL"]
     parameters: dict[str, Any] = {}
     if module_type_id is not None:
         conditions.append("preset.module_type_id = :module_type_id")
         parameters["module_type_id"] = module_type_id
-    elif not user.is_admin and not include_hidden:
-        conditions.append("preset.owner_user_id = :owner_user_id")
-        parameters["owner_user_id"] = user.id
     if preset_id is not None:
         conditions.append("preset.id = :preset_id")
         parameters["preset_id"] = preset_id
-    where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+    if not user.is_admin and not include_hidden:
+        conditions.extend((
+            "preset.module_type_id IS NOT NULL",
+            "(preset.owner_user_id = :owner_user_id OR EXISTS ("
+            "SELECT 1 FROM object_shares AS share WHERE share.object_type = 'preset' "
+            "AND share.object_id = preset.id AND share.access = 'use' "
+            "AND (share.user_id = :owner_user_id OR share.user_id IS NULL)))",
+        ))
+        parameters["owner_user_id"] = user.id
+    where_clause = f"WHERE {' AND '.join(conditions)}"
     lock_clause = "FOR UPDATE OF preset" if lock else ""
     rows = connection.execute(
         text(
             "SELECT preset.id, preset.name, preset.description, preset.updated_at, "
             "preset.module_type_id, module_type.name AS module_type_name, preset.revision, "
-            "preset.settings, preset.locked_keys, owner.id AS owner_id, owner.email AS owner_email, "
-            "owner.display_name AS owner_display_name "
+            "preset.settings, preset.locked_keys, preset.hidden_keys, preset.is_standard, "
+            "owner.id AS owner_id, owner.email AS owner_email, owner.display_name AS owner_display_name "
             "FROM presets AS preset "
             "LEFT JOIN users AS owner ON owner.id = preset.owner_user_id "
             "LEFT JOIN module_types AS module_type ON module_type.id = preset.module_type_id "
@@ -167,9 +181,28 @@ def list_presets(
     user: AuthUser,
     module_type_id: str | None = None,
 ) -> list[dict[str, Any]]:
-    """List presets visible to a user, sorted by casefolded name and ID."""
+    """List active visible presets in the documented per-module order."""
     entries = [_preset_entry(row) for row in _preset_rows(connection, user, module_type_id)]
-    return sorted(entries, key=lambda entry: (entry["name"].casefold(), entry["id"]))
+    return sorted(
+        entries,
+        key=lambda entry: (
+            entry["module_type_id"] or "",
+            not entry["is_standard"],
+            entry["name"].casefold(),
+            entry["id"],
+        ),
+    )
+
+
+def _standard_exists(connection: Connection, module_type_id: str) -> bool:
+    """Return whether a module already has an active standard preset."""
+    return connection.execute(
+        text(
+            "SELECT EXISTS (SELECT 1 FROM presets WHERE module_type_id = :module_type_id "
+            "AND is_standard AND deleted_at IS NULL)"
+        ),
+        {"module_type_id": module_type_id},
+    ).scalar_one()
 
 
 def create_preset(
@@ -180,68 +213,60 @@ def create_preset(
     module_type_id: str | None = None,
     settings: Mapping[str, Any] | None = None,
     locked_keys: Sequence[str] | None = None,
+    hidden_keys: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Create a preset and its first immutable revision in the current transaction."""
+    _require_admin(user)
     cleaned_name, cleaned_description = _validate_metadata(name, description)
-    module_type_name = None
-    if module_type_id is not None:
-        descriptor, module_type_name = _module_descriptor(connection, module_type_id)
-        complete_settings, ordered_locks = _normalize_module_values(
-            descriptor, settings, locked_keys, user,
-        )
-    else:
-        if settings or locked_keys:
-            raise PresetValidationError("Einstellungen brauchen einen Baustein")
-        complete_settings, ordered_locks = {}, []
+    if module_type_id is None:
+        raise PresetValidationError("Baustein fehlt")
+
+    descriptor, module_type_name = _module_descriptor(connection, module_type_id)
+    complete_settings, ordered_locks, ordered_hidden = _normalize_module_values(
+        descriptor, settings, locked_keys, hidden_keys,
+    )
+    if cleaned_name.casefold() == "standard" and _standard_exists(connection, module_type_id):
+        raise PresetConflict("Baustein hat bereits ein Standard-Preset")
 
     preset_id = "ps-" + uuid4().hex[:12]
-    owner_user_id = None if user.is_admin else user.id
     row = connection.execute(
         text(
             "INSERT INTO presets "
-            "(id, name, description, owner_user_id, module_type_id, settings, locked_keys, revision) "
-            "VALUES (:id, :name, :description, :owner_user_id, :module_type_id, "
-            "CAST(:settings AS jsonb), CAST(:locked_keys AS jsonb), 1) "
-            "RETURNING id, name, description, updated_at, module_type_id, revision, settings, locked_keys"
+            "(id, name, description, owner_user_id, module_type_id, settings, locked_keys, hidden_keys, revision) "
+            "VALUES (:id, :name, :description, NULL, :module_type_id, CAST(:settings AS jsonb), "
+            "CAST(:locked_keys AS jsonb), CAST(:hidden_keys AS jsonb), 1) "
+            "RETURNING id, name, description, updated_at, module_type_id, revision, settings, locked_keys, "
+            "hidden_keys, is_standard"
         ),
         {
             "id": preset_id,
             "name": cleaned_name,
             "description": cleaned_description,
-            "owner_user_id": owner_user_id,
             "module_type_id": module_type_id,
             "settings": json.dumps(complete_settings),
             "locked_keys": json.dumps(ordered_locks),
+            "hidden_keys": json.dumps(ordered_hidden),
         },
     ).mappings().one()
     connection.execute(
         text(
-            "INSERT INTO preset_revisions (preset_id, revision, settings, locked_keys) "
-            "VALUES (:preset_id, 1, CAST(:settings AS jsonb), CAST(:locked_keys AS jsonb))"
+            "INSERT INTO preset_revisions (preset_id, revision, settings, locked_keys, hidden_keys) "
+            "VALUES (:preset_id, 1, CAST(:settings AS jsonb), CAST(:locked_keys AS jsonb), CAST(:hidden_keys AS jsonb))"
         ),
         {
             "preset_id": preset_id,
             "settings": json.dumps(complete_settings),
             "locked_keys": json.dumps(ordered_locks),
+            "hidden_keys": json.dumps(ordered_hidden),
         },
     )
-    owner = None if owner_user_id is None else {
-        "id": user.id,
-        "email": user.email,
-        "display_name": user.display_name,
-    }
-    return {
-        "id": row["id"],
-        "name": row["name"],
-        "description": row["description"],
-        "owner": owner,
-        "updated_at": row["updated_at"].isoformat(),
-        "module_type_id": row["module_type_id"],
+    return _preset_entry({
+        **dict(row),
         "module_type_name": module_type_name,
-        "revision": row["revision"],
-        "settings": row["settings"],
-        "locked_keys": row["locked_keys"],
-    }
+        "owner_id": None,
+        "owner_email": None,
+        "owner_display_name": None,
+    })
 
 
 def update_preset(
@@ -252,40 +277,53 @@ def update_preset(
     description: str,
     settings: Mapping[str, Any],
     locked_keys: Sequence[str],
+    hidden_keys: Sequence[str] | None = None,
     module_type_id: str | None = None,
 ) -> dict[str, Any]:
     """Update a preset and append its next immutable revision."""
+    _require_admin(user)
     cleaned_name, cleaned_description = _validate_metadata(name, description)
     rows = _preset_rows(connection, user, preset_id=preset_id, include_hidden=True, lock=True)
     if not rows:
         raise PresetNotFound("Preset nicht gefunden")
     row = rows[0]
-    if not user.is_admin and row["owner_id"] != user.id:
-        raise PresetForbidden("Nur Besitzer und Admins dürfen dieses Preset ändern")
 
     current_module_type_id = row["module_type_id"]
     requested_module_type_id = current_module_type_id if module_type_id is None else module_type_id
     descriptor = None
+    module_type_name = row["module_type_name"]
     if requested_module_type_id is not None:
-        descriptor, _ = _module_descriptor(connection, requested_module_type_id)
+        descriptor, module_type_name = _module_descriptor(connection, requested_module_type_id)
     if requested_module_type_id != current_module_type_id:
         raise PresetValidationError("Baustein eines Presets lässt sich nicht ändern")
+
     if descriptor is None:
-        if settings or locked_keys:
+        if settings or locked_keys or hidden_keys:
             raise PresetValidationError("Einstellungen brauchen einen Baustein")
-        complete_settings, ordered_locks = {}, []
+        complete_settings, ordered_locks, ordered_hidden = {}, [], []
     else:
-        complete_settings, ordered_locks = _normalize_module_values(
-            descriptor, settings, locked_keys, user, row["locked_keys"],
+        complete_settings, ordered_locks, ordered_hidden = _normalize_module_values(
+            descriptor, settings, locked_keys, hidden_keys,
         )
+
+    if row["is_standard"]:
+        if cleaned_name != "Standard":
+            raise PresetValidationError("„Standard“ lässt sich nicht umbenennen")
+        if ordered_locks or ordered_hidden:
+            raise PresetValidationError("Im Preset „Standard“ sind alle Einstellungen frei")
+    elif cleaned_name.casefold() == "standard" and current_module_type_id and _standard_exists(
+        connection, current_module_type_id,
+    ):
+        raise PresetConflict("Baustein hat bereits ein Standard-Preset")
 
     revision = row["revision"] + 1
     updated = connection.execute(
         text(
             "UPDATE presets SET name = :name, description = :description, settings = CAST(:settings AS jsonb), "
-            "locked_keys = CAST(:locked_keys AS jsonb), revision = :revision, updated_at = now() "
-            "WHERE id = :preset_id "
-            "RETURNING id, name, description, updated_at, module_type_id, revision, settings, locked_keys"
+            "locked_keys = CAST(:locked_keys AS jsonb), hidden_keys = CAST(:hidden_keys AS jsonb), "
+            "revision = :revision, updated_at = now() WHERE id = :preset_id "
+            "RETURNING id, name, description, updated_at, module_type_id, revision, settings, locked_keys, "
+            "hidden_keys, is_standard"
         ),
         {
             "preset_id": preset_id,
@@ -293,27 +331,62 @@ def update_preset(
             "description": cleaned_description,
             "settings": json.dumps(complete_settings),
             "locked_keys": json.dumps(ordered_locks),
+            "hidden_keys": json.dumps(ordered_hidden),
             "revision": revision,
         },
     ).mappings().one()
     connection.execute(
         text(
-            "INSERT INTO preset_revisions (preset_id, revision, settings, locked_keys) "
-            "VALUES (:preset_id, :revision, CAST(:settings AS jsonb), CAST(:locked_keys AS jsonb))"
+            "INSERT INTO preset_revisions (preset_id, revision, settings, locked_keys, hidden_keys) "
+            "VALUES (:preset_id, :revision, CAST(:settings AS jsonb), CAST(:locked_keys AS jsonb), "
+            "CAST(:hidden_keys AS jsonb))"
         ),
         {
             "preset_id": preset_id,
             "revision": revision,
             "settings": json.dumps(complete_settings),
             "locked_keys": json.dumps(ordered_locks),
+            "hidden_keys": json.dumps(ordered_hidden),
         },
     )
-    owner_data = {
+    return _preset_entry({
+        **dict(updated),
+        "module_type_name": module_type_name,
         "owner_id": row["owner_id"],
         "owner_email": row["owner_email"],
         "owner_display_name": row["owner_display_name"],
-    }
-    return _preset_entry({**dict(updated), "module_type_name": row["module_type_name"], **owner_data})
+    })
+
+
+def delete_preset(connection: Connection, user: AuthUser, preset_id: str) -> None:
+    """Move an active preset to the trash without removing its revisions."""
+    _require_admin(user)
+    rows = _preset_rows(connection, user, preset_id=preset_id, include_hidden=True, lock=True)
+    if not rows:
+        raise PresetNotFound("Preset nicht gefunden")
+    if rows[0]["is_standard"]:
+        raise PresetConflict("„Standard“ lässt sich nicht löschen")
+    connection.execute(
+        text("UPDATE presets SET deleted_at = now(), updated_at = now() WHERE id = :preset_id"),
+        {"preset_id": preset_id},
+    )
+
+
+def _has_workflow_reference(connection: Connection, user: AuthUser, preset_id: str) -> bool:
+    """Return whether a readable workflow's current graph contains the preset."""
+    return connection.execute(
+        text(
+            "SELECT EXISTS (SELECT 1 FROM workflow_modules AS module "
+            "JOIN workflows AS workflow ON workflow.id = module.workflow_id "
+            "AND workflow.current_version = module.version "
+            "WHERE workflow.deleted_at IS NULL AND module.settings->'_preset'->>'id' = :preset_id "
+            "AND (workflow.owner_user_id = :user_id OR EXISTS ("
+            "SELECT 1 FROM object_shares AS share WHERE share.object_type = 'workflow' "
+            "AND share.object_id = workflow.id AND share.access IN ('view', 'use', 'edit') "
+            "AND (share.user_id = :user_id OR share.user_id IS NULL))))"
+        ),
+        {"preset_id": preset_id, "user_id": user.id},
+    ).scalar_one()
 
 
 def get_preset_revision(
@@ -327,15 +400,27 @@ def get_preset_revision(
     if not rows:
         raise PresetNotFound("Preset nicht gefunden")
     preset = rows[0]
-    if (
-        preset["module_type_id"] is None
-        and not user.is_admin
-        and preset["owner_id"] != user.id
-    ):
+    is_visible = user.is_admin or (
+        preset["module_type_id"] is not None
+        and (
+            preset["owner_id"] == user.id
+            or connection.execute(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM object_shares WHERE object_type = 'preset' "
+                    "AND object_id = :preset_id AND access = 'use' "
+                    "AND (user_id = :user_id OR user_id IS NULL))"
+                ),
+                {"preset_id": preset_id, "user_id": user.id},
+            ).scalar_one()
+            or _has_workflow_reference(connection, user, preset_id)
+        )
+    )
+    if not is_visible:
         raise PresetNotFound("Preset nicht gefunden")
+
     history = connection.execute(
         text(
-            "SELECT revision, settings, locked_keys FROM preset_revisions "
+            "SELECT revision, settings, locked_keys, hidden_keys FROM preset_revisions "
             "WHERE preset_id = :preset_id AND revision = :revision"
         ),
         {"preset_id": preset_id, "revision": revision},
@@ -347,4 +432,5 @@ def get_preset_revision(
         "revision": history["revision"],
         "settings": history["settings"],
         "locked_keys": history["locked_keys"],
+        "hidden_keys": history["hidden_keys"],
     }

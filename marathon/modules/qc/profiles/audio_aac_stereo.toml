@@ -1,0 +1,5 @@
+tool = "stream_specs"
+stream = "audio"
+codec = "aac"
+bitrate = { min = "160k", max = "400k" }
+channels = 2

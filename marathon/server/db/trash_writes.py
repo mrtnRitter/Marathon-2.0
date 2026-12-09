@@ -9,6 +9,7 @@ from sqlalchemy.engine import Connection
 
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.object_access import delete_object_access, log_intervention, owner_display
+from marathon.server.db.preset_writes import _require_admin
 from marathon.server.db.workflow_writes import _lock_workflow_names
 from marathon.server.engine.jobs import stop_workflow
 
@@ -75,6 +76,32 @@ def list_trash(connection: Connection, now: datetime) -> list[dict[str, Any]]:
             "_sort_at": deleted_at,
         })
 
+    presets = connection.execute(
+        text(
+            "SELECT preset.id, preset.name, preset.deleted_at, owner.id AS owner_id, "
+            "owner.email AS owner_email, owner.display_name AS owner_display_name "
+            "FROM presets AS preset LEFT JOIN users AS owner ON owner.id = preset.owner_user_id "
+            "WHERE preset.deleted_at > :cutoff"
+        ),
+        {"cutoff": cutoff},
+    ).mappings()
+    for row in presets:
+        deleted_at = row["deleted_at"]
+        owner = None if row["owner_id"] is None else {
+            "id": row["owner_id"],
+            "email": row["owner_email"],
+            "display_name": row["owner_display_name"],
+        }
+        entries.append({
+            "type": "preset",
+            "id": row["id"],
+            "name": row["name"],
+            "owner": owner_display(owner),
+            "deleted_at": deleted_at.isoformat(),
+            "purge_at": (deleted_at + timedelta(days=trash_retention_days)).isoformat(),
+            "_sort_at": deleted_at,
+        })
+
     entries.sort(key=lambda entry: entry["name"])
     entries.sort(key=lambda entry: entry["_sort_at"], reverse=True)
     for entry in entries:
@@ -131,8 +158,32 @@ def restore_workflow(
     return {"id": workflow_id, "name": name}
 
 
+def restore_preset(
+    connection: Connection,
+    preset_id: str,
+    user: AuthUser,
+    now: datetime,
+) -> dict[str, str] | None:
+    """Restore a preset while it remains in its trash retention period."""
+    _require_admin(user)
+    cutoff = now - timedelta(days=trash_retention_days)
+    preset = connection.execute(
+        text("SELECT name FROM presets WHERE id = :id AND deleted_at > :cutoff FOR UPDATE"),
+        {"id": preset_id, "cutoff": cutoff},
+    ).mappings().one_or_none()
+    if preset is None:
+        return None
+
+    connection.execute(
+        text("UPDATE presets SET deleted_at = NULL, updated_at = now() WHERE id = :id"),
+        {"id": preset_id},
+    )
+    return {"id": preset_id, "name": preset["name"]}
+
+
 def purge_trash(connection: Connection, now: datetime) -> int:
-    """Permanently delete expired workflows and their access records."""
+    """Permanently delete expired workflows and presets with their access records."""
+    connection.execute(text("SET LOCAL lock_timeout = '10s'"))
     cutoff = now - timedelta(days=trash_retention_days)
     workflow_ids = list(connection.execute(
         text(
@@ -141,14 +192,28 @@ def purge_trash(connection: Connection, now: datetime) -> int:
         ),
         {"cutoff": cutoff},
     ).scalars())
-    if not workflow_ids:
-        return 0
+    preset_ids = list(connection.execute(
+        text("SELECT id FROM presets WHERE deleted_at <= :cutoff ORDER BY id FOR UPDATE"),
+        {"cutoff": cutoff},
+    ).scalars())
 
     for workflow_id in workflow_ids:
         delete_object_access(connection, "workflow", workflow_id)
+    for preset_id in preset_ids:
+        delete_object_access(connection, "preset", preset_id)
 
-    deleted = connection.execute(
-        text("DELETE FROM workflows WHERE id IN :ids").bindparams(bindparam("ids", expanding=True)),
-        {"ids": workflow_ids},
-    )
-    return deleted.rowcount
+    deleted_workflows = 0
+    if workflow_ids:
+        deleted_workflows = connection.execute(
+            text("DELETE FROM workflows WHERE id IN :ids").bindparams(bindparam("ids", expanding=True)),
+            {"ids": workflow_ids},
+        ).rowcount
+
+    deleted_presets = 0
+    if preset_ids:
+        deleted_presets = connection.execute(
+            text("DELETE FROM presets WHERE id IN :ids").bindparams(bindparam("ids", expanding=True)),
+            {"ids": preset_ids},
+        ).rowcount
+    return deleted_workflows + deleted_presets
+

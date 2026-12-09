@@ -44,14 +44,20 @@ def _patch_paths(tmp_path, monkeypatch):
     requirements_dir.mkdir()
     client_requirements_file = requirements_dir / "client.txt"
     client_build_requirements_file = requirements_dir / "client-build.txt"
+    runtime_requirements_file = requirements_dir / "runtime.txt"
     client_requirements_file.write_text("pystray==0.19.5\n", encoding="utf-8")
     client_build_requirements_file.write_text("pyinstaller==6.22.3\n", encoding="utf-8")
+    runtime_requirements_file.write_text("numpy==2.3.5\n", encoding="utf-8")
     cert_file = root / ".cert" / "root.crt"
     for name, value in {
         "root_dir": root,
         "build_dir": build_dir,
         "client_venv_dir": client_venv_dir,
         "client_build_dir": client_build_dir,
+        "client_runtime_build_dir": build_dir / "client-tools" / "marathon-runtime",
+        "runtime_publish_dir": root / ".data" / "client-tools" / "marathon-runtime",
+        "runtime_embed_dir": root / ".tools" / "python-embed",
+        "runtime_requirements_file": runtime_requirements_file,
         "client_package_dir": client_package_dir,
         "client_requirements_file": client_requirements_file,
         "client_build_requirements_file": client_build_requirements_file,
@@ -65,6 +71,8 @@ def _patch_paths(tmp_path, monkeypatch):
         build_dir=build_dir,
         client_venv_dir=client_venv_dir,
         client_build_dir=client_build_dir,
+        client_runtime_build_dir=build_dir / "client-tools" / "marathon-runtime",
+        runtime_publish_dir=root / ".data" / "client-tools" / "marathon-runtime",
         client_package_dir=client_package_dir,
         client_requirements_file=client_requirements_file,
         client_build_requirements_file=client_build_requirements_file,
@@ -79,8 +87,12 @@ def _config(*, public_url="https://workers.example.test", builtin=False, sign_co
     )
 
 
-def _fake_client_run(paths, monkeypatch, *, proxy_info=None, sign_error=None):
+def _fake_client_run(paths, monkeypatch, *, proxy_info=None, sign_error=None, runtime_calls=None, publish_calls=None):
     commands = []
+    runtime_calls = [] if runtime_calls is None else runtime_calls
+    publish_calls = [] if publish_calls is None else publish_calls
+    monkeypatch.setattr(build, "build_runtime", lambda target: runtime_calls.append(Path(target)))
+    monkeypatch.setattr(build, "publish_runtime", lambda source: publish_calls.append(Path(source)))
 
     def fake_run(command, cwd=build.root_dir, env=None, timeout=build.command_timeout, capture_output=False):
         commands.append(command)
@@ -180,14 +192,17 @@ def test_proxy_info_failure_uses_config_fallback(tmp_path, monkeypatch, capsys):
     assert "Server-Adresse aus config/marathon.toml (Datenbank nicht erreichbar)" in capsys.readouterr().out
 
 
-def test_pyinstaller_command_bootstrap_signing_and_manifest(tmp_path, monkeypatch, capsys):
+def test_pyinstaller_command_excludes_module_submodules(tmp_path, monkeypatch, capsys):
     paths = _patch_paths(tmp_path, monkeypatch)
     paths.cert_file.parent.mkdir(parents=True)
     root_ca_pem = _test_certificate_pem()
     paths.cert_file.write_text(root_ca_pem, encoding="utf-8")
     monkeypatch.setattr(build, "load_server_config", lambda: _config(builtin=True, sign_command=("sign-tool", "--input", "{file}")))
+    runtime_calls = []
+    publish_calls = []
     commands = _fake_client_run(
         paths, monkeypatch, proxy_info={"public_url": "https://db.example.test", "builtin": True},
+        runtime_calls=runtime_calls, publish_calls=publish_calls,
     )
 
     build.build_client()
@@ -198,10 +213,13 @@ def test_pyinstaller_command_bootstrap_signing_and_manifest(tmp_path, monkeypatc
         "--name", "MarathonWorker", "--distpath", str(paths.client_build_dir / "dist"),
         "--workpath", str(paths.client_build_dir / "work"), "--specpath", str(paths.client_build_dir),
         "--add-data", f"{paths.client_build_dir / 'client_bootstrap.json'}{build.os.pathsep}.",
-        "--paths", str(paths.root), "--collect-submodules", "marathon.modules", "--hidden-import", "pystray._win32",
+        "--paths", str(paths.root), "--hidden-import", "pystray._win32",
         "--version-file", str(paths.client_build_dir / "version_info.txt"),
         str(paths.root / "marathon" / "client" / "__main__.py"),
     ]
+    assert "--collect-submodules" not in command
+    assert runtime_calls == [paths.client_runtime_build_dir]
+    assert publish_calls == [paths.client_runtime_build_dir]
     assert ["sign-tool", "--input", str(paths.client_build_dir / "dist" / "MarathonWorker.exe")] in commands
     version_info = (paths.client_build_dir / "version_info.txt").read_text(encoding="utf-8")
     for value in ("StringStruct('CompanyName', 'Marathon')", "StringStruct('ProductName', 'Marathon-Worker')",
@@ -279,12 +297,16 @@ def test_client_skipped_when_unchanged(tmp_path, monkeypatch, capsys):
     paths = _patch_paths(tmp_path, monkeypatch)
     _prepare_client_sources(paths)
     monkeypatch.setattr(build, "load_server_config", lambda: _config())
-    commands = _fake_client_run(paths, monkeypatch)
+    runtime_calls = []
+    publish_calls = []
+    commands = _fake_client_run(paths, monkeypatch, runtime_calls=runtime_calls, publish_calls=publish_calls)
 
     build.build_client()
     pyinstaller_count = sum("PyInstaller" in command for command in commands)
     build.build_client()
 
+    assert runtime_calls == [paths.client_runtime_build_dir, paths.client_runtime_build_dir]
+    assert publish_calls == [paths.client_runtime_build_dir, paths.client_runtime_build_dir]
     assert pyinstaller_count == 1
     assert sum("PyInstaller" in command for command in commands) == pyinstaller_count
     assert "Worker-Client aktuell, übersprungen" in capsys.readouterr().out

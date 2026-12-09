@@ -1,6 +1,8 @@
 """Preset API integration tests backed by local PostgreSQL."""
 
 # IMPORTS
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -45,32 +47,45 @@ def _without_standard_presets(db_engine, presets: list[dict]) -> list[dict]:
 def test_user_creates_private_preset(preset_api):
     app, client, db_engine, admin, owner, guest = preset_api
     _as_user(app, owner)
-    created = client.post("/api/v1/presets", json={"name": "  Private  ", "description": "  notes  "})
+    denied = client.post("/api/v1/presets", json={"name": "Private", "module_type_id": "wait"})
+    assert (denied.status_code, denied.json()) == (403, {"detail": "Nur für Admins"})
+
+    _as_user(app, admin)
+    created = client.post("/api/v1/presets", json={
+        "name": "  Private  ", "description": "  notes  ", "module_type_id": "wait",
+    })
     assert created.status_code == 201, created.text
     preset = created.json()
     assert preset["id"].startswith("ps-") and len(preset["id"]) == 15
     int(preset["id"][3:], 16)
     assert preset["name"] == "Private"
-    assert preset["description"] == "notes"
-    assert preset["owner"] == {"id": owner.id, "email": owner.email, "display_name": ""}
+    assert preset["description"] == "  notes  "
+    assert preset["owner"] is None
     assert preset["updated_at"]
-    assert [item["id"] for item in client.get("/api/v1/presets").json()["presets"]] == [preset["id"]]
+    with db_engine.begin() as connection:
+        connection.execute(text("UPDATE presets SET owner_user_id = :owner WHERE id = :id"), {
+            "owner": owner.id, "id": preset["id"],
+        })
+
+    _as_user(app, owner)
+    visible = _without_standard_presets(
+        db_engine, client.get("/api/v1/presets", params={"module_type_id": "wait"}).json()["presets"],
+    )
+    assert [item["id"] for item in visible] == [preset["id"]]
+    assert visible[0]["owner"] == {"id": owner.id, "email": owner.email, "display_name": ""}
     _as_user(app, guest)
-    assert client.get("/api/v1/presets").json() == {"presets": []}
+    assert preset["id"] not in {item["id"] for item in client.get(
+        "/api/v1/presets", params={"module_type_id": "wait"},
+    ).json()["presets"]}
     _as_user(app, admin)
     listed = _without_standard_presets(db_engine, client.get("/api/v1/presets").json()["presets"])
-    assert len(listed) == 1
-    assert listed[0]["owner"] == preset["owner"]
-
-
+    assert len(listed) == 1 and listed[0]["owner"] == visible[0]["owner"]
 def test_admin_preset_has_no_user_owner(preset_api):
     _, client, _, _, _, _ = preset_api
-    created = client.post("/api/v1/presets", json={"name": "Admin preset"})
+    created = client.post("/api/v1/presets", json={"name": "Admin preset", "module_type_id": "wait"})
     assert created.status_code == 201, created.text
     assert created.json()["owner"] is None
     assert created.json()["description"] == ""
-
-
 def test_preset_validation(preset_api):
     _, client, db_engine, _, _, _ = preset_api
     invalid = [
@@ -80,40 +95,37 @@ def test_preset_validation(preset_api):
         ({"name": "Valid", "description": "x" * 2001}, "Beschreibung ist zu lang (max. 2000 Zeichen)"),
     ]
     for payload, detail in invalid:
-        response = client.post("/api/v1/presets", json=payload)
+        response = client.post("/api/v1/presets", json={**payload, "module_type_id": "wait"})
         assert response.status_code == 422
         assert response.json() == {"detail": detail}
     assert not _without_standard_presets(db_engine, client.get("/api/v1/presets").json()["presets"])
 
     over_both_limits = client.post(
         "/api/v1/presets",
-        json={"name": "x" * 101, "description": "x" * 2001},
+        json={"name": "x" * 101, "description": "x" * 2001, "module_type_id": "wait"},
     )
     assert over_both_limits.status_code == 422
     assert over_both_limits.json() == {"detail": "Name ist zu lang (max. 100 Zeichen)"}
 
     boundary = client.post(
         "/api/v1/presets",
-        json={"name": "x" * 100, "description": "x" * 2000},
+        json={"name": "x" * 100, "description": "x" * 2000, "module_type_id": "wait"},
     )
     assert boundary.status_code == 201, boundary.text
     assert len(boundary.json()["name"]) == 100
     assert len(boundary.json()["description"]) == 2000
-
-
 def test_presets_sorted_by_casefolded_name_and_id(preset_api):
-    app, client, _, _, owner, _guest = preset_api
-    _as_user(app, owner)
+    _, client, db_engine, _, _, _ = preset_api
     created = [
-        client.post("/api/v1/presets", json={"name": name}).json()
+        client.post("/api/v1/presets", json={"name": name, "module_type_id": "wait"}).json()
         for name in ("zeta", "Alpha", "ALPHA", "beta")
     ]
-    all_presets = client.get("/api/v1/presets").json()["presets"]
+    all_presets = _without_standard_presets(
+        db_engine, client.get("/api/v1/presets", params={"module_type_id": "wait"}).json()["presets"],
+    )
     assert [(item["name"].casefold(), item["id"]) for item in all_presets] == sorted(
         (item["name"].casefold(), item["id"]) for item in created
     )
-
-
 def test_presets_require_login(preset_api):
     app, client, _, _, _, _ = preset_api
     app.dependency_overrides.clear()
@@ -123,12 +135,24 @@ def test_presets_require_login(preset_api):
 
 def test_emergency_admin_sees_all_private_presets(preset_api):
     app, client, db_engine, admin, owner, guest = preset_api
-    _as_user(app, owner)
-    owner_preset = client.post("/api/v1/presets", json={"name": "Owner preset"}).json()
+    owner_preset = client.post("/api/v1/presets", json={
+        "name": "Owner preset", "module_type_id": "wait",
+    }).json()
+    guest_preset = client.post("/api/v1/presets", json={
+        "name": "Guest preset", "module_type_id": "wait",
+    }).json()
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "UPDATE presets SET owner_user_id = CASE id WHEN :owner_preset THEN :owner "
+            "WHEN :guest_preset THEN :guest END WHERE id IN (:owner_preset, :guest_preset)"
+        ), {"owner_preset": owner_preset["id"], "owner": owner.id,
+            "guest_preset": guest_preset["id"], "guest": guest.id})
 
     _as_user(app, guest)
-    guest_preset = client.post("/api/v1/presets", json={"name": "Guest preset"}).json()
-    assert [item["id"] for item in client.get("/api/v1/presets").json()["presets"]] == [guest_preset["id"]]
+    visible = _without_standard_presets(
+        db_engine, client.get("/api/v1/presets", params={"module_type_id": "wait"}).json()["presets"],
+    )
+    assert [item["id"] for item in visible] == [guest_preset["id"]]
 
     _as_user(app, admin)
     visible = _without_standard_presets(db_engine, client.get("/api/v1/presets").json()["presets"])
@@ -144,11 +168,8 @@ def test_emergency_admin_sees_all_private_presets(preset_api):
     assert presets.status_code == 200
     private_presets = _without_standard_presets(db_engine, presets.json()["presets"])
     assert {item["id"] for item in private_presets} == {owner_preset["id"], guest_preset["id"]}
-
-
 def test_preset_creation_with_module_defaults_and_without_module(preset_api):
-    app, client, _, admin, owner, _guest = preset_api
-    _as_user(app, owner)
+    _, client, _, _, _, _ = preset_api
     with_module = client.post("/api/v1/presets", json={
         "name": "Wait preset", "module_type_id": "wait", "settings": {"wait_s": 120},
     })
@@ -159,19 +180,13 @@ def test_preset_creation_with_module_defaults_and_without_module(preset_api):
     assert preset["revision"] == 1
     assert preset["settings"] == {"wait_s": 120}
     assert preset["locked_keys"] == []
+    assert preset["hidden_keys"] == []
+    assert preset["is_standard"] is False
 
     without_module = client.post("/api/v1/presets", json={"name": "Legacy preset"})
-    assert without_module.status_code == 201, without_module.text
-    assert without_module.json()["module_type_id"] is None
-    assert without_module.json()["module_type_name"] is None
-    assert without_module.json()["revision"] == 1
-    assert without_module.json()["settings"] == {}
-    assert without_module.json()["locked_keys"] == []
-
-
+    assert (without_module.status_code, without_module.json()) == (422, {"detail": "Baustein fehlt"})
 def test_preset_api_validation_contract(preset_api):
-    app, client, _, admin, owner, _guest = preset_api
-    _as_user(app, owner)
+    _, client, _, _, _, _ = preset_api
     created = client.post("/api/v1/presets", json={"name": "Validation", "module_type_id": "wait"})
     assert created.status_code == 201, created.text
     preset_id = created.json()["id"]
@@ -180,11 +195,11 @@ def test_preset_api_validation_contract(preset_api):
         ({"name": "x" * 101}, "Name ist zu lang (max. 100 Zeichen)"),
         ({"name": "Valid", "description": "x" * 2001}, "Beschreibung ist zu lang (max. 2000 Zeichen)"),
         ({"name": "Unknown module", "module_type_id": "missing"}, "Unbekannter Baustein: missing"),
-        ({"name": "No module settings", "settings": {"x": 1}}, "Einstellungen brauchen einen Baustein"),
+        ({"name": "No module settings", "settings": {"x": 1}}, "Baustein fehlt"),
         ({"name": "Unknown setting", "module_type_id": "wait", "settings": {"missing": 1}}, "Unbekannte Einstellung: missing"),
         ({"name": "Reserved setting", "module_type_id": "wait", "settings": {"_preset": {}}}, "Unbekannte Einstellung: _preset"),
         ({"name": "Bad wait", "module_type_id": "wait", "settings": {"wait_s": 0}}, "Dauer: Mindestens 1 s"),
-        ({"name": "No module locks", "locked_keys": ["x"]}, "Einstellungen brauchen einen Baustein"),
+        ({"name": "No module locks", "locked_keys": ["x"]}, "Baustein fehlt"),
         ({"name": "Unknown locked setting", "module_type_id": "wait", "locked_keys": ["x"]}, "Unbekannte Einstellung: x"),
     ]
     for payload, detail in invalid_creates:
@@ -193,14 +208,14 @@ def test_preset_api_validation_contract(preset_api):
         assert response.json() == {"detail": detail}
 
     invalid_updates = [
-        ("missing", {"name": "Valid", "description": "", "settings": {}, "locked_keys": []}, 404, "Preset nicht gefunden"),
-        (preset_id, {"name": " ", "description": "", "settings": {}, "locked_keys": []}, 422, "Name fehlt"),
-        (preset_id, {"name": "Valid", "description": "x" * 2001, "settings": {}, "locked_keys": []}, 422, "Beschreibung ist zu lang (max. 2000 Zeichen)"),
-        (preset_id, {"name": "Valid", "description": "", "settings": {"wait_s": 0}, "locked_keys": []}, 422, "Dauer: Mindestens 1 s"),
-        (preset_id, {"name": "Valid", "description": "", "settings": {"missing": 1}, "locked_keys": []}, 422, "Unbekannte Einstellung: missing"),
-        (preset_id, {"name": "Valid", "description": "", "settings": {}, "locked_keys": ["missing"]}, 422, "Unbekannte Einstellung: missing"),
-        (preset_id, {"name": "Valid", "description": "", "settings": {}, "locked_keys": [], "module_type_id": "missing"}, 422, "Unbekannter Baustein: missing"),
-        (preset_id, {"name": "Valid", "description": "", "settings": {}, "locked_keys": [], "module_type_id": "transcode"}, 422, "Baustein eines Presets lässt sich nicht ändern"),
+        ("missing", {"name": "Valid", "description": "", "settings": {}, "locked_keys": [], "hidden_keys": []}, 404, "Preset nicht gefunden"),
+        (preset_id, {"name": " ", "description": "", "settings": {}, "locked_keys": [], "hidden_keys": []}, 422, "Name fehlt"),
+        (preset_id, {"name": "Valid", "description": "x" * 2001, "settings": {}, "locked_keys": [], "hidden_keys": []}, 422, "Beschreibung ist zu lang (max. 2000 Zeichen)"),
+        (preset_id, {"name": "Valid", "description": "", "settings": {"wait_s": 0}, "locked_keys": [], "hidden_keys": []}, 422, "Dauer: Mindestens 1 s"),
+        (preset_id, {"name": "Valid", "description": "", "settings": {"missing": 1}, "locked_keys": [], "hidden_keys": []}, 422, "Unbekannte Einstellung: missing"),
+        (preset_id, {"name": "Valid", "description": "", "settings": {}, "locked_keys": ["missing"], "hidden_keys": []}, 422, "Unbekannte Einstellung: missing"),
+        (preset_id, {"name": "Valid", "description": "", "settings": {}, "locked_keys": [], "hidden_keys": [], "module_type_id": "missing"}, 422, "Unbekannter Baustein: missing"),
+        (preset_id, {"name": "Valid", "description": "", "settings": {}, "locked_keys": [], "hidden_keys": [], "module_type_id": "transcode"}, 422, "Baustein eines Presets lässt sich nicht ändern"),
     ]
     for preset_key, payload, status_code, detail in invalid_updates:
         response = client.put(f"/api/v1/presets/{preset_key}", json=payload)
@@ -213,33 +228,35 @@ def test_preset_api_validation_contract(preset_api):
     missing_preset = client.get("/api/v1/presets/missing/revisions/1")
     assert missing_preset.status_code == 404
     assert missing_preset.json() == {"detail": "Preset nicht gefunden"}
-
-
 def test_filtered_presets_are_shared_by_module_but_unfiltered_are_private(preset_api):
     app, client, db_engine, _admin, owner, guest = preset_api
-    _as_user(app, owner)
     owner_preset = client.post("/api/v1/presets", json={
         "name": "Owner", "module_type_id": "wait", "settings": {"wait_s": 90},
     }).json()
-    _as_user(app, guest)
     guest_preset = client.post("/api/v1/presets", json={
         "name": "Guest", "module_type_id": "wait", "settings": {"wait_s": 30},
     }).json()
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO object_shares (object_type, object_id, user_id, access) "
+            "VALUES ('preset', :owner_id, NULL, 'use'), ('preset', :guest_id, :guest, 'use')"
+        ), {"owner_id": owner_preset["id"],
+            "guest_id": guest_preset["id"], "guest": guest.id})
+
+    _as_user(app, guest)
     filtered = client.get("/api/v1/presets", params={"module_type_id": "wait"})
     visible = _without_standard_presets(db_engine, filtered.json()["presets"])
     assert {item["id"] for item in visible} == {owner_preset["id"], guest_preset["id"]}
-    assert [item["id"] for item in client.get("/api/v1/presets").json()["presets"]] == [guest_preset["id"]]
+    unfiltered = _without_standard_presets(db_engine, client.get("/api/v1/presets").json()["presets"])
+    assert {item["id"] for item in unfiltered} == {owner_preset["id"], guest_preset["id"]}
     assert client.get("/api/v1/presets", params={"module_type_id": "unknown"}).json() == {"presets": []}
-
-
 def test_preset_updates_create_readable_revisions_and_enforce_ownership(preset_api):
-    app, client, _, _admin, owner, guest = preset_api
-    _as_user(app, owner)
+    app, client, db_engine, admin, _owner, guest = preset_api
     created = client.post("/api/v1/presets", json={
         "name": "Revision", "module_type_id": "wait", "settings": {"wait_s": 60},
     }).json()
     updated = client.put(f"/api/v1/presets/{created['id']}", json={
-        "name": "Revision 2", "description": "updated", "settings": {"wait_s": 120}, "locked_keys": [],
+        "name": "Revision 2", "description": "updated", "settings": {"wait_s": 120}, "locked_keys": [], "hidden_keys": [],
     })
     assert updated.status_code == 200, updated.text
     assert updated.json()["revision"] == 2
@@ -247,62 +264,330 @@ def test_preset_updates_create_readable_revisions_and_enforce_ownership(preset_a
     revision = client.get(f"/api/v1/presets/{created['id']}/revisions/1")
     assert revision.status_code == 200, revision.text
     assert revision.json() == {
-        "preset_id": created["id"], "revision": 1, "settings": {"wait_s": 60}, "locked_keys": [],
+        "preset_id": created["id"], "revision": 1, "settings": {"wait_s": 60},
+        "locked_keys": [], "hidden_keys": [],
     }
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO object_shares (object_type, object_id, user_id, access) "
+            "VALUES ('preset', :preset_id, :user_id, 'use')"
+        ), {"preset_id": created["id"], "user_id": guest.id})
 
     _as_user(app, guest)
     assert client.get(f"/api/v1/presets/{created['id']}/revisions/1").status_code == 200
     forbidden = client.put(f"/api/v1/presets/{created['id']}", json={
-        "name": "No", "description": "", "settings": {"wait_s": 20}, "locked_keys": [],
+        "name": "No", "description": "", "settings": {"wait_s": 20}, "locked_keys": [], "hidden_keys": [],
     })
-    assert forbidden.status_code == 403
-    assert forbidden.json() == {"detail": "Nur Besitzer und Admins dürfen dieses Preset ändern"}
+    assert (forbidden.status_code, forbidden.json()) == (403, {"detail": "Nur für Admins"})
 
-    _as_user(app, owner)
-    no_module = client.post("/api/v1/presets", json={"name": "Unshared"}).json()
+    _as_user(app, admin)
+    unshared = client.post("/api/v1/presets", json={
+        "name": "Unshared", "module_type_id": "wait",
+    }).json()
     _as_user(app, guest)
-    assert client.get(f"/api/v1/presets/{no_module['id']}/revisions/1").status_code == 404
-    hidden_update = client.put(f"/api/v1/presets/{no_module['id']}", json={
-        "name": "Hidden", "description": "", "settings": {}, "locked_keys": [],
+    assert client.get(f"/api/v1/presets/{unshared['id']}/revisions/1").status_code == 404
+    hidden_update = client.put(f"/api/v1/presets/{unshared['id']}", json={
+        "name": "Hidden", "description": "", "settings": {"wait_s": 20}, "locked_keys": [], "hidden_keys": [],
     })
-    assert hidden_update.status_code == 403
-    assert hidden_update.json() == {"detail": "Nur Besitzer und Admins dürfen dieses Preset ändern"}
-
-
+    assert (hidden_update.status_code, hidden_update.json()) == (403, {"detail": "Nur für Admins"})
 def test_preset_locked_keys_require_admin_and_admin_can_change_them(preset_api):
     app, client, _, admin, owner, _guest = preset_api
     _as_user(app, owner)
     denied_create = client.post("/api/v1/presets", json={
         "name": "Locked", "module_type_id": "wait", "locked_keys": ["wait_s"],
     })
-    assert denied_create.status_code == 403
-    assert denied_create.json() == {"detail": "Nur Admins dürfen Einstellungen sperren"}
+    assert (denied_create.status_code, denied_create.json()) == (403, {"detail": "Nur für Admins"})
 
+    _as_user(app, admin)
     created = client.post("/api/v1/presets", json={
         "name": "Unlocked", "module_type_id": "wait", "settings": {"wait_s": 60},
     }).json()
-    _as_user(app, admin)
     locked = client.put(f"/api/v1/presets/{created['id']}", json={
-        "name": "Admin lock", "description": "", "settings": {"wait_s": 60}, "locked_keys": ["wait_s", "wait_s"],
+        "name": "Admin lock", "description": "", "settings": {"wait_s": 60},
+        "locked_keys": ["wait_s", "wait_s"], "hidden_keys": [],
     })
     assert locked.status_code == 200, locked.text
     assert locked.json()["locked_keys"] == ["wait_s"]
     _as_user(app, owner)
-    unchanged = client.put(f"/api/v1/presets/{created['id']}", json={
-        "name": "Owner overwrite", "description": "", "settings": {"wait_s": 90}, "locked_keys": ["wait_s"],
+    denied_update = client.put(f"/api/v1/presets/{created['id']}", json={
+        "name": "Owner overwrite", "description": "", "settings": {"wait_s": 90},
+        "locked_keys": ["wait_s"], "hidden_keys": [],
     })
-    assert unchanged.status_code == 200, unchanged.text
-    assert unchanged.json()["locked_keys"] == ["wait_s"]
-    denied_change = client.put(f"/api/v1/presets/{created['id']}", json={
-        "name": "Owner unlock", "description": "", "settings": {"wait_s": 90}, "locked_keys": [],
-    })
-    assert denied_change.status_code == 403
-    assert denied_change.json() == {"detail": "Nur Admins dürfen Einstellungen sperren"}
+    assert (denied_update.status_code, denied_update.json()) == (403, {"detail": "Nur für Admins"})
 
     _as_user(app, admin)
     admin_update = client.put(f"/api/v1/presets/{created['id']}", json={
-        "name": "Admin unlock", "description": "", "settings": {"wait_s": 90}, "locked_keys": [],
+        "name": "Admin unlock", "description": "", "settings": {"wait_s": 90}, "locked_keys": [], "hidden_keys": [],
     })
     assert admin_update.status_code == 200, admin_update.text
     assert admin_update.json()["locked_keys"] == []
     assert client.get(f"/api/v1/presets/{created['id']}/revisions/2").json()["locked_keys"] == ["wait_s"]
+# RELEASE B TESTS
+
+def test_admin_only_preset_management_and_response_fields(preset_api):
+    app, client, _, admin, _owner, guest = preset_api
+    created = client.post("/api/v1/presets", json={
+        "name": "Shared", "module_type_id": "wait", "settings": {"wait_s": 30},
+    })
+    assert created.status_code == 201, created.text
+    entry = created.json()
+    assert set(entry) == {
+        "id", "name", "description", "owner", "updated_at", "module_type_id",
+        "module_type_name", "revision", "settings", "locked_keys", "hidden_keys", "is_standard",
+    }
+    assert entry["owner"] is None
+    assert entry["hidden_keys"] == []
+    assert entry["is_standard"] is False
+
+    _as_user(app, guest)
+    put_body = {
+        "name": "Changed", "description": "", "settings": {"wait_s": 30},
+        "locked_keys": [], "hidden_keys": [],
+    }
+    responses = [
+        client.post("/api/v1/presets", json={"name": "Denied", "module_type_id": "wait"}),
+        client.put(f"/api/v1/presets/{entry['id']}", json=put_body),
+        client.delete(f"/api/v1/presets/{entry['id']}"),
+        client.get(f"/api/v1/access/preset/{entry['id']}/shares"),
+        client.put(f"/api/v1/access/preset/{entry['id']}/shares", json={"shares": []}),
+    ]
+    assert [(response.status_code, response.json()) for response in responses] == [
+        (403, {"detail": "Nur für Admins"})
+    ] * len(responses)
+
+    _as_user(app, admin)
+    missing_module = client.post("/api/v1/presets", json={"name": "No module"})
+    assert (missing_module.status_code, missing_module.json()) == (422, {"detail": "Baustein fehlt"})
+
+
+def test_hidden_keys_standard_rules_and_revision_history(preset_api):
+    _, client, _, _, _, _ = preset_api
+    created = client.post("/api/v1/presets", json={
+        "name": "Hidden", "module_type_id": "wait", "settings": {"wait_s": 60},
+        "hidden_keys": ["wait_s", "wait_s"],
+    })
+    assert created.status_code == 201, created.text
+    preset = created.json()
+    assert preset["hidden_keys"] == ["wait_s"]
+    revision = client.get(f"/api/v1/presets/{preset['id']}/revisions/1")
+    assert revision.status_code == 200, revision.text
+    assert revision.json() == {
+        "preset_id": preset["id"], "revision": 1, "settings": {"wait_s": 60},
+        "locked_keys": [], "hidden_keys": ["wait_s"],
+    }
+
+    invalid = client.post("/api/v1/presets", json={
+        "name": "Unknown hidden", "module_type_id": "wait", "hidden_keys": ["_layout"],
+    })
+    assert (invalid.status_code, invalid.json()) == (422, {"detail": "Unbekannte Einstellung: _layout"})
+    invalid_setting = client.post("/api/v1/presets", json={
+        "name": "Reserved", "module_type_id": "wait", "settings": {"_preset": {}},
+    })
+    assert (invalid_setting.status_code, invalid_setting.json()) == (422, {"detail": "Unbekannte Einstellung: _preset"})
+    layout_setting = client.post("/api/v1/presets", json={
+        "name": "Reserved layout", "module_type_id": "wait", "settings": {"_layout": {}},
+    })
+    assert (layout_setting.status_code, layout_setting.json()) == (422, {"detail": "Unbekannte Einstellung: _layout"})
+
+    standards = client.get("/api/v1/presets", params={"module_type_id": "wait"}).json()["presets"]
+    standard = next(item for item in standards if item["is_standard"])
+    assert standard["name"] == "Standard"
+    assert standards[0]["id"] == standard["id"]
+    standard_body = {
+        "name": "Standard", "description": "", "settings": {"wait_s": 45},
+        "locked_keys": [], "hidden_keys": [],
+    }
+    changed = client.put(f"/api/v1/presets/{standard['id']}", json=standard_body)
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["settings"] == {"wait_s": 45}
+
+    renamed = client.put(f"/api/v1/presets/{standard['id']}", json={**standard_body, "name": "Other"})
+    assert (renamed.status_code, renamed.json()) == (422, {"detail": "„Standard“ lässt sich nicht umbenennen"})
+    locked = client.put(f"/api/v1/presets/{standard['id']}", json={**standard_body, "locked_keys": ["wait_s"]})
+    assert (locked.status_code, locked.json()) == (
+        422, {"detail": "Im Preset „Standard“ sind alle Einstellungen frei"},
+    )
+    hidden = client.put(f"/api/v1/presets/{standard['id']}", json={**standard_body, "hidden_keys": ["wait_s"]})
+    assert (hidden.status_code, hidden.json()) == (
+        422, {"detail": "Im Preset „Standard“ sind alle Einstellungen frei"},
+    )
+    deleted = client.delete(f"/api/v1/presets/{standard['id']}")
+    assert (deleted.status_code, deleted.json()) == (409, {"detail": "„Standard“ lässt sich nicht löschen"})
+    duplicate = client.post("/api/v1/presets", json={
+        "name": "Standard", "module_type_id": "wait", "settings": {"wait_s": 30},
+    })
+    assert (duplicate.status_code, duplicate.json()) == (
+        409, {"detail": "Baustein hat bereits ein Standard-Preset"},
+    )
+
+
+def test_preset_visibility_uses_owner_and_shares(preset_api):
+    app, client, db_engine, admin, owner, guest = preset_api
+    owner_legacy = client.post("/api/v1/presets", json={
+        "name": "Legacy owner", "module_type_id": "wait",
+    }).json()
+    with db_engine.begin() as connection:
+        connection.execute(text("UPDATE presets SET owner_user_id = :owner WHERE id = :id"), {
+            "owner": owner.id, "id": owner_legacy["id"],
+        })
+
+    direct = client.post("/api/v1/presets", json={
+        "name": "Direct", "module_type_id": "wait",
+    }).json()
+    all_users = client.post("/api/v1/presets", json={
+        "name": "All users", "module_type_id": "wait",
+    }).json()
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO object_shares (object_type, object_id, user_id, access) "
+            "VALUES ('preset', :id, :user_id, 'use'), ('preset', :all_id, NULL, 'use')"
+        ), {"id": direct["id"], "user_id": guest.id, "all_id": all_users["id"]})
+
+    without_module_id = "ps-legacy-no-module"
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO presets (id, name, owner_user_id, settings, locked_keys) "
+            "VALUES (:id, 'Legacy without module', :owner, '{}'::jsonb, '[]'::jsonb)"
+        ), {"id": without_module_id, "owner": owner.id})
+        connection.execute(text(
+            "INSERT INTO preset_revisions (preset_id, revision, settings, locked_keys, hidden_keys) "
+            "VALUES (:id, 1, '{}'::jsonb, '[]'::jsonb, '[]'::jsonb)"
+        ), {"id": without_module_id})
+
+    _as_user(app, guest)
+    guest_ids = {item["id"] for item in client.get("/api/v1/presets", params={"module_type_id": "wait"})
+                 .json()["presets"]}
+    assert direct["id"] in guest_ids and all_users["id"] in guest_ids
+    assert owner_legacy["id"] not in guest_ids and without_module_id not in guest_ids
+
+    _as_user(app, owner)
+    owner_ids = {item["id"] for item in client.get("/api/v1/presets", params={"module_type_id": "wait"})
+                  .json()["presets"]}
+    assert owner_legacy["id"] in owner_ids
+    assert direct["id"] not in owner_ids
+    assert without_module_id not in {item["id"] for item in client.get("/api/v1/presets").json()["presets"]}
+
+    _as_user(app, admin)
+    admin_ids = {item["id"] for item in client.get("/api/v1/presets").json()["presets"]}
+    assert {owner_legacy["id"], direct["id"], all_users["id"], without_module_id} <= admin_ids
+
+
+def test_preset_soft_delete_hides_and_rejects_future_management(preset_api):
+    app, client, db_engine, admin, _owner, guest = preset_api
+    created = client.post("/api/v1/presets", json={
+        "name": "Trash", "module_type_id": "wait",
+    }).json()
+    deleted = client.delete(f"/api/v1/presets/{created['id']}")
+    assert deleted.status_code == 204 and deleted.content == b""
+    with db_engine.connect() as connection:
+        deleted_at = connection.execute(text(
+            "SELECT deleted_at FROM presets WHERE id = :id"
+        ), {"id": created["id"]}).scalar_one()
+    assert deleted_at is not None
+
+    update_body = {
+        "name": "Trash", "description": "", "settings": {"wait_s": 30},
+        "locked_keys": [], "hidden_keys": [],
+    }
+    for response in (
+        client.put(f"/api/v1/presets/{created['id']}", json=update_body),
+        client.delete(f"/api/v1/presets/{created['id']}"),
+        client.get(f"/api/v1/presets/{created['id']}/revisions/1"),
+    ):
+        assert (response.status_code, response.json()) == (404, {"detail": "Preset nicht gefunden"})
+    assert created["id"] not in {item["id"] for item in client.get("/api/v1/presets").json()["presets"]}
+    _as_user(app, guest)
+    assert created["id"] not in {item["id"] for item in client.get("/api/v1/presets").json()["presets"]}
+    _as_user(app, admin)
+
+
+def test_revision_is_readable_through_shared_workflow_module(preset_api):
+    app, client, db_engine, _admin, _owner, guest = preset_api
+    preset = client.post("/api/v1/presets", json={
+        "name": "Workflow reference", "module_type_id": "wait", "settings": {"wait_s": 60},
+    }).json()
+    workflow_response = client.post("/api/v1/workflows", json={"name": "Readable workflow"})
+    assert workflow_response.status_code == 201, workflow_response.text
+    workflow_id = workflow_response.json()["id"]
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO workflow_modules "
+            "(workflow_id, version, id, type_id, name, position_x, position_y, settings) "
+            "VALUES (:workflow_id, 1, 'module-1', 'wait', 'Wait', 0, 0, CAST(:settings AS jsonb))"
+        ), {"workflow_id": workflow_id, "settings": json.dumps({
+            "_preset": {"id": preset["id"], "revision": 1}, "wait_s": 60,
+        })})
+        connection.execute(text(
+            "INSERT INTO object_shares (object_type, object_id, user_id, access) "
+            "VALUES ('workflow', :workflow_id, :user_id, 'view')"
+        ), {"workflow_id": workflow_id, "user_id": guest.id})
+
+    _as_user(app, guest)
+    assert client.get(f"/api/v1/presets/{preset['id']}").status_code == 404
+    revision = client.get(f"/api/v1/presets/{preset['id']}/revisions/1")
+    assert revision.status_code == 200, revision.text
+    assert revision.json()["preset_id"] == preset["id"]
+    assert "hidden_keys" in revision.json()
+
+
+
+def test_preset_shares_are_limited_to_use(preset_api):
+    _, client, _, _, owner, _guest = preset_api
+    preset = client.post("/api/v1/presets", json={
+        "name": "Share levels", "module_type_id": "wait",
+    }).json()
+    response = client.put(f"/api/v1/access/preset/{preset['id']}/shares", json={
+        "shares": [{"user_id": owner.id, "access": "use"}, {"user_id": None, "access": "use"}],
+    })
+    assert response.status_code == 200, response.text
+    assert [share["access"] for share in response.json()["shares"]] == ["use", "use"]
+    for invalid_access in ("view", "edit", "owner", "invalid"):
+        invalid = client.put(f"/api/v1/access/preset/{preset['id']}/shares", json={
+            "shares": [{"user_id": owner.id, "access": invalid_access}],
+        })
+        assert (invalid.status_code, invalid.json()) == (
+            422, {"detail": f"Ungültige Freigabestufe: {invalid_access}"},
+        )
+
+
+
+def test_put_requires_hidden_keys_without_changing_saved_keys(preset_api):
+    _, client, db_engine, _, _, _ = preset_api
+    created = client.post("/api/v1/presets", json={
+        "name": "Required hidden keys", "module_type_id": "wait", "hidden_keys": ["wait_s"],
+    })
+    assert created.status_code == 201, created.text
+    preset_id = created.json()["id"]
+
+    response = client.put(f"/api/v1/presets/{preset_id}", json={
+        "name": "Changed", "description": "", "settings": {"wait_s": 30}, "locked_keys": [],
+    })
+    assert response.status_code == 422
+    with db_engine.connect() as connection:
+        saved = connection.execute(text(
+            "SELECT hidden_keys, revision FROM presets WHERE id = :id"
+        ), {"id": preset_id}).mappings().one()
+    assert saved["hidden_keys"] == ["wait_s"]
+    assert saved["revision"] == 1
+
+
+def test_preset_descriptions_preserve_whitespace_and_count_raw_length(preset_api):
+    _, client, _, _, _, _ = preset_api
+    too_long = client.post("/api/v1/presets", json={
+        "name": "Whitespace limit", "description": " " * 2001, "module_type_id": "wait",
+    })
+    assert (too_long.status_code, too_long.json()) == (
+        422, {"detail": "Beschreibung ist zu lang (max. 2000 Zeichen)"},
+    )
+
+    created = client.post("/api/v1/presets", json={
+        "name": "Whitespace description", "description": "  keep me  ", "module_type_id": "wait",
+    })
+    assert created.status_code == 201, created.text
+    assert created.json()["description"] == "  keep me  "
+    updated = client.put(f"/api/v1/presets/{created.json()['id']}", json={
+        "name": "Whitespace description", "description": "  keep updated  ",
+        "settings": {"wait_s": 30}, "locked_keys": [], "hidden_keys": [],
+    })
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["description"] == "  keep updated  "

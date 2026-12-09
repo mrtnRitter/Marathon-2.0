@@ -104,10 +104,12 @@ def test_put_shares_returns_validation_errors_without_changes(access_api, db_eng
 
 def test_access_order_unknown_type_hidden_and_insufficient_level(access_api, db_engine):
     app, client, _, owner, guest, _ = access_api
-    for unsupported_type in ("nope", "preset"):
-        response = client.get(f"/api/v1/access/{unsupported_type}/wf-a/shares")
-        assert response.status_code == 404
-        assert response.json() == {"detail": "Unbekannter Objekttyp"}
+    response = client.get("/api/v1/access/nope/wf-a/shares")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Unbekannter Objekttyp"}
+    preset_shares = client.get("/api/v1/access/preset/missing/shares")
+    assert preset_shares.status_code == 404
+    assert preset_shares.json() == {"detail": "Preset nicht gefunden"}
 
     _as_user(app, guest)
     assert client.get("/api/v1/access/workflow/wf-a/shares").status_code == 404

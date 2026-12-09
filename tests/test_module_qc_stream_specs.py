@@ -1,0 +1,267 @@
+"""Contract tests for stream_specs QC checks."""
+
+# IMPORTS
+from concurrent.futures import ThreadPoolExecutor
+import os
+import subprocess
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from marathon.modules._job import JobStopped, ModuleJob, RetryableError
+from marathon.modules.qc.media import MediaAccess
+from marathon.modules.qc import run as qc_run
+from marathon.modules.qc.plan import CheckResult
+from marathon.modules.qc.stream_specs import check
+from qc_media_fakes import FakeFFmpeg, FakeFFprobe
+
+
+# FUNC
+class FakeMedia:
+    def __init__(self, probe, duration=2.0):
+        self.probe = probe
+        self.duration = duration
+
+    def read_pcm(self, stream_index, sample_rate=48000, chunk_s=1.0):
+        return iter(())
+
+
+def test_all_video_streams_match_rational_fps_and_report_measurements():
+    probe = {"format": {"bit_rate": "10000000"}, "streams": [
+        {"index": 0, "codec_type": "video", "codec_name": "h264", "width": 1920,
+         "height": 1080, "field_order": "progressive", "r_frame_rate": "24000/1001"},
+        {"index": 1, "codec_type": "video", "codec_name": "h264", "width": 1920,
+         "height": 1080, "field_order": "progressive", "r_frame_rate": "25/1"},
+    ]}
+    profile = {"tool": "stream_specs", "stream": "video", "codec": "h264", "width": 1920,
+               "height": 1080, "scan": "progressive", "fps": [23.976, 25],
+               "bitrate": {"min": "9M", "max": "11M"}}
+    result = check(probe, profile, FakeMedia(probe))
+    assert result == CheckResult(info=("2 video-Stream(s) geprüft, Bitrate aus Datei",))
+
+
+def test_stream_specs_reports_each_deviation_and_missing_stream():
+    probe = {"streams": [{"index": 3, "codec_type": "video", "codec_name": "mpeg2video",
+                          "width": 1280, "height": 720, "field_order": "tt", "r_frame_rate": "30/1"}]}
+    profile = {"stream": "video", "codec": "h264", "width": 1920, "height": 1080,
+               "scan": "progressive", "field_order": "progressive", "fps": [24]}
+    result = check(probe, profile, FakeMedia(probe))
+    assert [dict(failure) for failure in result.failures] == [
+        {"criterion": "codec", "expected": "h264", "actual": "mpeg2video", "stream": 3},
+        {"criterion": "width", "expected": "1920", "actual": "1280", "stream": 3},
+        {"criterion": "height", "expected": "1080", "actual": "720", "stream": 3},
+        {"criterion": "scan", "expected": "progressive", "actual": "interlaced", "stream": 3},
+        {"criterion": "field_order", "expected": "progressive", "actual": "tt", "stream": 3},
+        {"criterion": "fps", "expected": "24", "actual": "30", "stream": 3},
+    ]
+    absent = check({"streams": []}, profile, FakeMedia({"streams": []}))
+    assert dict(absent.failures[0]) == {
+        "criterion": "stream", "expected": "video", "actual": "keiner",
+    }
+
+
+def test_file_bitrate_prefers_stream_rate_then_format_rate():
+    probe = {"format": {"bit_rate": "250000"}, "streams": [
+        {"index": 0, "codec_type": "audio", "bit_rate": "160000"},
+        {"index": 1, "codec_type": "audio"},
+    ]}
+    result = check(probe, {"stream": "audio", "bitrate": {"min": "200k", "max": "300k"}}, FakeMedia(probe))
+    assert [dict(failure) for failure in result.failures] == [{
+        "criterion": "bitrate", "expected": "200k bis 300k", "actual": "160k", "stream": 0,
+    }]
+    assert result.info == ("2 audio-Stream(s) geprüft, Bitrate aus Datei", "Stream 0 Ist-Werte: bitrate=160k")
+
+
+def test_measured_bitrate_uses_ffprobe_packet_sizes(monkeypatch, tmp_path):
+    import marathon.modules.qc.stream_specs as module
+
+    calls = []
+
+    class Completed:
+        returncode = 0
+        stdout = None
+        stderr = None
+
+        def communicate(self, timeout):
+            return b"stream_index=0|size=100|pts_time=0.5\nstream_index=0|size=150|pts_time=1.5\n", b""
+
+        def poll(self):
+            return self.returncode
+
+    monkeypatch.setattr(module.subprocess, "Popen", lambda *args, **kwargs: (calls.append((args, kwargs)) or Completed()))
+    probe = {"format": {"duration": "2"}, "streams": [{"index": 0, "codec_type": "video"}]}
+    media = FakeMedia(probe, 2.0)
+    media.ffmpeg_dir = tmp_path
+    media.file = tmp_path / "asset.mp4"
+    executable = tmp_path / "ffprobe"
+    executable.write_text("", encoding="utf-8")
+    result = check(probe, {"stream": "video", "bitrate_source": "measured", "bitrate": {"min": "900", "max": "1100"}}, media)
+    assert not result.failures
+    assert "Bitrate aus Messung" in result.info[0]
+    assert calls and calls[0][1]["stdout"] == subprocess.PIPE
+
+
+def test_measured_bitrate_stops_ffprobe_when_job_is_cancelled(monkeypatch, tmp_path):
+    import marathon.modules.qc.stream_specs as module
+
+    probe = {"streams": [{"index": 0, "codec_type": "video"}]}
+    media = FakeMedia(probe, 2.0)
+    media.ffmpeg_dir = tmp_path
+    media.file = tmp_path / "asset.mp4"
+    media.job = SimpleNamespace(stop=threading.Event())
+    (tmp_path / "ffprobe").write_text("", encoding="utf-8")
+
+    class HangingProbe:
+        returncode = None
+        stdout = None
+        stderr = None
+
+        def communicate(self, timeout):
+            media.job.stop.set()
+            raise subprocess.TimeoutExpired("ffprobe", timeout)
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self):
+            self.returncode = -15
+
+        def wait(self, timeout):
+            return self.returncode
+
+    process = HangingProbe()
+    monkeypatch.setattr(module.subprocess, "Popen", lambda *args, **kwargs: process)
+    with pytest.raises(JobStopped):
+        check(probe, {"stream": "video", "bitrate_source": "measured", "bitrate": 1}, media)
+    assert process.returncode == -15
+
+
+def _media_with_fake_tools(tmp_path, monkeypatch):
+    tools_dir = tmp_path / "tools"
+    tools_dir.mkdir()
+    probe = FakeFFprobe(tools_dir)
+    FakeFFmpeg(tools_dir)
+    source = tmp_path / "asset.mp4"
+    source.write_bytes(b"asset")
+    job = ModuleJob(str(source), {}, threading.Event(), tool_path=lambda _: tools_dir)
+    media = MediaAccess(job, tools_dir, source)
+    return probe, media
+
+
+def _measured_profile():
+    return {"stream": "video", "bitrate_source": "measured", "bitrate": {"min": "900", "max": "1100"}}
+
+
+def _wait_for_pid(pid_path):
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline and not pid_path.exists():
+        time.sleep(0.02)
+    assert pid_path.exists()
+
+
+def _assert_process_gone(pid_path):
+    if os.name == "nt" or not pid_path.exists():
+        return
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid_path.read_text()), 0)
+
+
+def test_hanging_measured_ffprobe_times_out_as_retryable(tmp_path, monkeypatch):
+    import marathon.modules.qc.stream_specs as module
+
+    probe, media = _media_with_fake_tools(tmp_path, monkeypatch)
+    probe.configure(monkeypatch, mode="hang")
+    monkeypatch.setattr(module, "probe_timeout_s", 0.1)
+    started = time.monotonic()
+    with pytest.raises(RetryableError, match="ffprobe antwortet nicht"):
+        check(media.probe, _measured_profile(), media)
+    assert time.monotonic() - started < 3
+    _assert_process_gone(probe.pid_path)
+    media.close()
+
+
+def test_hanging_measured_ffprobe_keeps_retryable_when_kill_and_wait_fail(tmp_path, monkeypatch):
+    import marathon.modules.qc.stream_specs as module
+
+    probe, media = _media_with_fake_tools(tmp_path, monkeypatch)
+    probe.configure(monkeypatch, mode="hang")
+    monkeypatch.setattr(module, "probe_timeout_s", 0.1)
+    real_popen = module.subprocess.Popen
+    calls = []
+
+    class FailingStop:
+        def __init__(self, process):
+            self.process = process
+
+        def __getattr__(self, name):
+            return getattr(self.process, name)
+
+        def kill(self):
+            calls.append(("kill", None))
+            raise OSError("simulated kill failure")
+
+        def wait(self, timeout=None):
+            calls.append(("wait", timeout))
+            raise subprocess.TimeoutExpired("ffprobe", timeout)
+
+    process_holder = []
+
+    def popen(*args, **kwargs):
+        process = real_popen(*args, **kwargs)
+        process_holder.append(process)
+        return FailingStop(process)
+
+    monkeypatch.setattr(module.subprocess, "Popen", popen)
+    started = time.monotonic()
+    try:
+        with pytest.raises(RetryableError, match="ffprobe antwortet nicht"):
+            check(media.probe, _measured_profile(), media)
+        assert time.monotonic() - started < 3
+        assert calls[0][0] == "kill" and calls[1] == ("wait", 5)
+    finally:
+        process = process_holder[0]
+        try:
+            process.kill()
+        except OSError:
+            pass
+        process.communicate(timeout=3)
+        media.close()
+
+
+def test_hanging_measured_ffprobe_observes_job_stop(tmp_path, monkeypatch):
+    probe, media = _media_with_fake_tools(tmp_path, monkeypatch)
+    probe.pid_path.unlink(missing_ok=True)
+    probe.configure(monkeypatch, mode="hang")
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(check, media.probe, _measured_profile(), media)
+        _wait_for_pid(probe.pid_path)
+        media.job.stop.set()
+        with pytest.raises(JobStopped):
+            future.result(timeout=8)
+    _assert_process_gone(probe.pid_path)
+    media.close()
+
+
+def test_stream_specs_runs_through_fake_ffprobe_and_reports_result(tmp_path, monkeypatch):
+    tools_dir = tmp_path / "tools"
+    tools_dir.mkdir()
+    probe = FakeFFprobe(tools_dir)
+    FakeFFmpeg(tools_dir)
+    source = tmp_path / "asset.mp4"
+    source.write_bytes(b"asset")
+    data = {"format": {"duration": "1", "bit_rate": "10000000"}, "streams": [
+        {"index": 0, "codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080,
+         "field_order": "progressive", "r_frame_rate": "25/1", "duration": "1"},
+    ]}
+    probe.configure(monkeypatch, data=data)
+    settings = {"plan": [{"id": "r_one", "tool": "stream_specs", "profile": "video_1080p_10mbit", "must_fail": "Nein"}],
+                "_profiles": {"video_1080p_10mbit": {"tool": "stream_specs", "stream": "video", "codec": "h264",
+                "width": 1920, "height": 1080, "scan": "progressive", "fps": [24, 25],
+                "bitrate": {"min": "9M", "max": "11M"}, "bitrate_source": "file"}}}
+    job = ModuleJob(str(source), settings, threading.Event(), tool_path=lambda _: tools_dir)
+    result = qc_run(job)
+    assert result.output == "passed"
+    assert result.report["checks"][0]["failures"] == []
+    assert result.report["checks"][0]["info"] == ["1 video-Stream(s) geprüft, Bitrate aus Datei"]

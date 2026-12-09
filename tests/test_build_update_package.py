@@ -44,8 +44,10 @@ def update_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(build, "client_requirements_file", requirement_files[1])
     monkeypatch.setattr(build, "client_build_requirements_file", requirement_files[2])
     client_package_dir = root / ".data" / "client"
+    runtime_publish_dir = root / ".data" / "client-tools" / "marathon-runtime"
     caddy_root_cert = root / ".cert" / "caddy" / "pki" / "authorities" / "local" / "root.crt"
     monkeypatch.setattr(build, "client_package_dir", client_package_dir)
+    monkeypatch.setattr(build, "runtime_publish_dir", runtime_publish_dir)
     monkeypatch.setattr(build, "caddy_root_cert", caddy_root_cert)
     return SimpleNamespace(
         root=root,
@@ -54,6 +56,7 @@ def update_paths(tmp_path, monkeypatch):
         static_dir=static_dir,
         requirement_files=requirement_files,
         client_package_dir=client_package_dir,
+        runtime_publish_dir=runtime_publish_dir,
         caddy_root_cert=caddy_root_cert,
     )
 
@@ -175,7 +178,12 @@ def test_update_finish_uses_local_wheels_migrates_and_falls_back_without_client(
     monkeypatch.setattr(build, "venv_python", lambda: paths.root / ".venv" / "bin" / "python")
     monkeypatch.setattr(build, "setup_venv", lambda: calls.append("setup_venv"))
     monkeypatch.setattr(build, "load_server_config", lambda: calls.append("load_server_config") or SimpleNamespace())
-    monkeypatch.setattr(build, "build_client", lambda *, strict=False: calls.append(("build_client", strict)))
+    monkeypatch.setattr(
+        build, "build_client",
+        lambda *, strict=False, include_runtime=True: calls.append(
+            ("build_client", strict) if include_runtime else ("build_client", strict, include_runtime)
+        ),
+    )
     monkeypatch.setattr(build, "run", lambda command, **kwargs: calls.append((command, kwargs)))
     monkeypatch.delenv("PIP_NO_INDEX", raising=False)
     monkeypatch.delenv("PIP_FIND_LINKS", raising=False)
@@ -192,6 +200,70 @@ def test_update_finish_uses_local_wheels_migrates_and_falls_back_without_client(
     ]
     if not windows:
         assert "  Kein passender Worker-Client im Update-Paket, vorhandener bleibt" in capsys.readouterr().out
+
+
+def test_update_finish_without_runtime_keeps_installed_runtime(update_paths, monkeypatch, capsys):
+    paths = update_paths
+    wheels_dir = paths.root / "wheels"
+    wheels_dir.mkdir(parents=True)
+    runtime_dir = paths.runtime_publish_dir
+    runtime_dir.mkdir(parents=True)
+    runtime_manifest = runtime_dir / "runtime.json"
+    runtime_manifest.write_text('{"version":"1.2.3"}\n', encoding="utf-8")
+    _write_client_package(paths, root_ca_pem="")
+    _prepare_update_finish(monkeypatch, paths, windows=False, builtin=False)
+    monkeypatch.setattr(build, "publish_runtime", lambda *_: pytest.fail("must keep the installed runtime"))
+
+    build.update_finish(wheels_dir)
+
+    assert runtime_manifest.read_text(encoding="utf-8") == '{"version":"1.2.3"}\n'
+    assert "  Hinweis: Keine Laufzeit im Paket; Worker-Clients erhalten sie mit dem nächsten Update" in capsys.readouterr().out
+
+
+def test_no_runtime_cli_option_requires_update_package_and_is_in_help(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["build.py", "--no-runtime"])
+    monkeypatch.setattr(build, "check_python", lambda: pytest.fail("validate before setup"))
+
+    assert build.main() == 1
+    assert capsys.readouterr().err.strip() == "Fehler: --no-runtime gilt nur mit --update-package"
+
+    monkeypatch.setattr(sys, "argv", ["build.py", "--help"])
+    with pytest.raises(SystemExit) as error:
+        build.main()
+    assert error.value.code == 0
+    assert "--no-runtime" in capsys.readouterr().out
+
+
+def test_update_package_no_runtime_omits_runtime_build_and_package_argument(
+    update_paths, monkeypatch, capsys,
+):
+    paths = update_paths
+    cert_path = paths.root / "root.crt"
+    root_ca_pem = _test_root_certificate()
+    cert_path.write_text(root_ca_pem, encoding="utf-8")
+    monkeypatch.setattr(
+        build, "load_server_config",
+        lambda: _prod_config(public_url="https://prod.example.test", root_ca_file="root.crt"),
+    )
+    monkeypatch.setattr(build, "is_windows", True)
+    commands, _ = _mock_git_and_run(monkeypatch, paths)
+    monkeypatch.setattr(build, "check_python", lambda: None)
+
+    def fake_build_prod_client(config, pem, target_dir):
+        target_dir.mkdir(parents=True, exist_ok=True)
+        (target_dir / "MarathonWorker.exe").write_bytes(b"worker client")
+        (target_dir / "client.json").write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr(build, "build_prod_client", fake_build_prod_client)
+    monkeypatch.setattr(build, "build_runtime", lambda *_: pytest.fail("runtime build must be skipped"))
+    monkeypatch.setattr(sys, "argv", ["build.py", "--update-package", "--no-runtime"])
+
+    assert build.main() == 0
+
+    package_command = next(command for command, _ in commands if "marathon.packaging" in command and "build" in command)
+    assert "--client" in package_command
+    assert "--client-tools" not in package_command
+    assert "  Hinweis: Keine Laufzeit im Paket (--no-runtime)" in capsys.readouterr().out
 
 
 def _test_root_certificate() -> str:
@@ -239,10 +311,40 @@ def _prepare_update_finish(monkeypatch, paths, *, windows, public_url="https://p
     monkeypatch.setattr(build, "run", lambda command, **kwargs: calls.append((command, kwargs)))
     monkeypatch.setattr(build, "load_server_config", lambda: calls.append("load_server_config") or config)
     monkeypatch.setattr(build, "client_proxy_settings", lambda value: (public_url, builtin))
-    monkeypatch.setattr(build, "build_client", lambda *, strict=False: calls.append(("build_client", strict)))
+    monkeypatch.setattr(
+        build, "build_client",
+        lambda *, strict=False, include_runtime=True: calls.append(
+            ("build_client", strict) if include_runtime else ("build_client", strict, include_runtime)
+        ),
+    )
     monkeypatch.delenv("PIP_NO_INDEX", raising=False)
     monkeypatch.delenv("PIP_FIND_LINKS", raising=False)
     return calls, config
+
+
+def test_update_finish_installs_packaged_runtime(update_paths, monkeypatch):
+    paths = update_paths
+    package_dir = paths.root / "staged"
+    wheels_dir = package_dir / "wheels"
+    runtime_dir = package_dir / "client-tools" / "marathon-runtime"
+    wheels_dir.mkdir(parents=True)
+    runtime_dir.mkdir(parents=True)
+    package_version = build.release_version
+    (package_dir / "manifest.json").write_text(json.dumps({"version": package_version}), encoding="utf-8")
+    (runtime_dir / "runtime.json").write_text(json.dumps({"version": package_version}), encoding="utf-8")
+    _write_client_package(paths, root_ca_pem="")
+    calls, _ = _prepare_update_finish(monkeypatch, paths, windows=False, builtin=False)
+    published = []
+    monkeypatch.setattr(build, "publish_runtime", lambda source: published.append(Path(source)))
+
+    build.update_finish(wheels_dir)
+
+    assert published == [runtime_dir]
+    assert calls == [
+        "setup_venv",
+        ([str(paths.root / ".venv" / "bin" / "python"), "-m", "marathon.server.db", "upgrade"], {}),
+        "load_server_config",
+    ]
 
 
 @pytest.mark.parametrize("windows", [False, True])
@@ -269,7 +371,10 @@ def test_update_finish_installs_matching_packaged_client_without_rebuilding(
     ]
     assert (paths.client_package_dir / "MarathonWorker.exe").read_bytes() == (client_dir / "MarathonWorker.exe").read_bytes()
     assert json.loads((paths.client_package_dir / "client.json").read_text(encoding="utf-8")) == manifest
-    assert capsys.readouterr().out == "  Worker-Client 2.0.0 aus dem Update-Paket übernommen\n"
+    assert capsys.readouterr().out == (
+        "  Hinweis: Keine Laufzeit im Paket; Worker-Clients erhalten sie mit dem nächsten Update\n"
+        "  Worker-Client 2.0.0 aus dem Update-Paket übernommen\n"
+    )
 
 
 @pytest.mark.parametrize("windows", [False, True])
@@ -280,6 +385,9 @@ def test_update_finish_rejects_wrong_server_and_keeps_existing_client(
     wheels_dir = paths.root / "wheels"
     wheels_dir.mkdir()
     _write_client_package(paths, server_url="https://another.example.test")
+    runtime_manifest = paths.runtime_publish_dir / "runtime.json"
+    runtime_manifest.parent.mkdir(parents=True)
+    runtime_manifest.write_text('{"version":"1.2.3"}\n', encoding="utf-8")
     paths.client_package_dir.mkdir(parents=True)
     installed_exe = paths.client_package_dir / "MarathonWorker.exe"
     installed_manifest = paths.client_package_dir / "client.json"
@@ -287,12 +395,19 @@ def test_update_finish_rejects_wrong_server_and_keeps_existing_client(
     installed_manifest.write_text('{"existing": true}', encoding="utf-8")
     calls, _ = _prepare_update_finish(monkeypatch, paths, windows=windows, builtin=False)
 
+    def record_client_build(*, strict=False, include_runtime=True):
+        calls.append(("build_client", strict) if include_runtime else ("build_client", strict, include_runtime))
+        if include_runtime:
+            runtime_manifest.write_text('{"version":"rebuilt"}\n', encoding="utf-8")
+
+    monkeypatch.setattr(build, "build_client", record_client_build)
     build.update_finish(wheels_dir)
 
+    assert runtime_manifest.read_text(encoding="utf-8") == '{"version":"1.2.3"}\n'
     assert installed_exe.read_bytes() == b"existing executable"
     assert installed_manifest.read_text(encoding="utf-8") == '{"existing": true}'
     if windows:
-        assert ("build_client", True) in calls
+        assert ("build_client", True, False) in calls
     else:
         assert not any(isinstance(call, tuple) and call[0] == "build_client" for call in calls)
     output = capsys.readouterr().out
@@ -598,6 +713,15 @@ def test_update_package_builds_prod_client_and_passes_it_to_packager(update_path
     (client_cache / "MarathonWorker.exe").write_bytes(b"existing client")
     (client_cache / "client.json").write_text("existing manifest", encoding="utf-8")
     commands, calls = _mock_git_and_run(monkeypatch, paths)
+    runtime_builds = []
+
+    def fake_build_runtime(target):
+        target = Path(target)
+        target.mkdir(parents=True, exist_ok=True)
+        (target / "runtime.json").write_text(json.dumps({"version": build.release_version}), encoding="utf-8")
+        runtime_builds.append(target)
+
+    monkeypatch.setattr(build, "build_runtime", fake_build_runtime)
 
     expected_root_ca_pem = root_ca_pem
 
@@ -617,7 +741,10 @@ def test_update_package_builds_prod_client_and_passes_it_to_packager(update_path
     assert (client_dir / "MarathonWorker.exe").read_bytes() == b"prod executable"
     assert (client_dir / "client.json").exists()
     package_command = next(command for command, _ in commands if "marathon.packaging" in command and "build" in command)
-    assert package_command[-2:] == ["--client", str(client_dir)]
+    client_tools_dir = paths.update_dir / "client-tools"
+    assert package_command[-4:] == ["--client", str(client_dir), "--client-tools", str(client_tools_dir)]
+    assert runtime_builds == [client_tools_dir / "marathon-runtime"]
+    assert (client_tools_dir / "marathon-runtime" / "runtime.json").is_file()
     assert calls.count("build_ui") == 1
     assert "Worker-Client für https://prod.example.test im Paket" in capsys.readouterr().out
     assert (client_cache / "MarathonWorker.exe").read_bytes() == b"existing client"

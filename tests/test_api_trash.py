@@ -1,16 +1,18 @@
 """Admin trash API and automatic cleanup integration tests."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from time import monotonic, sleep
-from threading import Event
+from threading import Barrier, Event
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from auth_helpers import create_test_user, sign_in
+from auth_helpers import create_test_user, edit_lock_headers, sign_in
 from marathon.server.app import create_app
 from marathon.server.auth.sessions import AuthUser
+from marathon.server.db.trash_writes import purge_trash, trash_retention_days
 from marathon.server.db.workflow_writes import create_workflow
 from marathon.server.scheduler import ScheduleRunner
 
@@ -265,3 +267,140 @@ def test_startup_cleanup_failure_does_not_block_scheduler_tick(db_engine, tmp_pa
 
     with TestClient(app):
         assert ticked.wait(2)
+
+
+
+def test_admin_trash_lists_and_restores_presets_but_users_cannot_restore(trash_client):
+    client, app, db_engine, admin, ordinary_user = trash_client
+    created = client.post("/api/v1/presets", json={
+        "name": "Warten im Papierkorb",
+        "module_type_id": "wait",
+        "settings": {"wait_s": 42},
+    })
+    assert created.status_code == 201, created.text
+    preset = created.json()
+    deleted = client.delete(f"/api/v1/presets/{preset['id']}")
+    assert deleted.status_code == 204, deleted.text
+
+    listed = client.get("/api/v1/trash")
+    assert listed.status_code == 200, listed.text
+    entry = next(item for item in listed.json() if item["id"] == preset["id"])
+    assert entry["type"] == "preset"
+    assert entry["name"] == "Warten im Papierkorb"
+    assert entry["owner"] == "Admin"
+    assert datetime.fromisoformat(entry["purge_at"]) == (
+        datetime.fromisoformat(entry["deleted_at"]) + timedelta(days=trash_retention_days)
+    )
+
+    sign_in(app, ordinary_user)
+    assert client.get("/api/v1/trash").status_code == 403
+    forbidden = client.post(f"/api/v1/trash/preset/{preset['id']}/restore")
+    assert forbidden.status_code == 403
+    assert forbidden.json() == {"detail": "Nur für Admins"}
+
+    sign_in(app, admin)
+    restored = client.post(f"/api/v1/trash/preset/{preset['id']}/restore")
+    assert restored.status_code == 200, restored.text
+    assert restored.json() == {"id": preset["id"], "name": "Warten im Papierkorb"}
+    with db_engine.connect() as connection:
+        deleted_at = connection.execute(
+            text("SELECT deleted_at FROM presets WHERE id = :id"), {"id": preset["id"]}
+        ).scalar_one()
+    assert deleted_at is None
+    assert preset["id"] not in {item["id"] for item in client.get("/api/v1/trash").json()}
+
+
+def test_purging_expired_preset_keeps_workflow_settings(trash_client):
+    client, _app, db_engine, _admin, _ordinary_user = trash_client
+    created = client.post("/api/v1/presets", json={
+        "name": "Abgelaufenes Warten",
+        "module_type_id": "wait",
+        "settings": {"wait_s": 40},
+        "locked_keys": ["wait_s"],
+    })
+    assert created.status_code == 201, created.text
+    preset = created.json()
+    workflow = _create_workflow(client, "Werte bleiben")
+    headers = edit_lock_headers(client, "workflow", workflow["id"])
+    graph = client.put(f"/api/v1/workflows/{workflow['id']}/graph", json={
+        "base_version": workflow["version"],
+        "modules": [{
+            "id": "wait",
+            "type_id": "wait",
+            "name": "Warten",
+            "position": {"x": 0, "y": 0},
+            "settings": {"_preset": {"id": preset["id"], "revision": 1}, "wait_s": 3},
+        }],
+        "connections": [],
+    }, headers=headers)
+    assert graph.status_code == 200, graph.text
+    assert graph.json()["modules"][0]["settings"]["wait_s"] == 40
+    assert client.delete(f"/api/v1/presets/{preset['id']}").status_code == 204
+
+    expired_at = datetime.now(timezone.utc) - timedelta(days=trash_retention_days + 1)
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "UPDATE presets SET deleted_at = :deleted_at WHERE id = :id"
+        ), {"deleted_at": expired_at, "id": preset["id"]})
+        removed = purge_trash(connection, datetime.now(timezone.utc))
+        saved_settings = connection.execute(text(
+            "SELECT settings FROM workflow_modules WHERE workflow_id = :workflow_id "
+            "AND version = (SELECT current_version FROM workflows WHERE id = :workflow_id)"
+        ), {"workflow_id": workflow["id"]}).scalar_one()
+
+    assert removed == 1
+    assert saved_settings["wait_s"] == 40
+    assert saved_settings["_preset"] == {"id": preset["id"], "revision": 1}
+    assert client.get("/api/v1/trash").json() == []
+    assert client.post(f"/api/v1/trash/preset/{preset['id']}/restore").status_code == 404
+
+
+def test_purge_trash_serializes_workflows_and_presets_and_cleans_shares(trash_client):
+    client, _app, db_engine, _admin, _ordinary_user = trash_client
+    workflow = _create_workflow(client, "Gleichzeitige Bereinigung")
+    created = client.post("/api/v1/presets", json={
+        "name": "Freigabe bereinigen", "module_type_id": "wait",
+    })
+    assert created.status_code == 201, created.text
+    preset_id = created.json()["id"]
+    shared = client.put(f"/api/v1/access/preset/{preset_id}/shares", json={
+        "shares": [{"user_id": None, "access": "use"}],
+    })
+    assert shared.status_code == 200, shared.text
+
+    now = datetime.now(timezone.utc)
+    expired_at = now - timedelta(days=trash_retention_days + 1)
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "UPDATE workflows SET deleted_at = :deleted_at WHERE id = :id"
+        ), {"deleted_at": expired_at, "id": workflow["id"]})
+        connection.execute(text(
+            "UPDATE presets SET deleted_at = :deleted_at WHERE id = :id"
+        ), {"deleted_at": expired_at, "id": preset_id})
+
+    barrier = Barrier(2)
+
+    def purge_expired():
+        with db_engine.begin() as connection:
+            barrier.wait(timeout=3)
+            removed = purge_trash(connection, now)
+            lock_timeout = connection.execute(text("SHOW lock_timeout")).scalar_one()
+            return removed, lock_timeout
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [executor.submit(purge_expired) for _ in range(2)]
+        results = [future.result(timeout=20) for future in futures]
+
+    assert sum(removed for removed, _ in results) == 2
+    assert {lock_timeout for _, lock_timeout in results} == {"10s"}
+    with db_engine.connect() as connection:
+        assert connection.execute(text(
+            "SELECT COUNT(*) FROM object_shares WHERE object_type = 'preset' AND object_id = :id"
+        ), {"id": preset_id}).scalar_one() == 0
+        assert connection.execute(text("SELECT COUNT(*) FROM workflows WHERE id = :id"), {
+            "id": workflow["id"],
+        }).scalar_one() == 0
+        assert connection.execute(text("SELECT COUNT(*) FROM presets WHERE id = :id"), {
+            "id": preset_id,
+        }).scalar_one() == 0
+

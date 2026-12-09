@@ -1,0 +1,8 @@
+tool = "stream_specs"
+stream = "video"
+width = 1920
+height = 1080
+scan = "progressive"
+fps = [24, 25]
+bitrate = { min = "4.5M", max = "5.5M" }
+bitrate_source = "file"

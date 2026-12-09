@@ -14,12 +14,14 @@ from marathon.server.auth.sessions import AuthUser
 app_name = "marathon-object-access"
 app_version = "1.0"
 object_types = ("workflow",)
+share_object_types = ("workflow", "preset")
 access_levels = ("view", "use", "edit", "owner")
 share_levels = ("view", "use", "edit")
-_object_tables = {"workflow": "workflows"}
+_object_tables = {"workflow": "workflows", "preset": "presets"}
 _access_ranks = {level: rank for rank, level in enumerate(access_levels, start=1)}
 _access_error_messages = {
     "workflow": ("Workflow nicht gefunden", "Keine Berechtigung für diesen Workflow"),
+    "preset": ("Preset nicht gefunden", "Keine Berechtigung für dieses Preset"),
 }
 
 
@@ -74,7 +76,7 @@ def object_access_map(
     if not ids:
         return {}
     level_sql, parameters = access_level_sql(user, object_type, "target")
-    deleted_filter = " AND target.deleted_at IS NULL" if object_type == "workflow" else ""
+    deleted_filter = " AND target.deleted_at IS NULL" if object_type in {"workflow", "preset"} else ""
     query = text(
         f"SELECT target.id, {level_sql} AS access FROM {table} AS target "
         f"WHERE target.id IN :object_access_ids{deleted_filter}"
@@ -118,7 +120,7 @@ def access_filter_sql(
     """Return a SQL predicate for rows meeting the minimum access level."""
     _object_table(object_type)
     minimum_rank = _validate_minimum(minimum)
-    deleted_filter = f"{alias}.deleted_at IS NULL" if object_type == "workflow" else "TRUE"
+    deleted_filter = f"{alias}.deleted_at IS NULL" if object_type in {"workflow", "preset"} else "TRUE"
     if user is None or user.is_admin:
         return deleted_filter, {}
     level_sql, parameters = access_level_sql(user, object_type, alias)
@@ -213,7 +215,8 @@ def replace_shares(
 
     for share in shares:
         access = share.get("access")
-        if access not in share_levels:
+        allowed_levels = ("use",) if object_type == "preset" else share_levels
+        if access not in allowed_levels:
             raise ShareValidationError(f"Ungültige Freigabestufe: {access}")
 
     if any(user_id is not None and user_id == owner_id for user_id in user_ids):

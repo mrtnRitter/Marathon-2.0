@@ -87,8 +87,12 @@ ui_modules_dir = ui_dir / "node_modules"
 client_venv_dir = build_dir / "client-venv"
 client_build_dir = build_dir / "client"
 prod_client_build_dir = build_dir / "prod-client"
+client_runtime_build_dir = build_dir / "client-tools" / "marathon-runtime"
+runtime_publish_dir = data_dir / "client-tools" / "marathon-runtime"
+runtime_embed_dir = tools_dir / "python-embed"
 client_requirements_file = root_dir / "requirements" / "client.txt"
 client_build_requirements_file = root_dir / "requirements" / "client-build.txt"
+runtime_requirements_file = root_dir / "requirements" / "runtime.txt"
 static_dir = root_dir / "marathon" / "server" / "static"
 signing_key_file = data_dir / "signing" / "package_ed25519.pem"
 package_out_dir = data_dir / "packages" / "out"
@@ -231,15 +235,15 @@ def node_archive_name() -> str:
 
 def download(url: str, target: Path) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(f".{target.name}.{secrets.token_hex(8)}.part")
     try:
-        with urllib.request.urlopen(url, timeout=60) as response, target.open("wb") as file:
+        with urllib.request.urlopen(url, timeout=60) as response, temporary.open("wb") as file:
             shutil.copyfileobj(response, file)
+        os.replace(temporary, target)
     except OSError as error:
-        target.unlink(missing_ok=True)
         raise BuildError(f"Download fehlgeschlagen: {url} ({error})") from error
-    except BaseException:
-        target.unlink(missing_ok=True)
-        raise
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _fetch_archive(archive_name: str, expected_hash: str, url: str) -> Path:
@@ -513,6 +517,141 @@ def build_ui() -> None:
         raise BuildError(f"UI-Build hat keine index.html in {static_dir} erzeugt")
 
 
+# FUNC: worker runtime
+def _runtime_python_version() -> tuple[str, str, str]:
+    major, minor, patch = sys.version_info[:3]
+    return f"{major}.{minor}.{patch}", f"{major}.{minor}", f"{major}{minor}"
+
+
+def _runtime_embed_archive() -> Path:
+    version, _, _ = _runtime_python_version()
+    archive_name = f"python-{version}-embed-amd64.zip"
+    archive_path = runtime_embed_dir / archive_name
+    valid = False
+    if archive_path.is_file():
+        try:
+            with zipfile.ZipFile(archive_path) as archive:
+                _, _, version_tag = _runtime_python_version()
+                valid = (
+                    f"python{version_tag}.zip" in archive.namelist()
+                    and "python.exe" in archive.namelist()
+                    and archive.testzip() is None
+                )
+        except (OSError, zipfile.BadZipFile):
+            pass
+    if valid:
+        return archive_path
+    archive_path.unlink(missing_ok=True)
+    url = f"https://www.python.org/ftp/python/{version}/{archive_name}"
+    download(url, archive_path)
+    try:
+        with zipfile.ZipFile(archive_path) as archive:
+            _, _, version_tag = _runtime_python_version()
+            valid = (
+                f"python{version_tag}.zip" in archive.namelist()
+                and "python.exe" in archive.namelist()
+                and archive.testzip() is None
+            )
+    except (OSError, zipfile.BadZipFile) as error:
+        archive_path.unlink(missing_ok=True)
+        raise BuildError(f"Eingebettetes Python-Archiv ist beschädigt: {archive_path}") from error
+    if not valid:
+        archive_path.unlink(missing_ok=True)
+        raise BuildError(f"Eingebettetes Python-Archiv ist beschädigt: {archive_path}")
+    return archive_path
+
+
+def _ignore_runtime_cache(directory: str, names: list[str]) -> set[str]:
+    return {name for name in names if name == "__pycache__" or name.endswith(".pyc")}
+
+
+def _copy_runtime_code(target_dir: Path) -> None:
+    source = root_dir / "marathon"
+    target = target_dir / "marathon"
+    target.mkdir(parents=True)
+    shutil.copy2(source / "__init__.py", target / "__init__.py")
+    for name in ("common", "modules"):
+        shutil.copytree(source / name, target / name, ignore=_ignore_runtime_cache)
+    worker_source = source / "worker"
+    worker_target = target / "worker"
+    worker_target.mkdir()
+    for name in ("__init__.py", "module_host.py"):
+        shutil.copy2(worker_source / name, worker_target / name)
+
+
+def _remove_runtime_path(path: Path) -> None:
+    if path.is_symlink() or (path.exists() and not path.is_dir()):
+        path.unlink()
+    elif path.exists():
+        shutil.rmtree(path)
+
+
+def _replace_runtime_directory(source_dir: Path, target_dir: Path) -> None:
+    target_dir.parent.mkdir(parents=True, exist_ok=True)
+    backup_dir = target_dir.with_name(f".{target_dir.name}.old-{secrets.token_hex(8)}")
+    moved_previous = False
+    try:
+        if target_dir.exists() or target_dir.is_symlink():
+            os.replace(target_dir, backup_dir)
+            moved_previous = True
+        os.replace(source_dir, target_dir)
+    except BaseException:
+        if moved_previous and (backup_dir.exists() or backup_dir.is_symlink()) and not (target_dir.exists() or target_dir.is_symlink()):
+            os.replace(backup_dir, target_dir)
+        raise
+    if moved_previous:
+        _remove_runtime_path(backup_dir)
+
+
+def build_runtime(target_dir: Path) -> None:
+    """Build the embedded Windows runtime at target_dir without exposing partial output."""
+    if not is_windows:
+        raise BuildError("Die Marathon-Laufzeit lässt sich nur unter Windows bauen.")
+    if not runtime_requirements_file.is_file():
+        raise BuildError(f"Dateien fehlen im Repo: {runtime_requirements_file.relative_to(root_dir)}")
+
+    target_dir = Path(target_dir)
+    target_dir.parent.mkdir(parents=True, exist_ok=True)
+    temporary_dir = Path(tempfile.mkdtemp(prefix=f".{target_dir.name}.build-", dir=target_dir.parent))
+    try:
+        python_dir = temporary_dir / "python"
+        python_dir.mkdir()
+        with zipfile.ZipFile(_runtime_embed_archive()) as archive:
+            archive.extractall(python_dir)
+        _, python_version, version_tag = _runtime_python_version()
+        python_path_file = python_dir / f"python{version_tag}._pth"
+        python_path_file.write_text(
+            f"python{version_tag}.zip\n.\nLib/site-packages\n..\n", encoding="utf-8", newline="\n",
+        )
+        site_packages = python_dir / "Lib" / "site-packages"
+        site_packages.mkdir(parents=True, exist_ok=True)
+        run([
+            sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--timeout", "60",
+            "--target", str(site_packages), "--only-binary=:all:", "--platform", "win_amd64",
+            "--python-version", python_version, "-r", str(runtime_requirements_file),
+        ], timeout=command_timeout)
+        _copy_runtime_code(temporary_dir)
+        (temporary_dir / "runtime.json").write_text(
+            json.dumps({"version": release_version}, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8", newline="\n",
+        )
+        _replace_runtime_directory(temporary_dir, target_dir)
+    finally:
+        _remove_runtime_path(temporary_dir)
+
+
+def publish_runtime(source_dir: Path) -> None:
+    """Replace the installed runtime using a complete sibling directory."""
+    target_dir = runtime_publish_dir
+    target_dir.parent.mkdir(parents=True, exist_ok=True)
+    temporary_dir = target_dir.with_name(f".{target_dir.name}.publish-{secrets.token_hex(8)}")
+    try:
+        shutil.copytree(source_dir, temporary_dir, ignore=_ignore_runtime_cache)
+        _replace_runtime_directory(temporary_dir, target_dir)
+    finally:
+        _remove_runtime_path(temporary_dir)
+
+
 # FUNC: worker client
 def client_venv_python() -> Path:
     return client_venv_dir / ("Scripts/python.exe" if is_windows else "bin/python")
@@ -663,7 +802,7 @@ def _build_client_exe(
         "--name", "MarathonWorker", "--distpath", str(work_dir / "dist"),
         "--workpath", str(work_dir / "work"), "--specpath", str(work_dir),
         "--add-data", f"{bootstrap_path}{os.pathsep}.", "--paths", str(root_dir),
-        "--collect-submodules", "marathon.modules", "--hidden-import", "pystray._win32",
+        "--hidden-import", "pystray._win32",
         "--version-file", str(version_info_path), str(root_dir / "marathon" / "client" / "__main__.py"),
     ]
     run(command)
@@ -725,7 +864,7 @@ def build_prod_client(config, root_ca_pem: str, target_dir: Path) -> None:
     print(f"  Worker-Client für {server_url} im Paket")
 
 
-def build_client(*, strict: bool = False) -> None:
+def build_client(*, strict: bool = False, include_runtime: bool = True) -> None:
     if not is_windows:
         if strict:
             raise BuildError("Der Worker-Client lässt sich nur unter Windows bauen.")
@@ -761,9 +900,15 @@ def build_client(*, strict: bool = False) -> None:
         and (client_package_dir / "client.json").is_file()
     ):
         print("  Worker-Client aktuell, übersprungen")
+        if include_runtime:
+            build_runtime(client_runtime_build_dir)
+            publish_runtime(client_runtime_build_dir)
         return
 
     exe_path = _build_client_exe(server_url, root_ca_pem, config.client_build.sign_command, client_build_dir)
+    if include_runtime:
+        build_runtime(client_runtime_build_dir)
+        publish_runtime(client_runtime_build_dir)
     publish_client(exe_path, server_url, root_ca_pem)
     write_stamp("client", value)
     print("  Worker-Client bereit: .data/client/MarathonWorker.exe")
@@ -820,8 +965,8 @@ def download_wheels(target_dir: Path, key: tuple[str, str]) -> None:
     ])
 
 
-def update_package() -> None:
-    """Build and sign a package containing the committed app and current UI."""
+def update_package(*, no_runtime: bool = False) -> None:
+    """Build and sign an update package, optionally omitting the worker runtime."""
     config = load_server_config()
     if config.instance.role == "prod":
         raise BuildError("Update-Pakete werden nur im Dev-Server gebaut")
@@ -856,6 +1001,12 @@ def update_package() -> None:
         client_dir = update_build_dir / "client"
         build_prod_client(config, root_ca_pem, client_dir)
         package_command.extend(["--client", str(client_dir)])
+        if not no_runtime:
+            client_tools_dir = update_build_dir / "client-tools"
+            build_runtime(client_tools_dir / "marathon-runtime")
+            package_command.extend(["--client-tools", str(client_tools_dir)])
+    if no_runtime:
+        print("  Hinweis: Keine Laufzeit im Paket (--no-runtime)")
     run(package_command)
 
 
@@ -962,10 +1113,33 @@ def install_packaged_client(client_dir: Path, config) -> bool:
     return True
 
 
+def _validate_packaged_runtime(runtime_dir: Path, package_manifest_path: Path) -> None:
+    try:
+        runtime_manifest_path = runtime_dir / "runtime.json"
+        if (
+            runtime_dir.is_symlink() or not runtime_dir.is_dir()
+            or runtime_manifest_path.is_symlink() or not runtime_manifest_path.is_file()
+            or package_manifest_path.is_symlink() or not package_manifest_path.is_file()
+        ):
+            raise ValueError("Manifest fehlt")
+        package_manifest = json.loads(package_manifest_path.read_text(encoding="utf-8"))
+        runtime_manifest = json.loads(runtime_manifest_path.read_text(encoding="utf-8"))
+        package_version = package_manifest.get("version") if isinstance(package_manifest, dict) else None
+        runtime_version = runtime_manifest.get("version") if isinstance(runtime_manifest, dict) else None
+        if not isinstance(package_version, str) or runtime_version != package_version:
+            raise ValueError("Versionsangabe passt nicht")
+    except (OSError, UnicodeError, ValueError, TypeError) as error:
+        raise BuildError("Laufzeit im Update-Paket ist beschädigt") from error
+
+
 def update_finish(wheels_dir: Path) -> None:
     """Finish an installed update using only its supplied wheels."""
     if not wheels_dir.is_dir():
         raise BuildError(f"Wheels-Ordner fehlt: {wheels_dir}")
+    runtime_dir = wheels_dir.parent / "client-tools" / "marathon-runtime"
+    has_runtime = runtime_dir.exists() or runtime_dir.is_symlink()
+    if has_runtime:
+        _validate_packaged_runtime(runtime_dir, wheels_dir.parent / "manifest.json")
     os.environ["PIP_NO_INDEX"] = "1"
     os.environ["PIP_FIND_LINKS"] = str(wheels_dir)
     setup_venv()
@@ -975,11 +1149,19 @@ def update_finish(wheels_dir: Path) -> None:
     except ConfigError as error:
         raise BuildError(str(error)) from error
     client_dir = wheels_dir.parent / "client"
-    installed = client_dir.is_dir() and install_packaged_client(client_dir, config)
+    has_client = client_dir.is_dir()
+    if has_client and not has_runtime:
+        print("  Hinweis: Keine Laufzeit im Paket; Worker-Clients erhalten sie mit dem nächsten Update")
+    installed = has_client and install_packaged_client(client_dir, config)
+    if has_runtime:
+        publish_runtime(runtime_dir)
     if installed:
         return
     if is_windows:
-        build_client(strict=True)
+        if has_client and not has_runtime:
+            build_client(strict=True, include_runtime=False)
+        else:
+            build_client(strict=True)
     else:
         print("  Kein passender Worker-Client im Update-Paket, vorhandener bleibt")
 
@@ -1090,6 +1272,7 @@ def main() -> int:
     modes.add_argument("--update-package", action="store_true", help="Signiertes Update-Paket bauen (nur Dev)")
     modes.add_argument("--prod-installer", action="store_true", help="Prod-Installer für Windows und Linux bauen (nur Dev)")
     modes.add_argument("--update-finish", action="store_true", help="Update offline abschließen")
+    parser.add_argument("--no-runtime", action="store_true", help="Update-Paket ohne Worker-Laufzeit bauen (nur mit --update-package)")
     parser.add_argument("--wheels", type=Path, help="Lokaler Wheels-Ordner für --update-finish")
     arguments = parser.parse_args()
     if arguments.wheels is not None and not arguments.update_finish:
@@ -1097,13 +1280,18 @@ def main() -> int:
     if arguments.update_finish and arguments.wheels is None:
         parser.error("--wheels ist für --update-finish erforderlich")
     try:
+        if arguments.no_runtime and not arguments.update_package:
+            raise BuildError("--no-runtime gilt nur mit --update-package")
         check_python()
         if arguments.package_key:
             print("[1/1] Update-Schlüssel (.data/signing/package_ed25519.pem)")
             package_key()
         elif arguments.update_package:
             print("[1/1] Update-Paket (.data/packages/out)")
-            update_package()
+            if arguments.no_runtime:
+                update_package(no_runtime=True)
+            else:
+                update_package()
         elif arguments.prod_installer:
             print("[1/1] Prod-Installer (.data/packages/out)")
             prod_installer()

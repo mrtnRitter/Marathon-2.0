@@ -1,0 +1,4 @@
+tool = "digital_silence"
+threshold = "-60dB"
+min_active = "1%"
+window = "1s"

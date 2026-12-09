@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import stat
 import zipfile
 from datetime import datetime, timezone
@@ -420,3 +421,81 @@ def test_old_platform_manifest_is_invalid(package_inputs, tmp_path):
 
     with pytest.raises(PackageError, match='^Paket ist beschädigt$'):
         verify_package(broken_path, [public_key])
+
+
+def _build_package_with_runtime(tmp_path, package_inputs):
+    source_root, key_path, public_key, _ = package_inputs
+    client_dir = tmp_path / "client"
+    client_dir.mkdir()
+    client_exe = client_dir / "MarathonWorker.exe"
+    client_manifest = client_dir / "client.json"
+    client_exe.write_bytes(b"worker client")
+    client_manifest.write_text("{}\n", encoding="utf-8")
+    runtime_dir = tmp_path / "client-tools" / "marathon-runtime"
+    (runtime_dir / "python").mkdir(parents=True)
+    runtime_manifest = runtime_dir / "runtime.json"
+    runtime_manifest.write_text('{"version":"1.2.4"}\n', encoding="utf-8")
+    runtime_python = runtime_dir / "python" / "python.exe"
+    runtime_python.write_bytes(b"embedded python")
+    app_source = source_root / "marathon" / "main.py"
+    app_source.parent.mkdir(parents=True)
+    app_source.write_text("print('runtime package')\n", encoding="utf-8")
+    files_path = tmp_path / "files.txt"
+    files_path.write_text("marathon/main.py\n", encoding="utf-8")
+    result = main([
+        "build", "--version", "1.2.4", "--commit", "b" * 40,
+        "--root", str(source_root), "--files", str(files_path),
+        "--wheels", str(source_root / "wheels"), "--client", str(client_dir),
+        "--client-tools", str(tmp_path / "client-tools"),
+        "--key", str(key_path), "--out", str(tmp_path / "runtime-out"),
+    ])
+    assert result == 0
+    package_path = tmp_path / "runtime-out" / "marathon-1.2.4.mpkg"
+    return package_path, key_path, public_key
+
+
+def _rewrite_signed_package_without(package_path, key_path, public_key, tmp_path, filename, removed_paths):
+    private_key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+    manifest = verify_package(package_path, [public_key])
+    manifest["files"] = [item for item in manifest["files"] if item["path"] not in removed_paths]
+    manifest_bytes = json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    signature = base64.b64encode(private_key.sign(manifest_bytes)).decode("ascii").encode("ascii")
+    removed_entries = {f"payload/{path}" for path in removed_paths}
+    entries = [(info, data) for info, data in _entries(package_path) if info.filename not in removed_entries]
+    entries[0] = (entries[0][0], manifest_bytes)
+    entries[1] = (entries[1][0], signature)
+    return _write_package(tmp_path / filename, entries)
+
+
+def test_client_package_contains_runtime_files(package_inputs, tmp_path):
+    package_path, _, public_key = _build_package_with_runtime(tmp_path, package_inputs)
+
+    manifest = verify_package(package_path, [public_key])
+    paths = {item["path"] for item in manifest["files"]}
+
+    assert "client/MarathonWorker.exe" in paths
+    assert "client/client.json" in paths
+    assert "client-tools/marathon-runtime/runtime.json" in paths
+    assert "client-tools/marathon-runtime/python/python.exe" in paths
+    staged = tmp_path / "staged-runtime-package"
+    extract_package(package_path, manifest, staged)
+    assert (staged / "client-tools" / "marathon-runtime" / "runtime.json").is_file()
+
+
+@pytest.mark.parametrize(
+    ("removed_paths", "expected_path"),
+    [
+        (("client/MarathonWorker.exe", "client/client.json"), "client-tools/marathon-runtime"),
+        (("client-tools/marathon-runtime/runtime.json",), "client-tools/marathon-runtime/runtime.json"),
+    ],
+)
+def test_client_tools_runtime_rejects_missing_client_or_runtime_manifest(
+    package_inputs, tmp_path, removed_paths, expected_path,
+):
+    package_path, key_path, public_key = _build_package_with_runtime(tmp_path, package_inputs)
+    invalid_package = _rewrite_signed_package_without(
+        package_path, key_path, public_key, tmp_path, "invalid-runtime.mpkg", removed_paths,
+    )
+
+    with pytest.raises(PackageError, match="^" + re.escape(f"Paket ist beschädigt: {expected_path}") + "$"):
+        verify_package(invalid_package, [public_key])
