@@ -2,7 +2,7 @@
 
 Workflow-Engine als Webanwendung (interner Name „m2“, im Code `marathon`, Version 2.0.0).
 
-**Aktueller Stand:** Die Oberfläche liest und speichert alle Inhalte in einer lokalen PostgreSQL-Datenbank. Workflows lassen sich anlegen, ändern, duplizieren, im Node-Editor bearbeiten, speichern und in den Papierkorb verschieben (siehe [Papierkorb](#papierkorb)). Workflows mit fehlerhaften Einstellungen lassen sich speichern, aber nicht starten (siehe [Workflows mit fehlerhaften Einstellungen](#workflows-mit-fehlerhaften-einstellungen)). Workflows lassen sich in der Workflow-Übersicht, auf dem Dashboard und auf ihrer Detailseite starten, pausieren und stoppen sowie zeitgesteuert laufen lassen (alle X Minuten, Stunden, Tage, Wochen oder Monate); ein zeitgesteuerter Workflow bleibt zwischen den Läufen aktiv und wartet auf den nächsten Termin. Nach einer Pause läuft ein angefangener Lauf weiter. Assets lassen sich erneut verarbeiten, auch in einem anderen Workflow. Reports lassen sich als CSV herunterladen. Über den Katzenkopf unten links lässt sich ein Bug-Report erfassen; er wird noch nicht versendet. Die Workflow-Palette zeigt allen Nutzern die Bausteine aus `marathon/modules/`: Watchfolder, Warten, Datei kopieren, Datei verschieben, Umbenennen, Metadaten setzen, Transcode, Sammelpunkt, Löschen und Prioliste (siehe [Module](#module)). Bausteine werden je Workflow eingestellt; wer einen Workflow bearbeiten darf, kann sie einfügen, verbinden, einstellen und entfernen. Einen bestehenden Workflow kannst Du duplizieren und ändern. Gestartete Workflows verarbeiten ihre Assets: Die Engine teilt Jobs an Worker zu; der Server bringt dafür einen eigenen Server-Worker mit (siehe [Engine und Worker](#engine-und-worker)). Alle Ansichten aktualisieren sich über einen Live-Kanal in Echtzeit; ist der Server nicht erreichbar, sperrt der Hinweis „Keine Verbindung zum Marathon-Server“ die Oberfläche, bis die Verbindung zurück ist. Worker lassen sich starten, pausieren (laufende Jobs laufen zu Ende) und mit „Stopp“ sofort stoppen; ihre Fähigkeiten stehen in einer Rangliste. Windows-Rechner arbeiten über den Worker-Client als weitere Worker mit; er wird auf der Worker-Seite heruntergeladen, installiert sich selbst und wird ohne Marathon-Anmeldung über das Tray-Symbol eingestellt (siehe [Worker-Client](#worker-client)). Die Einstellungsseite speichert in die Datenbank (siehe [Einstellungen](#einstellungen)). Schaltflächen ohne echte Funktion zeigen den Hinweis „Noch nicht verfügbar“.
+**Aktueller Stand:** Die Oberfläche liest und speichert alle Inhalte in einer lokalen PostgreSQL-Datenbank. Workflows lassen sich anlegen, ändern, duplizieren, im Node-Editor bearbeiten, speichern und in den Papierkorb verschieben (siehe [Papierkorb](#papierkorb)). Workflows mit fehlerhaften Einstellungen lassen sich speichern, aber nicht starten (siehe [Workflows mit fehlerhaften Einstellungen](#workflows-mit-fehlerhaften-einstellungen)). Workflows lassen sich in der Workflow-Übersicht, auf dem Dashboard und auf ihrer Detailseite starten, pausieren und stoppen sowie zeitgesteuert laufen lassen (alle X Minuten, Stunden, Tage, Wochen oder Monate); ein zeitgesteuerter Workflow bleibt zwischen den Läufen aktiv und wartet auf den nächsten Termin. Nach einer Pause läuft ein angefangener Lauf weiter. Assets lassen sich erneut verarbeiten, auch in einem anderen Workflow. Reports lassen sich als CSV herunterladen. Über den Katzenkopf unten links lässt sich ein Bug-Report erfassen; er wird noch nicht versendet. Auf der Seite „Module“ verwalten Admins die Presets je Baustein. Im Workflow-Editor sehen Nutzer die Varianten, die sie verwenden dürfen; wer einen Workflow bearbeiten darf, kann sie einfügen, verbinden, einstellen und entfernen, soweit Einstellungen nicht gesperrt oder ausgeblendet sind. Die Palette umfasst Watchfolder, Warten, Datei kopieren, Datei verschieben, Umbenennen, Metadaten setzen, Transcode, QC, Sammelpunkt, Löschen und Prioliste (siehe [Module](#module)). Einen bestehenden Workflow kannst Du duplizieren und ändern. Gestartete Workflows verarbeiten ihre Assets: Die Engine teilt Jobs an Worker zu; der Server bringt dafür einen eigenen Server-Worker mit (siehe [Engine und Worker](#engine-und-worker)). Alle Ansichten aktualisieren sich über einen Live-Kanal in Echtzeit; ist der Server nicht erreichbar, sperrt der Hinweis „Keine Verbindung zum Marathon-Server“ die Oberfläche, bis die Verbindung zurück ist. Im Modus „Überwachen“ zeigt der Modul-Kopf den Fortschritt und per Klick Tempo, Restzeit oder Prozent. Worker lassen sich starten, pausieren (laufende Jobs laufen zu Ende) und mit „Stopp“ sofort stoppen; ihre Fähigkeiten stehen in einer Rangliste. Windows-Rechner arbeiten über den Worker-Client als weitere Worker mit; er wird auf der Worker-Seite heruntergeladen, installiert sich selbst und wird ohne Marathon-Anmeldung über das Tray-Symbol eingestellt (siehe [Worker-Client](#worker-client)). Die Einstellungsseite speichert in die Datenbank (siehe [Einstellungen](#einstellungen)). Schaltflächen ohne echte Funktion zeigen den Hinweis „Noch nicht verfügbar“.
 
 ## Voraussetzungen
 
@@ -158,7 +158,7 @@ Nur Dev zeigt den Banner **Dev-Server**. Dev weist Worker-Clients ab; dort arbei
 
 #### Update-Paket bauen (Dev)
 
-Erzeuge den Signierschlüssel bei Bedarf mit `python build.py --package-key` und trage den ausgegebenen öffentlichen Schlüssel in Prod unter `[packages] trusted_keys` ein. Vor dem Paketbau müssen die Änderungen committet und `app_version` in `marathon/common/version.py` erhöht sein. Baue das signierte Paket mit `python build.py --update-package`; es liegt danach unter `.data/packages/out/marathon-<version>.mpkg`.
+Erzeuge den Signierschlüssel bei Bedarf mit `python build.py --package-key` und trage den ausgegebenen öffentlichen Schlüssel in Prod unter `[packages] trusted_keys` ein. Vor dem Paketbau müssen die Änderungen committet und `app_version` in `marathon/common/version.py` erhöht sein. Baue das signierte Paket mit `python build.py --update-package`; wenn es den Worker-Client für Prod enthält, liegt auch `marathon-runtime` bei. Für den ersten Übergang von einem älteren Prod-Server ohne Unterstützung des Laufzeitpfads verwende einmal `python build.py --update-package --no-runtime`. Das Paket liegt danach unter `.data/packages/out/marathon-<version>.mpkg`.
 
 #### Worker-Client für Prod
 
@@ -264,6 +264,7 @@ Updates spielst Du wie bisher über **Einstellungen → „Update“** ein: Wäh
 | `python build.py --client` | Nur den Worker-Client bauen (nur Windows); am besten bei laufendem Server, damit die aktuelle öffentliche Adresse eingebettet wird |
 | `python build.py --package-key` | Signierschlüssel für Update-Pakete anlegen oder anzeigen; den öffentlichen Schlüssel in Prod vertrauen |
 | `python build.py --update-package` | Signiertes Update-Paket aus dem committeten Dev-Stand bauen; mit gesetztem `[prod_client] public_url` den Worker-Client für Prod beilegen (nur Windows) |
+| `python build.py --update-package --no-runtime` | Update-Paket ohne Worker-Laufzeit bauen; `--no-runtime` nur zusammen mit `--update-package` verwenden |
 | `python build.py --update-finish --wheels <PFAD>` | Update offline abschließen; wird vom Updater aufgerufen |
 | `python run.py` | Datenbank und Server starten |
 | `python run.py --dev` | Datenbank, Server und Live-Vorschau starten |
@@ -301,7 +302,6 @@ Datei `config/marathon.toml`; `[prod_client]` gilt nur in Dev und wird in `confi
 | `[engine] pickup_timeout_s` | Abhol-Frist für zugeteilte Jobs (1–600 s) | `10` |
 | `[engine] max_attempts` | Unterbrochene Versuche je Asset und Modul (1–10) | `3` |
 | `[server_worker] enabled` | Server-Worker mit dem Server starten | `true` |
-| `[server_worker] skills` | Fähigkeiten des Server-Workers ab Werk, oben = höchste Prio (Modultyp-IDs, ohne Doppelte) | `["copy_file", "move_file", "rename_file", "delete_file", "watchfolder", "transcode"]` |
 | `[folder_dialog] servers` | Dateiserver für den Datei-Dialog ab Werk: Liste aus `{ name = "…", address = "…" }`, höchstens 20. Ist die Liste leer und die frühere `server_address`-Einstellung gesetzt, gilt sie als einzelner Eintrag (Name und Adresse entsprechen der Adresse). | `[]` |
 | `[proxy] public_url` | Adresse, unter der Marathon erreichbar ist (nur `https://`, ohne Pfad); bestimmt Zertifikat und Port des mitgelieferten Proxys | `"https://localhost"` |
 | `[proxy] builtin` | Mitgelieferten Proxy (Caddy) starten; `false` = externer Reverse-Proxy | `true` |
@@ -313,7 +313,9 @@ Datei `config/marathon.toml`; `[prod_client]` gilt nur in Dev und wird in `confi
 | `[edit_lock] ttl_s` | Bearbeitungssperre verfällt nach so vielen Sekunden ohne Lebenszeichen (30–3600) | `120` |
 | `[client_build] sign_command` | Befehl zum Signieren der Worker-Client-Exe als Liste, `{file}` = Pfad der Exe; leer = nicht signieren | `[]` |
 
-`[server_worker] skills`, `[folder_dialog] servers` und die `[proxy]`-Einträge sind Standardwerte: Sie gehen beim Start mit `python run.py` in die Datenbank, solange dort noch kein Wert steht. Danach gilt die Datenbank, geändert wird in der Oberfläche (Worker-Seite bzw. Einstellungen). `host` und `port` gelten immer aus der Datei, ebenso `[worker_client]` und `[client_build]`.
+Ein vorhandener Eintrag `[server_worker] skills` wird ab Release B ignoriert. Die Fähigkeiten des Server-Workers pflegt ein Admin auf der Worker-Seite. Neue Bausteine, die der Server-Worker ausführen kann, hängt der Katalogabgleich hinten an seine Fähigkeiten an (letzte Wahl); vom Admin entfernte Bausteine bleiben entfernt.
+
+`[folder_dialog] servers` und die `[proxy]`-Einträge sind Standardwerte: Sie gehen beim Start mit `python run.py` in die Datenbank, solange dort noch kein Wert steht. Danach gilt die Datenbank; geändert wird in den Einstellungen. `[server_worker] enabled`, `host`, `port`, `[worker_client]` und `[client_build]` gelten immer aus der Datei.
 
 `name` und `user` erlauben nur Kleinbuchstaben, Ziffern und `_`. Den Benutzer nach dem Einrichten nicht mehr ändern, sonst die Datenbank zurücksetzen.
 
@@ -450,7 +452,10 @@ Wird ein Worker unverfügbar, laufen seine Jobs sauber zu Ende; zugeteilte, noch
 
 ### Zusatzprogramme
 
-Fachprogramme wie ffmpeg bezieht der Client vom Server, damit die Exe schlank bleibt.
+Fachprogramme wie ffmpeg bezieht der Client vom Server, damit die Exe schlank bleibt. Die Worker-Client-Exe ist die Brücke und enthält keinen Baustein-Code. Die Laufzeit `marathon-runtime` wird als Zusatzprogramm über die Client-Tools verteilt und enthält das eingebettete Python sowie den Marathon-Code.
+
+- `python build.py --client` baut unter Windows den Worker-Client und veröffentlicht die Laufzeit unter `.data/client-tools/marathon-runtime/`.
+- Ein Update-Paket enthält die Laufzeit, wenn es den Worker-Client für Prod enthält; im Paket liegt sie unter `client-tools/marathon-runtime/`.
 
 - Auf dem Server je Programm einen Ordner `.data/client-tools/<name>/` anlegen und die Dateien hineinlegen, z. B. `.data/client-tools/ffmpeg/bin/ffmpeg.exe`. Erlaubt sind Namen aus Kleinbuchstaben, Ziffern, `-` und `_` (bis 64 Zeichen); Dateien mit der Endung `.part` und Verknüpfungen werden ignoriert. Die Version ergibt sich aus dem Inhalt; eine geänderte Datei ist eine neue Version.
 - Der Client gleicht beim Start und alle 10 Minuten ab, lädt neue oder geänderte Programme nach `%LOCALAPPDATA%\MarathonWorker\tools\<name>\<version>\` und prüft jede Datei per SHA-256.
@@ -479,7 +484,15 @@ Muster setzen Werte aus Metadaten und Dateipfaden in Ordner- und Dateinamen ein:
 
 ## Module
 
-Die Workflow-Palette zeigt allen Nutzern alle Bausteine aus `marathon/modules/`: Watchfolder, Warten, Datei kopieren, Datei verschieben, Umbenennen, Metadaten setzen, Transcode, Sammelpunkt, Löschen und Prioliste. Wer einen Workflow bearbeiten darf, kann die Bausteine darin einfügen, verbinden, einstellen und entfernen. Einstellungen gelten je Workflow. Du kannst einen bestehenden Workflow duplizieren und ändern. Auf der Seite „Module“ (nur Admins) verwaltest Du Presets je Baustein und kannst Einstellungen darin sperren. Die neuen Worker-Fähigkeiten `delete_file` und `transcode` stehen ab Werk in `config/marathon.toml`; bestehende Worker erhalten sie nicht automatisch. Ergänze sie auf der Worker-Seite.
+Die Seite „Module“ steht allen Nutzern zur Verfügung. Admins sehen alle Bausteine und verwalten deren Presets; Nutzer sehen dort ihre verfügbaren Varianten schreibgeschützt. Im Workflow-Editor steht je nutzbarem Preset ein Eintrag in der Palette. „Standard“ erscheint unter dem Namen des Bausteins. Bausteine ohne Einstellungen brauchen kein Preset. Einen bestehenden Workflow kannst Du duplizieren und ändern.
+
+### Presets und Varianten
+
+Ein Preset legt die Einstellungen einer Variante fest. Admins können Einstellungen sperren (sichtbar, nicht änderbar) oder ausblenden (für Nutzer unsichtbar und gesperrt). Nutzer wählen im Workflow-Modul nur Varianten, die ihnen freigegeben sind; „Standard“ lässt sich nicht löschen. Teilen gibt ausschließlich das Recht „Zur Verwendung“: Empfänger können Presets weder ändern noch weiterteilen. Gelöschte Presets kommen in den Papierkorb; Workflows behalten ihre Werte und lassen sich weiter speichern. Hat sich ein Preset geändert, zeigt das Workflow-Modul „Übernehmen“ für den neueren Stand.
+
+### Fortschritt im Modus „Überwachen“
+
+Der Modul-Kopf füllt sich entsprechend dem Fortschritt. Bei laufenden Jobs kannst Du per Klick zwischen Tempo, Restzeit und Prozent wechseln. Das Warten-Modul zeigt die Restzeit, ein laufender Watchfolder-Scan seine Laufzeit. In den Moduldetails zeigen „Jobs“, „Assets“ und „Worker“ zusätzlich das Tempo.
 
 ### Watchfolder (Kategorie „Quelle“)
 
@@ -576,12 +589,16 @@ Setzt Metadaten des Assets auf feste Werte oder Muster. Trage unter „Einträge
 
 ### Transcode (Kategorie „Medien“)
 
-Rechnet aus dem Master in einem Lauf alle Renditions. Lege je Rendition einen Namen und ein Profil fest. Für jede Rendition entsteht ein Ausgang; der Proxy läuft als neues Asset über diesen Ausgang weiter. Der Master läuft über „Original“ weiter.
+Rechnet aus dem Master in einem Lauf alle Renditions. Lege je Rendition einen Namen und ein Profil fest. Für jede Rendition entsteht ein Ausgang; bei mehreren Renditions stehen sie an einem gemeinsamen Ausgangs-Knoten. Der Proxy läuft als neues Asset über den jeweiligen Ausgang weiter. Der Master läuft über den separaten Block „Original“.
 
 - „Ausgabeordner“ bestimmt, wo die Proxys geschrieben werden. „Dateiname“ ist ein Muster ohne Endung; `{rendition}` steht für den Namen der Rendition.
 - Profile liegen als TOML-Dateien unter `marathon/modules/transcode/profiles/` und lassen sich dort anpassen.
 - „Encoder“ bietet „Automatisch“ und „CPU“. „Automatisch“ nutzt NVENC, wenn der Worker es kann; sonst wird CPU verwendet. „CPU“ erzwingt den CPU-Encoder.
 - `ffmpeg` und `ffprobe` werden als Zusatzprogramm `ffmpeg` benötigt. Lege die Dateien für den Server-Worker unter `.data/client-tools/ffmpeg/` ab; Worker-Clients erhalten das Zusatzprogramm von dort automatisch.
+
+### QC (Kategorie „Medien“)
+
+Prüft die Datei des Assets nach dem Prüfplan der Variante. Wähle je Zeile ein „Prüftool“ und ein „Profil“; über „Muss scheitern“ legst Du fest, ob ein Fehlschlag erwartet wird. Die Prüfungen laufen der Reihe nach. Profile liegen als TOML-Dateien unter `marathon/modules/qc/profiles/`. Der Baustein hat die Ausgänge „Bestanden“, „Nicht bestanden“ und „Fehler“. Den Prüfbericht findest Du im Asset-Detail unter „Prüfberichte“.
 
 ### Sammelpunkt (Kategorie „Steuerung“)
 
@@ -602,18 +619,6 @@ Liste von Einträgen mit Namen, z. B. „Kollektion Defa“, „Kollektion Cinte
 - In den Moduleinstellungen: „Eintrag hinzufügen“, Name direkt bearbeiten, Pfeile zum Hoch- und Runtersetzen.
 - Drei-Punkte-Menü: „Bearbeiten“ (noch nicht verfügbar) und „Entfernen“.
 - Namen sind Pflicht und eindeutig (Groß-/Kleinschreibung zählt nicht).
-
-## Presets
-
-Auf der Seite „Presets“ sehen Admins alle Presets und Nutzer ihre eigenen. „Neues Preset“ legt ein Preset mit Name (bis 100 Zeichen) und Beschreibung (bis 2000 Zeichen) an. Presets lassen sich derzeit nicht löschen.
-
-Auf der Seite „Module“ (nur Admins) wählst Du einen Baustein und verwaltest seine Presets. Beim Anlegen oder Bearbeiten kannst Du die Einstellungen dieses Bausteins festlegen und einzelne Einstellungen sperren.
-
-Im Workflow-Modul kannst Du im Feld „Preset“ ein Preset für diesen Baustein wählen. „Kein Preset“ entfernt die Preset-Zuordnung und behält die aktuellen Werte. Gesperrte Einstellungen können Nutzer nicht ändern; Admins sehen sie schreibgeschützt.
-
-Wurde das Preset geändert, zeigt das Modul den Hinweis „Preset „{Name}“ wurde geändert.“. „Übernehmen“ übernimmt die Änderungen des neueren Stands; bereits im Modul abweichend eingestellte, nicht gesperrte Werte bleiben erhalten. Speichere anschließend den Workflow.
-
-Im Bearbeitungsmodus öffnet „Als Preset speichern“ die Optionen, ein „Neues Preset“ anzulegen oder ein Preset dieses Bausteins zu überschreiben, das Du ändern darfst.
 
 ## Tests (optional)
 

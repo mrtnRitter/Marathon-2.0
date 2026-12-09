@@ -6,13 +6,13 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 - `[ ]` offen. Umgesetzte Punkte werden gestrichen, nicht abgehakt; die Historie liegt in Git.
 - Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
 - Marathon 2.0 assimiliert alle bestehenden Tools (Searcher, Restorer, Transcoder, AQC u. a.) als eigene Module; die Tools und Marathon 1 sind nur Vorlagen, übernommen werden die Erkenntnisse, nicht der Code. Abweichende Ergebnisse sind zulässig, solange Marathon 1 produktiv läuft (Martin; Regel in `docs/spec/index.md`, 1.1)
-- Abgleich mit dem Code: Stand Release A (Proxy-Renditions R1, R2, R3, R5) umgesetzt, 08.12.2026; Release B geplant 09.12.2026
+- Abgleich mit dem Code: Prio-Workflow Proxy-Renditions Release A (R1, R2, R3, R5) umgesetzt 08.12.2026, Release B (B0–B5) umgesetzt 09.12.2026
 
 ---
 
 ## Fahrplan
 
-1. **Prio-Workflow Proxy-Renditions:** Release A (R1, R2, R3, R5) umgesetzt → Release B (alles Offene: Varianten & Presets, Darstellung, Fortschritt, Server-Worker, QC)
+1. **Prio-Workflow Proxy-Renditions:** Release A (R1, R2, R3, R5) und Release B (Varianten & Presets, Darstellung, Fortschritt, Server-Worker, QC) umgesetzt
 2. **Oberfläche aufräumen & Profile**
 3. **Marathon-Nachbau:** danach Modul für Modul; Marathon bleibt Richtschnur für einen hochkomplexen Workflow
 4. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
@@ -73,16 +73,25 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
   - ffmpeg und ffprobe nach `.data/client-tools/ffmpeg/` legen (README, „Transcode“). Einen Workflow Watchfolder → Transcode (3 Renditions) → je Rendition Verschieben, „Original“ → Sammelpunkt → Löschen mit echten Mastern laufen lassen: einmal auf dem Server-Worker, einmal auf einem Worker-Client mit NVIDIA-Karte und einmal mit Encoder „CPU“. Dem Worker vorher auf der Worker-Seite die Fähigkeiten „Transcode“ und „Löschen“ geben.
   - Erwartet: Je Master drei MP4 (10, 5, 1.5 Mbit VBR) im Zielordner, der Master ist danach gelöscht. Mit NVIDIA-Karte steht „NVENC“ im Log, sonst „CPU“. Ein beschädigter Master landet ohne Verbindung an „Abgelehnt“ als *Fehlgeschlagen* mit Grund.
   - Worauf achten: Passen Bild (1920×1080, Balken), Ton (Stereo-Downmix) und Bitraten? Passe die Profile unter `marathon/modules/transcode/profiles/` an.
-- [ ] **P15 Seite „Module“ und Presets im Modul** – *Kann, jederzeit*
-  - Als Admin unter „Module“ ein Preset für „Transcode“ anlegen und eine Einstellung sperren. Als Test-Dummy das Preset im Modul wählen, eine freie Einstellung ändern, „Als Preset speichern“ ausprobieren. Danach als Admin das Preset ändern und im Workflow „Übernehmen“ nutzen.
-  - Worauf achten: Sind Sperre, Hinweis „Preset … wurde geändert.“ und das Zeilenfeld der Renditions verständlich? Passen Lage und Wortwahl der Seite „Module“?
+- [ ] **P15 Seite „Module“, Varianten und Presets** – *Kann, jederzeit*
+  - Als Admin unter „Module“ ein Preset „Transcode Proxy“ anlegen, eine Einstellung sperren, eine ausblenden und es mit dem Test-Dummy teilen. Als Test-Dummy die Variante aus der Palette ziehen, eine freie Einstellung ändern und speichern. Danach als Admin das Preset ändern, im Workflow „Übernehmen“ wählen, das Preset löschen und den Workflow erneut speichern.
+  - Erwartet: Der Test-Dummy sieht „Transcode Proxy“ und „Transcode“ in der Palette, die gesperrte Einstellung ausgegraut, die ausgeblendete nicht. Ein gelöschtes Preset liegt im Papierkorb; der Workflow behält die Werte und zeigt den Hinweis.
+  - Worauf achten: Sind Schloss, Auge, Teilen-Dialog („Zur Verwendung“) und die Hinweise verständlich? Passen Lage und Wortwahl der Seite „Module“?
+- [ ] **P16 Laufzeit und Modul-Host auf Windows** – *Muss vor dem Betrieb des Prio-Workflows*
+  - In Dev `python build.py --client`, den Worker-Client auf einem Windows-Rechner aktualisieren lassen und einen langen Transcode starten; während der Verarbeitung „Stopp“ wählen.
+  - Erwartet: Der Tray meldet „Zusatzprogramme werden aktualisiert“, danach arbeitet der Client mit der Laufzeit. Nach „Stopp“ ist der Prozess des Bausteins im Task-Manager sofort weg, das Asset ist *Abgebrochen*.
+  - Worauf achten: Wie lange dauert die erste Aktualisierung? Sind Meldungen im Tray verständlich?
+- [ ] **P17 Block „Original“, Ausgangs-Knoten und Fortschritt** – *Kann, jederzeit*
+  - Einen Transcode-Workflow erst mit einer, dann mit zwei Renditions bearbeiten; Block „Original“ und Ausgangs-Knoten verschieben, speichern, neu laden. Danach im Modus „Überwachen“ laufen lassen, die Zahl im Modul-Kopf umschalten und in den Moduldetails die Spalte „Tempo“ mit den Fenstern „Seit Start“ bis „Minute“ ansehen.
+  - Erwartet: Beim Wechsel auf zwei Renditions hängt die bestehende Verbindung am Knoten. Lage und Verbindungen bleiben nach dem Neuladen erhalten. Der Kopf füllt sich gedämpft blau; die gewählte Anzeige bleibt je Modul erhalten.
+  - Worauf achten: Lenkt die Anzeige von der Arbeit ab? Sind Block, Knoten und Zahl ohne Erklärung verständlich?
+- [ ] **P18 QC mit echten Mastern** – *Muss vor dem Betrieb des Prio-Workflows*
+  - Einen Workflow mit QC-Vorprüfung vor dem Transcode und QC je Rendition mit echten Mastern laufen lassen, einmal auf dem Server-Worker und einmal auf einem Worker-Client; einen fehlerhaften Master beilegen.
+  - Erwartet: Gute Dateien laufen über „Bestanden“, der fehlerhafte über „Nicht bestanden“; im Asset-Detail steht unter „Prüfberichte“ je Prüfung das Ergebnis.
+  - Worauf achten: Sind die Prüfberichte verständlich? Passen die Grenzwerte der Profile unter `marathon/modules/qc/profiles/`?
 - [ ] **P2 Freigaben & Besitz aus Sicht einer zweiten Person** – *Kann, jederzeit*
-  - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Palette, Asset-Detail, Bearbeitungssperre, Besitzer; unter „Presets“ sieht er nur seine eigenen.
+  - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Palette, Asset-Detail, Bearbeitungssperre, Besitzer; unter „Module“ sieht er nur seine eigenen.
   - Worauf achten: Ist der Teilen-Dialog verständlich? Sind die Sperrhinweise klar?
-- [ ] **P3 Presets-Seite** – *Kann, jederzeit*
-  - Seitenleiste → „Presets“ (unter „Workflows“): Liste, „Neues Preset“.
-  - Worauf achten: Passt die Seite in Aufbau und Wortwahl zur Seite „Workflows“?
-
 ---
 
 ## Geplant
@@ -96,7 +105,7 @@ Ziel (Martin): Master-Clips aus einem NAS-Ordner werden zu Proxys in mindestens 
 Workflow: Watchfolder (NAS) → QC (Vorprüfung, optional) → Transcode (Renditions 10, 5, 1.5 VBR aus einem Lesevorgang) → je Rendition: QC → Verschieben; der Master läuft über „Original“ → Sammelpunkt → Löschen.
 
 - Entschieden: Der Pfad muss nicht ins EditShare-Feld 39d; damit entfällt die Clip-Zuordnung (Martin)
-- Entschieden: zwei Releases mit je einem Chat. **Release A** = R1, R2, R3, R5 (umgesetzt). **Release B** = alles, was in diesem Abschnitt noch offen ist (Martin)
+- Entschieden: zwei Releases mit je einem Chat. **Release A** = R1, R2, R3, R5 (umgesetzt). **Release B** = alles Übrige (umgesetzt) (Martin)
 
 #### Release A (umgesetzt)
 
@@ -104,66 +113,23 @@ R1 Metadaten & Muster, R2 Presets & Sperren, R3 Transcode, R5 Sammelpunkt & Lös
 
 - Entschieden: Keine Fehlerausgänge je Rendition; ein Ausgang „Fehler“ am Modul für alle Fehlerarten, der Grund steht im Log (Martin) – so umgesetzt
 
-#### Release B
+#### Release B (umgesetzt)
 
-Aus der ersten Runde von Release A (Martins Punkte 1–3) und R6 QC.
-
-##### B0 Brücke und Laufzeit
-
-Vertrag: `docs/spec/runtime.md`.
+B0 Brücke und Laufzeit (`marathon-runtime`, Modul-Host, Profile im Job), B1 Module, Varianten und Presets (Seite „Module“, Schloss und Auge, Teilen zur Verwendung, Papierkorb), B2 Block „Original“ und Ausgangs-Knoten, B3 Fortschritt und Tempo, B4 Server-Worker im Katalogabgleich, B5 QC mit Prüfbericht sind umgesetzt; Vertrag: `docs/spec/runtime.md`, `presets.md`, `ui.md` („Darstellung“, „Fortschritt im Modul“), `progress.md`, `config.md`, `qc.md`. Prüfung auf echten Rechnern: P15, P16, P17, P18.
 
 - Entschieden: Der Worker-Client ist die Brücke; alles, was der Worker braucht, kommt vom Server (Weg 2, Martin). Vorbild FileFlows, Tdarr, Jenkins
-- [ ] Laufzeit `marathon-runtime` (eingebettetes Python, Bibliotheken wie numpy, Code der Bausteine) als Zusatzprogramm über die Client-Tools; die Client-Exe enthält keine Bausteine mehr (CodeZilla)
-- [ ] Modul-Host: je Asset ein eigener Prozess; Stopp beendet ihn sofort; Server-Worker nutzt denselben Weg mit `.venv` (CodeZilla)
-- [ ] Der Server setzt die Profilwerte in die Einstellungen des Jobs (`prepare_job_settings`, `_profiles`); behebt den Fehler aus Release A (Profile fehlten in der Client-Exe) (CodeZilla)
 - Entschieden: Ein Muster für alle Bausteine; QC braucht kein eigenes Zusatzprogramm (CodeZilla)
-
-##### B1 Module, Varianten und Presets
-
-Vertrag: `docs/spec/presets.md`.
-
-- [ ] Varianten: Ein Baustein und ein Preset bilden eine Variante, die als eigener Baustein in der Palette steht; Name = Preset-Name, die Art des Bausteins ist nie veränderbar (Martin)
-  - Entschieden: Nutzer verwenden immer nur Varianten; nur Admins haben Zugriff auf die Grund-Bausteine (Martin)
-  - Entschieden: Jeder Baustein hat das Preset „Standard“, in dem alle Einstellungen frei sind (Martin)
-  - Entschieden: „Standard“ ist anfangs für „Alle“ freigegeben, damit bestehende Nutzer weiterarbeiten; der Admin schränkt es bei Bedarf ein (CodeZilla)
-- [ ] Einstellungen im Preset mit Schloss (gesperrt: sichtbar, ausgegraut) und Auge (ausgeblendet: unsichtbar und damit gesperrt) (Martin)
-- [ ] Teilen: Presets teilen erlaubt nur die Verwendung, nie die Änderung; kein Weiterteilen (Martin)
-  - Entschieden: geteilt wird wie bei Workflows an einzelne Nutzer oder „Alle“; Nutzergruppen gibt es nicht (CodeZilla)
-  - Entschieden: Presets anlegen, ändern, sperren, ausblenden, teilen und löschen nur Admins; Nutzer verwenden die mit ihnen geteilten Varianten (Martin: „nur der Admin hat Zugriff auf die Module“, Schnitt CodeZilla)
-- [ ] Presets löschen: gelöschte Presets gehen in den Papierkorb; Workflows behalten die Werte und lassen sich weiter speichern (Martin, Regel CodeZilla)
-- [ ] Seite „Presets“ entfällt; Presets liegen auf der Seite „Module“ beim Baustein; die Übersicht der Moduleinstellungen entfällt, was sich einstellen lässt, zeigt das Preset (Martin)
-  - Entschieden: „Module“ sehen alle Nutzer; Nutzer sehen dort nur die Varianten, die sie verwenden dürfen, schreibgeschützt (CodeZilla)
-
-##### B2 Workflow-Darstellung
-
-Vertrag: `docs/spec/ui.md` („Darstellung“).
-
-- [ ] Block „Original“: feste, nie löschbare Verbindung rechts mittig aus dem Modul zu einem kleineren Block „Original“ mit dem Ausgang (Martin)
-- [ ] Ausgangs-Knoten: bei mehr als einer Rendition ein fest verdrahteter Knoten mit den Ausgängen der Renditions; beim Umschalten von 1 auf 2 Renditions hängt sich die bestehende Verbindung an den Knoten (Martin)
-  - Entschieden: reine Darstellung am Modul; Engine, Graph und Ausgangs-IDs bleiben unverändert (Martin, CodeZilla)
-
-##### B3 Fortschritt
-
-Vertrag: `docs/spec/progress.md`, `docs/spec/ui.md` („Fortschritt im Modul“).
-
-- [ ] Kopfbereich des Moduls als Fortschrittsbalken: gedämpftes Blau der aktiven Verarbeitung im Hintergrund; rechts eine kleine Zahl im ausgegrauten Grau (Tempo, Restzeit oder Wartezeit), per Klick im Modus „Überwachen“ umschaltbar; der Fokus liegt nicht auf der Anzeige (Martin)
-  - Entschieden: Transcode, Kopieren, Warten und Scans melden Fortschritt; bei mehreren Renditions ein Balken für die Gesamtverarbeitung; bei mehreren gleichzeitigen Jobs der Mittelwert (Martin)
-- [ ] Im Modul Details nach Jobs, Assets und Worker: Verarbeitungsgeschwindigkeit der abgeschlossenen; beim Worker der Mittelwert seit Workflowstart oder wählbar „seit Start“, „Tag“, „Stunde“, „Minute“ (Martin)
+- Entschieden: Nutzer verwenden immer nur Varianten; nur Admins haben Zugriff auf die Grund-Bausteine (Martin)
+- Entschieden: Jeder Baustein hat das Preset „Standard“, in dem alle Einstellungen frei sind (Martin)
+- Entschieden: „Standard“ ist anfangs für „Alle“ freigegeben, damit bestehende Nutzer weiterarbeiten; der Admin schränkt es bei Bedarf ein (CodeZilla)
+- Entschieden: geteilt wird wie bei Workflows an einzelne Nutzer oder „Alle“; Nutzergruppen gibt es nicht (CodeZilla)
+- Entschieden: Presets anlegen, ändern, sperren, ausblenden, teilen und löschen nur Admins; Nutzer verwenden die mit ihnen geteilten Varianten (Martin: „nur der Admin hat Zugriff auf die Module“, Schnitt CodeZilla)
+- Entschieden: „Module“ sehen alle Nutzer; Nutzer sehen dort nur die Varianten, die sie verwenden dürfen, schreibgeschützt (CodeZilla)
+- Entschieden: reine Darstellung am Modul; Engine, Graph und Ausgangs-IDs bleiben unverändert (Martin, CodeZilla)
+- Entschieden: Transcode, Kopieren, Warten und Scans melden Fortschritt; bei mehreren Renditions ein Balken für die Gesamtverarbeitung; bei mehreren gleichzeitigen Jobs der Mittelwert (Martin)
 - Entschieden: Die Anzeige aktualisiert einmal pro Sekunde (Martin)
 - Entschieden: Fortschrittsmeldungen sind optional, gedrosselt und entkoppelt; sie halten weder Jobs noch Abschluss auf (CodeZilla)
-
-##### B4 Server-Worker und Konfiguration
-
-- [ ] Neue Worker-Bausteine hängt der Server beim Katalogabgleich hinten an den Server-Worker an (letzte Wahl); vom Admin entfernte bleiben entfernt; bestehende Installationen erhalten „Löschen“ und „Transcode“ einmalig (CodeZilla, zu Martins Punkt 3)
 - Entschieden: `config/marathon.toml` bleibt nur für Werte, die vor der Datenbank gebraucht werden oder nicht über die Oberfläche änderbar sein sollen (Adresse, Port, Datenbank, Rolle, Update-Schlüssel, Zulassungspflicht, Signierbefehl); `[server_worker] skills` entfällt (CodeZilla, zu Martins Punkt 3)
-
-##### B5 QC (R6)
-
-Vertrag: `docs/spec/qc.md`. Vorlage: `PROGRESS-MAM/AQC` (Prüftools, Prüfplanlogik).
-
-- [ ] Baustein „QC“ mit Prüfplan im Preset für die Vorprüfung des Masters und den QC der Proxys; Ausgänge „Bestanden“, „Nicht bestanden“ und „Fehler“ (E12)
-- [ ] Prüfbericht je Asset im Asset-Detail (E19)
-- [ ] Für den Server-Worker über die Fähigkeiten-Rangliste als letzte Wahl (B4)
 - Entschieden: Nachbau in Marathon wie beim Transcoder: Prüftools mit ffprobe, ffmpeg und numpy in `marathon/modules/qc/`; AQC ist nur Vorlage, Ergebnisse dürfen abweichen (Martin)
 - Entschieden: QC ist ein Baustein wie Transcode; numpy kommt mit der Laufzeit (B0) (CodeZilla)
 - Entschieden: Ein Stopp beendet die Prüfung sofort, 600 s ohne Fortschritt ergeben einen neuen Versuch (CodeZilla)
