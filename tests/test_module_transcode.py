@@ -31,11 +31,14 @@ def _settings(target_dir: Path, *, encoder: str = "CPU") -> dict:
     }
 
 
-def _job(source: Path, settings: dict, tools_dir: Path, stop: threading.Event | None = None) -> ModuleJob:
+def _job(
+    source: Path, settings: dict, tools_dir: Path, stop: threading.Event | None = None, on_progress=None
+) -> ModuleJob:
     job_settings = settings if "_profiles" in settings else transcode.prepare_job_settings(settings)
     return ModuleJob(
         str(source), job_settings, stop or threading.Event(),
         tool_path=lambda name: tools_dir,
+        on_progress=on_progress,
     )
 
 
@@ -78,7 +81,10 @@ def _tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]
         "if mode == 'temporary': print('temporary failure', file=sys.stderr); raise SystemExit(1)\n"
         "if mode == 'permanent': print('unknown encoder: bad', file=sys.stderr); raise SystemExit(1)\n"
         "for part in parts: part.write_bytes(b'encoded')\n"
-        "print('out_time_ms=1000\\nprogress=end', flush=True)\n",
+        "if os.environ.get('FAKE_FFMPEG_PROGRESS') == '1':\n"
+        "    print('out_time_us=1000000\\nfps=24.0\\nspeed=0.50x\\nprogress=continue', flush=True)\n"
+        "    print('out_time_us=2000000\\nfps=30.0\\nspeed=2.00x\\nprogress=end', flush=True)\n"
+        "else: print('out_time_ms=1000\\nprogress=end', flush=True)\n",
         encoding="utf-8",
     )
     ffprobe.chmod(0o755)
@@ -171,6 +177,33 @@ def test_run_creates_all_proxy_assets_in_one_pass(tmp_path, monkeypatch):
     assert all(asset.log == (f"Rendition {row['name']} aus {source}",) for asset, row in zip(result.spawned, _settings(target_dir)["renditions"]))
     assert not list(target_dir.glob("*.part"))
     assert source.exists()
+
+
+def test_run_reports_ffmpeg_progress_across_renditions(tmp_path, monkeypatch):
+    tools_dir, _ = _tools(tmp_path, monkeypatch)
+    monkeypatch.setenv("FAKE_FFMPEG_PROGRESS", "1")
+    source = _source(tmp_path)
+    target_dir = tmp_path / "proxies"
+    target_dir.mkdir()
+    reports = []
+
+    result = transcode.run(_job(source, _settings(target_dir), tools_dir, on_progress=lambda *args: reports.append(args)))
+
+    assert result.output == "original"
+    assert len(result.spawned) == 3
+    assert reports == [(0.5, 24.0, "fps", 2.0), (1.0, 30.0, "fps", 0.0)]
+
+
+def test_ffmpeg_progress_reports_rate_without_known_duration(tmp_path, monkeypatch):
+    tools_dir, _ = _tools(tmp_path, monkeypatch)
+    monkeypatch.setenv("FAKE_FFMPEG_PROGRESS", "1")
+    source = _source(tmp_path)
+    reports = []
+    job = _job(source, _settings(tmp_path), tools_dir, on_progress=lambda *args: reports.append(args))
+
+    transcode._run_ffmpeg(job, [str(tools_dir / "ffmpeg")], duration_s=None)
+
+    assert reports == [(0.0, 24.0, "fps", None), (0.0, 30.0, "fps", None)]
 
 
 def test_run_returns_error_when_job_profiles_are_missing(tmp_path, monkeypatch):

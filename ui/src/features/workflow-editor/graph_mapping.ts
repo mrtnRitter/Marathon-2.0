@@ -1,5 +1,9 @@
 import type { Connection, Edge } from '@xyflow/react'
 import type { GraphInput, ModuleType, WorkflowGraph, WorkflowModule } from '../../data/types'
+// @ts-expect-error Node's native TypeScript test runner needs explicit file extensions.
+import { module_output_groups } from '../../lib/module_outputs.ts'
+// @ts-expect-error Node's native TypeScript test runner needs explicit file extensions.
+import { absolute_decoration_positions, decoration_anchor_handle_id, decoration_edge_id, decoration_module_handle_id, decoration_node_id, decoration_positions, type DecorationDimensions, type OutputDecorationNode } from '../../lib/output_decorations.ts'
 import type { ModuleFlowNode } from './editor_types'
 
 export function apply_lock(node: ModuleFlowNode): ModuleFlowNode {
@@ -66,10 +70,15 @@ export function create_edge(connection: Connection | Edge, running = false): Edg
   }
 }
 
-export function to_graph_input(base_version: number, nodes: ModuleFlowNode[], edges: Edge[]): GraphInput {
+export type WorkflowCanvasNode = ModuleFlowNode | OutputDecorationNode
+
+export function to_graph_input(base_version: number, nodes: WorkflowCanvasNode[], edges: Edge[]): GraphInput {
+  const modules = nodes.filter((node): node is ModuleFlowNode => node.type === 'module')
+  const decoration_modules = new Map(nodes.filter((node): node is OutputDecorationNode => node.type === 'decoration')
+    .map(node => [node.id, node.data.module_id]))
   return {
     base_version,
-    modules: nodes.map(node => {
+    modules: modules.map(node => {
       const module = node.data.module
       return {
         id: module.id,
@@ -81,11 +90,13 @@ export function to_graph_input(base_version: number, nodes: ModuleFlowNode[], ed
         locked: module.locked,
       }
     }),
-    connections: edges.map(edge => ({
-      source_module_id: edge.source,
-      source_output_id: edge.sourceHandle ?? '',
-      target_module_id: edge.target,
-    })),
+    connections: edges
+      .filter(edge => edge.data?.decoration_link !== true)
+      .map(edge => ({
+        source_module_id: decoration_modules.get(edge.source) ?? edge.source,
+        source_output_id: edge.sourceHandle ?? '',
+        target_module_id: decoration_modules.get(edge.target) ?? edge.target,
+      })),
   }
 }
 
@@ -110,4 +121,91 @@ export function new_module(module_type: ModuleType, position: { x: number; y: nu
     counters: { waiting: 0, running: 0, done: 0, failed: 0, discovered: 0, new: 0 },
     locked: false,
   }
+}
+
+export function create_decoration_nodes(
+  module_node: ModuleFlowNode,
+  dimensions: DecorationDimensions,
+  used_ids: Set<string>,
+): OutputDecorationNode[] {
+  const { module, module_type } = module_node.data
+  const { dynamic_outputs, original_output, settings_output_count } = module_output_groups(module_type, module.settings)
+  const has_outputs = settings_output_count > 1
+  const relative_positions = decoration_positions(module.settings, dimensions, original_output !== null, has_outputs)
+  const absolute_positions = absolute_decoration_positions(module_node.position, relative_positions)
+  const nodes: OutputDecorationNode[] = []
+  const outputs_setting = module_type.outputs_from?.setting
+  const output_label = module_type.settings.find(setting => setting.key === outputs_setting)?.label ?? outputs_setting ?? ''
+
+  if (original_output && absolute_positions.original) {
+    nodes.push({
+      id: decoration_node_id(module.id, 'original', used_ids),
+      type: 'decoration',
+      position: absolute_positions.original,
+      data: { decoration_kind: 'original', module_id: module.id, outputs: [original_output], label: 'Original', counters: module.counters, locked: module.locked },
+      draggable: true,
+      selectable: true,
+      deletable: false,
+      connectable: true,
+    })
+  }
+  if (has_outputs && absolute_positions.outputs) {
+    nodes.push({
+      id: decoration_node_id(module.id, 'outputs', used_ids),
+      type: 'decoration',
+      position: absolute_positions.outputs,
+      data: {
+        decoration_kind: 'outputs',
+        module_id: module.id,
+        outputs: dynamic_outputs.filter(output => output.id !== original_output?.id),
+        label: output_label,
+        counters: module.counters,
+        locked: module.locked,
+      },
+      draggable: true,
+      selectable: true,
+      deletable: false,
+      connectable: true,
+    })
+  }
+  return nodes
+}
+
+export function route_edges_to_decorations(edges: Edge[], decoration_nodes: OutputDecorationNode[]): Edge[] {
+  const output_routes = new Map<string, string>()
+  for (const node of decoration_nodes) {
+    for (const output of node.data.outputs) output_routes.set(`${node.data.module_id}\0${output.id}`, node.id)
+  }
+  return edges.map(edge => ({
+    ...edge,
+    source: edge.data?.decoration_link === true
+      ? edge.source
+      : output_routes.get(`${edge.source}\0${edge.sourceHandle ?? ''}`) ?? edge.source,
+  }))
+}
+
+export function prune_module_connections(edges: Edge[], module_ids: Set<string>): Edge[] {
+  return edges.filter(edge => !module_ids.has(edge.source) && !module_ids.has(edge.target))
+}
+
+export function create_decoration_edges(
+  decoration_nodes: OutputDecorationNode[],
+  used_edge_ids: Set<string>,
+): Edge[] {
+  return decoration_nodes.map(node => {
+    const kind = node.data.decoration_kind
+    return {
+      id: decoration_edge_id(node.id, used_edge_ids),
+      source: node.data.module_id,
+      sourceHandle: decoration_module_handle_id(kind),
+      target: node.id,
+      targetHandle: decoration_anchor_handle_id(kind),
+      type: 'smoothstep',
+      deletable: false,
+      selectable: false,
+      focusable: false,
+      interactionWidth: 0,
+      data: { decoration_link: true },
+    }
+  })
 }

@@ -12,8 +12,7 @@ export const nav_groups: { title: string; items: NavItem[] }[] = [
     items: [
       { path: '/dashboard', label: 'Dashboard', icon: 'dashboard' },
       { path: '/workflows', label: 'Workflows', icon: 'workflow' },
-      { path: '/presets', label: 'Presets', icon: 'presets' },
-      { path: '/modules', label: 'Module', icon: 'module', admin_only: true },
+      { path: '/modules', label: 'Module', icon: 'module' },
       { path: '/assets', label: 'Assets', icon: 'files' },
       { path: '/reports', label: 'Reports', icon: 'report' },
     ],

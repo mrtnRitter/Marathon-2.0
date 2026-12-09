@@ -2,7 +2,8 @@ import { createContext, useContext, useEffect, useRef } from 'react'
 import { Handle, Position, useConnection, useUpdateNodeInternals, type NodeProps } from '@xyflow/react'
 import { Icon } from '../../components/Icon'
 import { module_counter_meta, output_color } from '../../theme/status'
-import { module_outputs } from '../../lib/module_outputs'
+import { module_output_groups } from '../../lib/module_outputs'
+import { decoration_module_handle_id } from '../../lib/output_decorations'
 import type { BindLocalWorkerResult, LocalPathCheck } from '../../data/api'
 import { local_paths, path_hint } from '../../lib/local_hints'
 import type { DetectedWorker, HintWorker } from '../../lib/local_hints'
@@ -38,6 +39,8 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
       .find(candidate => candidate !== null) ?? null
     : null
   const counter_keys = module_type.id === 'watchfolder' ? ['new', 'discovered'] as const : ['waiting', 'running', 'done', 'failed'] as const
+  const { dynamic_outputs, fixed_outputs, original_output, settings_output_count } = module_output_groups(module_type, module.settings)
+  const visible_outputs = [...(settings_output_count === 1 ? dynamic_outputs : []), ...fixed_outputs]
   const description = module.description?.trim() ?? ''
   const running = module.counters.running > 0
   const lock_icon = <Icon name="lock" size={13} />
@@ -64,6 +67,8 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
         <span className="module-node-lock locked" title="Gesperrt" aria-label="Gesperrt">{lock_icon}</span>
       ) : null}
       {module_type.has_input && <Handle type="target" id="in" position={Position.Top} className={`module-handle module-input-handle${connection_in_progress ? ' connecting' : ''}`} isConnectable={mode === 'edit' && !module.locked} isConnectableStart={false} isConnectableEnd={mode === 'edit' && !module.locked} />}
+      {original_output && <Handle type="source" id={decoration_module_handle_id('original')} position={Position.Right} isConnectable={false} style={{ width: 1, height: 1, minWidth: 1, minHeight: 1, opacity: 0, border: 0, pointerEvents: 'none' }} />}
+      {settings_output_count > 1 && <Handle type="source" id={decoration_module_handle_id('outputs')} position={Position.Right} isConnectable={false} style={{ width: 1, height: 1, minWidth: 1, minHeight: 1, opacity: 0, border: 0, pointerEvents: 'none' }} />}
       <div className="module-node-head">
         <span className="module-node-icon"><Icon name={module_type.icon} size={16} /></span>
         <div className="module-node-title">
@@ -84,7 +89,7 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
         </div>
       )}
       <div className="module-node-outputs">
-        {module_outputs(module_type, module.settings).map(output => (
+        {visible_outputs.map(output => (
           <div key={output.id} className="module-output" style={{ color: output_color(output.id) }} data-tip={output.description}>
             <span>{output.label}{mode === 'monitor' && (module.counters.outputs?.[output.id] ?? 0) > 0 ? ` · ${module.counters.outputs?.[output.id]}` : ''}</span>
             <Handle type="source" id={output.id} position={Position.Bottom} className={`module-handle module-output-handle${connection_in_progress ? ' connecting' : ''}`} isConnectable={mode === 'edit' && !module.locked} isConnectableStart={mode === 'edit' && !module.locked} isConnectableEnd={false} />

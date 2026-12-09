@@ -133,7 +133,7 @@ def run(job: ModuleJob) -> ModuleResult:
 
     target = target_dir / name
     try:
-        moved = move_file(source, target, job.stop)
+        moved = move_file(source, target, job.stop, job.report_progress)
     except NameConflict as error:
         return ModuleResult(output="error", log=(str(error),))
     except OSError as error:

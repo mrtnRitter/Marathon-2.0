@@ -1,19 +1,29 @@
 import { useMemo, useState, type DragEvent } from 'react'
 import { Icon } from '../../components/Icon'
+import { list_presets } from '../../data/api'
 import type { ModuleType } from '../../data/types'
+import { use_data } from '../../data/use_data'
+import { module_palette_drag_data, module_palette_entries } from '../../lib/presets'
 import { drag_mime } from './editor_types'
 
-/** Left-hand list of module types; entries are dragged onto the canvas. */
-export function ModulePalette({ module_types, placeholder = 'Module suchen …', empty_text = 'Keine Modultypen vorhanden' }: { module_types: ModuleType[]; placeholder?: string; empty_text?: string }) {
+/** Left-hand list of visible module variants; entries are dragged onto the canvas. */
+export function ModulePalette({ module_types, placeholder = 'Module suchen …', empty_text = 'Keine Modultypen vorhanden' }: {
+  module_types: ModuleType[]
+  placeholder?: string
+  empty_text?: string
+}) {
   const [search, set_search] = useState('')
-  const groups = useMemo(() => {
-    const term = search.trim().toLowerCase()
-    const matches = module_types.filter(type => !term || `${type.name} ${type.category} ${type.description}`.toLowerCase().includes(term))
-    return [...new Set(matches.map(type => type.category))].map(category => ({ category, items: matches.filter(type => type.category === category) }))
-  }, [module_types, search])
+  const { data: presets } = use_data(() => list_presets(), [], { live: ['presets', 'object_shares'] })
+  const entries = useMemo(() => module_palette_entries(module_types, presets ?? []), [module_types, presets])
+  const term = search.trim().toLowerCase()
+  const matches = entries.filter(entry => !term || `${entry.label} ${entry.module_type.name} ${entry.category} ${entry.module_type.description} ${entry.preset?.description ?? ''}`.toLowerCase().includes(term))
+  const groups = [...new Set(matches.map(entry => entry.category))].map(category => ({
+    category,
+    entries: matches.filter(entry => entry.category === category),
+  }))
 
-  const start_drag = (event: DragEvent, module_type: ModuleType) => {
-    event.dataTransfer.setData(drag_mime, module_type.id)
+  const start_drag = (event: DragEvent, entry: (typeof entries)[number]) => {
+    event.dataTransfer.setData(drag_mime, module_palette_drag_data(entry))
     event.dataTransfer.effectAllowed = 'move'
   }
 
@@ -29,10 +39,10 @@ export function ModulePalette({ module_types, placeholder = 'Module suchen …',
             {groups.map(group => (
               <div key={group.category} className="module-palette-group">
                 <div className="module-palette-category">{group.category}</div>
-                {group.items.map(type => (
-                  <div key={type.id} className="module-palette-item" draggable onDragStart={event => start_drag(event, type)} title={type.description}>
-                    <span className="module-node-icon"><Icon name={type.icon} size={14} /></span>
-                    <span>{type.name}</span>
+                {group.entries.map(entry => (
+                  <div key={`${entry.module_type.id}:${entry.preset?.id ?? 'none'}`} className="module-palette-item" draggable onDragStart={event => start_drag(event, entry)} title={entry.module_type.description}>
+                    <span className="module-node-icon"><Icon name={entry.module_type.icon} size={14} /></span>
+                    <span>{entry.label}</span>
                   </div>
                 ))}
               </div>

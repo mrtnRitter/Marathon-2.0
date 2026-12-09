@@ -1,5 +1,6 @@
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { KeyValue } from '../components/KeyValue'
+import { DataTable, type Column } from '../components/DataTable'
 import { LogView } from '../components/LogView'
 import { PageHeader } from '../components/PageHeader'
 import { ReprocessPanel } from '../features/assets/ReprocessPanel'
@@ -9,9 +10,21 @@ import { use_data } from '../data/use_data'
 import { useState } from 'react'
 import { AssetTimeline } from '../features/assets/AssetTimeline'
 import { format_datetime, format_metadata } from '../lib/format'
+import { prepare_asset_report, type AssetReportRow } from '../lib/asset_reports'
 import { has_access } from '../lib/access'
 import { asset_status_meta, message_kind_color, step_status_meta } from '../theme/status'
 import './AssetDetailPage.css'
+
+const report_columns: Column<AssetReportRow>[] = [
+  { key: 'check', label: 'Prüfung' },
+  { key: 'status', label: 'Status' },
+  { key: 'criterion', label: 'Kriterium' },
+  { key: 'expected', label: 'Soll' },
+  { key: 'actual', label: 'Ist' },
+  { key: 'stream', label: 'Stream' },
+  { key: 'channel', label: 'Kanal' },
+  { key: 'tc', label: 'TC' },
+]
 
 export function AssetDetailPage() {
   const { asset_id = '' } = useParams()
@@ -76,6 +89,25 @@ export function AssetDetailPage() {
           <h2 className="panel-title">Zeitstrahl</h2>
           <div className="panel-body"><AssetTimeline entries={asset.timeline} /></div>
         </section>
+        {asset.reports.length > 0 && (
+          <section className="panel asset-detail-reports" style={{ gridColumn: '1 / -1' }}>
+            <h2 className="panel-title">Prüfberichte</h2>
+            <div className="panel-body">
+              {asset.reports.map(report => {
+                const prepared = prepare_asset_report(report.report)
+                return (
+                  <div key={report.job_id}>
+                    <h3>{report.module_name} · {format_datetime(report.finished_at)} · {report.report.passed ? 'Bestanden' : 'Nicht bestanden'}</h3>
+                    <DataTable columns={report_columns} rows={prepared.rows} row_key={row => row.id} empty_text="Keine Prüfergebnisse" />
+                    {prepared.info.map((line, index) => (
+                      <div key={index} className="asset-message">{line}</div>
+                    ))}
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+        )}
         <section className="panel asset-detail-messages">
           <h2 className="panel-title">Meldungen</h2>
           <div className="panel-body">

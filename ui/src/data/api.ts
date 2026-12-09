@@ -238,12 +238,18 @@ export const list_presets = (module_type_id?: string): Promise<Preset[]> => {
 
 export const get_presets = (): Promise<Preset[]> => list_presets()
 
+export const get_preset_shares = (id: string): Promise<AccessShares> => get_access_shares('preset', id)
+
+export const set_preset_shares = (id: string, shares: { user_id: string | null; access: 'use' }[]): Promise<AccessShares> =>
+  set_access_shares('preset', id, shares)
+
 export type CreatePresetInput = {
   name: string
   description: string
   module_type_id?: string | null
   settings?: Record<string, FieldValue>
   locked_keys?: string[]
+  hidden_keys?: string[]
 }
 
 export function create_preset(body: CreatePresetInput): Promise<Preset>
@@ -260,8 +266,13 @@ export const update_preset = (id: string, body: {
   description: string
   settings: Record<string, FieldValue>
   locked_keys: string[]
+  hidden_keys?: string[]
 }): Promise<Preset> =>
   request<Preset>(`/presets/${encodeURIComponent(id)}`, { method: 'PUT', body, quiet: true }).then(data => data!)
+
+export const delete_preset = async (id: string): Promise<void> => {
+  await request<null>(`/presets/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
 
 export const get_preset_revision = (id: string, revision: number): Promise<PresetRevision> =>
   request<PresetRevision>(`/presets/${encodeURIComponent(id)}/revisions/${revision}`).then(data => data!)

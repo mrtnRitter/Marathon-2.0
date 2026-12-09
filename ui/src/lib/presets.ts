@@ -1,4 +1,89 @@
-import type { FieldValue, Preset } from '../data/types'
+import type { FieldValue, ModuleSetting, ModuleType, Preset } from '../data/types'
+
+
+
+function _casefold(value: string): string {
+  return value.toLowerCase().replace(/ß/g, 'ss').replace(/ς/g, 'σ')
+}
+
+function _compare_text(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+function _compare_module_types(left: ModuleType, right: ModuleType): number {
+  return _compare_text(_casefold(left.category || '–'), _casefold(right.category || '–'))
+    || _compare_text(_casefold(left.name), _casefold(right.name))
+    || _compare_text(left.id, right.id)
+}
+
+function _compare_presets(left: Preset, right: Preset): number {
+  return Number(right.is_standard) - Number(left.is_standard)
+    || _compare_text(_casefold(left.name), _casefold(right.name))
+    || _compare_text(left.id, right.id)
+}
+
+function _preset_display_name(preset: Preset, module_name: string): string {
+  return preset.is_standard ? module_name : preset.name
+}
+
+export interface ModulePaletteEntry {
+  category: string
+  label: string
+  module_type: ModuleType
+  preset: Preset | null
+}
+
+export interface ModulePaletteDragData {
+  module_type_id: string
+  module_name: string
+  preset: Pick<Preset, 'id' | 'module_type_id' | 'revision' | 'settings'> | null
+}
+
+export function module_palette_entries(module_types: ModuleType[], presets: Preset[]): ModulePaletteEntry[] {
+  const sorted_module_types = [...module_types].sort(_compare_module_types)
+  return sorted_module_types.flatMap((module_type): ModulePaletteEntry[] => {
+    const category = module_type.category || '–'
+    if (module_type.settings.length === 0) return [{ category, label: module_type.name, module_type, preset: null }]
+    return presets
+      .filter(preset => preset.module_type_id === module_type.id)
+      .sort(_compare_presets)
+      .map(preset => ({ category, label: _preset_display_name(preset, module_type.name), module_type, preset }))
+  })
+}
+
+export function module_palette_drag_data(entry: ModulePaletteEntry): string {
+  const preset = entry.preset
+  return JSON.stringify({
+    module_type_id: entry.module_type.id,
+    module_name: entry.label,
+    preset: preset ? { id: preset.id, module_type_id: preset.module_type_id, revision: preset.revision, settings: preset.settings } : null,
+  })
+}
+
+export function parse_module_palette_drag_data(value: string): ModulePaletteDragData | null {
+  try {
+    const data = JSON.parse(value) as Partial<ModulePaletteDragData>
+    if (typeof data.module_type_id !== 'string' || data.module_type_id.length === 0 || typeof data.module_name !== 'string') return null
+    if (data.preset === null || data.preset === undefined) return { module_type_id: data.module_type_id, module_name: data.module_name, preset: null }
+    if (typeof data.preset.id !== 'string' || !Number.isInteger(data.preset.revision)
+      || (data.preset.module_type_id !== null && typeof data.preset.module_type_id !== 'string')
+      || (data.preset.module_type_id !== null && data.preset.module_type_id !== data.module_type_id)
+      || typeof data.preset.settings !== 'object' || data.preset.settings === null || Array.isArray(data.preset.settings)) return null
+    return { module_type_id: data.module_type_id, module_name: data.module_name, preset: data.preset as ModulePaletteDragData['preset'] }
+  } catch {
+    return null
+  }
+}
+
+export function module_preset_options(
+  presets: Preset[],
+  module_type: ModuleType,
+  is_admin: boolean,
+): { preset: Preset | null; label: string }[] {
+  const sorted_presets = presets.filter(preset => preset.module_type_id === module_type.id).sort(_compare_presets)
+  const options = sorted_presets.map(preset => ({ preset, label: _preset_display_name(preset, module_type.name) }))
+  return is_admin ? [{ preset: null, label: 'Kein Preset' }, ...options] : options
+}
 
 export function validate_preset_input(name: string, description: string): { name?: string; description?: string } {
   const trimmed_name = name.trim()
@@ -8,12 +93,22 @@ export function validate_preset_input(name: string, description: string): { name
   return {}
 }
 
-export function apply_preset(_settings: Record<string, FieldValue>, preset: Preset): Record<string, FieldValue> {
-  return { ...preset.settings, _preset: { id: preset.id, revision: preset.revision } }
+export function apply_preset(settings: Record<string, FieldValue>, preset: Preset): Record<string, FieldValue> {
+  const layout = settings._layout
+  return {
+    ...preset.settings,
+    ...(layout === undefined ? {} : { _layout: layout }),
+    _preset: { id: preset.id, revision: preset.revision },
+  }
+}
+
+export function new_module_settings(module_settings: ModuleSetting[], preset: Pick<Preset, 'id' | 'revision' | 'settings'> | null): Record<string, FieldValue> {
+  if (preset) return { ...settings_for_save(preset.settings), _preset: { id: preset.id, revision: preset.revision } }
+  return Object.fromEntries(module_settings.flatMap(spec => (spec.default === undefined ? [] : [[spec.key, spec.default]])))
 }
 
 export function remove_preset(settings: Record<string, FieldValue>): Record<string, FieldValue> {
-  return settings_for_save(settings)
+  return Object.fromEntries(Object.entries(settings).filter(([key]) => key !== '_preset'))
 }
 
 export function preset_ref(settings: Record<string, FieldValue>): { id: string; revision: number } | null {
@@ -41,28 +136,76 @@ function _deep_equal(left: unknown, right: unknown): boolean {
     && left_keys.every(key => Object.hasOwn(right_record, key) && _deep_equal(left_record[key], right_record[key]))
 }
 
+function _without_layout(settings: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(settings).filter(([key]) => key !== '_layout'))
+}
+
+export function settings_equal_without_layout(left: Record<string, unknown>, right: Record<string, unknown>): boolean {
+  return _deep_equal(_without_layout(left), _without_layout(right))
+}
+
 export function apply_preset_update(
   settings: Record<string, FieldValue>,
   old_settings: Record<string, FieldValue>,
   new_settings: Record<string, FieldValue>,
   new_locked_keys: string[],
   new_revision: number,
+  new_hidden_keys: string[] = [],
 ): Record<string, FieldValue> {
   const updated = { ...settings }
-  for (const [key, new_value] of Object.entries(new_settings)) {
-    if (new_locked_keys.includes(key) || _deep_equal(settings[key], old_settings[key])) updated[key] = new_value
+  for (const [key, new_value] of Object.entries(new_settings).filter(([setting_key]) => setting_key !== '_layout')) {
+    if (new_locked_keys.includes(key) || new_hidden_keys.includes(key) || _deep_equal(settings[key], old_settings[key])) updated[key] = new_value
   }
   const reference = preset_ref(settings)
   if (reference) updated._preset = { id: reference.id, revision: new_revision }
   return updated
 }
 
-export function hidden_setting_keys(locked_keys: string[], is_admin: boolean): string[] {
-  return is_admin ? [] : [...locked_keys]
+export interface PresetSettingDisplay {
+  hidden: boolean
+  locked: boolean
+  icon: 'lock' | 'eye-off' | null
+  hint: string | null
+}
+
+export function preset_setting_display(
+  key: string,
+  locked_keys: string[],
+  hidden_keys: string[],
+  is_admin: boolean,
+): PresetSettingDisplay {
+  const hidden = hidden_keys.includes(key)
+  const hidden_for_user = hidden && !is_admin
+  const locked = locked_keys.includes(key) || hidden
+  return {
+    hidden: hidden_for_user,
+    locked,
+    icon: hidden_for_user ? null : hidden ? 'eye-off' : locked ? 'lock' : null,
+    hint: hidden_for_user ? null : hidden ? 'Im Preset ausgeblendet' : locked ? 'Im Preset gesperrt' : null,
+  }
+}
+
+export function hidden_setting_keys(hidden_keys: string[], is_admin: boolean): string[] {
+  return is_admin ? [] : [...hidden_keys]
 }
 
 export function settings_for_save(settings: Record<string, FieldValue>): Record<string, FieldValue> {
-  return Object.fromEntries(Object.entries(settings).filter(([key]) => key !== '_preset'))
+  return Object.fromEntries(Object.entries(settings).filter(([key]) => key !== '_preset' && key !== '_layout'))
+}
+
+export function preset_update_body(
+  name: string,
+  description: string,
+  settings: Record<string, FieldValue>,
+  target: Pick<Preset, 'locked_keys' | 'hidden_keys'>,
+): { name: string; description: string; settings: Record<string, FieldValue>; locked_keys: string[]; hidden_keys: string[] } {
+  return {
+    name,
+    description,
+    settings: settings_for_save(settings),
+    locked_keys: [...target.locked_keys],
+    hidden_keys: [...target.hidden_keys],
+  }
 }
 
 export function editable_presets(

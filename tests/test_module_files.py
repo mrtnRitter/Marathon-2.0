@@ -113,15 +113,48 @@ def test_copy_file_stops_mid_copy_and_removes_target(tmp_path, monkeypatch):
     assert source.read_bytes() == data
 
 
-def test_move_file_renames_on_same_filesystem(tmp_path):
+def test_move_file_renames_on_same_filesystem_without_progress(tmp_path):
     source = tmp_path / "source.bin"
     target = tmp_path / "target.bin"
     source.write_bytes(b"contents")
 
-    assert move_file(source, target, threading.Event()) is True
+    reports = []
+    assert move_file(source, target, threading.Event(), report_progress=lambda *args: reports.append(args)) is True
+    assert reports == []
     assert not source.exists()
     assert target.read_bytes() == b"contents"
 
+
+def test_copy_file_reports_throttled_progress_on_same_filesystem(tmp_path, monkeypatch):
+    source = tmp_path / "source.bin"
+    target_dir = tmp_path / "destination"
+    target_dir.mkdir()
+    target = target_dir / "target.bin"
+    source.write_bytes(b"0123456789" * 2)
+    assert source.stat().st_dev == target_dir.stat().st_dev
+    monkeypatch.setattr(files, "chunk_size", 2)
+
+    class Clock:
+        now = 0.0
+
+        def monotonic(self):
+            self.now += 0.2
+            return self.now
+
+    clock = Clock()
+    monkeypatch.setattr(files.time, "monotonic", clock.monotonic)
+    reports = []
+    report_times = []
+
+    def report(*args):
+        reports.append(args)
+        report_times.append(clock.now)
+
+    assert copy_file(source, target, threading.Event(), report_progress=report) is None
+
+    assert [report[0] for report in reports] == pytest.approx([0.1, 0.4, 0.7, 1.0])
+    assert all(report[2] == "MB/s" and report[1] > 0 and report[3] >= 0 for report in reports)
+    assert all(later - earlier >= 0.5 for earlier, later in zip(report_times, report_times[1:]))
 
 def test_move_file_rejects_existing_target(tmp_path):
     source = tmp_path / "source.bin"
@@ -141,8 +174,10 @@ def test_move_file_copies_on_cross_device_error(tmp_path, monkeypatch):
     target = tmp_path / "target.bin"
     source.write_bytes(b"contents")
     monkeypatch.setattr(files.os, "rename", lambda *args: (_ for _ in ()).throw(OSError(errno.EXDEV, "cross")))
+    reports = []
 
-    assert move_file(source, target, threading.Event()) is False
+    assert move_file(source, target, threading.Event(), report_progress=lambda *args: reports.append(args)) is False
+    assert reports and reports[-1][0] == 1.0 and reports[-1][2] == "MB/s"
     assert not source.exists()
     assert target.read_bytes() == b"contents"
 

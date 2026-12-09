@@ -4,24 +4,24 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-import os
-import stat as stat_module
 import threading
-import time
 
-from marathon.modules.watchfolder.rules import WatchSettings, matches_extensions
+from marathon.common.folder_scan import (
+    FileStat,
+    FolderUnavailable,
+    ScanStopped,
+    WatchSettings,
+    _active_listings,
+    _active_listings_lock,
+    _folder_error,
+    _list_folder_sync,
+    _list_folder_using,
+)
+from marathon.modules.watchfolder.rules import matches_extensions
 
 # CONFIG
-_active_listings: set[tuple[str, bool]] = set()
-_active_listings_lock = threading.Lock()
 
 # FUNC
-@dataclass(frozen=True)
-class FileStat:
-    """File size and modification time from one listing."""
-
-    size: int
-    mtime_ns: int
 
 
 @dataclass(frozen=True)
@@ -44,105 +44,14 @@ class ScanPlan:
     ready: tuple[str, ...]
 
 
-class FolderUnavailable(Exception):
-    """Raised when a watchfolder cannot be read or does not respond."""
 
 
-class ScanStopped(Exception):
-    """Raised when a caller stops waiting for a folder listing."""
 
 
-def _folder_error(path: str, error: OSError, is_root: bool) -> FolderUnavailable:
-    if is_root and isinstance(error, (FileNotFoundError, NotADirectoryError)):
-        return FolderUnavailable(f"Ordner nicht gefunden: {path}")
-    if is_root and isinstance(error, PermissionError):
-        return FolderUnavailable(f"Kein Zugriff auf {path}")
-    return FolderUnavailable(f"Ordner nicht lesbar: {path} ({error})")
 
 
-def _list_folder_sync(settings: WatchSettings) -> dict[str, FileStat]:
-    listing: dict[str, FileStat] = {}
-
-    def visit(directory: str, is_root: bool = False) -> None:
-        try:
-            with os.scandir(directory) as entries:
-                for entry in entries:
-                    try:
-                        is_directory = entry.is_dir(follow_symlinks=False)
-                    except FileNotFoundError:
-                        continue
-                    if is_directory:
-                        if settings.recursive:
-                            visit(os.path.join(directory, entry.name))
-                        continue
-                    if not matches_extensions(entry.name, settings.include, settings.exclude):
-                        continue
-                    try:
-                        file_stat = entry.stat()
-                    except FileNotFoundError:
-                        continue
-                    if stat_module.S_ISREG(file_stat.st_mode):
-                        listing[os.path.join(directory, entry.name)] = FileStat(file_stat.st_size, file_stat.st_mtime_ns)
-        except FolderUnavailable:
-            raise
-        except OSError as error:
-            raise _folder_error(settings.path, error, is_root) from error
-
-    visit(settings.path, is_root=True)
-    return listing
 
 
-def list_folder(settings: WatchSettings, timeout_s: float, stop: threading.Event | None = None) -> dict[str, FileStat]:
-    """List matching files, stopping promptly on cancellation or timeout."""
-    path = settings.path
-    key = (path, settings.recursive)
-    if stop is not None and stop.is_set():
-        raise ScanStopped()
-    with _active_listings_lock:
-        if stop is not None and stop.is_set():
-            raise ScanStopped()
-        if key in _active_listings:
-            raise FolderUnavailable(f"Ordner antwortet nicht: {path} (vorherige Prüfung läuft noch)")
-        _active_listings.add(key)
-
-    completed = threading.Event()
-    result: list[dict[str, FileStat] | BaseException] = []
-
-    def run_listing() -> None:
-        try:
-            result.append(_list_folder_sync(settings))
-        except BaseException as error:
-            result.append(error)
-        finally:
-            with _active_listings_lock:
-                _active_listings.discard(key)
-            completed.set()
-
-    worker = threading.Thread(target=run_listing, name="watchfolder-listing", daemon=True)
-    try:
-        worker.start()
-    except BaseException as error:
-        with _active_listings_lock:
-            _active_listings.discard(key)
-        raise FolderUnavailable(f"Ordner nicht lesbar: {path} ({error})") from error
-
-    deadline = time.monotonic() + max(0.0, timeout_s)
-    while True:
-        if stop is not None and stop.is_set():
-            raise ScanStopped()
-        if completed.is_set():
-            break
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise FolderUnavailable(f"Ordner antwortet nicht: {path}")
-        completed.wait(min(0.2, remaining))
-
-    outcome = result[0]
-    if isinstance(outcome, BaseException):
-        if isinstance(outcome, FolderUnavailable):
-            raise outcome
-        raise FolderUnavailable(f"Ordner nicht lesbar: {path} ({outcome})") from outcome
-    return outcome
 
 
 def plan_scan(
@@ -189,3 +98,15 @@ def plan_scan(
             )
 
     return ScanPlan(upserts, tuple(sorted(deletes)), tuple(sorted(ready)))
+
+
+def _watchfolder_list_folder(
+    settings: WatchSettings,
+    timeout_s: float,
+    stop: threading.Event | None = None,
+) -> dict[str, FileStat]:
+    """Delegate to common scanning while preserving the module patch point."""
+    return _list_folder_using(settings, timeout_s, stop, _list_folder_sync)
+
+
+list_folder = _watchfolder_list_folder

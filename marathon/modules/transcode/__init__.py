@@ -3,6 +3,7 @@
 # IMPORTS
 from collections.abc import Mapping, Sequence
 import json
+import math
 import os
 from pathlib import Path
 import queue
@@ -306,11 +307,15 @@ def _nvenc_available(job: ModuleJob, ffmpeg: Path, profile: Mapping[str, Any]) -
         _nvenc_cache_lock.release()
 
 
-def _run_ffmpeg(job: ModuleJob, command: Sequence[str]) -> None:
+def _run_ffmpeg(job: ModuleJob, command: Sequence[str], duration_s: float | None) -> None:
     try:
         stderr_file = tempfile.TemporaryFile()
+        ffmpeg_command = list(command)
+        if "-progress" not in ffmpeg_command:
+            input_index = ffmpeg_command.index("-i") if "-i" in ffmpeg_command else 1
+            ffmpeg_command[input_index:input_index] = ["-progress", "pipe:1", "-nostats"]
         process = subprocess.Popen(
-            list(command),
+            ffmpeg_command,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=stderr_file,
@@ -319,27 +324,56 @@ def _run_ffmpeg(job: ModuleJob, command: Sequence[str]) -> None:
     except OSError as error:
         raise RetryableError(f"Transcode fehlgeschlagen: {error}") from error
 
-    progress: queue.Queue[float] = queue.Queue()
+    progress: queue.Queue[tuple[float, bytes]] = queue.Queue()
 
     def read_progress() -> None:
         try:
             if process.stdout is None:
                 return
-            for _line in iter(process.stdout.readline, b""):
-                progress.put(time.monotonic())
+            for line in iter(process.stdout.readline, b""):
+                progress.put((time.monotonic(), line))
         except (OSError, ValueError):
             return
 
     reader = Thread(target=read_progress, name="marathon-transcode-progress", daemon=True)
     reader.start()
     last_progress = time.monotonic()
+    duration_us = round(duration_s * 1_000_000) if duration_s is not None and duration_s > 0 else None
+    progress_block: dict[str, str] = {}
     failure: Exception | None = None
     try:
         while True:
             check_stop(job.stop)
             while True:
                 try:
-                    last_progress = progress.get_nowait()
+                    progress_time, line = progress.get_nowait()
+                    last_progress = progress_time
+                    key, separator, value = line.decode("utf-8", errors="replace").strip().partition("=")
+                    if not separator:
+                        continue
+                    progress_block[key] = value
+                    if key != "progress":
+                        continue
+                    try:
+                        out_time_us = max(0, int(progress_block.get("out_time_us", "0")))
+                    except (ValueError, OverflowError):
+                        out_time_us = 0
+                    try:
+                        fps = float(progress_block["fps"])
+                        if not math.isfinite(fps):
+                            fps = None
+                    except (KeyError, ValueError, OverflowError):
+                        fps = None
+                    try:
+                        speed = float(progress_block.get("speed", "").removesuffix("x"))
+                        if not math.isfinite(speed):
+                            speed = None
+                    except (ValueError, OverflowError):
+                        speed = None
+                    done = min(1.0, out_time_us / duration_us) if duration_us else 0.0
+                    eta_s = max(0.0, (duration_us - out_time_us) / 1_000_000 / speed) if duration_us and speed and speed > 0 else None
+                    job.report_progress(done, fps, "fps" if fps is not None else None, eta_s)
+                    progress_block.clear()
                 except queue.Empty:
                     break
             return_code = process.poll()
@@ -488,7 +522,7 @@ def run(job: ModuleJob) -> ModuleResult:
                 encoder,
             )
             try:
-                _run_ffmpeg(job, command)
+                _run_ffmpeg(job, command, media.duration)
                 break
             except _ProcessStalled as error:
                 raise RetryableError(str(error)) from error

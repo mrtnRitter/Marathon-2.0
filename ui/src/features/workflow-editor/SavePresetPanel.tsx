@@ -3,7 +3,7 @@ import { SlidePanel } from '../../components/SlidePanel'
 import { ApiError, create_preset, update_preset } from '../../data/api'
 import { use_auth_user } from '../../data/auth'
 import type { FieldValue, ModuleType, Preset, WorkflowModule } from '../../data/types'
-import { editable_presets, settings_for_save, validate_preset_input } from '../../lib/presets'
+import { editable_presets, preset_update_body, settings_for_save, validate_preset_input } from '../../lib/presets'
 import '../../components/FormField.css'
 
 interface Props {
@@ -45,6 +45,7 @@ export function SavePresetPanel({ module, module_type, presets, on_saved, on_clo
           module_type_id: module_type.id,
           settings,
           locked_keys: [],
+          hidden_keys: [],
         })
         : await update_selected_preset(settings)
       on_saved({ id: preset.id, revision: preset.revision })
@@ -64,13 +65,10 @@ export function SavePresetPanel({ module, module_type, presets, on_saved, on_clo
   const update_selected_preset = (settings: Record<string, FieldValue>) => {
     const selected = available_presets.find(preset => preset.id === save_as)
     if (!selected) throw new Error('Preset nicht verfügbar')
-    return update_preset(selected.id, {
-      name,
-      description,
-      settings,
-      locked_keys: selected.locked_keys,
-    })
+    return update_preset(selected.id, preset_update_body(name, description, settings, selected))
   }
+
+  if (user?.role !== 'admin') return null
 
   return (
     <SlidePanel open title="Als Preset speichern" icon="presets" on_close={close} actions={[

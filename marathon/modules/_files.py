@@ -6,7 +6,9 @@ import hashlib
 import os
 import shutil
 import threading
+from collections.abc import Callable
 from pathlib import Path
+import time
 
 from marathon.modules._job import check_stop
 
@@ -58,10 +60,19 @@ def copy_file(
     target: Path,
     stop: threading.Event,
     algorithm: str | None = None,
+    report_progress: Callable[[float, float | None, str | None, float | None], None] | None = None,
 ) -> str | None:
     """Copy without overwriting and optionally verify and return its digest."""
     check_stop(stop)
     digest = hashlib.new(algorithm) if algorithm is not None else None
+    progress_enabled = report_progress is not None
+    try:
+        total_bytes = source.stat().st_size if progress_enabled else 0
+    except OSError:
+        total_bytes = 0
+    started_at = time.monotonic() if progress_enabled else 0.0
+    last_report_at: float | None = None
+    copied_bytes = 0
     target_created = False
 
     try:
@@ -80,6 +91,21 @@ def copy_file(
                     if digest is not None:
                         digest.update(block)
                     target_file.write(block)
+                    copied_bytes += len(block)
+                    now = time.monotonic() if progress_enabled else 0.0
+                    if progress_enabled and (last_report_at is None or now - last_report_at >= 0.5):
+                        elapsed = max(now - started_at, 1e-9)
+                        bytes_per_second = copied_bytes / elapsed
+                        try:
+                            report_progress(
+                                min(1.0, copied_bytes / total_bytes) if total_bytes else 0.0,
+                                bytes_per_second / 1_000_000,
+                                "MB/s",
+                                max(0, total_bytes - copied_bytes) / bytes_per_second if bytes_per_second else None,
+                            )
+                        except Exception:
+                            pass
+                        last_report_at = now
                 target_file.flush()
                 os.fsync(target_file.fileno())
 
@@ -111,7 +137,12 @@ def _cross_device(error: OSError) -> bool:
     return error.errno == errno.EXDEV or getattr(error, "winerror", None) == 17
 
 
-def move_file(source: Path, target: Path, stop: threading.Event) -> bool:
+def move_file(
+    source: Path,
+    target: Path,
+    stop: threading.Event,
+    report_progress: Callable[[float, float | None, str | None, float | None], None] | None = None,
+) -> bool:
     """Move a file, copying and deleting its source across filesystems."""
     check_stop(stop)
     if os.path.lexists(target):
@@ -126,7 +157,7 @@ def move_file(source: Path, target: Path, stop: threading.Event) -> bool:
         if not _cross_device(error):
             raise
 
-    copy_file(source, target, stop)
+    copy_file(source, target, stop, report_progress=report_progress)
     try:
         os.remove(source)
     except OSError as error:

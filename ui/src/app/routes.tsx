@@ -21,7 +21,7 @@ export const routes: { path: string; element: ReactNode }[] = [
   { path: '/dashboard', element: <DashboardPage /> },
   { path: '/workflows', element: <WorkflowsPage /> },
   { path: '/presets', element: <PresetsPage /> },
-  { path: '/modules', element: <RequireAdmin><ModulesPage /></RequireAdmin> },
+  { path: '/modules', element: <ModulesPage /> },
   { path: '/workflows/:workflow_id', element: <Navigate to="modules" replace /> },
   { path: '/workflows/:workflow_id/:tab', element: <WorkflowDetailPage /> },
   { path: '/assets', element: <AssetsPage /> },

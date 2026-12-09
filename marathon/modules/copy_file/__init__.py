@@ -164,7 +164,7 @@ def run(job: ModuleJob) -> ModuleResult:
     numbered = job.settings.get("numbered", defaults["numbered"])
     try:
         target = free_name(target_dir, name, numbered)
-        digest = copy_file(source, target, job.stop, checksum_algorithms.get(checksum))
+        digest = copy_file(source, target, job.stop, checksum_algorithms.get(checksum), job.report_progress)
     except (NameConflict, ChecksumMismatch) as error:
         return ModuleResult(output="error", log=(str(error),))
     except OSError as error:

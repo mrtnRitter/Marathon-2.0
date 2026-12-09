@@ -156,6 +156,16 @@ def _require_presets_for_changed_user_modules(
     if user is None or user.is_admin:
         return
 
+    type_ids = list(dict.fromkeys(module["type_id"] for module in modules))
+    settingsless_type_ids = set()
+    if type_ids:
+        settingsless_type_ids = set(connection.execute(
+            text("SELECT id FROM module_types WHERE id IN :type_ids AND settings = '[]'::jsonb").bindparams(
+                bindparam("type_ids", expanding=True)
+            ),
+            {"type_ids": type_ids},
+        ).scalars())
+
     previous_rows = connection.execute(
         text(
             "SELECT id, type_id, settings FROM workflow_modules "
@@ -166,7 +176,7 @@ def _require_presets_for_changed_user_modules(
     previous_modules = {row["id"]: row for row in previous_rows}
     for module in modules:
         settings = module.get("settings") or {}
-        if "_preset" in settings or module["id"] in stale_module_ids:
+        if module["type_id"] in settingsless_type_ids or "_preset" in settings or module["id"] in stale_module_ids:
             continue
         previous = previous_modules.get(module["id"])
         unchanged = previous is not None and previous["type_id"] == module["type_id"]

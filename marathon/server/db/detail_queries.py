@@ -440,6 +440,18 @@ def get_asset_detail(
         "LEFT JOIN module_types AS module_type ON module_type.id = module.type_id "
         "WHERE job_asset.asset_id = :asset_id ORDER BY job.created_at, job.id"
     ), {"asset_id": asset_id}).mappings())
+    report_rows = list(connection.execute(text("""
+        SELECT job.id AS job_id, job.module_id, COALESCE(module.name, job.module_id) AS module_name,
+               job_asset.finished_at, job_asset.report
+        FROM job_assets AS job_asset
+        JOIN jobs AS job ON job.id = job_asset.job_id
+        LEFT JOIN workflow_modules AS module
+          ON module.workflow_id = job.workflow_id
+         AND module.version = job.version
+         AND module.id = job.module_id
+        WHERE job_asset.asset_id = :asset_id AND job_asset.report IS NOT NULL
+        ORDER BY job_asset.finished_at DESC NULLS LAST, job.id DESC
+    """), {"asset_id": asset_id}).mappings())
     messages = list(connection.execute(text(
         "SELECT ts, kind, text, module_id FROM asset_history "
         "WHERE asset_id = :asset_id ORDER BY ts DESC, id DESC"
@@ -471,6 +483,10 @@ def get_asset_detail(
         })
 
     detail["timeline"] = timeline
+    detail["reports"] = [
+        {key: row[key] for key in ("job_id", "module_id", "module_name", "finished_at", "report")}
+        for row in report_rows
+    ]
     detail["messages"] = [
         {"ts": row["ts"], "kind": row["kind"], "text": row["text"]}
         for row in messages

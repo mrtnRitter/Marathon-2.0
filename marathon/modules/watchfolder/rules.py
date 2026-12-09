@@ -2,9 +2,9 @@
 
 # IMPORTS
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from typing import Any
 
+from marathon.common.folder_scan import WatchSettings
 from marathon.common.path_ref import parse_path_ref, validate_path, validate_path_ref
 
 # CONFIG
@@ -21,14 +21,6 @@ _ERROR_LABELS = {
 }
 
 # FUNC
-@dataclass(frozen=True)
-class WatchSettings:
-    path: str
-    include: tuple[str, ...]
-    exclude: tuple[str, ...]
-    wait_s: float
-    recursive: bool
-    worker_id: str | None = None
 
 
 def parse_extensions(raw: str) -> list[str]:

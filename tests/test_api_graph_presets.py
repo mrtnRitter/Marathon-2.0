@@ -344,6 +344,79 @@ def test_non_admin_may_keep_unchanged_unpreset_module_but_not_edit_it(preset_api
     assert rejected.json() == {"detail": "Modul ohne Preset: Ordner"}
 
 
+def test_non_admin_may_move_only_preset_original_block_layout(preset_api):
+    app, client, _engine, _admin, _owner, guest = preset_api
+    preset_response = client.post("/api/v1/presets", json={
+        "name": "Transcode layout",
+        "module_type_id": "transcode",
+        "settings": {
+            "renditions": [{"id": "r_proxy", "name": "Proxy", "profile": "h264_5mbit_1080p"}],
+            "target": "\\\\server\\share",
+            "name_pattern": "{name}_{rendition}",
+            "encoder": "Automatisch",
+        },
+        "locked_keys": [],
+    })
+    assert preset_response.status_code == 201, preset_response.text
+    preset = preset_response.json()
+    preset_share = client.put(f"/api/v1/access/preset/{preset['id']}/shares", json={
+        "shares": [{"user_id": guest.id, "access": "use"}],
+    })
+    assert preset_share.status_code == 200, preset_share.text
+
+    workflow, admin_headers = _create_workflow(client, "Original-Layout mit Preset")
+    original_layout = {"original": {"x": 300, "y": -40}}
+    module_settings = {
+        **preset["settings"],
+        "_preset": {"id": preset["id"], "revision": preset["revision"]},
+        "_layout": original_layout,
+    }
+    initial = {
+        "base_version": workflow["version"],
+        "modules": [{
+            "id": "transcode",
+            "type_id": "transcode",
+            "name": "Transcode",
+            "position": {"x": 100, "y": 200},
+            "settings": module_settings,
+        }],
+        "connections": [],
+    }
+    saved = client.put(f"/api/v1/workflows/{workflow['id']}/graph", json=initial, headers=admin_headers)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["modules"][0]["settings"]["_layout"] == original_layout
+
+    workflow_share = client.put(f"/api/v1/access/workflow/{workflow['id']}/shares", json={
+        "shares": [{"user_id": guest.id, "access": "edit"}],
+    })
+    assert workflow_share.status_code == 200, workflow_share.text
+    unlocked = client.delete(f"/api/v1/access/workflow/{workflow['id']}/lock", headers=admin_headers)
+    assert unlocked.status_code == 204, unlocked.text
+    sign_in(app, guest)
+    user_headers = edit_lock_headers(client, "workflow", workflow["id"])
+    current = client.get(f"/api/v1/workflows/{workflow['id']}/graph")
+    assert current.status_code == 200, current.text
+    graph = current.json()
+    module = graph["modules"][0]
+    moved_layout = {"original": {"x": 410, "y": -20}}
+    moved = client.put(f"/api/v1/workflows/{workflow['id']}/graph", json={
+        "base_version": graph["version"],
+        "modules": [{
+            "id": module["id"],
+            "type_id": module["type_id"],
+            "name": module["name"],
+            "position": module["position"],
+            "settings": {**module["settings"], "_layout": moved_layout},
+        }],
+        "connections": graph["connections"],
+    }, headers=user_headers)
+
+    assert moved.status_code == 200, moved.text
+    moved_module = moved.json()["modules"][0]
+    assert moved_module["position"] == module["position"]
+    assert moved_module["settings"]["_layout"] == moved_layout
+
+
 @pytest.mark.parametrize("role", ["admin", "guest"])
 def test_graph_overrides_locked_and_hidden_values_for_every_user(preset_api, role):
     app, client, _engine, admin, _owner, guest = preset_api
@@ -433,3 +506,35 @@ def test_release_a_preset_owner_may_use_but_not_manage_it(preset_api):
     assert changed.status_code == 403
     assert changed.json() == {"detail": "Nur für Admins"}
 
+
+def test_non_admin_may_add_module_without_settings_without_preset(preset_api):
+    app, client, _engine, _admin, _owner, guest = preset_api
+    workflow, admin_headers = _create_workflow(client, "Baustein ohne Einstellungen")
+    shared = client.put(
+        f"/api/v1/access/workflow/{workflow['id']}/shares",
+        json={"shares": [{"user_id": guest.id, "access": "edit"}]},
+    )
+    assert shared.status_code == 200, shared.text
+    unlocked = client.delete(f"/api/v1/access/workflow/{workflow['id']}/lock", headers=admin_headers)
+    assert unlocked.status_code == 204, unlocked.text
+    sign_in(app, guest)
+    user_headers = edit_lock_headers(client, "workflow", workflow["id"])
+
+    response = client.put(
+        f"/api/v1/workflows/{workflow['id']}/graph",
+        json={
+            "base_version": workflow["version"],
+            "modules": [{
+                "id": "collect",
+                "type_id": "collect",
+                "name": "Sammelpunkt",
+                "position": {"x": 1, "y": 2},
+                "settings": {},
+            }],
+            "connections": [],
+        },
+        headers=user_headers,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["modules"][0]["settings"] == {}

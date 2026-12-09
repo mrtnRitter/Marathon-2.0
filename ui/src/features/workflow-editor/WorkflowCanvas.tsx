@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import {
-  Background, BackgroundVariant, Controls, getBezierPath, MiniMap, ReactFlow, ReactFlowProvider, SelectionMode, SmoothStepEdge, addEdge, reconnectEdge, useEdgesState, useNodesState, useReactFlow, useStore, useStoreApi, useUpdateNodeInternals,
-  type Connection, type ConnectionLineComponentProps, type Edge, type EdgeProps, type FinalConnectionState, type IsValidConnection, type NodeMouseHandler, type OnBeforeDelete,
+  Background, BackgroundVariant, Controls, getBezierPath, MiniMap, Position, ReactFlow, ReactFlowProvider, SelectionMode, SmoothStepEdge, addEdge, reconnectEdge, useEdgesState, useNodesState, useReactFlow, useStore, useStoreApi, useUpdateNodeInternals,
+  type Connection, type ConnectionLineComponentProps, type Edge, type EdgeProps, type FinalConnectionState, type IsValidConnection, type NodeChange, type NodeMouseHandler, type OnBeforeDelete,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { Button } from '../../components/Toolbar'
@@ -21,36 +21,42 @@ import { EditLockNotice } from '../../components/EditLockNotice'
 import { is_lock_conflict } from '../../lib/access'
 import { lock_held_prefix, type EditLockState } from '../../lib/edit_lock'
 import { EditorActionsContext, EditorModeContext, drag_mime, type EditorMode, type ModuleFlowNode, type ModuleNodeData } from './editor_types'
-import { apply_lock, create_edge, create_node, locked_ids, lock_edges, lock_targets, new_module, to_edges, to_graph_input, to_nodes, view_nodes } from './graph_mapping'
+import { apply_lock, create_decoration_edges, create_decoration_nodes, create_edge, create_node, locked_ids, lock_edges, lock_targets, new_module, route_edges_to_decorations, to_edges, to_graph_input, to_nodes, view_nodes, prune_module_connections, type WorkflowCanvasNode } from './graph_mapping'
 import { is_valid_connection as check_valid_connection, reconnectable_edge_ids } from './connections'
 import { ModuleActivityPanel } from './ModuleActivityPanel'
 import { ModuleNode } from './ModuleNode'
+import { OutputDecorationNode, original_decoration_height } from './OutputDecorationNode'
+import { settings_with_decoration_positions, type DecorationLayout } from '../../lib/output_decorations'
 import { ModulePalette } from './ModulePalette'
+import { new_module_settings, parse_module_palette_drag_data } from '../../lib/presets'
 import { covered_node_ids, ignore_select_changes, to_flow_rect } from './selection'
 import { ModuleSettingsPanel } from './ModuleSettingsPanel'
 import { connection_points, saved_edge_points } from './handle_geometry'
 import './editor.css'
 
-const node_types = { module: ModuleNode }
+const node_types = { module: ModuleNode, decoration: OutputDecorationNode }
 
 function RimSmoothStepEdge(props: EdgeProps) {
+  if (props.data?.decoration_link === true) return <SmoothStepEdge {...props} />
   const points = saved_edge_points(
     { x: props.sourceX, y: props.sourceY },
     { x: props.targetX, y: props.targetY },
   )
+  if (props.sourcePosition === Position.Right) points.source = { x: props.sourceX + 5, y: props.sourceY }
   return <SmoothStepEdge {...props} sourceX={points.source.x} sourceY={points.source.y} targetX={points.target.x} targetY={points.target.y} />
 }
 
 // Persisted edges retain the built-in smooth-step path and all original edge props.
 const edge_types = { smoothstep: RimSmoothStepEdge }
 
-function RimConnectionLine({ connectionLineStyle, fromX, fromY, fromHandle, toX, toY, toHandle, connectionStatus, fromPosition, toPosition }: ConnectionLineComponentProps<ModuleFlowNode>) {
+function RimConnectionLine({ connectionLineStyle, fromX, fromY, fromHandle, toX, toY, toHandle, connectionStatus, fromPosition, toPosition }: ConnectionLineComponentProps<WorkflowCanvasNode>) {
   const points = connection_points(
     { x: fromX, y: fromY },
     fromHandle,
     { x: toX, y: toY },
     connectionStatus === 'valid' ? toHandle : null,
   )
+  if (fromPosition === Position.Right) points.source = { x: fromX + 5, y: fromY }
   const [path] = getBezierPath({
     sourceX: points.source.x,
     sourceY: points.source.y,
@@ -75,8 +81,35 @@ function read_settings_width(): number {
   }
 }
 
-const minimap_color = (node: ModuleFlowNode) =>
-  node.data.module.counters.failed > 0 ? 'var(--status-failed)' : node.data.module.counters.running > 0 ? 'var(--status-in-progress)' : 'var(--border-strong)'
+const minimap_color = (node: WorkflowCanvasNode) => node.type === 'module'
+  ? node.data.module.counters.failed > 0 ? 'var(--status-failed)' : node.data.module.counters.running > 0 ? 'var(--status-in-progress)' : 'var(--border-strong)'
+  : 'var(--border-strong)'
+
+const module_dimensions = (node: ModuleFlowNode) => ({
+  module_width: node.measured?.width ?? node.width ?? 240,
+  module_height: node.measured?.height ?? node.height ?? 120,
+  original_block_height: original_decoration_height,
+})
+
+function same_output_counters(left: Record<string, number> | undefined, right: Record<string, number> | undefined): boolean {
+  const left_entries = Object.entries(left ?? {})
+  const right_values = right ?? {}
+  return left_entries.length === Object.keys(right_values).length
+    && left_entries.every(([id, count]) => right_values[id] === count)
+}
+
+function merge_live_counters(nodes: ModuleFlowNode[], modules: WorkflowModule[]): ModuleFlowNode[] | null {
+  const merged_counters = merge_counters(nodes, modules)
+  const counters_by_id = new Map(modules.map(module => [module.id, module.counters]))
+  let changed = merged_counters !== null
+  const merged_nodes = (merged_counters ?? nodes).map(node => {
+    const counters = counters_by_id.get(node.id)
+    if (!counters || same_output_counters(node.data.module.counters.outputs, counters.outputs)) return node
+    changed = true
+    return { ...node, data: { ...node.data, module: { ...node.data.module, counters: { ...node.data.module.counters, outputs: counters.outputs } } } }
+  })
+  return changed ? merged_nodes : null
+}
 
 export function WorkflowCanvas({ workflow_id, initial_mode, can_edit, on_saved }: { workflow_id: string; initial_mode?: EditorMode; can_edit: boolean; on_saved?: () => void }) {
   const [mode, set_mode] = useState<EditorMode>(can_edit ? initial_mode ?? 'monitor' : 'monitor')
@@ -109,6 +142,14 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
   const [nodes, set_nodes, on_nodes_change] = useNodesState<ModuleFlowNode>(initial_nodes)
   const locked_module_ids = useRef(locked_ids(initial_nodes))
   const [edges, set_edges, on_edges_change] = useEdgesState<Edge>(lock_edges(to_edges(graph), locked_ids(initial_nodes)))
+  const decoration_nodes = useMemo(() => {
+    const used_ids = new Set(nodes.map(node => node.id))
+    return nodes.flatMap(node => create_decoration_nodes(node, module_dimensions(node), used_ids))
+  }, [nodes])
+  const decoration_by_id = useMemo(() => new Map(decoration_nodes.map(node => [node.id, node])), [decoration_nodes])
+  const routed_edges = useMemo(() => route_edges_to_decorations(edges, decoration_nodes), [edges, decoration_nodes])
+  const fixed_edges = useMemo(() => create_decoration_edges(decoration_nodes, new Set(edges.map(edge => edge.id))), [decoration_nodes, edges])
+  const canvas_edges = useMemo(() => [...routed_edges, ...fixed_edges], [routed_edges, fixed_edges])
   const update_node_internals = useUpdateNodeInternals()
   const previous_output_ids = useRef(new Map(initial_nodes.map(node => [
     node.id,
@@ -122,12 +163,23 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
   const [activity_node, set_activity_node] = useState<ModuleNodeData | null>(null)
   const [inspected_id, set_inspected_id] = useState<string | null>(null)
   const { screenToFlowPosition } = useReactFlow()
-  const store = useStoreApi<ModuleFlowNode, Edge>()
+  const store = useStoreApi<WorkflowCanvasNode, Edge>()
   const selection_rect = useStore(state => state.userSelectionRect)
   const transform = useStore(state => state.transform)
   const lock_token_ref = useRef<string | null>(null)
   lock_token_ref.current = can_edit && mode === 'edit' && lock_state.status === 'held' ? lock_token : null
   const editing = lock_token_ref.current !== null
+  const display_nodes = useMemo<WorkflowCanvasNode[]>(() => [
+    ...view_nodes(nodes, editing),
+    ...decoration_nodes.map(node => ({
+      ...node,
+      draggable: editing && !node.data.locked,
+      selectable: false,
+      deletable: false,
+      connectable: editing && !node.data.locked,
+      selected: nodes.find(module => module.id === node.data.module_id)?.selected ?? false,
+    })),
+  ], [nodes, decoration_nodes, editing])
   const record_lock_loss = (error: unknown) => {
     if (error instanceof ApiError && error.status === 409 && is_lock_conflict(error.detail)) {
       on_lock_lost({ status: 'lost', token: null, expires_at: null, message: error.detail, conflict: error.detail.startsWith(lock_held_prefix) })
@@ -145,7 +197,7 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
           on_stale()
           return
         }
-        set_nodes(current => merge_counters(current, result.modules) ?? current)
+        set_nodes(current => merge_live_counters(current, result.modules) ?? current)
       } catch {
         // Keep current counters; the next live change retries.
       } finally {
@@ -162,6 +214,11 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
       gate?.dispose()
     }
   }, [mode, graph.workflow_id, graph.version, on_stale, set_nodes])
+
+  const decoration_handle_key = decoration_nodes.map(node => `${node.id}:${node.data.outputs.map(output => output.id).join(',')}`).join('|')
+  useEffect(() => {
+    for (const node of decoration_nodes) update_node_internals(node.id)
+  }, [decoration_handle_key, update_node_internals])
 
   useEffect(() => {
     const current_output_ids = new Map<string, string[]>()
@@ -198,11 +255,12 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
       return Boolean(edge.selected) === selected ? edge : { ...edge, selected }
     }))
   }, [selection_rect, transform, editing])
-  const display_nodes = useMemo(() => view_nodes(nodes, editing), [nodes, editing])
   const reconnectable_ids = useMemo(() => reconnectable_edge_ids(edges, locked_ids(nodes)), [edges, nodes])
-  const display_edges = useMemo(() => editing
-    ? edges.map(edge => reconnectable_ids.has(edge.id) ? { ...edge, reconnectable: 'target' as const, zIndex: 1001 } : { ...edge, reconnectable: false })
-    : edges, [edges, editing, reconnectable_ids])
+  const display_edges = useMemo(() => canvas_edges.map(edge => edge.data?.decoration_link === true
+    ? { ...edge, reconnectable: false }
+    : editing && reconnectable_ids.has(edge.id)
+      ? { ...edge, reconnectable: 'target' as const, zIndex: 1001 }
+      : { ...edge, reconnectable: false }), [canvas_edges, editing, reconnectable_ids])
   const selected_nodes = nodes.filter(node => node.selected)
   const invalid = nodes.filter(node => has_setting_errors(node.data.module_type, node.data.module.settings))
   const inspected_node = nodes.find(node => node.id === inspected_id && node.data.module.locked)
@@ -219,7 +277,7 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
 
   const save = async () => {
     if (saving || !lock_token_ref.current) return
-    const input = to_graph_input(graph.version, nodes, edges)
+    const input = to_graph_input(graph.version, display_nodes, display_edges)
     set_saving(true)
     try {
       const graph_impact = await get_graph_impact(graph.workflow_id, input)
@@ -285,8 +343,15 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
   }
 
   // Each output carries at most one connection, an input accepts many
+  const canonical_connection = (connection: Connection | Edge): Connection => ({
+    source: decoration_by_id.get(connection.source)?.data.module_id ?? connection.source,
+    sourceHandle: connection.sourceHandle ?? null,
+    target: decoration_by_id.get(connection.target)?.data.module_id ?? connection.target,
+    targetHandle: connection.targetHandle ?? null,
+  })
+
   const is_valid_connection: IsValidConnection = connection => editing && check_valid_connection(
-    connection,
+    canonical_connection(connection),
     locked_ids(nodes),
     edges,
     reconnecting_edge_id.current ?? undefined,
@@ -294,12 +359,12 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
 
   const on_connect = useCallback((connection: Connection) => {
     if (!editing) return
-    set_edges(current => addEdge(create_edge(connection), current))
+    set_edges(current => addEdge(create_edge(canonical_connection(connection)), current))
     set_dirty(true)
-  }, [editing, set_edges])
+  }, [editing, set_edges, decoration_by_id])
 
   const on_reconnect_start = useCallback((_event: ReactMouseEvent, edge: Edge) => {
-    if (!editing) return
+    if (!editing || edge.data?.decoration_link === true) return
     reconnecting_edge_id.current = edge.id
   }, [editing])
 
@@ -307,17 +372,18 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
     if (!editing) return
     const current_edge = edges.find(edge => edge.id === old_edge.id)
     if (!current_edge) return
-    const unchanged = current_edge.source === connection.source
-      && (current_edge.sourceHandle ?? null) === (connection.sourceHandle ?? null)
-      && current_edge.target === connection.target
-      && (current_edge.targetHandle ?? null) === (connection.targetHandle ?? null)
+    const normalized_connection = canonical_connection(connection)
+    const unchanged = current_edge.source === normalized_connection.source
+      && (current_edge.sourceHandle ?? null) === (normalized_connection.sourceHandle ?? null)
+      && current_edge.target === normalized_connection.target
+      && (current_edge.targetHandle ?? null) === (normalized_connection.targetHandle ?? null)
     if (unchanged) return
     set_edges(current => {
       const edge = current.find(item => item.id === old_edge.id)
-      return edge ? reconnectEdge(edge, connection, current) : current
+      return edge ? reconnectEdge(edge, normalized_connection, current) : current
     })
     set_dirty(true)
-  }, [editing, edges, set_edges])
+  }, [editing, edges, set_edges, decoration_by_id])
 
   const on_reconnect_end = useCallback((_event: MouseEvent | TouchEvent, edge: Edge, _handle_type: 'source' | 'target', connection_state: FinalConnectionState) => {
     const started_edge_id = reconnecting_edge_id.current
@@ -327,16 +393,21 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
     set_dirty(true)
   }, [editing, edges, set_edges])
 
-  const on_before_delete: OnBeforeDelete<ModuleFlowNode, Edge> = async ({ nodes: delete_nodes, edges: delete_edges }) => {
+  const on_before_delete: OnBeforeDelete<WorkflowCanvasNode, Edge> = async ({ nodes: delete_nodes, edges: delete_edges }) => {
     if (!editing) return false
+    const module_delete_nodes = delete_nodes.filter((node): node is ModuleFlowNode => node.type === 'module')
     const current_locked_ids = locked_ids(nodes)
     const adjacent_to_locked = new Set(edges.flatMap(edge => {
       if (current_locked_ids.has(edge.source)) return [edge.target]
       if (current_locked_ids.has(edge.target)) return [edge.source]
       return []
     }))
-    const safe_nodes = delete_nodes.filter(node => !current_locked_ids.has(node.id) && !adjacent_to_locked.has(node.id))
-    const safe_edges = delete_edges.filter(edge => !current_locked_ids.has(edge.source) && !current_locked_ids.has(edge.target))
+    const safe_nodes = module_delete_nodes.filter(node => !current_locked_ids.has(node.id) && !adjacent_to_locked.has(node.id))
+    const safe_edges = delete_edges.filter(edge => {
+      const source = decoration_by_id.get(edge.source)?.data.module_id ?? edge.source
+      const target = decoration_by_id.get(edge.target)?.data.module_id ?? edge.target
+      return edge.data?.decoration_link !== true && !current_locked_ids.has(source) && !current_locked_ids.has(target)
+    })
     if (safe_nodes.length !== delete_nodes.length || safe_edges.length !== delete_edges.length) {
       notify('Module mit Verbindung zu gesperrten Modulen werden nicht gelöscht')
     }
@@ -347,10 +418,19 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
   const on_drop = (event: DragEvent) => {
     event.preventDefault()
     if (!editing) return
-    const module_type = module_types.find(type => type.id === event.dataTransfer.getData(drag_mime))
+    const drag_data = parse_module_palette_drag_data(event.dataTransfer.getData(drag_mime))
+    if (!drag_data) return
+    const module_type = module_types.find(type => type.id === drag_data.module_type_id)
     if (!module_type) return
+    const preset = drag_data.preset
+    if (preset && preset.module_type_id !== module_type.id) return
     const position = screenToFlowPosition({ x: event.clientX, y: event.clientY })
-    set_nodes(current => [...current, create_node(new_module(module_type, position, current.length), module_type)])
+    set_nodes(current => {
+      const module = new_module(module_type, position, current.length)
+      module.name = drag_data.module_name
+      if (preset) module.settings = new_module_settings(module_type.settings, preset)
+      return [...current, create_node(module, module_type)]
+    })
     set_dirty(true)
   }
 
@@ -371,22 +451,39 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
     set_dirty(true)
   }
 
-  const on_node_click: NodeMouseHandler<ModuleFlowNode> = (_, node) => {
-    if (!editing) set_activity_node(node.data)
-    else if (node.data.module.locked) set_inspected_id(node.id)
-  }
+  const module_for_node = (node: WorkflowCanvasNode) => node.type === 'module'
+    ? node
+    : nodes.find(item => item.id === node.data.module_id)
 
-  const on_node_double_click: NodeMouseHandler<ModuleFlowNode> = (_, node) => {
-    if (editing || !can_edit) return
-    set_activity_node(null)
-    on_mode_change('edit')
-    if (node.data.module.locked) {
+  const on_node_click: NodeMouseHandler<WorkflowCanvasNode> = (_, node) => {
+    const module_node = module_for_node(node)
+    if (!module_node) return
+    if (!editing) {
+      set_nodes(current => current.map(item => ({ ...item, selected: item.id === module_node.id })))
+      set_activity_node(module_node.data)
+      return
+    }
+    if (module_node.data.module.locked) {
       set_nodes(current => current.map(item => item.selected ? { ...item, selected: false } : item))
-      set_inspected_id(node.id)
+      set_inspected_id(module_node.id)
       return
     }
     set_inspected_id(null)
-    set_nodes(current => current.map(item => ({ ...item, selected: item.id === node.id })))
+    set_nodes(current => current.map(item => ({ ...item, selected: item.id === module_node.id })))
+  }
+
+  const on_node_double_click: NodeMouseHandler<WorkflowCanvasNode> = (_, node) => {
+    const module_node = module_for_node(node)
+    if (!module_node || editing || !can_edit) return
+    set_activity_node(null)
+    on_mode_change('edit')
+    if (module_node.data.module.locked) {
+      set_nodes(current => current.map(item => item.selected ? { ...item, selected: false } : item))
+      set_inspected_id(module_node.id)
+      return
+    }
+    set_inspected_id(null)
+    set_nodes(current => current.map(item => ({ ...item, selected: item.id === module_node.id })))
   }
 
   return (
@@ -423,13 +520,47 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
                 edges={display_edges}
                 nodeTypes={node_types}
                 onNodesChange={changes => {
-                  const filtered_changes = ignore_select_changes(store.getState().userSelectionRect) ? changes.filter(change => change.type !== 'select') : changes
+                  const positions_by_module = new Map<string, DecorationLayout>()
+                  if (editing) {
+                    for (const change of changes) {
+                      if (change.type !== 'position' || !change.position || !('id' in change)) continue
+                      const decoration = decoration_by_id.get(change.id)
+                      if (!decoration) continue
+                      const positions = positions_by_module.get(decoration.data.module_id) ?? Object.fromEntries(
+                        decoration_nodes.filter(node => node.data.module_id === decoration.data.module_id)
+                          .map(node => [node.data.decoration_kind, node.position]),
+                      ) as DecorationLayout
+                      positions[decoration.data.decoration_kind] = change.position
+                      positions_by_module.set(decoration.data.module_id, positions)
+                    }
+                    if (positions_by_module.size > 0) {
+                      set_nodes(current => current.map(node => {
+                        const positions = positions_by_module.get(node.id)
+                        if (!positions) return node
+                        const settings = settings_with_decoration_positions(node.data.module.settings, node.position, positions)
+                        return { ...node, data: { ...node.data, module: { ...node.data.module, settings } } }
+                      }))
+                      set_dirty(true)
+                    }
+                  }
+                  const module_ids = new Set(nodes.map(node => node.id))
+                  const module_changes = changes.filter(change => 'id' in change && module_ids.has(change.id)) as NodeChange<ModuleFlowNode>[]
+                  const filtered_changes = ignore_select_changes(store.getState().userSelectionRect) ? module_changes.filter(change => change.type !== 'select') : module_changes
                   const allowed_changes = editing ? filtered_changes : filtered_changes.filter(change => change.type === 'select' || change.type === 'dimensions')
+                  const removed_module_ids = new Set<string>()
+                  for (const change of allowed_changes) {
+                    if (change.type === 'remove') removed_module_ids.add(change.id)
+                  }
+                  if (removed_module_ids.size > 0) {
+                    set_edges(current => prune_module_connections(current, removed_module_ids))
+                  }
                   on_nodes_change(allowed_changes)
                   if (editing && allowed_changes.some(change => change.type !== 'select' && change.type !== 'dimensions')) set_dirty(true)
                 }}
                 onEdgesChange={changes => {
-                  const filtered_changes = ignore_select_changes(store.getState().userSelectionRect) ? changes.filter(change => change.type !== 'select') : changes
+                  const persisted_edge_ids = new Set(edges.map(edge => edge.id))
+                  const persisted_changes = changes.filter(change => 'id' in change && persisted_edge_ids.has(change.id))
+                  const filtered_changes = ignore_select_changes(store.getState().userSelectionRect) ? persisted_changes.filter(change => change.type !== 'select') : persisted_changes
                   const allowed_changes = editing ? filtered_changes : filtered_changes.filter(change => change.type === 'select')
                   on_edges_change(allowed_changes)
                   if (editing && allowed_changes.some(change => change.type === 'remove')) set_dirty(true)
@@ -462,7 +593,7 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
               >
                 <Background variant={BackgroundVariant.Dots} gap={18} size={1.2} />
                 <Controls showInteractive={false} />
-                <MiniMap<ModuleFlowNode> pannable zoomable nodeColor={minimap_color} nodeBorderRadius={4} />
+                <MiniMap<WorkflowCanvasNode> pannable zoomable nodeColor={minimap_color} nodeBorderRadius={4} />
               </ReactFlow>
             </div>
             {editing && selected_nodes.length === 1 && (

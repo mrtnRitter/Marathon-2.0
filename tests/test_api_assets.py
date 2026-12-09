@@ -197,3 +197,73 @@ def test_reprocess_more_than_1000_assets_is_not_rejected():
     ]
 
     assert reprocess_assets(_ReprocessConnection(rows), asset_ids, None) == asset_ids
+
+def test_asset_detail_returns_qc_reports_newest_first(api_client, db_engine):
+    import json
+    from datetime import timedelta
+
+    older_finished = fixed_now - timedelta(minutes=10)
+    newer_finished = fixed_now - timedelta(minutes=5)
+    unreported_finished = fixed_now - timedelta(minutes=1)
+    older_report = {
+        "passed": False,
+        "checks": [{
+            "tool": "stream_specs", "profile": "video_1080p_10mbit",
+            "status": "nicht bestanden",
+            "failures": [{
+                "criterion": "width", "expected": "1920", "actual": "1280",
+                "stream": 0, "channel": 1, "tc": "00:00:01:00",
+            }],
+            "info": ["ältere Prüfung"],
+        }],
+    }
+    newer_report = {
+        "passed": True,
+        "checks": [{
+            "tool": "digital_silence", "profile": "keine_stille",
+            "status": "bestanden", "failures": [], "info": ["neuere Prüfung"],
+        }],
+    }
+    with db_engine.begin() as connection:
+        for job_id in ("j1", "j2"):
+            connection.execute(text("UPDATE jobs SET version = 2 WHERE id = :job_id"), {"job_id": job_id})
+        for job_id, finished_at, report in (
+            ("j1", older_finished, older_report), ("j2", newer_finished, newer_report),
+        ):
+            connection.execute(text(
+                "UPDATE job_assets SET outcome = 'result', finished_at = :finished_at, "
+                "report = CAST(:report AS jsonb) WHERE job_id = :job_id AND asset_id = 'a-done'"
+            ), {"job_id": job_id, "finished_at": finished_at, "report": json.dumps(report)})
+        connection.execute(text(
+            "INSERT INTO jobs (id, workflow_id, module_id, status, version, created_at, finished_at) "
+            "VALUES ('j-report-empty', 'wf-a', 'm2', 'succeeded', 2, :finished_at, :finished_at)"
+        ), {"finished_at": unreported_finished})
+        connection.execute(text(
+            "INSERT INTO job_assets (job_id, asset_id, outcome, finished_at) "
+            "VALUES ('j-report-empty', 'a-done', 'result', :finished_at)"
+        ), {"finished_at": unreported_finished})
+        connection.execute(text("INSERT INTO workflow_versions (workflow_id, version) VALUES ('wf-a', 3)"))
+        connection.execute(text("""
+            INSERT INTO workflow_modules
+                (workflow_id, version, id, type_id, name, description, position_x, position_y, settings, locked)
+            SELECT workflow_id, 3, id, type_id,
+                   CASE id WHEN 'm2' THEN 'Aktuelle Prüfstufe' WHEN 'm3' THEN 'Aktuelle Ablage' ELSE name END,
+                   description, position_x, position_y, settings, locked
+            FROM workflow_modules WHERE workflow_id = 'wf-a' AND version = 2
+        """))
+        connection.execute(text("UPDATE workflows SET current_version = 3 WHERE id = 'wf-a'"))
+
+    response = api_client.get("/api/v1/assets/a-done")
+
+    assert response.status_code == 200
+    assert response.json()["reports"] == [
+        {
+            "job_id": "j2", "module_id": "m3", "module_name": "Ablegen",
+            "finished_at": newer_finished.isoformat().replace("+00:00", "Z"), "report": newer_report,
+        },
+        {
+            "job_id": "j1", "module_id": "m2", "module_name": "Prüfen",
+            "finished_at": older_finished.isoformat().replace("+00:00", "Z"), "report": older_report,
+        },
+    ]
+

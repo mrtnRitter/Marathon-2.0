@@ -25,16 +25,17 @@ test('valid preset input has no errors', () => {
 
 test('apply_preset copies all preset values and records its revision', () => {
   const preset = { id: 'p1', revision: 3, settings: { profile: 'h264', renditions: [{ id: 'r_1' }] } }
-  assert.deepEqual(apply_preset({ old: true }, preset), {
+  assert.deepEqual(apply_preset({ old: true, _layout: { x: 4 } }, preset), {
     profile: 'h264',
     renditions: [{ id: 'r_1' }],
+    _layout: { x: 4 },
     _preset: { id: 'p1', revision: 3 },
   })
 })
 
 test('remove_preset retains values and settings_for_save omits preset metadata', () => {
-  const settings = { quality: 5, _preset: { id: 'p1', revision: 2 } }
-  assert.deepEqual(remove_preset(settings), { quality: 5 })
+  const settings = { quality: 5, _preset: { id: 'p1', revision: 2 }, _layout: { x: 12 } }
+  assert.deepEqual(remove_preset(settings), { quality: 5, _layout: { x: 12 } })
   assert.deepEqual(settings_for_save(settings), { quality: 5 })
   assert.deepEqual(preset_ref(settings), { id: 'p1', revision: 2 })
   assert.equal(preset_ref({ _preset: { id: 'p1', revision: '2' } }), null)
@@ -65,9 +66,9 @@ test('apply_preset_update takes locked and unchanged values but preserves change
   })
 })
 
-test('hidden_setting_keys hides locked fields from users only', () => {
-  assert.deepEqual(hidden_setting_keys(['profile', 'target'], false), ['profile', 'target'])
-  assert.deepEqual(hidden_setting_keys(['profile', 'target'], true), [])
+test('hidden_setting_keys hides only hidden fields from users', () => {
+  assert.deepEqual(hidden_setting_keys(['hidden'], false), ['hidden'])
+  assert.deepEqual(hidden_setting_keys(['hidden'], true), [])
 })
 
 

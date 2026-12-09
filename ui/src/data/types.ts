@@ -81,7 +81,7 @@ export interface WorkflowOwner {
   display_name: string
 }
 
-export type ObjectType = 'workflow'
+export type ObjectType = 'workflow' | 'preset'
 
 export interface TrashItem {
   type: 'workflow'
@@ -213,6 +213,8 @@ export interface Preset {
   revision: number
   settings: Record<string, FieldValue>
   locked_keys: string[]
+  hidden_keys: string[]
+  is_standard: boolean
 }
 
 export interface PresetRevision {
@@ -322,10 +324,41 @@ export interface LogLine {
   worker?: string | null
 }
 
+export interface AssetReportFailure {
+  criterion?: string
+  expected?: string
+  actual?: string
+  stream?: string | number
+  channel?: string | number
+  tc?: string | number
+}
+
+export interface AssetReportCheck {
+  tool: string
+  profile: string
+  status: string
+  failures: AssetReportFailure[]
+  info: string[]
+}
+
+export interface AssetQCReport {
+  passed: boolean
+  checks: AssetReportCheck[]
+}
+
+export interface AssetReport {
+  job_id: string
+  module_id: string
+  module_name: string
+  finished_at: string
+  report: AssetQCReport
+}
+
 export interface AssetDetail extends Asset {
   created_at: string
   metadata: Record<string, string>
   timeline: TimelineEntry[]
+  reports: AssetReport[]
   messages: AssetMessage[]
   log: LogLine[]
 }
