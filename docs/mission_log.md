@@ -149,13 +149,9 @@ Vorlage: `PROGRESS-MAM/AQC` (Prüftools, Prüfplanlogik).
 - [ ] Prüfbericht je Asset im Asset-Detail (E19)
 - [ ] Für den Server-Worker über die Fähigkeiten-Rangliste als letzte Wahl (B4)
 - Entschieden: Nachbau in Marathon wie beim Transcoder: Prüftools mit ffprobe, ffmpeg und numpy in `marathon/modules/qc/`; AQC ist nur Vorlage, Ergebnisse dürfen abweichen (Martin)
-- Entschieden: Der Rechenkern mit numpy wird aus `marathon/modules/qc/` als Zusatzprogramm `qc` gebaut und kommt über die Client-Tools; der Baustein ruft ihn auf wie ffmpeg, der Client bleibt leicht. Ein Stopp beendet die Prüfung sofort, 600 s ohne Fortschritt ergeben einen neuen Versuch (Martin, Schnitt CodeZilla)
+- Entschieden: QC ist ein Baustein wie Transcode; ffprobe und ffmpeg kommen über die Client-Tools, numpy kommt in Worker-Client und Server-Worker (Kern-Update). Ein Stopp beendet die Prüfung sofort, 600 s ohne Fortschritt ergeben einen neuen Versuch (Martin, Schnitt CodeZilla)
 - Entschieden: Prüfplan als Zeilen „Prüftool – Konfiguration – muss scheitern“; die Konfigurationen liegen bis zum Release „Oberfläche aufräumen & Profile“ als TOML wie die Transcode-Profile (CodeZilla)
 - Entschieden: FFE-Tafel und erwartete Stille bleiben im Release QC des Marathon-Nachbaus (CodeZilla)
-
-##### R4 EditShare
-
-- Offen: Kommt der Baustein „API“ (Entscheidung unter Release EditShare & Veritone) mit Anbindung und Adapter EditShare schon in Release B, obwohl der Prio-Workflow ohne Feld 39d nichts in EditShare schreibt?
 
 ### Release Oberfläche aufräumen & Profile
 
@@ -275,6 +271,17 @@ Der Baustein kommt mit R6; hier stehen die Marathon-Erweiterungen.
 - [ ] Mit `ffe_tafel` prüft QC gegen das Referenzbild der FFE-Tafel
 - [ ] Prüfplan „Ton“ für die Prüfung vor dem FTP: beide Kanäle, keine Stille, kein Rauschen
 
+### Release API-Baustein
+
+Bisher R4 im Prio-Workflow (Martin). Vorlagen: `PROGRESS-MAM/ES-Search`, `TOOLBOX`, altes Marathon (`core/editshare.py`).
+
+- [ ] Baustein „API“ mit Adaptern je System im Kern; Anbindung EditShare unter Einstellungen → „Anbindungen“ (E24)
+- [ ] Preset bzw. Variante „EditShare“ mit der Aktion „Felder lesen“ (EditShare-Feld → Metadatum) oder „Felder schreiben“ (Muster → EditShare-Feld); Feldliste, Zuordnung und „Clip finden über“ im Preset
+- [ ] Adapter „REST allgemein“ für fremde Systeme
+- [ ] Fehler beim Schreiben: Versuchsregel, danach „Fehler“ (E23)
+- Entschieden: ein Baustein „API“; je System ein Adapter im Kern (EditShare, Veritone, dazu „REST allgemein“ für fremde Systeme); die spezifische Ausprägung ist ein Preset bzw. eine Variante; ersetzt „ein Baustein je System“ (Martin, Schnitt CodeZilla)
+- Entschieden: Prüfen übernimmt das nachgeschaltete Wenn-Modul (F10); die Suche ist ein eigener Quellbaustein ohne Eingang auf denselben Adaptern (CodeZilla)
+
 ### Release EditShare & Veritone
 
 Vorlagen: `PROGRESS-MAM/ES-Search`, `TOOLBOX`, altes Marathon (`core/search.py`, `veritone.py`, `index.py`, `ftpcheck.py`, `editshare.py`).
@@ -285,7 +292,6 @@ Vorlagen: `PROGRESS-MAM/ES-Search`, `TOOLBOX`, altes Marathon (`core/search.py`,
   - Entschieden E22; FTP-Durchgang siehe F11
 - [ ] EditShare-Feld `39d 10 Mbit Proxy Path` setzen: Baustein „API“ mit Preset „EditShare – Felder schreiben“
 - [ ] Veritone-Anbindung (Anbindung unter Einstellungen → „Anbindungen“, Adapter Veritone, Preset „Veritone – Felder lesen“)
-- Entschieden: ein Baustein „API“; je System ein Adapter im Kern (EditShare, Veritone, dazu „REST allgemein“ für fremde Systeme); die spezifische Ausprägung ist ein Preset bzw. eine Variante; ersetzt „ein Baustein je System“ (Martin, Schnitt CodeZilla)
 - Entschieden: Die Fachlogik aus `TOOLBOX`, Searcher und `ES-ARK-API` wird als Marathon-Code nachgebaut, ohne Abhängigkeit auf diese Tools (Martin); neue Fremdpakete kommen mit Kern und Worker-Client oder als Zusatzprogramm (Entscheidung Dev & Prod: neue Abhängigkeiten = Kern-Update)
 
 ### Release Restore (ARK)
@@ -331,6 +337,8 @@ Aus der Abnahme des Releases Worker-Client & Steuerung.
 
 ### Module
 
+- [ ] Python-Abhängigkeiten einzelner Bausteine (z. B. numpy für QC) über die Client-Tools nachladen, damit der Worker-Client eine leichte Brücke bleibt (Martin)
+  - Offen: Weg für Pakete im Worker-Client (heute eine Exe ohne nachladbare Python-Pakete)
 - [ ] Modulpanel mit ausklappbaren Kategorien zur Sortierung
 - [ ] Watchfolder: ersetzte Datei – altes Asset beenden („Quelldatei kann nicht mehr zugeordnet werden“), neues Asset mit Hinweis auf die verlorene Vorgängerdatei
   - Offen: Welcher Status ist „beendet“ – Erledigt oder Fehlgeschlagen?
