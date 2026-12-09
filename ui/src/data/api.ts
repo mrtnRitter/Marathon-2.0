@@ -1,7 +1,7 @@
 import { get_local_presence_headers } from './local_worker'
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
-import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, Preset, PresetRevision, FieldValue, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, Workflow, WorkflowGraph, WorkflowInput } from './types'
+import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, Preset, PresetRevision, FieldValue, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, ActivityWindow, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
 
 export type LocalPathCheck = { module_id: string; key: string; path: string; status: 'ok' | 'missing' | 'error'; message: string | null }
 export type BindLocalWorkerResult = { graph: WorkflowGraph; checks: LocalPathCheck[] }
@@ -221,6 +221,9 @@ export async function break_edit_lock(type: ObjectType, id: string): Promise<voi
 
 export const get_workflow_graph = (id: string, options: { quiet?: boolean } = {}): Promise<WorkflowGraph | null> => request<WorkflowGraph>(`/workflows/${encodeURIComponent(id)}/graph`, { allow_404: true, quiet: options.quiet })
 
+export const get_workflow_progress = (workflow_id: string, signal?: AbortSignal): Promise<WorkflowProgress> =>
+  request<WorkflowProgress>('/workflows/' + encodeURIComponent(workflow_id) + '/progress', { quiet: true, signal }).then(data => data!)
+
 export const bind_local_worker = (workflow_id: string, worker_id: string): Promise<BindLocalWorkerResult> =>
   request<BindLocalWorkerResult>(`/workflows/${encodeURIComponent(workflow_id)}/bind-local-worker`, {
     method: 'POST',
@@ -280,8 +283,8 @@ export const get_preset_revision = (id: string, revision: number): Promise<Prese
 export const list_entries = (path: string, include_files = true, signal?: AbortSignal): Promise<EntryListing> =>
   request<EntryListing>(`/fs/entries?path=${encodeURIComponent(path)}&include_files=${include_files}`, { quiet: true, signal }).then(data => data!)
 
-export const get_module_activity = (workflow_id: string, module_id: string): Promise<ModuleActivity> =>
-  request<ModuleActivity>(`/workflows/${encodeURIComponent(workflow_id)}/modules/${encodeURIComponent(module_id)}/activity`).then(data => data!)
+export const get_module_activity = (workflow_id: string, module_id: string, window: ActivityWindow = 'start'): Promise<ModuleActivity> =>
+  request<ModuleActivity>(`/workflows/${encodeURIComponent(workflow_id)}/modules/${encodeURIComponent(module_id)}/activity${window === 'start' ? '' : `?window=${window}`}`).then(data => data!)
 
 export const reprocess_assets = (asset_ids: string[], target_workflow_id: string | null): Promise<ReprocessResult> =>
   request<ReprocessResult>('/assets/reprocess', { method: 'POST', body: { asset_ids, target_workflow_id } }).then(data => data!)

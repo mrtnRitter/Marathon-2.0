@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import {
   Background, BackgroundVariant, Controls, getBezierPath, MiniMap, Position, ReactFlow, ReactFlowProvider, SelectionMode, SmoothStepEdge, addEdge, reconnectEdge, useEdgesState, useNodesState, useReactFlow, useStore, useStoreApi, useUpdateNodeInternals,
   type Connection, type ConnectionLineComponentProps, type Edge, type EdgeProps, type FinalConnectionState, type IsValidConnection, type NodeChange, type NodeMouseHandler, type OnBeforeDelete,
@@ -8,10 +8,11 @@ import { Button } from '../../components/Toolbar'
 import { SlidePanel } from '../../components/SlidePanel'
 import { Icon } from '../../components/Icon'
 import { notify } from '../../components/Toast'
-import { ApiError, get_graph_impact, get_module_types, get_workflow_graph, save_workflow_graph } from '../../data/api'
+import { ApiError, get_graph_impact, get_module_types, get_workflow_graph, get_workflow_progress, save_workflow_graph } from '../../data/api'
 import { create_reload_gate, subscribe_live } from '../../data/live'
 import type { GraphImpact, GraphInput, ModuleType, WorkflowGraph, WorkflowModule } from '../../data/types'
 import { has_setting_errors } from '../../lib/module_settings'
+import { start_progress_polling } from '../../lib/module_progress'
 import { module_outputs, prune_connections } from '../../lib/module_outputs'
 import { impact_lines } from '../../lib/graph_impact'
 import { merge_counters } from './live_counters'
@@ -20,7 +21,7 @@ import { use_edit_lock } from '../../data/use_edit_lock'
 import { EditLockNotice } from '../../components/EditLockNotice'
 import { is_lock_conflict } from '../../lib/access'
 import { lock_held_prefix, type EditLockState } from '../../lib/edit_lock'
-import { EditorActionsContext, EditorModeContext, drag_mime, type EditorMode, type ModuleFlowNode, type ModuleNodeData } from './editor_types'
+import { EditorActionsContext, EditorModeContext, drag_mime, type EditorMode, type ModuleFlowNode, type ModuleNodeData, ModuleProgressContext, type ModuleProgressContextValue } from './editor_types'
 import { apply_lock, create_decoration_edges, create_decoration_nodes, create_edge, create_node, locked_ids, lock_edges, lock_targets, new_module, route_edges_to_decorations, to_edges, to_graph_input, to_nodes, view_nodes, prune_module_connections, type WorkflowCanvasNode } from './graph_mapping'
 import { is_valid_connection as check_valid_connection, reconnectable_edge_ids } from './connections'
 import { ModuleActivityPanel } from './ModuleActivityPanel'
@@ -113,23 +114,52 @@ function merge_live_counters(nodes: ModuleFlowNode[], modules: WorkflowModule[])
 
 export function WorkflowCanvas({ workflow_id, initial_mode, can_edit, on_saved }: { workflow_id: string; initial_mode?: EditorMode; can_edit: boolean; on_saved?: () => void }) {
   const [mode, set_mode] = useState<EditorMode>(can_edit ? initial_mode ?? 'monitor' : 'monitor')
+  const [progress, set_progress] = useState<ModuleProgressContextValue>({ workflow_id, modules: {} })
   const [save_lock_lost, set_save_lock_lost] = useState<EditLockState | null>(null)
   const { state: hook_lock_state, token: hook_lock_token, retry: retry_lock } = use_edit_lock('workflow', workflow_id, can_edit && mode === 'edit')
+  const retry_lock_ref = useRef(retry_lock)
+  retry_lock_ref.current = retry_lock
+  const stable_retry_lock = useCallback(() => retry_lock_ref.current(), [])
   const lock_state = save_lock_lost ?? hook_lock_state
   const lock_token = save_lock_lost ? null : hook_lock_token
-  const change_mode = (next_mode: EditorMode) => {
+  const change_mode = useCallback((next_mode: EditorMode) => {
     if (next_mode === 'edit' && mode !== 'edit') set_save_lock_lost(null)
+    set_progress({ workflow_id, modules: {} })
     set_mode(next_mode)
-  }
+  }, [mode, workflow_id])
   useEffect(() => { if (!can_edit) set_mode('monitor') }, [can_edit])
+  useEffect(() => {
+    set_progress({ workflow_id, modules: {} })
+    if (mode !== 'monitor') return
+    const polling = start_progress_polling({
+      load: signal => get_workflow_progress(workflow_id, signal),
+      on_result: value => set_progress({ workflow_id, modules: value?.modules ?? {} }),
+      is_visible: () => typeof document !== 'undefined' && document.visibilityState === 'visible',
+    })
+    const on_visibility_change = () => polling.wake()
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', on_visibility_change)
+    return () => {
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', on_visibility_change)
+      polling.stop()
+    }
+  }, [mode, workflow_id])
+
+  const progress_context_value = useMemo<ModuleProgressContextValue>(() => ({
+    workflow_id,
+    modules: mode === 'monitor' && progress.workflow_id === workflow_id ? progress.modules : {},
+  }), [workflow_id, mode, progress])
+
   const { data, reload } = use_data(() => Promise.all([get_workflow_graph(workflow_id), get_module_types()]), [workflow_id])
+  const handle_saved = useCallback(() => { reload(); on_saved?.() }, [reload, on_saved])
   if (!data) return <div className="loading">Lade Workflow</div>
   const [graph, module_types] = data
   if (!graph) return <div className="loading">Kein Graph für diesen Workflow</div>
   return (
-    <ReactFlowProvider>
-      <Editor key={`${workflow_id}-${graph.version}`} graph={graph} module_types={module_types} mode={mode} can_edit={can_edit} lock_state={lock_state} lock_token={lock_token} on_lock_retry={retry_lock} on_lock_lost={set_save_lock_lost} on_mode_change={change_mode} on_saved={() => { reload(); on_saved?.() }} on_stale={reload} />
-    </ReactFlowProvider>
+    <ModuleProgressContext.Provider value={progress_context_value}>
+      <ReactFlowProvider>
+      <MemoizedEditor key={`${workflow_id}-${graph.version}`} graph={graph} module_types={module_types} mode={mode} can_edit={can_edit} lock_state={lock_state} lock_token={lock_token} on_lock_retry={stable_retry_lock} on_lock_lost={set_save_lock_lost} on_mode_change={change_mode} on_saved={handle_saved} on_stale={reload} />
+      </ReactFlowProvider>
+    </ModuleProgressContext.Provider>
   )
 }
 
@@ -616,3 +646,5 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
     </EditorActionsContext.Provider>
   )
 }
+
+const MemoizedEditor = memo(Editor)

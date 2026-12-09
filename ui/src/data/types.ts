@@ -260,6 +260,33 @@ export interface WorkflowGraph {
   connections: WorkflowConnection[]
 }
 
+export interface JobProgressEntry {
+  kind: 'job'
+  running: number
+  done: number | null
+  rate: number | null
+  unit: 'MB/s' | 'fps' | 'x' | null
+  eta_s: number | null
+}
+
+export interface WaitProgressEntry {
+  kind: 'wait'
+  running: number
+  remaining_s: number
+  done: number
+}
+
+export interface ScanProgressEntry {
+  kind: 'scan'
+  elapsed_s: number
+}
+
+export type ProgressEntry = JobProgressEntry | WaitProgressEntry | ScanProgressEntry
+
+export interface WorkflowProgress {
+  modules: Record<string, ProgressEntry>
+}
+
 export type ScheduleUnit = 'minutes' | 'hours' | 'days' | 'weeks' | 'months'
 
 export interface ScheduleInput {
@@ -287,6 +314,8 @@ export interface Workflow {
   asset_counts: Record<AssetStatus, number>
 }
 
+export type ActivityWindow = 'start' | 'day' | 'hour' | 'minute'
+
 export interface Asset {
   id: string
   workflow_id: string
@@ -296,6 +325,8 @@ export interface Asset {
   current_module_id: string | null
   step_status: StepStatus | null
   updated_at: string
+  rate?: number | null
+  unit?: string | null
 }
 
 export interface TimelineEntry {
@@ -371,6 +402,8 @@ export interface Job {
   attempt: number
   progress: number
   asset_ids: string[]
+  rate?: number | null
+  unit?: string | null
 }
 
 export interface Worker {
@@ -389,6 +422,8 @@ export interface Worker {
   client_version: string
   last_seen: string
   ip_address: string | null
+  avg_rate?: number | null
+  unit?: string | null
 }
 
 export interface ModuleActivity {
