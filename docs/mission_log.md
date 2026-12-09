@@ -141,6 +141,9 @@ Aus der ersten Runde von Release A (Martins Punkte 1–3) und R6 QC.
 - [ ] Neue Worker-Bausteine hängt der Server beim Katalogabgleich hinten an den Server-Worker an (letzte Wahl); vom Admin entfernte bleiben entfernt; bestehende Installationen erhalten „Löschen“ und „Transcode“ einmalig (CodeZilla, zu Martins Punkt 3)
 - Entschieden: `config/marathon.toml` bleibt nur für Werte, die vor der Datenbank gebraucht werden oder nicht über die Oberfläche änderbar sein sollen (Adresse, Port, Datenbank, Rolle, Update-Schlüssel, Zulassungspflicht, Signierbefehl); `[server_worker] skills` entfällt (CodeZilla, zu Martins Punkt 3)
 
+- [ ] Fehler aus Release A: Der Worker-Client enthält die Transcode-Profile nicht (die Exe bündelt nur den Code von `marathon/modules`, nicht `profiles/*.toml`); Transcode auf einem Worker-Client findet dadurch kein Profil (CodeZilla)
+  - Entschieden: Der Server löst Profile beim Erstellen des Jobs auf und schickt ihre Werte mit den Einstellungen; der Worker liest keine Profildateien. Gilt für Transcode und QC und passt zu den Profilen aus der Datenbank im Release „Oberfläche aufräumen & Profile“ (CodeZilla)
+
 ##### B5 QC (R6)
 
 Vorlage: `PROGRESS-MAM/AQC` (Prüftools, Prüfplanlogik).
