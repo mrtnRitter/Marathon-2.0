@@ -93,7 +93,7 @@ Ziel (Martin): Master-Clips aus einem NAS-Ordner werden zu Proxys in mindestens 
 
 Workflow: Watchfolder (NAS) → Transcode (Renditions 10, 5, 1.5 VBR aus einem Lesevorgang) → je Rendition: Verschieben → EditShare (Felder schreiben); der Master läuft über „Original“ → Sammelpunkt → Löschen.
 
-- Offen: Woran erkennt Marathon den EditShare-Clip zu einem Master aus dem NAS-Ordner? Unbekannt, blockiert nur R4 (Martin)
+- Offen: Woran erkennt Marathon den EditShare-Clip zu einem Master aus dem NAS-Ordner? Unbekannt, blockiert nur R4 (Martin) -- korrektur: das eintragen des Pfades ins Editshare Feld 39d ist nicht nötig, daher ist diese Erkennung nicht nötig.
 - Entschieden: zwei Releases mit je einem Chat. **Release A** = R1, R2, R3, R5: lokal prüfbar, ohne offene Fragen, läuft über Nacht; Abnahme: Watchfolder → Transcode (3 Renditions) → Verschieben, Master über Sammelpunkt → Löschen. **Release B** = R4, R6: hängt an externen Systemen (EditShare, AQC-Übernahme) und an der offenen Clip-Zuordnung (Martin, Schnitt CodeZilla)
 - Release A ohne Rückfragen: Was sich nicht klären lässt, wird geparkt und im Log vermerkt; keine Tests gegen echte Systeme; NVENC und der Lauf auf einem echten Client kommen in den Prüfplan (CodeZilla)
 
@@ -102,17 +102,59 @@ Workflow: Watchfolder (NAS) → Transcode (Renditions 10, 5, 1.5 VBR aus einem L
 R1 Metadaten & Muster, R2 Presets & Sperren, R3 Transcode, R5 Sammelpunkt & Löschen sind umgesetzt; Vertrag: `docs/spec/metadata.md`, `presets.md`, `transcode.md`, `collect-delete.md`, `engine.md` („Release A: Kernregeln“). Prüfung auf echten Rechnern: P14, P15.
 
 Geparkt (Release A, nicht ohne Rückfrage klärbar oder nicht beauftragt):
-- [ ] Fehlerausgänge je Rendition – erst, wenn die erste Runde das verlangt (Entscheidung R3)
-- [ ] Presets löschen – nicht Teil von R2; Presets lassen sich nur anlegen und ändern (CodeZilla)
-- [ ] Profile (Bitrate, Ton, Auflösung) über die Oberfläche pflegen – heute TOML unter `marathon/modules/transcode/profiles/` (CodeZilla)
-- [ ] Fortschritt des Transcodes in Prozent – ffmpeg meldet ihn, Module haben noch keinen Weg für Zwischenstände (CodeZilla)
-- [ ] Bestehende Server-Worker erhalten die neuen Fähigkeiten `delete_file` und `transcode` nicht automatisch (nur Konfiguration ab Werk); Eintrag auf der Worker-Seite nötig – automatische Ergänzung offen (CodeZilla)
+- [ ] Fehlerausgänge je Rendition – erst, wenn die erste Runde das verlangt (Entscheidung R3) - verwerfen wirt komplett, Es gibt einen Ausgang am Modul für alle Arten von Fehlern, im Log steht ja dann, was warum gescheitert ist
+- [ ] Presets löschen – nicht Teil von R2; Presets lassen sich nur anlegen und ändern (CodeZilla) - doch, löschen mit aufnehmen, gelöschte presets gehen in den papierkorb - dazu martin's punkt 1
+- [ ] Profile (Bitrate, Ton, Auflösung) über die Oberfläche pflegen – heute TOML unter `marathon/modules/transcode/profiles/` (CodeZilla) - dazu martins punkt 1
+- [ ] Fortschritt des Transcodes in Prozent – ffmpeg meldet ihn, Module haben noch keinen Weg für Zwischenstände (CodeZilla) - dazu martins punkt 2
+- [ ] Bestehende Server-Worker erhalten die neuen Fähigkeiten `delete_file` und `transcode` nicht automatisch (nur Konfiguration ab Werk); Eintrag auf der Worker-Seite nötig – automatische Ergänzung offen (CodeZilla) - dazu Martin's Punkt 3
+
+
+
+Martin's Punkt 1:
+. module - settings- stettings mit schloßsymbol sperren (wie bei Workflow) - nicht gesperrte settings sind vom nutzer veränderbar - gesperrte settings immer ausgegraut - dazu zweites symbol auge - damit können settings ausgeblendet werden - ausgeblendete settings sind automatisch gesperrt Unklare trennung zwischen presets und profilen und ansicht in modulseite und ansicht auf preset seite.
+
+Vorschlag: preset-seite entfällt, alle presets und profile für module liegen in modulseite beim modul.
+Presets und profile können geteilt werden, teilen erlaubt aber nur verwendung und niemals veränderung.
+Nutzer können modulübersicht auh sehen, profile erstellen und geteilte profile und presets sehen, ein weiterteilen ist nicht möglich.
+
+Dazu: admin kann ein stanardprofil für ein Modul festlegen. Für Transcode und andere wäre es sinnvoll, das Modul kopieren und mit einem anderen Standard belegen zu können - zb. "Transcode Proxy" für Usergruppe 1, "Transcode Master" für Usergruppe 2. Das ist im Kern, dass wir zuvor mit dem gescheiterten Modulbuilder versucht haben. Damals hatten wir nicht an Presets gedacht, mit der Ebene der Presets wird es jetzt greifbarer. Name vom Modul wird Teil es Presets, bzw. Preset-Name übernommen. Art des Moduls ist nie veränderbar (Transcode ist immer Transcode, auch wenn es aumeister heißt).
+
+Übersicht zu Moduleinstellungen (Punkt Einstellungen) braucht es nicht. Was sich einstellen lässt, sieht man im Preset.
+
+Dazu: im Workflow wird Modul schnell groß, wenn es viele Renditions gibt. Daher Vorschlag (bitte prüfe kritisch):
+Es gibt eine feste, nie löschbare Verbindung von rechts, mittig aus dem Modul heraus zu einem neuen kleineren Block "Original". Dort habe ich 
+einen weiteren Punkt, den ich mit anderen Modulen verbinden kann. Das bricht die visuelle Dichte auf - im Flow kann man schnell erfassen, wo die Originale hingehen.
+
+Analog dazu: bei mehr als 1ner Rendition, gibt es eine Ausgang-Node, fest verdrahtet mit dem Ausgang vom Modul. Dort stehen dann die jeweiligen Renditionausgänge - visuell wieder mit etwas mehr Luft. 
+
+Schalte ich ein verbundenes Transcode von 1 Rendition auf 2 um, muss die bestehende Verbindung sich automatisch an den neunen "Fortsatz" anschließen.
+
+Martins Punkt 2:
+Anzeige Fortschritt:
+Daran habe ich auch schon gedacht, ader erstmal vertagt.
+
+Wir haben im Modulblock einen oberen Bereich mit Icon und Name und Art. Den Hintergrund dieses Bereiches nehmen wir als Fortschrittsanzeige.
+Dort können wir nicht nur die Aktivität von Transcode abbilden, sondern auch Wartezeiten oder Scans, Kopierzeiten und so weiter. 
+Der Bereich rechts in diesem oberen Block würde eine kleine Zahl erlauben (n xy/s oder 60s oder ETA 2:15m). Man kann auf die Zahl klicken (modus Überwachen) und die Anzeige ändern. 
+Für Transcode mit mehreren Renditions gibt es trotzdem nur ein Balken als Summe der Gesamtverarbeitung.
+In der Ansicht Worker oder Jobs oder Assets oder an allen, können wir die Verarbeitungsgeschwindigkeit mit aufnehmen. Dass kann später helfen,
+langsame Worker zu identifizieren. 
+
+
+Martins Punkt 3:
+Ich frage mich, ob wir eine toml überhaupt noch brauchen. Es werden doch ohnehin alle Einstellungen im UI gemacht.
+
 
 #### R4 EditShare
 
 Quellen: `PROGRESS-MAM/ES-Search`, `TOOLBOX`, altes Marathon (`core/editshare.py`).
 
 - [ ] Anbindung EditShare unter Einstellungen → „Anbindungen“ (E24)
+  - [ ] Anmerkung Baustein Editshare (später Veritone und Awork):
+Das sind jeweils API Schnittstellen. Wäre ein allgemeines API Modul nicht sinnvoller, dazu das Preset "Editshare". 
+Hintergrund: Editshare, Veritone, Awork sind sehr spezifisch für Looks-Progress. Wenn Marathon aber mal woanders verwendet werden soll,
+gelten dort andere spezifische Schnittstellen. Die Module wären dann völlig nutzlos, andere Module fehlen komplett. Ein universelles API Modul kann das lösen.
+Bitte prüfe, ob sich das sinnvoll umsetzen lässt.
 - [ ] Baustein „EditShare“ mit der Aktion „Felder lesen“ (EditShare-Feld → Metadatum) oder „Felder schreiben“ (Muster → EditShare-Feld, z. B. UNC-Pfad des Proxys); Feldliste und Zuordnung im Preset, „Clip finden über“ als Einstellung (Martin: ein API-Baustein, Ausgestaltung über Preset)
 - [ ] Fehler beim Schreiben: Versuchsregel, danach „Fehler“ (E23)
 - Entschieden: ein Baustein je System (EditShare, später Veritone und ARK) mit gemeinsamer API-Bibliothek im Kern; kein eigenes API-Modul im Graph, weil die Verbindung zentral unter „Anbindungen“ liegt; Prüfen übernimmt das nachgeschaltete Wenn-Modul (F10); die Suche ist ein eigener Quellbaustein ohne Eingang auf derselben Bibliothek (CodeZilla)
@@ -344,3 +386,4 @@ Aus der Abnahme des Releases Worker-Client & Steuerung.
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
+
