@@ -108,6 +108,14 @@ R1 Metadaten & Muster, R2 Presets & Sperren, R3 Transcode, R5 Sammelpunkt & Lös
 
 Aus der ersten Runde von Release A (Martins Punkte 1–3) und R6 QC.
 
+##### Offen: Wo läuft der Modulcode? (blockiert B3 und B5)
+
+Martin: Der Client soll eine schlanke Brücke sein; heute steckt der Code aller Worker-Bausteine (z. B. der Bau des ffmpeg-Befehls) fest in der Client-Exe.
+
+- Vorschlag 1 – Server plant, Worker führt Einzelschritte aus: Der Client kennt nur allgemeine Schritte (Programm mit Argumenten ausführen, Datei kopieren/verschieben/löschen, Ordner auflisten); Bausteine liegen nur auf dem Server und zerlegen ihre Arbeit in Schritte (Transcode: ffprobe → Server baut den Befehl → ffmpeg; QC: Server baut den Prüfplan → Zusatzprogramm `qc`) (CodeZilla)
+- Vorschlag 2 – Modulcode kommt vom Server (wie FileFlows, Tdarr, Jenkins): Der Client ist Brücke plus Laufzeit; Bausteine samt Bibliotheken (z. B. numpy) kommen als versionierte Pakete über die Client-Tools und laufen in einem eigenen Prozess; Änderungen an Bausteinen brauchen kein Client-Update (CodeZilla, Empfehlung)
+- Nicht passend: FFAStrans-Prinzip (dasselbe Vollprogramm auf jedem Rechner von einer Freigabe, ohne zentralen Server)
+
 ##### B1 Module, Varianten und Presets
 
 - [ ] Varianten: Ein Baustein und ein Preset bilden eine Variante, die als eigener Baustein in der Palette steht; Name = Preset-Name, die Art des Bausteins ist nie veränderbar (Martin)
