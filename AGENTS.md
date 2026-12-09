@@ -6,6 +6,10 @@ Leitfaden für Co-Agenten. Vertrag: Einstieg `docs/spec/index.md`. Fahrplan: `do
 
 Workflow-Engine als Webanwendung: Ein FastAPI-Server mit PostgreSQL verteilt Jobs an Worker; die Oberfläche ist React/Vite. Prod läuft unter Windows oder unter Linux mit systemd. Worker sind der eingebaute Server-Worker und Windows-Rechner mit dem Worker-Client.
 
+## Vorlagen
+
+Alte Tools und Marathon 1 (z. B. Transcoder, AQC, Searcher, Restorer, `TOOLBOX`, `ES-ARK-API`) sind nur Vorlagen: Erkenntnisse übernehmen, als eigenen Marathon-Code neu bauen. Nie ihren Code einbinden, importieren oder als Abhängigkeit eintragen; abweichende Ergebnisse sind zulässig. Regel: `docs/spec/index.md`, Abschnitt 1.1.
+
 ## Setup
 
 ```bash

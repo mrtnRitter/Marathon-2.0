@@ -1,6 +1,6 @@
 # Transcode
 
-Release A, Teil R3. Quelle: `PROGRESS-MAM/Transcoder` (Profile, Bildeinpassung, Codec-Argumente, NVENC-Prüfung, Fehlerregeln). Marathon bindet die Bibliothek nicht ein, sondern setzt den hier beschriebenen Ausschnitt selbst um (ohne numpy). Kernregeln (Ausgänge aus Einstellungen, Versuchsregel, Abbruch ohne Verbindung) stehen in [engine.md](engine.md).
+Release A, Teil R3. Vorlage: `PROGRESS-MAM/Transcoder` (Profile, Bildeinpassung, Codec-Argumente, NVENC-Prüfung, Fehlerregeln). Marathon bindet die Bibliothek nicht ein, sondern setzt den hier beschriebenen Ausschnitt selbst um (ohne numpy). Kernregeln (Ausgänge aus Einstellungen, Versuchsregel, Abbruch ohne Verbindung) stehen in [engine.md](engine.md).
 
 ## Baustein
 

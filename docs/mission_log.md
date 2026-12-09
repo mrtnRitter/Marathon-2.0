@@ -5,15 +5,17 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 - Ein Release ist ein kleiner, lauffähiger Schritt.
 - `[ ]` offen. Umgesetzte Punkte werden gestrichen, nicht abgehakt; die Historie liegt in Git.
 - Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
-- Abgleich mit dem Code: Stand Release A (Proxy-Renditions R1, R2, R3, R5) umgesetzt, 08.12.2026
+- Marathon 2.0 assimiliert alle bestehenden Tools (Searcher, Restorer, Transcoder, AQC u. a.) als eigene Module; die Tools und Marathon 1 sind nur Vorlagen, übernommen werden die Erkenntnisse, nicht der Code. Abweichende Ergebnisse sind zulässig, solange Marathon 1 produktiv läuft (Martin; Regel in `docs/spec/index.md`, 1.1)
+- Abgleich mit dem Code: Stand Release A (Proxy-Renditions R1, R2, R3, R5) umgesetzt, 08.12.2026; Release B geplant 09.12.2026
 
 ---
 
 ## Fahrplan
 
-1. **Prio-Workflow Proxy-Renditions:** Release A (R1, R2, R3, R5) umgesetzt → Release B (R4 EditShare, R6 QC)
-2. **Marathon-Nachbau:** danach Modul für Modul; Marathon bleibt Richtschnur für einen hochkomplexen Workflow
-3. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
+1. **Prio-Workflow Proxy-Renditions:** Release A (R1, R2, R3, R5) umgesetzt → Release B (alles Offene: Varianten & Presets, Darstellung, Fortschritt, Server-Worker, QC)
+2. **Oberfläche aufräumen & Profile**
+3. **Marathon-Nachbau:** danach Modul für Modul; Marathon bleibt Richtschnur für einen hochkomplexen Workflow
+4. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
 
 Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht sich jedes Modul an, Detailänderungen folgen später (Martin).
 
@@ -89,83 +91,77 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 
 ### Prio-Workflow Proxy-Renditions
 
-Ziel (Martin): Master-Clips aus einem NAS-Ordner werden zu Proxys in mindestens drei Renditions gerechnet (1.5 Mbit VBR, 5 Mbit, 10 Mbit), bei Bedarf mit Vorprüfung und abschließendem QC. Die Proxys gehen in einen festen Ablagepfad, der Pfad wird in ein EditShare-Metadatenfeld geschrieben, danach wird der Master bei Bedarf gelöscht.
+Ziel (Martin): Master-Clips aus einem NAS-Ordner werden zu Proxys in mindestens drei Renditions gerechnet (1.5 Mbit VBR, 5 Mbit, 10 Mbit), bei Bedarf mit Vorprüfung und abschließendem QC. Die Proxys gehen in einen festen Ablagepfad, danach wird der Master bei Bedarf gelöscht.
 
-Workflow: Watchfolder (NAS) → Transcode (Renditions 10, 5, 1.5 VBR aus einem Lesevorgang) → je Rendition: Verschieben → EditShare (Felder schreiben); der Master läuft über „Original“ → Sammelpunkt → Löschen.
+Workflow: Watchfolder (NAS) → QC (Vorprüfung, optional) → Transcode (Renditions 10, 5, 1.5 VBR aus einem Lesevorgang) → je Rendition: QC → Verschieben; der Master läuft über „Original“ → Sammelpunkt → Löschen.
 
-- Offen: Woran erkennt Marathon den EditShare-Clip zu einem Master aus dem NAS-Ordner? Unbekannt, blockiert nur R4 (Martin) -- korrektur: das eintragen des Pfades ins Editshare Feld 39d ist nicht nötig, daher ist diese Erkennung nicht nötig.
-- Entschieden: zwei Releases mit je einem Chat. **Release A** = R1, R2, R3, R5: lokal prüfbar, ohne offene Fragen, läuft über Nacht; Abnahme: Watchfolder → Transcode (3 Renditions) → Verschieben, Master über Sammelpunkt → Löschen. **Release B** = R4, R6: hängt an externen Systemen (EditShare, AQC-Übernahme) und an der offenen Clip-Zuordnung (Martin, Schnitt CodeZilla)
-- Release A ohne Rückfragen: Was sich nicht klären lässt, wird geparkt und im Log vermerkt; keine Tests gegen echte Systeme; NVENC und der Lauf auf einem echten Client kommen in den Prüfplan (CodeZilla)
+- Entschieden: Der Pfad muss nicht ins EditShare-Feld 39d; damit entfällt die Clip-Zuordnung (Martin)
+- Entschieden: zwei Releases mit je einem Chat. **Release A** = R1, R2, R3, R5 (umgesetzt). **Release B** = alles, was in diesem Abschnitt noch offen ist (Martin)
 
 #### Release A (umgesetzt)
 
 R1 Metadaten & Muster, R2 Presets & Sperren, R3 Transcode, R5 Sammelpunkt & Löschen sind umgesetzt; Vertrag: `docs/spec/metadata.md`, `presets.md`, `transcode.md`, `collect-delete.md`, `engine.md` („Release A: Kernregeln“). Prüfung auf echten Rechnern: P14, P15.
 
-Geparkt (Release A, nicht ohne Rückfrage klärbar oder nicht beauftragt):
-- [ ] Fehlerausgänge je Rendition – erst, wenn die erste Runde das verlangt (Entscheidung R3) - verwerfen wirt komplett, Es gibt einen Ausgang am Modul für alle Arten von Fehlern, im Log steht ja dann, was warum gescheitert ist
-- [ ] Presets löschen – nicht Teil von R2; Presets lassen sich nur anlegen und ändern (CodeZilla) - doch, löschen mit aufnehmen, gelöschte presets gehen in den papierkorb - dazu martin's punkt 1
-- [ ] Profile (Bitrate, Ton, Auflösung) über die Oberfläche pflegen – heute TOML unter `marathon/modules/transcode/profiles/` (CodeZilla) - dazu martins punkt 1
-- [ ] Fortschritt des Transcodes in Prozent – ffmpeg meldet ihn, Module haben noch keinen Weg für Zwischenstände (CodeZilla) - dazu martins punkt 2
-- [ ] Bestehende Server-Worker erhalten die neuen Fähigkeiten `delete_file` und `transcode` nicht automatisch (nur Konfiguration ab Werk); Eintrag auf der Worker-Seite nötig – automatische Ergänzung offen (CodeZilla) - dazu Martin's Punkt 3
+- Entschieden: Keine Fehlerausgänge je Rendition; ein Ausgang „Fehler“ am Modul für alle Fehlerarten, der Grund steht im Log (Martin) – so umgesetzt
 
+#### Release B
 
+Aus der ersten Runde von Release A (Martins Punkte 1–3) und R6 QC.
 
-Martin's Punkt 1:
-. module - settings- stettings mit schloßsymbol sperren (wie bei Workflow) - nicht gesperrte settings sind vom nutzer veränderbar - gesperrte settings immer ausgegraut - dazu zweites symbol auge - damit können settings ausgeblendet werden - ausgeblendete settings sind automatisch gesperrt Unklare trennung zwischen presets und profilen und ansicht in modulseite und ansicht auf preset seite.
+##### B1 Module, Varianten und Presets
 
-Vorschlag: preset-seite entfällt, alle presets und profile für module liegen in modulseite beim modul.
-Presets und profile können geteilt werden, teilen erlaubt aber nur verwendung und niemals veränderung.
-Nutzer können modulübersicht auh sehen, profile erstellen und geteilte profile und presets sehen, ein weiterteilen ist nicht möglich.
+- [ ] Varianten: Ein Baustein und ein Preset bilden eine Variante, die als eigener Baustein in der Palette steht; Name = Preset-Name, die Art des Bausteins ist nie veränderbar (Martin)
+  - Entschieden: Nutzer verwenden immer nur Varianten; nur Admins haben Zugriff auf die Grund-Bausteine (Martin)
+  - Entschieden: Jeder Baustein hat das Preset „Standard“, in dem alle Einstellungen frei sind (Martin)
+  - Entschieden: „Standard“ ist anfangs für „Alle“ freigegeben, damit bestehende Nutzer weiterarbeiten; der Admin schränkt es bei Bedarf ein (CodeZilla)
+- [ ] Einstellungen im Preset mit Schloss (gesperrt: sichtbar, ausgegraut) und Auge (ausgeblendet: unsichtbar und damit gesperrt) (Martin)
+- [ ] Teilen: Presets teilen erlaubt nur die Verwendung, nie die Änderung; kein Weiterteilen (Martin)
+  - Entschieden: geteilt wird wie bei Workflows an einzelne Nutzer oder „Alle“; Nutzergruppen gibt es nicht (CodeZilla)
+  - Entschieden: Sperren, Ausblenden und Teilen dürfen Besitzer und Admins (CodeZilla)
+- [ ] Presets löschen: gelöschte Presets gehen in den Papierkorb; Workflows behalten die Werte und lassen sich weiter speichern (Martin, Regel CodeZilla)
+- [ ] Seite „Presets“ entfällt; Presets liegen auf der Seite „Module“ beim Baustein; die Übersicht der Moduleinstellungen entfällt, was sich einstellen lässt, zeigt das Preset (Martin)
+  - Entschieden: „Module“ sehen alle Nutzer; Nutzer sehen dort nur die Varianten, die sie verwenden dürfen, und verwalten ihre eigenen (CodeZilla)
 
-Dazu: admin kann ein stanardprofil für ein Modul festlegen. Für Transcode und andere wäre es sinnvoll, das Modul kopieren und mit einem anderen Standard belegen zu können - zb. "Transcode Proxy" für Usergruppe 1, "Transcode Master" für Usergruppe 2. Das ist im Kern, dass wir zuvor mit dem gescheiterten Modulbuilder versucht haben. Damals hatten wir nicht an Presets gedacht, mit der Ebene der Presets wird es jetzt greifbarer. Name vom Modul wird Teil es Presets, bzw. Preset-Name übernommen. Art des Moduls ist nie veränderbar (Transcode ist immer Transcode, auch wenn es aumeister heißt).
+##### B2 Workflow-Darstellung
 
-Übersicht zu Moduleinstellungen (Punkt Einstellungen) braucht es nicht. Was sich einstellen lässt, sieht man im Preset.
+- [ ] Block „Original“: feste, nie löschbare Verbindung rechts mittig aus dem Modul zu einem kleineren Block „Original“ mit dem Ausgang (Martin)
+- [ ] Ausgangs-Knoten: bei mehr als einer Rendition ein fest verdrahteter Knoten mit den Ausgängen der Renditions; beim Umschalten von 1 auf 2 Renditions hängt sich die bestehende Verbindung an den Knoten (Martin)
+  - Entschieden: reine Darstellung am Modul; Engine, Graph und Ausgangs-IDs bleiben unverändert (Martin, CodeZilla)
 
-Dazu: im Workflow wird Modul schnell groß, wenn es viele Renditions gibt. Daher Vorschlag (bitte prüfe kritisch):
-Es gibt eine feste, nie löschbare Verbindung von rechts, mittig aus dem Modul heraus zu einem neuen kleineren Block "Original". Dort habe ich 
-einen weiteren Punkt, den ich mit anderen Modulen verbinden kann. Das bricht die visuelle Dichte auf - im Flow kann man schnell erfassen, wo die Originale hingehen.
+##### B3 Fortschritt
 
-Analog dazu: bei mehr als 1ner Rendition, gibt es eine Ausgang-Node, fest verdrahtet mit dem Ausgang vom Modul. Dort stehen dann die jeweiligen Renditionausgänge - visuell wieder mit etwas mehr Luft. 
+- [ ] Kopfbereich des Moduls als Fortschrittsbalken: gedämpftes Blau der aktiven Verarbeitung im Hintergrund; rechts eine kleine Zahl im ausgegrauten Grau (Tempo, Restzeit oder Wartezeit), per Klick im Modus „Überwachen“ umschaltbar; der Fokus liegt nicht auf der Anzeige (Martin)
+  - Entschieden: Transcode, Kopieren, Warten und Scans melden Fortschritt; bei mehreren Renditions ein Balken für die Gesamtverarbeitung; bei mehreren gleichzeitigen Jobs der Mittelwert (Martin)
+- [ ] Im Modul Details nach Jobs, Assets und Worker: Verarbeitungsgeschwindigkeit der abgeschlossenen; beim Worker der Mittelwert seit Workflowstart oder wählbar „seit Start“, „Tag“, „Stunde“, „Minute“ (Martin)
+- Entschieden: Die Anzeige aktualisiert einmal pro Sekunde (Martin)
+- Entschieden: Fortschrittsmeldungen sind optional, gedrosselt und entkoppelt; sie halten weder Jobs noch Abschluss auf (CodeZilla)
 
-Schalte ich ein verbundenes Transcode von 1 Rendition auf 2 um, muss die bestehende Verbindung sich automatisch an den neunen "Fortsatz" anschließen.
+##### B4 Server-Worker und Konfiguration
 
-Martins Punkt 2:
-Anzeige Fortschritt:
-Daran habe ich auch schon gedacht, ader erstmal vertagt.
+- [ ] Neue Worker-Bausteine hängt der Server beim Katalogabgleich hinten an den Server-Worker an (letzte Wahl); vom Admin entfernte bleiben entfernt; bestehende Installationen erhalten „Löschen“ und „Transcode“ einmalig (CodeZilla, zu Martins Punkt 3)
+- Entschieden: `config/marathon.toml` bleibt nur für Werte, die vor der Datenbank gebraucht werden oder nicht über die Oberfläche änderbar sein sollen (Adresse, Port, Datenbank, Rolle, Update-Schlüssel, Zulassungspflicht, Signierbefehl); `[server_worker] skills` entfällt (CodeZilla, zu Martins Punkt 3)
 
-Wir haben im Modulblock einen oberen Bereich mit Icon und Name und Art. Den Hintergrund dieses Bereiches nehmen wir als Fortschrittsanzeige.
-Dort können wir nicht nur die Aktivität von Transcode abbilden, sondern auch Wartezeiten oder Scans, Kopierzeiten und so weiter. 
-Der Bereich rechts in diesem oberen Block würde eine kleine Zahl erlauben (n xy/s oder 60s oder ETA 2:15m). Man kann auf die Zahl klicken (modus Überwachen) und die Anzeige ändern. 
-Für Transcode mit mehreren Renditions gibt es trotzdem nur ein Balken als Summe der Gesamtverarbeitung.
-In der Ansicht Worker oder Jobs oder Assets oder an allen, können wir die Verarbeitungsgeschwindigkeit mit aufnehmen. Dass kann später helfen,
-langsame Worker zu identifizieren. 
+##### B5 QC (R6)
 
+Vorlage: `PROGRESS-MAM/AQC` (Prüftools, Prüfplanlogik).
 
-Martins Punkt 3:
-Ich frage mich, ob wir eine toml überhaupt noch brauchen. Es werden doch ohnehin alle Einstellungen im UI gemacht.
-
-
-#### R4 EditShare
-
-Quellen: `PROGRESS-MAM/ES-Search`, `TOOLBOX`, altes Marathon (`core/editshare.py`).
-
-- [ ] Anbindung EditShare unter Einstellungen → „Anbindungen“ (E24)
-  - [ ] Anmerkung Baustein Editshare (später Veritone und Awork):
-Das sind jeweils API Schnittstellen. Wäre ein allgemeines API Modul nicht sinnvoller, dazu das Preset "Editshare". 
-Hintergrund: Editshare, Veritone, Awork sind sehr spezifisch für Looks-Progress. Wenn Marathon aber mal woanders verwendet werden soll,
-gelten dort andere spezifische Schnittstellen. Die Module wären dann völlig nutzlos, andere Module fehlen komplett. Ein universelles API Modul kann das lösen.
-Bitte prüfe, ob sich das sinnvoll umsetzen lässt.
-- [ ] Baustein „EditShare“ mit der Aktion „Felder lesen“ (EditShare-Feld → Metadatum) oder „Felder schreiben“ (Muster → EditShare-Feld, z. B. UNC-Pfad des Proxys); Feldliste und Zuordnung im Preset, „Clip finden über“ als Einstellung (Martin: ein API-Baustein, Ausgestaltung über Preset)
-- [ ] Fehler beim Schreiben: Versuchsregel, danach „Fehler“ (E23)
-- Entschieden: ein Baustein je System (EditShare, später Veritone und ARK) mit gemeinsamer API-Bibliothek im Kern; kein eigenes API-Modul im Graph, weil die Verbindung zentral unter „Anbindungen“ liegt; Prüfen übernimmt das nachgeschaltete Wenn-Modul (F10); die Suche ist ein eigener Quellbaustein ohne Eingang auf derselben Bibliothek (CodeZilla)
-
-#### R6 QC
-
-Quelle: `PROGRESS-MAM/AQC`.
-
-- [ ] Baustein „QC“ mit Prüfplan als Preset (Prüftools wie `stream_specs`, `digital_silence`, `reference_frame`, `audible_sound`, `sound_quality`) für die Vorprüfung des Masters und den abschließenden QC der Proxys; Ausgänge „Bestanden“, „Nicht bestanden“ und „Fehler“ (E12)
+- [ ] Baustein „QC“ mit Prüfplan im Preset für die Vorprüfung des Masters und den QC der Proxys; Ausgänge „Bestanden“, „Nicht bestanden“ und „Fehler“ (E12)
 - [ ] Prüfbericht je Asset im Asset-Detail (E19)
-- [ ] Für den Server-Worker über die Fähigkeiten-Rangliste als letzte Wahl
+- [ ] Für den Server-Worker über die Fähigkeiten-Rangliste als letzte Wahl (B4)
+- Entschieden: Nachbau in Marathon wie beim Transcoder: Prüftools mit ffprobe, ffmpeg und numpy in `marathon/modules/qc/`; AQC ist nur Vorlage, Ergebnisse dürfen abweichen (Martin)
+- Entschieden: Der Rechenkern mit numpy wird aus `marathon/modules/qc/` als Zusatzprogramm `qc` gebaut und kommt über die Client-Tools; der Baustein ruft ihn auf wie ffmpeg, der Client bleibt leicht. Ein Stopp beendet die Prüfung sofort, 600 s ohne Fortschritt ergeben einen neuen Versuch (Martin, Schnitt CodeZilla)
+- Entschieden: Prüfplan als Zeilen „Prüftool – Konfiguration – muss scheitern“; die Konfigurationen liegen bis zum Release „Oberfläche aufräumen & Profile“ als TOML wie die Transcode-Profile (CodeZilla)
+- Entschieden: FFE-Tafel und erwartete Stille bleiben im Release QC des Marathon-Nachbaus (CodeZilla)
+
+##### R4 EditShare
+
+- Offen: Kommt der Baustein „API“ (Entscheidung unter Release EditShare & Veritone) mit Anbindung und Adapter EditShare schon in Release B, obwohl der Prio-Workflow ohne Feld 39d nichts in EditShare schreibt?
+
+### Release Oberfläche aufräumen & Profile
+
+- [ ] Profile (Transcode, QC) im UI anlegen: Maske je Profilart; die TOML-Profile entfallen ohne Übernahme als Startwerte (Martin)
+  - Profile liegen wie Presets auf der Seite „Module“ beim Baustein; Nutzer legen Profile an, teilen erlaubt nur die Verwendung, kein Weiterteilen (Martin)
+- [ ] Allgemeines Aufräumen der Oberfläche (siehe Backlog „UI cleanup“) (Martin)
 
 ### Marathon-Nachbau – fehlende Module
 
@@ -240,7 +236,7 @@ Adresse: Modul – Element – Entscheidung. F = Martin, E = CodeZilla.
 - **E24** Zugangsdaten – Ort und Rechte – Einstellungen → neuer Abschnitt „Anbindungen“ (EditShare, Veritone, später ARK), nur für Admins wie SMTP, nur in der Datenbank; der Worker erhält sie nur mit dem Job, speichert sie nicht und schreibt sie nie ins Log
 - **E25** Restore (ARK) – Bandauswahl – im Baustein; der Kern liefert die wartenden Assets mit Metadaten und die Sammeljob-Schnittstelle
 - **E26** Restore (ARK) – Datei des Assets – nach dem Restore der Clip-Ordner
-- **E27** Restore (ARK) – Stopp – Stopp bricht den laufenden ARK-Auftrag ab, soweit `ES-ARK-API` es erlaubt; bei Pause läuft er zu Ende wie jeder Job
+- **E27** Restore (ARK) – Stopp – Stopp bricht den laufenden ARK-Auftrag ab, soweit die ARK API es erlaubt; bei Pause läuft er zu Ende wie jeder Job
 - **E28** Liste – Modell – benannte Liste in der Datenbank, für alle Workflows; Einträge mit Asset-Bezug oder Schlüssel und Status; Module „Auf Liste setzen“, Liste als Quelle und Bedingung „steht auf Liste“ im Wenn-Modul; der Interpreter füllt eine Liste aus Excel, CSV oder JSON (ersetzt E6, E7)
 - **E29** Wenn-Modul – Bedingungen auf Metadaten (E4), Listen (E28) und Dateisystem („Datei vorhanden“); je Regel ein Ausgang plus „Sonst“
 - **E30** Restore (ARK) – Jobs – nur kleine Sammeljobs; Anzahl gleichzeitiger Jobs und Dateien je Job kommen aus dem Preset (Marathon: 2 × 50); keine Höchstzahl im Kern
@@ -261,7 +257,7 @@ Generische Bausteine für den Marathon-Nachbau. Metadaten, Muster und Löschen k
 
 ### Release Transcode
 
-Quelle: `PROGRESS-MAM/Transcoder`; Ergebnisregeln aus der README des alten Marathon („Worker-Ergebnis und Auslieferung“).
+Vorlage: `PROGRESS-MAM/Transcoder`; Ergebnisregeln aus der README des alten Marathon („Worker-Ergebnis und Auslieferung“).
 
 Baustein, Presets und Zusatzprogramm kommen mit R2 und R3; hier stehen die Marathon-Erweiterungen.
 
@@ -272,7 +268,7 @@ Baustein, Presets und Zusatzprogramm kommen mit R2 und R3; hier stehen die Marat
 
 ### Release QC
 
-Quelle: `PROGRESS-MAM/AQC`.
+Vorlage: `PROGRESS-MAM/AQC`.
 
 Der Baustein kommt mit R6; hier stehen die Marathon-Erweiterungen.
 
@@ -281,21 +277,23 @@ Der Baustein kommt mit R6; hier stehen die Marathon-Erweiterungen.
 
 ### Release EditShare & Veritone
 
-Quellen: `PROGRESS-MAM/ES-Search`, `TOOLBOX`, altes Marathon (`core/search.py`, `veritone.py`, `index.py`, `ftpcheck.py`, `editshare.py`).
+Vorlagen: `PROGRESS-MAM/ES-Search`, `TOOLBOX`, altes Marathon (`core/search.py`, `veritone.py`, `index.py`, `ftpcheck.py`, `editshare.py`).
 
 - [ ] Quelle „EditShare-Suche“: EditShare-Suche ∩ Veritone (Barcode = Identifier in derselben Kollektion); legt je Clip ein Asset mit Metadaten an (`clip_id`, Identifier, Titel, Kollektion, `veritone_id`, Masterdateien mit Hash, Größe und Bändern) und erkennt schon erfasste Clips an der `clip_id`
   - Entschieden F8, F9, F10, E21
 - [ ] Letzte Prüfung: prüft je Asset neu in EditShare und Veritone (vor dem FTP); Ausgänge „Bestanden“, „Nicht bestanden“
   - Entschieden E22; FTP-Durchgang siehe F11
-- [ ] EditShare-Feld `39d 10 Mbit Proxy Path` setzen: Baustein „EditShare“ aus R4 mit Preset
-- [ ] Veritone-Anbindung wie R4 (Anbindung, Baustein „Veritone“ mit Felder lesen, gemeinsame Bibliothek)
-- [ ] Fachbibliotheken (`TOOLBOX`, Anbindung EditShare, Veritone, ARK) kommen mit Kern und Worker-Client (Entscheidung Dev & Prod: neue Abhängigkeiten = Kern-Update)
+- [ ] EditShare-Feld `39d 10 Mbit Proxy Path` setzen: Baustein „API“ mit Preset „EditShare – Felder schreiben“
+- [ ] Veritone-Anbindung (Anbindung unter Einstellungen → „Anbindungen“, Adapter Veritone, Preset „Veritone – Felder lesen“)
+- Entschieden: ein Baustein „API“; je System ein Adapter im Kern (EditShare, Veritone, dazu „REST allgemein“ für fremde Systeme); die spezifische Ausprägung ist ein Preset bzw. eine Variante; ersetzt „ein Baustein je System“ (Martin, Schnitt CodeZilla)
+- Entschieden: Die Fachlogik aus `TOOLBOX`, Searcher und `ES-ARK-API` wird als Marathon-Code nachgebaut, ohne Abhängigkeit auf diese Tools (Martin); neue Fremdpakete kommen mit Kern und Worker-Client oder als Zusatzprogramm (Entscheidung Dev & Prod: neue Abhängigkeiten = Kern-Update)
 
 ### Release Restore (ARK)
 
-Quellen: `PROGRESS-MAM/ES-Restore`, `ES-ARK-API`, altes Marathon (`core/restore.py`, README „Restore-Sammeljobs“).
+Vorlagen: `PROGRESS-MAM/ES-Restore`, `ES-ARK-API`, altes Marathon (`core/restore.py`, README „Restore-Sammeljobs“).
 
 - [ ] Sammeljobs im Kern: Ein Modul fasst wartende Assets nach einem Schlüssel zu einem Job zusammen; Ergebnisse je Asset schon während des Jobs (alt: Teilberichte)
+- Entschieden: Baustein „ARK Restorer“, aufgesetzt als universeller Restore-Baustein, der über eine API Daten von LTO herstellt; die Besonderheiten von EditShare ARK (große Jobs, Bandsperren) liegen im ARK-Teil; eine allgemeine Ableitung erst, wenn andere Restore-Systeme bekannt sind (Martin)
 - [ ] Baustein „Restore (ARK)“: kleine Sammeljobs nach Hauptband, Anzahl und Größe aus dem Preset; Hauptbänder laufender Jobs sind gesperrt; ein Versuch je Asset; vollständig, wenn jede Datei restauriert und so groß wie in EditShare ist
   - Entschieden F12, E25, E26, E27, E30
 - [ ] Speicherreserve, Stillstand und gesperrte Bänder regelt der Baustein wie ES-Restore heute

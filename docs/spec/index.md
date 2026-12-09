@@ -13,6 +13,7 @@ Geplante Releases, offene Punkte und Abnahmen stehen in [`docs/mission_log.md`](
 - Nutzerkonten und Worker-Rechner sind getrennt. Nutzer erhalten über ihr Konto Zugriff auf Workflows; Worker authentifizieren sich als eigenständige Geräte mit einem individuellen Token.
 - Fachlicher Dauerzustand liegt in PostgreSQL, nicht im Server-RAM. Zustandsänderung und Verlauf werden in derselben Transaktion gespeichert.
 - Server, Worker und Oberfläche verwenden versionierte Schnittstellen unter `/api/v1/`; Schemaänderungen erfolgen über Alembic-Migrationen in `marathon/server/db/migrations/versions/`.
+- Vorhandene Tools (Marathon 1, Searcher, Restorer, Transcoder, AQC, `TOOLBOX`, `ES-Search`, `ES-ARK-API` u. a.) sind nur Vorlagen. Marathon 2.0 übernimmt ihre Erkenntnisse und baut ihre Aufgaben als eigene Bausteine unter `marathon/modules/` neu; die Codebasis wird neu gedacht. Marathon 2.0 bindet keinen Code dieser Tools ein, hängt nicht von ihnen ab und muss ihre Ergebnisse nicht exakt nachbilden. Externe Systeme (EditShare, Veritone, EditShare ARK) bindet Marathon direkt über deren Schnittstellen an. Bis zur Inbetriebnahme laufen Marathon 1 und die Tools produktiv weiter; Marathon 2.0 schreibt nie in deren Felder, Dateien oder Aufträge (E31 im Mission-Log). (Martin)
 - Konfiguration liegt in `config/marathon.toml` oder – für Oberflächeneinstellungen – in der Tabelle `settings`. Zugangsdaten gehören weder in den Code noch in `marathon.toml`.
 
 ## 1.2 Kernidee und Begriffe
