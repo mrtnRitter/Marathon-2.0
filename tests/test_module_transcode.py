@@ -32,8 +32,9 @@ def _settings(target_dir: Path, *, encoder: str = "CPU") -> dict:
 
 
 def _job(source: Path, settings: dict, tools_dir: Path, stop: threading.Event | None = None) -> ModuleJob:
+    job_settings = settings if "_profiles" in settings else transcode.prepare_job_settings(settings)
     return ModuleJob(
-        str(source), settings, stop or threading.Event(),
+        str(source), job_settings, stop or threading.Event(),
         tool_path=lambda name: tools_dir,
     )
 
@@ -92,6 +93,18 @@ def _source(tmp_path: Path) -> Path:
 
 
 # TESTS
+def test_prepare_job_settings_includes_profile_values():
+    settings = {"renditions": [{"id": "r_one", "name": "One", "profile": "h264_5mbit_1080p"}]}
+
+    prepared = transcode.prepare_job_settings(settings)
+
+    assert prepared == {
+        **settings,
+        "_profiles": {"h264_5mbit_1080p": transcode.load_profile("h264_5mbit_1080p")},
+    }
+    assert "_profiles" not in settings
+
+
 def test_transcode_is_catalogued_with_dynamic_outputs():
     catalog_item = next(item for item in load_catalog() if item["id"] == "transcode")
     assert catalog_item["outputs_from"] == transcode.MODULE["outputs_from"]
@@ -141,7 +154,10 @@ def test_run_creates_all_proxy_assets_in_one_pass(tmp_path, monkeypatch):
     target_dir = tmp_path / "proxies"
     target_dir.mkdir()
 
-    result = transcode.run(_job(source, _settings(target_dir), tools_dir))
+    job = _job(source, _settings(target_dir), tools_dir)
+    monkeypatch.setattr(transcode, "load_profile", lambda name: pytest.fail(f"unexpected profile load: {name}"))
+
+    result = transcode.run(job)
 
     assert result.output == "original"
     assert result.asset_path is None
@@ -155,6 +171,18 @@ def test_run_creates_all_proxy_assets_in_one_pass(tmp_path, monkeypatch):
     assert all(asset.log == (f"Rendition {row['name']} aus {source}",) for asset, row in zip(result.spawned, _settings(target_dir)["renditions"]))
     assert not list(target_dir.glob("*.part"))
     assert source.exists()
+
+
+def test_run_returns_error_when_job_profiles_are_missing(tmp_path, monkeypatch):
+    source = _source(tmp_path)
+    settings = _settings(tmp_path)
+    job = ModuleJob(str(source), settings, threading.Event())
+    monkeypatch.setattr(transcode, "load_profile", lambda name: pytest.fail(f"unexpected profile load: {name}"))
+
+    result = transcode.run(job)
+
+    assert result.output == "error"
+    assert result.log == ("Profil fehlt im Job: h264_10mbit_1080p",)
 
 
 def test_existing_target_returns_error_without_running_ffmpeg(tmp_path, monkeypatch):

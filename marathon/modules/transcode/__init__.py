@@ -110,6 +110,15 @@ class _ProcessStalled(Exception):
 
 
 # FUNC
+def prepare_job_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
+    """Copy transcode settings and resolve all rendition profiles for the worker job."""
+    prepared = dict(settings)
+    renditions = settings.get("renditions", defaults["renditions"])
+    profile_names = dict.fromkeys(rendition["profile"] for rendition in renditions)
+    prepared["_profiles"] = {name: load_profile(name) for name in profile_names}
+    return prepared
+
+
 def validate_settings(settings: Mapping[str, Any]) -> dict[str, str]:
     """Validate transcode settings and return field-specific error messages."""
     errors: dict[str, str] = {}
@@ -405,6 +414,7 @@ def _file_targets(
     name_pattern = settings.get("name_pattern", defaults["name_pattern"])
     targets: list[tuple[Mapping[str, Any], Path, Mapping[str, Any]]] = []
     names: set[str] = set()
+    profiles = settings.get("_profiles")
     for rendition in renditions:
         try:
             name = render_pattern(name_pattern, job.metadata, job.asset_path, extra={"rendition": rendition["name"]})
@@ -418,8 +428,10 @@ def _file_targets(
         target = target_dir / f"{name}.mp4"
         if target.exists():
             return [], ModuleResult(output="error", log=(f"Datei existiert bereits: {target}",))
-        profile = load_profile(rendition["profile"])
-        targets.append((rendition, target, profile))
+        profile_name = rendition["profile"]
+        if not isinstance(profiles, Mapping) or profile_name not in profiles:
+            return [], ModuleResult(output="error", log=(f"Profil fehlt im Job: {profile_name}",))
+        targets.append((rendition, target, profiles[profile_name]))
     return targets, None
 
 

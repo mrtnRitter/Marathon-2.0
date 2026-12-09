@@ -28,7 +28,7 @@ TOML unter `profiles/` (bis zum Release „Oberfläche aufräumen & Profile“),
 | `hoerbarer_ton` | `audible_sound` | `threshold = "-60dB"`, `min_dynamics = "6dB"`, `min_active = "10%"`, `window = "2s"` |
 | `ton_qualitaet` | `sound_quality` | `threshold = "-60dB"`, `min_dynamics = "6dB"`, `window = "2s"`, `min_high = "-20dB"`, `max_loudness = "-22.5LUFS"`, `max_true_peak = "-1dBTP"` |
 
-`prepare_job_settings` setzt `_profiles` für alle Profile des Plans ([runtime.md](runtime.md)); `run` liest nur `_profiles` („Profil fehlt im Job: {name}“ als `RuntimeError`).
+`prepare_job_settings` setzt `_profiles` für alle Profile des Plans ([runtime.md](runtime.md)); `run` liest nur `_profiles` (fehlt ein Profil: Ausgang `error` mit Log „Profil fehlt im Job: {name}“).
 
 ## Prüftools
 

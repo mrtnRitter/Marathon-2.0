@@ -27,7 +27,7 @@ Prüfung (`validate_settings`, Feldfehler wörtlich):
 
 ## Profile
 
-TOML unter `profiles/` (bis zum Release „Oberfläche aufräumen & Profile“), Name = Dateiname ohne Endung, Auswahl alphabetisch. Ab Release B setzt `prepare_job_settings` beim Anlegen des Jobs `_profiles` mit den Werten aller benutzten Profile ([runtime.md](runtime.md)); `run` liest nur `_profiles` („Profil fehlt im Job: {name}“ als `RuntimeError`). Fortschritt nach [progress.md](progress.md).
+TOML unter `profiles/` (bis zum Release „Oberfläche aufräumen & Profile“), Name = Dateiname ohne Endung, Auswahl alphabetisch. Ab Release B setzt `prepare_job_settings` beim Anlegen des Jobs `_profiles` mit den Werten aller benutzten Profile ([runtime.md](runtime.md)); `run` liest nur `_profiles` (fehlt ein Profil: Ausgang `error` mit Log „Profil fehlt im Job: {name}“). Fortschritt nach [progress.md](progress.md).
 
 | Profil | Bitrate | maxrate | bufsize |
 |---|---|---|---|

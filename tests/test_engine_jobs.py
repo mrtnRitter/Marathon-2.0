@@ -9,6 +9,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 
 from marathon.modules import load_catalog
+from marathon.modules.transcode.plan import load_profile
 from marathon.server.db.catalog_writes import sync_module_types
 from marathon.server.db.workflow_writes import create_workflow, save_graph
 from marathon.server.engine.flow import load_graph
@@ -189,6 +190,29 @@ def test_create_job(db_engine):
     }]
     with db_engine.connect() as connection:
         assert connection.execute(text("SELECT asset_id FROM job_assets WHERE job_id = :id"), {"id": job_id}).scalar_one() == "asset-1"
+
+def test_create_transcode_job_stores_profiles(db_engine):
+    settings = {"renditions": [{"id": "r_one", "name": "One", "profile": "h264_5mbit_1080p"}]}
+    watch = _module("watch", "watchfolder", "Watchfolder")
+    transcode_module = _module("transcode", "transcode", "Transcode")
+    transcode_module["settings"] = settings
+    workflow_id = _workflow(
+        db_engine,
+        [watch, transcode_module],
+        [_connection("watch", "success", "transcode")],
+    )
+    _asset(db_engine, workflow_id, current_module_id="transcode")
+    _worker(db_engine)
+
+    with db_engine.begin() as connection:
+        graph = load_graph(connection, workflow_id)
+        job_id = create_job(connection, "asset-1", graph, "worker-1", NOW, 15)
+
+    assert _job_row(db_engine, job_id)["settings"] == {
+        **settings,
+        "_profiles": {"h264_5mbit_1080p": load_profile("h264_5mbit_1080p")},
+    }
+
 
 def test_start_job(db_engine):
     workflow_id = _create_running_job(db_engine, status="assigned")

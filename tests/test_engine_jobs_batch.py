@@ -12,6 +12,7 @@ from marathon.modules import load_catalog
 from marathon.server.db.catalog_writes import sync_module_types
 from marathon.server.db.workflow_writes import create_workflow, save_graph
 from marathon.server.engine.flow import load_graph
+from marathon.server.engine import jobs as job_ops
 from marathon.server.engine.jobs import (
     JobNotFound,
     JobWorkerMismatch,
@@ -185,6 +186,37 @@ def _create_batch(db_engine, asset_ids: list[str], *, attempts: list[int] | None
     return workflow_id, job_id
 
 # TESTS
+
+def test_invalid_job_settings_fail_batch_assets_without_creating_job(db_engine, monkeypatch):
+    workflow_id = _workflow(db_engine)
+    asset_ids = ["invalid-settings-a", "invalid-settings-b"]
+    for index, asset_id in enumerate(asset_ids, 1):
+        _asset(db_engine, workflow_id, asset_id, list_position=index)
+    _worker(db_engine)
+
+    def fail_preparation(type_id, settings):
+        raise ValueError("Profil beschädigt")
+
+    monkeypatch.setattr(job_ops, "prepare_job_settings", fail_preparation)
+    message = "Einstellungen für den Job ungültig: Profil beschädigt"
+    with db_engine.begin() as connection:
+        graph = load_graph(connection, workflow_id)
+        with pytest.raises(ValueError) as error:
+            job_ops.create_batch_job(connection, asset_ids, graph, "worker-1", NOW, 5)
+    assert str(error.value) == message
+
+    with db_engine.connect() as connection:
+        statuses = connection.execute(
+            text("SELECT id, status FROM assets WHERE id IN (:a, :b) ORDER BY id"),
+            {"a": asset_ids[0], "b": asset_ids[1]},
+        ).all()
+        job_count = connection.execute(
+            text("SELECT count(*) FROM jobs WHERE workflow_id = :id"), {"id": workflow_id}
+        ).scalar_one()
+    assert statuses == [(asset_id, "failed") for asset_id in sorted(asset_ids)]
+    assert job_count == 0
+    assert all(_history(db_engine, asset_id)[-1]["text"] == message for asset_id in asset_ids)
+
 
 def test_create_batch_job_three_assets_tracks_attempts_and_assignment_logs(db_engine):
     workflow_id, job_id = _create_batch(db_engine, ["batch-a", "batch-b", "batch-c"], attempts=[1, 4, 2])

@@ -39,7 +39,6 @@ domains_error = "E-Mail-Domains: nur Domains ohne Adresse, z. B. looks.film"
 _public_url_host_pattern = re.compile(r"^[a-z0-9.-]{1,253}$")
 _database_identifier = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 _server_address_pattern = re.compile(r"^[A-Za-z0-9._-]{1,253}$")
-_skill_id_pattern = re.compile(r"^[a-z0-9_]{1,64}$")
 _domain_pattern = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 
 
@@ -228,7 +227,6 @@ class EditLockConfig:
 @dataclass(frozen=True)
 class ServerWorkerConfig:
     enabled: bool = True
-    skills: tuple[str, ...] = ("copy_file", "move_file", "rename_file", "watchfolder")
 
 
 @dataclass(frozen=True)
@@ -425,16 +423,7 @@ def load_server_config(config_file: Path = default_config_file) -> ServerConfig:
         raise ConfigError(
             f"[server_worker] enabled in {source_file('server_worker', 'enabled')} muss true oder false sein"
         )
-    skills = worker_data.get("skills", ["copy_file", "move_file", "rename_file", "watchfolder"])
-    if (
-        not isinstance(skills, list)
-        or any(not isinstance(skill, str) or not _skill_id_pattern.fullmatch(skill) for skill in skills)
-        or len(set(skills)) != len(skills)
-    ):
-        raise ConfigError(
-            f"[server_worker] skills in {source_file('server_worker', 'skills')} muss eine Liste von Modultyp-IDs ohne Doppelte sein"
-        )
-    server_worker = ServerWorkerConfig(enabled=enabled, skills=tuple(skills))
+    server_worker = ServerWorkerConfig(enabled=enabled)
 
     proxy_data = data.get("proxy", {})
     if not isinstance(proxy_data, dict):

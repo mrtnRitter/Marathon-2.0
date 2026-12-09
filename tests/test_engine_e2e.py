@@ -4,6 +4,7 @@
 from contextlib import contextmanager
 from pathlib import Path
 import socket
+import sys
 from threading import Event, Thread
 from time import monotonic, sleep
 from uuid import uuid4
@@ -101,7 +102,7 @@ def _insert_asset(db_engine, workflow_id: str, source_path: str, asset_id: str |
 
 
 @contextmanager
-def _running_server_and_worker(db_engine, tmp_path, resolve_module=None):
+def _running_server_and_worker(db_engine, tmp_path, host_command=None):
     (tmp_path / "index.html").write_text("<html></html>", encoding="utf-8")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -127,8 +128,8 @@ def _running_server_and_worker(db_engine, tmp_path, resolve_module=None):
         "retry_delays_s": (0.1,),
         "shutdown_timeout_s": 2,
     }
-    if resolve_module is not None:
-        runtime_options["resolve_module"] = resolve_module
+    if host_command is not None:
+        runtime_options["host_command"] = host_command
     runtime = WorkerRuntime(
         url, "e2e", "server-worker", "Server", worker_capabilities(), **runtime_options
     )
@@ -232,16 +233,33 @@ def test_pause_waits_for_running_job_end_to_end(db_engine, tmp_path):
     source = source_dir / "clip.mov"
     source.write_bytes(b"pause test")
 
-    release_job = Event()
-
-    class BlockingModule:
-        def run(self, job):
-            if not release_job.wait(10):
-                raise TimeoutError("Test gibt laufenden Job nicht frei")
-            return ModuleResult("success")
+    release_job = tmp_path / "release-job"
+    host_script = tmp_path / "blocking_module_host.py"
+    project_root = Path(__file__).resolve().parents[1]
+    host_script.write_text(
+        "import sys, time\n"
+        f"sys.path.insert(0, {str(project_root)!r})\n"
+        "from pathlib import Path\n"
+        "from types import SimpleNamespace\n"
+        "from marathon.modules._job import ModuleResult\n"
+        "from marathon.worker.module_host import main\n"
+        f"release_job = Path({str(release_job)!r})\n"
+        "def run(job):\n"
+        "    deadline = time.monotonic() + 10\n"
+        "    while not release_job.exists() and time.monotonic() < deadline:\n"
+        "        time.sleep(0.01)\n"
+        "    if not release_job.exists():\n"
+        "        raise TimeoutError('Test gibt laufenden Job nicht frei')\n"
+        "    return ModuleResult('success')\n"
+        "def resolve_module(type_id):\n"
+        "    return SimpleNamespace(run=run)\n"
+        "raise SystemExit(main(resolve_module=resolve_module))\n",
+        encoding="utf-8",
+    )
+    host_command = lambda: [sys.executable, str(host_script)]
 
     with _running_server_and_worker(
-        db_engine, tmp_path, resolve_module=lambda type_id: BlockingModule()
+        db_engine, tmp_path, host_command=host_command
     ) as url, httpx.Client(base_url=url, timeout=5) as client:
         workflow_id = _workflow(
             client,
@@ -264,7 +282,7 @@ def test_pause_waits_for_running_job_end_to_end(db_engine, tmp_path):
         assert response.json()["pausing"] is True
 
         assert _job_status_for_asset(db_engine, asset_id) == "running"
-        release_job.set()
+        release_job.touch()
         _wait_until(
             lambda: _pause_finished(db_engine, workflow_id, asset_id),
             5,

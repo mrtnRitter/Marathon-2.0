@@ -127,6 +127,13 @@ def catalog_module(type_id: str) -> ModuleType | None:
     )
 
 
+def prepare_job_settings(type_id: str, settings: Mapping[str, Any]) -> dict[str, Any]:
+    """Prepare settings for a worker job using its module-specific hook when available."""
+    module = catalog_module(type_id)
+    prepare = getattr(module, "prepare_job_settings", None) if module is not None else None
+    return prepare(settings) if callable(prepare) else dict(settings)
+
+
 def module_path_refs(type_id: str, settings: Mapping[str, Any]) -> list[tuple[str, PathRef]]:
     """Return parseable path settings from a module descriptor in descriptor order."""
     module = catalog_module(type_id)

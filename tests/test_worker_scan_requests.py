@@ -224,14 +224,16 @@ def test_incomplete_or_mistyped_scan_requests_are_skipped(monkeypatch: pytest.Mo
 
 
 def test_worker_capabilities_appends_watchfolder_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        worker_runtime,
-        "load_catalog",
-        lambda: [
-            {"id": "local", "execution": "local"},
-            {"id": "worker", "execution": "worker"},
-            {"id": "watchfolder", "execution": "worker"},
-        ],
-    )
+    calls: list[tuple[list[str], dict[str, Any]]] = []
 
-    assert worker_runtime.worker_capabilities() == ["worker", "watchfolder"]
+    def run(command: list[str], **kwargs: Any) -> SimpleNamespace:
+        calls.append((command, kwargs))
+        return SimpleNamespace(stdout='{"version":"test","capabilities":["worker","watchfolder"]}')
+
+    monkeypatch.setattr(worker_runtime.subprocess, "run", run)
+
+    assert worker_runtime.worker_capabilities(lambda: ["python", "-m", "marathon.worker.module_host"]) == [
+        "worker", "watchfolder",
+    ]
+    assert calls[0][0] == ["python", "-m", "marathon.worker.module_host", "--catalog"]
+    assert calls[0][1]["timeout"] == worker_runtime.catalog_timeout_s

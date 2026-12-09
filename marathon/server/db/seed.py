@@ -40,12 +40,10 @@ def seed_defaults(connection: Connection, config: ServerConfig) -> None:
     connection.execute(
         text(
             "INSERT INTO workers (id, name, status, online, skills, capabilities, client_version) "
-            "VALUES (:id, :name, 'ready', false, CAST(:skills AS jsonb), '[]'::jsonb, '') "
+            "VALUES (:id, :name, 'ready', false, "
+            "COALESCE((SELECT jsonb_agg(id ORDER BY sort_order, id) FROM module_types "
+            "WHERE execution = 'worker' OR id = 'watchfolder'), '[]'::jsonb), '[]'::jsonb, '') "
             "ON CONFLICT (id) DO NOTHING"
         ),
-        {
-            "id": "server-worker",
-            "name": "Server-Worker",
-            "skills": json.dumps(list(config.server_worker.skills)),
-        },
+        {"id": "server-worker", "name": "Server-Worker"},
     )

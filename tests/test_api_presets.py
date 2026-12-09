@@ -4,6 +4,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from sqlalchemy import text
+
 from auth_helpers import create_users, sign_in
 from marathon.server.api.deps import current_user
 from marathon.server.app import create_app
@@ -30,9 +32,18 @@ def _as_user(app, user: AuthUser) -> None:
     app.dependency_overrides[current_user] = lambda: user
 
 
+def _without_standard_presets(db_engine, presets: list[dict]) -> list[dict]:
+    """Exclude standard presets from assertions about user-created presets."""
+    with db_engine.connect() as connection:
+        standard_ids = set(connection.execute(text(
+            "SELECT id FROM presets WHERE is_standard"
+        )).scalars())
+    return [preset for preset in presets if preset["id"] not in standard_ids]
+
+
 # TESTS
 def test_user_creates_private_preset(preset_api):
-    app, client, _, admin, owner, guest = preset_api
+    app, client, db_engine, admin, owner, guest = preset_api
     _as_user(app, owner)
     created = client.post("/api/v1/presets", json={"name": "  Private  ", "description": "  notes  "})
     assert created.status_code == 201, created.text
@@ -47,7 +58,7 @@ def test_user_creates_private_preset(preset_api):
     _as_user(app, guest)
     assert client.get("/api/v1/presets").json() == {"presets": []}
     _as_user(app, admin)
-    listed = client.get("/api/v1/presets").json()["presets"]
+    listed = _without_standard_presets(db_engine, client.get("/api/v1/presets").json()["presets"])
     assert len(listed) == 1
     assert listed[0]["owner"] == preset["owner"]
 
@@ -61,7 +72,7 @@ def test_admin_preset_has_no_user_owner(preset_api):
 
 
 def test_preset_validation(preset_api):
-    _, client, _, _, _, _ = preset_api
+    _, client, db_engine, _, _, _ = preset_api
     invalid = [
         ({"name": ""}, "Name fehlt"),
         ({"name": "   "}, "Name fehlt"),
@@ -72,7 +83,7 @@ def test_preset_validation(preset_api):
         response = client.post("/api/v1/presets", json=payload)
         assert response.status_code == 422
         assert response.json() == {"detail": detail}
-    assert client.get("/api/v1/presets").json() == {"presets": []}
+    assert not _without_standard_presets(db_engine, client.get("/api/v1/presets").json()["presets"])
 
     over_both_limits = client.post(
         "/api/v1/presets",
@@ -120,9 +131,8 @@ def test_emergency_admin_sees_all_private_presets(preset_api):
     assert [item["id"] for item in client.get("/api/v1/presets").json()["presets"]] == [guest_preset["id"]]
 
     _as_user(app, admin)
-    assert {item["id"] for item in client.get("/api/v1/presets").json()["presets"]} == {
-        owner_preset["id"], guest_preset["id"],
-    }
+    visible = _without_standard_presets(db_engine, client.get("/api/v1/presets").json()["presets"])
+    assert {item["id"] for item in visible} == {owner_preset["id"], guest_preset["id"]}
 
     app.dependency_overrides.clear()
     with db_engine.begin() as connection:
@@ -132,9 +142,8 @@ def test_emergency_admin_sees_all_private_presets(preset_api):
     assert login.json()["id"] == "emergency"
     presets = client.get("https://testserver/api/v1/presets")
     assert presets.status_code == 200
-    assert {item["id"] for item in presets.json()["presets"]} == {
-        owner_preset["id"], guest_preset["id"],
-    }
+    private_presets = _without_standard_presets(db_engine, presets.json()["presets"])
+    assert {item["id"] for item in private_presets} == {owner_preset["id"], guest_preset["id"]}
 
 
 def test_preset_creation_with_module_defaults_and_without_module(preset_api):
@@ -207,7 +216,7 @@ def test_preset_api_validation_contract(preset_api):
 
 
 def test_filtered_presets_are_shared_by_module_but_unfiltered_are_private(preset_api):
-    app, client, _, _admin, owner, guest = preset_api
+    app, client, db_engine, _admin, owner, guest = preset_api
     _as_user(app, owner)
     owner_preset = client.post("/api/v1/presets", json={
         "name": "Owner", "module_type_id": "wait", "settings": {"wait_s": 90},
@@ -217,7 +226,8 @@ def test_filtered_presets_are_shared_by_module_but_unfiltered_are_private(preset
         "name": "Guest", "module_type_id": "wait", "settings": {"wait_s": 30},
     }).json()
     filtered = client.get("/api/v1/presets", params={"module_type_id": "wait"})
-    assert {item["id"] for item in filtered.json()["presets"]} == {owner_preset["id"], guest_preset["id"]}
+    visible = _without_standard_presets(db_engine, filtered.json()["presets"])
+    assert {item["id"] for item in visible} == {owner_preset["id"], guest_preset["id"]}
     assert [item["id"] for item in client.get("/api/v1/presets").json()["presets"]] == [guest_preset["id"]]
     assert client.get("/api/v1/presets", params={"module_type_id": "unknown"}).json() == {"presets": []}
 

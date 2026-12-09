@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -9,7 +10,8 @@ import pytest
 
 from marathon.modules._job import JobStopped, ModuleResult, SpawnedAsset
 from marathon.worker.runtime import WorkerRuntime
-from worker_runtime_helpers import WorkerTestServer, server, job, start_runtime, stop_runtime, wait_until
+from worker_runtime_helpers import WorkerTestServer, server, job, stop_runtime, wait_until
+from worker_module_host_helpers import host_command, start_runtime
 
 
 def protocol3_job(job_id: str, assets: list[dict[str, str]]) -> dict[str, Any]:
@@ -24,7 +26,7 @@ def offer_jobs(server: WorkerTestServer, jobs: list[dict[str, Any]]) -> None:
 
 def test_runs_job_and_reports_result(server: WorkerTestServer) -> None:
     server.routes["poll"] = lambda _: (200, {"jobs": [job()], "cancel": []}) if not server.matching("/start") else (200, {"jobs": [], "cancel": []})
-    stop, thread, _ = start_runtime(server, lambda _: ModuleResult("success", ("ok",), "/renamed"))
+    stop, thread, _ = start_runtime(server, settings={"output": "success", "log": ["ok"], "asset_path": "/renamed"})
     try:
         assert wait_until(lambda: bool(server.matching("/result")))
         requests = server.requests
@@ -43,7 +45,7 @@ def test_runs_job_and_reports_result(server: WorkerTestServer) -> None:
 
 def test_unchanged_path_sends_none(server: WorkerTestServer) -> None:
     server.routes["poll"] = lambda _: (200, {"jobs": [job()], "cancel": []}) if not server.matching("/start") else (200, {"jobs": [], "cancel": []})
-    stop, thread, _ = start_runtime(server, lambda _: ModuleResult("success"))
+    stop, thread, _ = start_runtime(server, settings={"output": "success"})
     try:
         assert wait_until(lambda: bool(server.matching("/result")))
         assert server.matching("/result")[0]["payload"]["asset_path"] is None
@@ -53,7 +55,7 @@ def test_unchanged_path_sends_none(server: WorkerTestServer) -> None:
 
 def test_spawned_assets_are_reported(server: WorkerTestServer) -> None:
     server.routes["poll"] = lambda _: (200, {"jobs": [job()], "cancel": []}) if not server.matching("/start") else (200, {"jobs": [], "cancel": []})
-    stop, thread, _ = start_runtime(server, lambda _: ModuleResult("success", (), "/x", (SpawnedAsset("/k", "success", ("Kopie",)),)))
+    stop, thread, _ = start_runtime(server, settings={"output": "success", "asset_path": "/x", "spawned": [{"path": "/k", "output": "success", "log": ["Kopie"]}]})
     try:
         assert wait_until(lambda: bool(server.matching("/result")))
         assert server.matching("/result")[0]["payload"]["spawned"] == [
@@ -77,8 +79,8 @@ def test_start_conflict_skips_job(server: WorkerTestServer) -> None:
         stop_runtime(stop, thread)
 
 
-def test_cancel_sets_stop_event(server: WorkerTestServer) -> None:
-    module_started = threading.Event()
+def test_cancel_sets_stop_event(server: WorkerTestServer, tmp_path: Path) -> None:
+    marker = tmp_path / "started"
     polls = 0
 
     def poll(_: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -86,17 +88,12 @@ def test_cancel_sets_stop_event(server: WorkerTestServer) -> None:
         polls += 1
         if polls == 1:
             return 200, {"jobs": [job()], "cancel": []}
-        if module_started.is_set():
+        if marker.exists():
             return 200, {"jobs": [], "cancel": ["j1"]}
         return 200, {"jobs": [], "cancel": []}
 
-    def module(module_job: Any) -> None:
-        module_started.set()
-        module_job.stop.wait(1)
-        raise JobStopped
-
     server.routes["poll"] = poll
-    stop, thread, _ = start_runtime(server, module)
+    stop, thread, _ = start_runtime(server, settings={"test_mode": "hang", "marker": str(marker)})
     try:
         assert wait_until(lambda: bool(server.matching("/result")), 1.8)
         payload = server.matching("/result")[0]["payload"]
@@ -106,8 +103,8 @@ def test_cancel_sets_stop_event(server: WorkerTestServer) -> None:
         stop_runtime(stop, thread)
 
 
-def test_repeated_cancel_does_not_hot_loop(server: WorkerTestServer) -> None:
-    module_started = threading.Event()
+def test_repeated_cancel_does_not_hot_loop(server: WorkerTestServer, tmp_path: Path) -> None:
+    marker = tmp_path / "started"
     polls_at_start = 0
 
     def poll(_: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -116,15 +113,10 @@ def test_repeated_cancel_does_not_hot_loop(server: WorkerTestServer) -> None:
             return 200, {"jobs": [job()], "cancel": ["j1"]}
         return 200, {"jobs": [], "cancel": ["j1"]}
 
-    def module(_: Any) -> ModuleResult:
-        module_started.set()
-        threading.Event().wait(1.5)
-        return ModuleResult("success")
-
     server.routes["poll"] = poll
-    stop, thread, _ = start_runtime(server, module)
+    stop, thread, _ = start_runtime(server, settings={"test_mode": "sleep_return", "duration_s": 1.5, "marker": str(marker)})
     try:
-        assert module_started.wait(1)
+        assert wait_until(marker.exists)
         polls_at_start = len(server.matching("/poll"))
         threading.Event().wait(1.5)
         polls = len(server.matching("/poll"))
@@ -136,10 +128,7 @@ def test_repeated_cancel_does_not_hot_loop(server: WorkerTestServer) -> None:
 def test_module_exception_reports_error(server: WorkerTestServer) -> None:
     server.routes["poll"] = lambda _: (200, {"jobs": [job()], "cancel": []}) if not server.matching("/start") else (200, {"jobs": [], "cancel": []})
 
-    def module(_: Any) -> None:
-        raise ValueError("kaputt")
-
-    stop, thread, _ = start_runtime(server, module)
+    stop, thread, _ = start_runtime(server, settings={"test_mode": "exception", "message": "kaputt"})
     try:
         assert wait_until(lambda: bool(server.matching("/result")))
         payload = server.matching("/result")[0]["payload"]
@@ -151,21 +140,21 @@ def test_module_exception_reports_error(server: WorkerTestServer) -> None:
 
 
 def test_unknown_type_reports_error(server: WorkerTestServer) -> None:
-    server.routes["poll"] = lambda _: (200, {"jobs": [job(type_id="x")], "cancel": []}) if not server.matching("/start") else (200, {"jobs": [], "cancel": []})
-    stop, thread, _ = start_runtime(server, resolve_module=lambda _: None)
+    server.routes["poll"] = lambda _: (200, {"jobs": [job(type_id="missing")], "cancel": []}) if not server.matching("/start") else (200, {"jobs": [], "cancel": []})
+    stop, thread, _ = start_runtime(server)
     try:
         assert wait_until(lambda: bool(server.matching("/result")))
         payload = server.matching("/result")[0]["payload"]
         assert payload["outcome"] == "error"
-        assert payload["error"] == "Modultyp unbekannt: x"
+        assert payload["error"] == "Modultyp unbekannt: missing"
         assert "asset_path" not in payload
     finally:
         stop_runtime(stop, thread)
 
 
-def test_only_one_job_runs_at_a_time(server: WorkerTestServer) -> None:
-    released = threading.Event()
-    module_started = threading.Event()
+def test_only_one_job_runs_at_a_time(server: WorkerTestServer, tmp_path: Path) -> None:
+    release_file = tmp_path / "release"
+    marker = tmp_path / "started"
     served = False
 
     def poll(_: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -175,42 +164,28 @@ def test_only_one_job_runs_at_a_time(server: WorkerTestServer) -> None:
             return 200, {"jobs": [job("j1"), job("j2", path="/y")], "cancel": []}
         return 200, {"jobs": [], "cancel": []}
 
-    def module(_: Any) -> ModuleResult:
-        module_started.set()
-        released.wait(1)
-        return ModuleResult("success")
-
     server.routes["poll"] = poll
-    stop, thread, _ = start_runtime(server, module)
+    stop, thread, _ = start_runtime(server, settings={"test_mode": "wait_file", "release_file": str(release_file), "marker": str(marker)})
     try:
-        assert module_started.wait(1)
+        assert wait_until(marker.exists)
         threading.Event().wait(0.1)
         assert len(server.matching("/start")) == 1
-        released.set()
+        release_file.touch()
         assert wait_until(lambda: bool(server.matching("/result")))
         assert [item["path"].split("/")[-2] for item in server.matching("/start")] == ["j1"]
     finally:
-        released.set()
+        release_file.touch()
         stop_runtime(stop, thread)
 
 
-def test_job_runs_assets_in_parallel_and_reports_each_result(server: WorkerTestServer) -> None:
+def test_job_runs_assets_in_parallel_and_reports_each_result(server: WorkerTestServer, tmp_path: Path) -> None:
     assets = [{"id": "a1", "name": "one", "path": "/one"}, {"id": "a2", "name": "two", "path": "/two"}]
     offer_jobs(server, [protocol3_job("j1", assets)])
-    both_running = threading.Barrier(2)
-    paths: list[str] = []
-    paths_lock = threading.Lock()
-
-    def module(module_job: Any) -> ModuleResult:
-        with paths_lock:
-            paths.append(module_job.asset_path)
-        both_running.wait(timeout=2)
-        return ModuleResult(module_job.asset_path)
-
-    stop, thread, _ = start_runtime(server, module)
+    marker_dir = tmp_path / "started"
+    stop, thread, _ = start_runtime(server, settings={"test_mode": "barrier", "marker_dir": str(marker_dir), "expected": 2})
     try:
         assert wait_until(lambda: len(asset_result_requests(server)) == 2)
-        assert sorted(paths) == ["/one", "/two"]
+        assert sorted(path.name for path in marker_dir.iterdir()) == ["one", "two"]
         assert {request["path"] for request in asset_result_requests(server)} == {
             "/api/v1/worker/jobs/j1/assets/a1/result", "/api/v1/worker/jobs/j1/assets/a2/result",
         }
@@ -218,9 +193,9 @@ def test_job_runs_assets_in_parallel_and_reports_each_result(server: WorkerTestS
         stop_runtime(stop, thread)
 
 
-def test_second_job_offer_is_ignored_while_job_runs(server: WorkerTestServer) -> None:
-    started = threading.Event()
-    release = threading.Event()
+def test_second_job_offer_is_ignored_while_job_runs(server: WorkerTestServer, tmp_path: Path) -> None:
+    release_file = tmp_path / "release"
+    marker = tmp_path / "started"
     server.routes["poll"] = lambda _: (200, {
         "jobs": [
             protocol3_job("j1", [{"id": "a1", "name": "one", "path": "/one"}]),
@@ -228,43 +203,28 @@ def test_second_job_offer_is_ignored_while_job_runs(server: WorkerTestServer) ->
         ], "cancel": [],
     })
 
-    def module(_: Any) -> ModuleResult:
-        started.set()
-        release.wait(2)
-        return ModuleResult("done")
-
-    stop, thread, _ = start_runtime(server, module)
+    stop, thread, _ = start_runtime(server, settings={"test_mode": "wait_file", "release_file": str(release_file), "marker": str(marker)})
     try:
-        assert started.wait(1)
+        assert wait_until(marker.exists)
         assert wait_until(lambda: len(server.matching("/start")) == 1)
         assert [request["path"] for request in server.matching("/start")] == ["/api/v1/worker/jobs/j1/start"]
     finally:
-        release.set()
+        release_file.touch()
         stop_runtime(stop, thread)
 
 
-def test_cancel_cancels_each_running_asset(server: WorkerTestServer) -> None:
+def test_cancel_cancels_each_running_asset(server: WorkerTestServer, tmp_path: Path) -> None:
     assets = [{"id": "a1", "name": "one", "path": "/one"}, {"id": "a2", "name": "two", "path": "/two"}]
-    both_running = threading.Event()
-    started_count = 0
-    started_lock = threading.Lock()
+    marker_dir = tmp_path / "started"
 
     def poll(_: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         if not server.matching("/start"):
             return 200, {"jobs": [protocol3_job("j1", assets)], "cancel": []}
-        return 200, {"jobs": [], "cancel": ["j1"] if both_running.is_set() else []}
-
-    def module(module_job: Any) -> None:
-        nonlocal started_count
-        with started_lock:
-            started_count += 1
-            if started_count == 2:
-                both_running.set()
-        module_job.stop.wait(2)
-        raise JobStopped
+        all_started = marker_dir.exists() and len(list(marker_dir.iterdir())) == 2
+        return 200, {"jobs": [], "cancel": ["j1"] if all_started else []}
 
     server.routes["poll"] = poll
-    stop, thread, _ = start_runtime(server, module)
+    stop, thread, _ = start_runtime(server, settings={"test_mode": "hang", "marker_dir": str(marker_dir)})
     try:
         assert wait_until(lambda: len(asset_result_requests(server)) == 2)
         assert [request["payload"]["outcome"] for request in asset_result_requests(server)] == ["cancelled", "cancelled"]
@@ -276,12 +236,7 @@ def test_asset_exception_does_not_prevent_other_result(server: WorkerTestServer)
     assets = [{"id": "a1", "name": "one", "path": "/bad"}, {"id": "a2", "name": "two", "path": "/good"}]
     offer_jobs(server, [protocol3_job("j1", assets)])
 
-    def module(module_job: Any) -> ModuleResult:
-        if module_job.asset_path == "/bad":
-            raise ValueError("kaputt")
-        return ModuleResult("success")
-
-    stop, thread, _ = start_runtime(server, module)
+    stop, thread, _ = start_runtime(server, settings={"test_mode": "per_asset_exception", "message": "kaputt", "output": "success"})
     try:
         assert wait_until(lambda: len(asset_result_requests(server)) == 2)
         results = {request["path"].split("/assets/")[1].split("/")[0]: request["payload"]["outcome"] for request in asset_result_requests(server)}
@@ -328,16 +283,12 @@ def test_job_without_assets_is_not_started(server: WorkerTestServer) -> None:
         stop_runtime(stop, thread)
 
 
-def test_shutdown_does_not_wait_for_unresponsive_asset(server: WorkerTestServer) -> None:
-    started = threading.Event()
+def test_shutdown_does_not_wait_for_unresponsive_asset(server: WorkerTestServer, tmp_path: Path) -> None:
+    marker = tmp_path / "started"
     offer_jobs(server, [protocol3_job("j1", [{"id": "a1", "name": "one", "path": "/hang"}])])
 
-    def module(_: Any) -> None:
-        started.set()
-        threading.Event().wait()
-
-    stop, thread, _ = start_runtime(server, module)
-    assert started.wait(1)
+    stop, thread, _ = start_runtime(server, settings={"test_mode": "hang", "marker": str(marker)})
+    assert wait_until(marker.exists)
     began = time.monotonic()
     stop_runtime(stop, thread, timeout=0.8)
     assert time.monotonic() - began < 0.8
@@ -443,3 +394,202 @@ def test_conflict_result_retries_only_until_deadline() -> None:
 
     assert 0.18 <= elapsed < 1
     assert attempts > 1
+
+
+@pytest.mark.parametrize(
+    "host_source, expected_error",
+    [
+        ("import sys; sys.stdin.readline(); sys.stderr.write('host crashed\\n')", "Modul-Host beendet ohne Ergebnis: host crashed"),
+        ("import sys; sys.stdin.readline(); print('not-json')", "Modul-Host beendet ohne Ergebnis: 0"),
+        ("import sys; sys.stdin.readline(); print('{\"result\":{}}')", "Modul-Host beendet ohne Ergebnis: 0"),
+    ],
+)
+def test_host_without_valid_result_is_retryable(host_source: str, expected_error: str) -> None:
+    import sys
+
+    runtime = WorkerRuntime(
+        "https://localhost", "token", "w", "W", (),
+        host_command=lambda: [sys.executable, "-c", host_source],
+    )
+    payload = runtime._job_result("x", "/asset", {}, threading.Event())
+    assert payload["outcome"] == "error"
+    assert payload["retry"] is True
+    assert payload["error"] == expected_error
+
+
+def test_late_host_result_is_bounded_and_retryable() -> None:
+    import sys
+
+    runtime = WorkerRuntime(
+        "https://localhost", "token", "w", "W", (),
+        host_command=lambda: [sys.executable, "-c", "import sys,time; sys.stdin.readline(); time.sleep(.2); print('{\"result\":{\"outcome\":\"result\"}}')"],
+    )
+    runtime.host_start_timeout_s = 0.05
+    runtime.host_kill_wait_s = 0.1
+    started = time.monotonic()
+    payload = runtime._job_result("x", "/asset", {}, threading.Event())
+    assert time.monotonic() - started < 1
+    assert payload["outcome"] == "error" and payload["retry"] is True
+
+
+def test_hanging_host_stop_kills_its_child_process(server: WorkerTestServer, tmp_path: Path) -> None:
+    import os
+
+    if os.name == "nt":
+        pytest.skip("POSIX-Kindprozessprüfung")
+    marker = tmp_path / "started"
+    child_pid_file = tmp_path / "child.pid"
+    offer_jobs(server, [protocol3_job("j1", [{"id": "a1", "name": "one", "path": "/tree"}])])
+    stop, thread, _ = start_runtime(
+        server,
+        settings={"test_mode": "tree_ignore", "marker": str(marker), "child_pid_file": str(child_pid_file)},
+        host_stop_grace_s=0.15,
+        host_kill_wait_s=0.15,
+    )
+    assert wait_until(child_pid_file.exists)
+    started = time.monotonic()
+    stop.set()
+    thread.join(1.5)
+    assert not thread.is_alive()
+    assert time.monotonic() - started < 1.5
+    assert server.matching("/result")[0]["payload"]["outcome"] == "cancelled"
+    pid = int(child_pid_file.read_text(encoding="ascii"))
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        pass
+    else:
+        proc_stat = Path(f"/proc/{pid}/stat")
+        assert proc_stat.exists() and proc_stat.read_text().split()[2] == "Z"
+
+
+def test_progress_post_is_background_and_contains_module_values(server: WorkerTestServer, tmp_path: Path) -> None:
+    from threading import Event
+
+    progress_started = Event()
+    release_progress = Event()
+    payloads: list[dict[str, Any]] = []
+
+    def slow_progress(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        payloads.append(payload)
+        progress_started.set()
+        release_progress.wait(2)
+        return 200, {"cancel": False}
+
+    server.routes["other"] = slow_progress
+    offer_jobs(server, [protocol3_job("j1", [{"id": "a1", "name": "one", "path": "/one"}])])
+    settings = {
+        "test_mode": "progress",
+        "progress": [{"done": 0.7, "rate": 2.5, "unit": "MB/s", "eta_s": 3}],
+        "report": {"checks": ["ok"]},
+    }
+    stop, thread, _ = start_runtime(server, settings=settings)
+    try:
+        assert wait_until(lambda: bool(server.matching("/result")))
+        assert progress_started.wait(1)
+        result = server.matching("/result")[0]["payload"]
+        assert result["report"] == {"checks": ["ok"]}
+        assert result["rate"] == 2.5 and result["rate_unit"] == "MB/s"
+        assert payloads[0] == {
+            "worker_id": "w", "done": 0.7, "rate": 2.5, "unit": "MB/s", "eta_s": 3,
+        }
+    finally:
+        release_progress.set()
+        stop_runtime(stop, thread)
+
+
+def test_windows_process_tree_uses_taskkill_sequence(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    from marathon.worker import runtime as runtime_module
+
+    calls: list[tuple[list[str], dict[str, Any]]] = []
+    monkeypatch.setattr(runtime_module, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(
+        runtime_module.subprocess, "run",
+        lambda command, **kwargs: calls.append((command, kwargs)) or SimpleNamespace(returncode=0),
+    )
+    process = SimpleNamespace(pid=1234, terminate=lambda: pytest.fail("Host allein beenden reicht nicht"))
+    runtime_module._terminate_process_tree(process, force=False)
+    runtime_module._terminate_process_tree(process, force=True)
+
+    assert [call[0] for call in calls] == [
+        ["taskkill", "/PID", "1234", "/T"],
+        ["taskkill", "/PID", "1234", "/T", "/F"],
+    ]
+    assert all(call[1]["timeout"] == runtime_module.taskkill_timeout_s for call in calls)
+
+
+def test_posix_process_tree_uses_term_then_kill(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    from marathon.worker import runtime as runtime_module
+
+    signals: list[tuple[int, int]] = []
+    monkeypatch.setattr(runtime_module, "os", SimpleNamespace(name="posix", killpg=lambda pgid, sig: signals.append((pgid, sig))))
+    process = SimpleNamespace(pid=4321)
+    runtime_module._terminate_process_tree(process, force=False)
+    runtime_module._terminate_process_tree(process, force=True)
+    assert signals == [(4321, runtime_module.signal.SIGTERM), (4321, runtime_module.signal.SIGKILL)]
+
+
+@pytest.mark.parametrize("failure", ["nonzero", "timeout", "launch"])
+def test_windows_process_tree_falls_back_to_host_kill(
+    monkeypatch: pytest.MonkeyPatch, failure: str,
+) -> None:
+    from types import SimpleNamespace
+    from marathon.worker import runtime as runtime_module
+
+    killed: list[bool] = []
+    monkeypatch.setattr(runtime_module, "os", SimpleNamespace(name="nt"))
+
+    def fail_taskkill(command: list[str], **kwargs: Any) -> Any:
+        if failure == "timeout":
+            raise runtime_module.subprocess.TimeoutExpired(command, kwargs["timeout"])
+        if failure == "launch":
+            raise OSError("taskkill fehlt")
+        return SimpleNamespace(returncode=1)
+
+    monkeypatch.setattr(runtime_module.subprocess, "run", fail_taskkill)
+    process = SimpleNamespace(pid=1234, kill=lambda: killed.append(True))
+    runtime_module._terminate_process_tree(process, force=True)
+    assert killed == [True]
+
+
+
+def test_stop_during_blocked_tool_resolution_is_prompt() -> None:
+    runtime = WorkerRuntime("https://localhost", "token", "w", "W", (), host_command=host_command)
+    resolver_started = threading.Event()
+    resolver_release = threading.Event()
+    resolver_finished = threading.Event()
+    stop = threading.Event()
+    results: list[dict[str, Any]] = []
+    errors: list[BaseException] = []
+
+    def resolve_tool(_: str) -> Path:
+        resolver_started.set()
+        try:
+            resolver_release.wait()
+            return Path("/tools/ffmpeg")
+        finally:
+            resolver_finished.set()
+
+    runtime.tool_path = resolve_tool
+
+    def run_host() -> None:
+        try:
+            results.append(runtime._job_result("x", "/asset", {"test_mode": "tool"}, stop))
+        except BaseException as error:
+            errors.append(error)
+
+    worker = threading.Thread(target=run_host, daemon=True)
+    worker.start()
+    try:
+        assert resolver_started.wait(1)
+        stop.set()
+        worker.join(2)
+        assert not worker.is_alive()
+        assert results == [{"worker_id": "w", "outcome": "cancelled"}]
+    finally:
+        resolver_release.set()
+        assert resolver_finished.wait(1)
+        worker.join(1)
+    assert not errors

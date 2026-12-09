@@ -1,17 +1,19 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any, Iterator
 
 import pytest
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 
-from marathon.modules import _job as job_contract, load_catalog
-from marathon.modules._job import ModuleResult, SpawnedAsset
+from marathon.modules import load_catalog
 from marathon.server.db.catalog_writes import sync_module_types
 from marathon.server.engine.protocol import poll_commands
 from api_worker_helpers import _batch_job
-from worker_runtime_helpers import WorkerTestServer, job, start_runtime, stop_runtime, wait_until
+from worker_runtime_helpers import WorkerTestServer, job, stop_runtime, wait_until
+from worker_module_host_helpers import start_runtime
 
 
 @pytest.fixture
@@ -23,26 +25,23 @@ def server() -> Iterator[WorkerTestServer]:
         instance.close()
 
 
-def test_offered_metadata_reaches_module_and_result(server: WorkerTestServer) -> None:
+def test_offered_metadata_reaches_module_and_result(server: WorkerTestServer, tmp_path: Path) -> None:
     metadata = {"camera": "A", "width": 1920}
+    capture_path = tmp_path / "module-metadata.json"
+    prepared_settings = {
+        "capture_metadata_file": str(capture_path),
+        "output": "success",
+        "result_metadata": {"rendition": "proxy"},
+        "spawned": [{"path": "/proxy.mov", "output": "success", "metadata": {"kind": "proxy"}}],
+    }
     server.routes["poll"] = lambda _: (
-        200, {"jobs": [job() | {"assets": [{"id": "a1", "path": "/x", "metadata": metadata}]}], "cancel": []}
+        200, {"jobs": [job() | {"settings": prepared_settings, "assets": [{"id": "a1", "path": "/x", "metadata": metadata}]}], "cancel": []}
     ) if not server.matching("/start") else (200, {"jobs": [], "cancel": []})
-    seen: list[dict[str, Any]] = []
-
-    def run_module(module_job: Any) -> ModuleResult:
-        seen.append(dict(module_job.metadata))
-        return ModuleResult(
-            "success",
-            metadata={"rendition": "proxy"},
-            spawned=(SpawnedAsset("/proxy.mov", "success", metadata={"kind": "proxy"}),),
-        )
-
-    stop, thread, _ = start_runtime(server, run_module)
+    stop, thread, _ = start_runtime(server)
     try:
         assert wait_until(lambda: bool(server.matching("/result")))
         payload = server.matching("/result")[0]["payload"]
-        assert seen == [metadata]
+        assert json.loads(capture_path.read_text(encoding="utf-8")) == metadata
         assert payload["metadata"] == {"rendition": "proxy"}
         assert payload["spawned"] == [{
             "path": "/proxy.mov", "output": "success", "log": [], "metadata": {"kind": "proxy"},
@@ -51,19 +50,19 @@ def test_offered_metadata_reaches_module_and_result(server: WorkerTestServer) ->
         stop_runtime(stop, thread)
 
 
-def test_missing_metadata_defaults_to_empty_and_is_omitted(server: WorkerTestServer) -> None:
-    server.routes["poll"] = lambda _: (200, {"jobs": [job()], "cancel": []}) if not server.matching("/start") else (200, {"jobs": [], "cancel": []})
-    seen: list[dict[str, Any]] = []
-
-    def run_module(module_job: Any) -> ModuleResult:
-        seen.append(dict(module_job.metadata))
-        return ModuleResult("success", spawned=(SpawnedAsset("/copy", "success"),))
-
-    stop, thread, _ = start_runtime(server, run_module)
+def test_missing_metadata_defaults_to_empty_and_is_omitted(server: WorkerTestServer, tmp_path: Path) -> None:
+    capture_path = tmp_path / "module-metadata.json"
+    prepared_settings = {
+        "capture_metadata_file": str(capture_path),
+        "output": "success",
+        "spawned": [{"path": "/copy", "output": "success"}],
+    }
+    server.routes["poll"] = lambda _: (200, {"jobs": [job() | {"settings": prepared_settings}], "cancel": []}) if not server.matching("/start") else (200, {"jobs": [], "cancel": []})
+    stop, thread, _ = start_runtime(server)
     try:
         assert wait_until(lambda: bool(server.matching("/result")))
         payload = server.matching("/result")[0]["payload"]
-        assert seen == [{}]
+        assert json.loads(capture_path.read_text(encoding="utf-8")) == {}
         assert "metadata" not in payload
         assert "metadata" not in payload["spawned"][0]
     finally:
@@ -71,14 +70,8 @@ def test_missing_metadata_defaults_to_empty_and_is_omitted(server: WorkerTestSer
 
 
 def test_retryable_error_is_reported_for_another_attempt(server: WorkerTestServer) -> None:
-    retryable_error = getattr(job_contract, "RetryableError", None)
-    assert retryable_error is not None
-    server.routes["poll"] = lambda _: (200, {"jobs": [job()], "cancel": []}) if not server.matching("/start") else (200, {"jobs": [], "cancel": []})
-
-    def run_module(_: Any) -> None:
-        raise retryable_error()
-
-    stop, thread, _ = start_runtime(server, run_module)
+    server.routes["poll"] = lambda _: (200, {"jobs": [job() | {"settings": {"test_mode": "retry"}}], "cancel": []}) if not server.matching("/start") else (200, {"jobs": [], "cancel": []})
+    stop, thread, _ = start_runtime(server)
     try:
         assert wait_until(lambda: bool(server.matching("/result")))
         assert server.matching("/result")[0]["payload"] == {

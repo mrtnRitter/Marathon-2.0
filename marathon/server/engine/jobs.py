@@ -13,7 +13,7 @@ from sqlalchemy import Text, bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.engine import Connection
 
-from marathon.modules import catalog_module
+from marathon.modules import catalog_module, prepare_job_settings
 from marathon.modules._job import ModuleJob, ModuleResult
 
 from marathon.common.path_ref import path_location
@@ -607,6 +607,14 @@ def create_batch_job(
     if worker is None:
         raise LookupError(f"Worker nicht gefunden: {worker_id}")
 
+    try:
+        settings = prepare_job_settings(module.type_id, module.settings)
+    except Exception as error:
+        message = f"Einstellungen für den Job ungültig: {error}"
+        for asset_id in asset_ids:
+            fail_asset(connection, asset_id, message)
+        raise ValueError(message) from error
+
     job_id = f"job-{uuid4().hex[:12]}"
     attempt = max(asset["attempts"] for asset in assets.values()) + 1
     statement = text(
@@ -624,7 +632,7 @@ def create_batch_job(
             "attempt": attempt,
             "type_id": module.type_id,
             "version": graph.version,
-            "settings": module.settings,
+            "settings": settings,
             "pickup_deadline": now + timedelta(seconds=pickup_timeout_s),
             "now": now,
         },

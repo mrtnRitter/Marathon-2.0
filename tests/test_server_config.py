@@ -38,7 +38,7 @@ def test_defaults_without_sections(tmp_path):
     assert config.worker_client == WorkerClientConfig()
     assert config.client_build == ClientBuildConfig()
     assert config.folder_dialog.servers == ()
-    assert config.server_worker.skills == ("copy_file", "move_file", "rename_file", "watchfolder")
+    assert not hasattr(config.server_worker, "skills")
 
 
 def test_repo_config_file_loads():
@@ -186,19 +186,17 @@ def test_normalize_file_servers_checks_limit_before_entries():
     "contents",
     [
         '[server_worker]\nskills = ["copy_file", "copy_file"]\n',
-        '[server_worker]\nskills = "copy_file"\n',
+        '[server_worker]\nskills = "not a list"\n',
     ],
 )
-def test_invalid_server_worker_skills(tmp_path, contents):
+def test_server_worker_skills_are_ignored(tmp_path, contents):
     config_file = tmp_path / "marathon.toml"
     config_file.write_text(contents, encoding="utf-8")
 
-    with pytest.raises(ConfigError) as error:
-        load_server_config(config_file)
+    config = load_server_config(config_file).server_worker
 
-    assert str(error.value) == (
-        f"[server_worker] skills in {config_file} muss eine Liste von Modultyp-IDs ohne Doppelte sein"
-    )
+    assert config == ServerWorkerConfig()
+    assert not hasattr(config, "skills")
 
 
 @pytest.mark.parametrize("legacy_value", ["0", "64", '"ignored"'])

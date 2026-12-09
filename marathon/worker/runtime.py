@@ -6,7 +6,13 @@ from pathlib import Path
 import http.client
 import json
 import logging
+import os
+import queue
+import signal
 import ssl
+import subprocess
+import sys
+import tempfile
 import threading
 import time
 from typing import Any
@@ -29,6 +35,14 @@ scan_slots = 2
 scan_listing_timeout_s = 45.0
 scan_result_timeout_s = 30
 scan_max_files = 100_000
+host_stop_grace_s = 10.0
+host_kill_wait_s = 5.0
+host_start_timeout_s = 30.0
+host_exit_timeout_s = 5.0
+catalog_timeout_s = 30.0
+progress_interval_s = 1.0
+host_poll_interval_s = 0.05
+taskkill_timeout_s = 5.0
 
 
 # FUNC
@@ -38,22 +52,67 @@ class _RunningJob:
     stop: threading.Event = field(default_factory=threading.Event)
     threads: list[threading.Thread] = field(default_factory=list)
     remaining_assets: int = 0
+    progress_by_asset: dict[str, dict[str, Any]] = field(default_factory=dict)
+    progress_condition: threading.Condition = field(default_factory=threading.Condition)
+    progress_pending: dict[str, Any] | None = None
+    progress_thread: threading.Thread | None = None
+    progress_stopping: bool = False
 
 
-def worker_capabilities() -> list[str]:
-    """Return catalog IDs explicitly marked for worker execution."""
-    capabilities = [
-        spec["id"]
-        for spec in load_catalog()
-        if spec.get("execution") == "worker" and spec["id"] != "watchfolder"
-    ]
-    return [*capabilities, "watchfolder"]
+def _default_host_command() -> list[str]:
+    return [sys.executable, "-m", "marathon.worker.module_host"]
+
+
+def _terminate_process_tree(process: Any, *, force: bool) -> None:
+    if os.name == "nt":
+        command = ["taskkill", "/PID", str(process.pid), "/T"]
+        if force:
+            command.append("/F")
+        try:
+            completed = subprocess.run(
+                command, capture_output=True, timeout=taskkill_timeout_s, check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            completed = None
+        if completed is None or completed.returncode != 0:
+            try:
+                process.kill()
+            except OSError:
+                pass
+        return
+    try:
+        os.killpg(process.pid, signal.SIGKILL if force else signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+
+
+def worker_capabilities(host_command: Callable[[], list[str]] = _default_host_command) -> list[str]:
+    """Return worker-host catalog IDs, falling back to watchfolder if unavailable."""
+    try:
+        completed = subprocess.run(
+            [*host_command(), "--catalog"], capture_output=True, text=True, encoding="utf-8",
+            timeout=catalog_timeout_s, check=True,
+        )
+        response = json.loads(completed.stdout)
+        if not isinstance(response, Mapping):
+            raise ValueError("Ungültige Katalog-Antwort")
+        version = response.get("version")
+        if not isinstance(version, str) or not version.strip():
+            raise ValueError("Ungültige Katalog-Antwort")
+        capabilities = response.get("capabilities")
+        if not isinstance(capabilities, list) or any(not isinstance(value, str) for value in capabilities):
+            raise ValueError("Ungültige Katalog-Antwort")
+        return [*dict.fromkeys([*capabilities, "watchfolder"])]
+    except (OSError, subprocess.SubprocessError, ValueError, json.JSONDecodeError) as error:
+        logger.warning("Laufzeit fehlt oder Katalog nicht lesbar: %s", error)
+        return ["watchfolder"]
 
 
 class WorkerRuntime:
     """Register with a Marathon server, execute offered jobs, and report results.
 
-    Callbacks run in the worker control thread and must return quickly.
+    `resolve_module` is retained for compatibility but is unused; module execution
+    happens in a separate host process. Callbacks run in the worker control thread.
     """
 
     def __init__(
@@ -75,6 +134,7 @@ class WorkerRuntime:
         on_availability_config: Callable[[dict[str, Any], int], None] | None = None,
         on_update_offer: Callable[[Mapping[str, Any]], None] | None = None,
         tool_path: Callable[[str], Path] | None = None,
+        host_command: Callable[[], list[str]] = _default_host_command,
     ) -> None:
         if request_timeout_s <= 0 or result_retry_s < 0 or result_deadline_s < 0 or shutdown_timeout_s < 0:
             raise ValueError("Zeitlimits müssen gültig und nicht negativ sein")
@@ -97,6 +157,12 @@ class WorkerRuntime:
         self.on_availability_config = on_availability_config
         self.on_update_offer = on_update_offer
         self.tool_path = tool_path
+        self.host_command = host_command
+        self.host_stop_grace_s = host_stop_grace_s
+        self.host_kill_wait_s = host_kill_wait_s
+        self.host_start_timeout_s = host_start_timeout_s
+        self.host_exit_timeout_s = host_exit_timeout_s
+        self.progress_interval_s = progress_interval_s
         self._availability_revision = -1
         self._available = True
         self._availability_reason = ""
@@ -398,41 +464,287 @@ class WorkerRuntime:
         settings: Mapping[str, Any],
         stop: threading.Event,
         metadata: Mapping[str, Any] | None = None,
+        state: _RunningJob | None = None,
+        asset_id: str = "",
     ) -> dict[str, Any]:
         base = {"worker_id": self.worker_id}
+        command: list[str] = []
+        process: subprocess.Popen[bytes] | None = None
+        reader: threading.Thread | None = None
+        messages: queue.Queue[tuple[str, Any]] = queue.Queue()
+        stderr_file = tempfile.TemporaryFile()
+        result_payload: dict[str, Any] | None = None
+        invalid_reason: str | None = None
+        stop_sent = False
+        stop_deadline: float | None = None
+        kill_deadline: float | None = None
+        result_deadline: float | None = None
+        startup_expired = False
+        startup_kill_deadline: float | None = None
+        force_sent = False
+        tool_request_id = 0
+
+        def read_stdout(pipe: Any) -> None:
+            try:
+                for raw_line in iter(pipe.readline, b""):
+                    try:
+                        message = json.loads(raw_line.decode("utf-8"))
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        messages.put(("invalid", raw_line.decode("utf-8", errors="replace").strip()))
+                        continue
+                    if not isinstance(message, dict):
+                        messages.put(("invalid", str(message)))
+                    elif "progress" in message:
+                        messages.put(("progress", message["progress"]))
+                    elif "tool" in message:
+                        messages.put(("tool", message))
+                    elif (
+                        "result" in message
+                        and isinstance(message["result"], dict)
+                        and message["result"].get("outcome") in ("result", "error", "cancelled")
+                    ):
+                        messages.put(("result", message["result"]))
+                    else:
+                        messages.put(("invalid", raw_line.decode("utf-8", errors="replace").strip()))
+            except (OSError, ValueError) as error:
+                messages.put(("reader_error", str(error)))
+            finally:
+                messages.put(("eof", None))
+
+        def send_host_message(message: Mapping[str, Any]) -> bool:
+            if process is None or process.stdin is None:
+                return False
+            try:
+                process.stdin.write((json.dumps(message, ensure_ascii=False) + "\n").encode("utf-8"))
+                process.stdin.flush()
+                return True
+            except (BrokenPipeError, OSError, ValueError):
+                return False
+
+        def stop_tree(*, force: bool) -> None:
+            if process is not None and (process.poll() is None or (force and os.name != "nt")):
+                _terminate_process_tree(process, force=force)
+
+        def stderr_summary() -> str:
+            try:
+                stderr_file.flush()
+                stderr_file.seek(0, os.SEEK_END)
+                size = stderr_file.tell()
+                stderr_file.seek(max(0, size - 8192))
+                lines = stderr_file.read().decode("utf-8", errors="replace").splitlines()
+                return lines[-1].strip() if lines and lines[-1].strip() else str(process.returncode if process else "unknown")
+            except (OSError, ValueError):
+                return str(process.returncode if process else "unknown")
+
         try:
-            module = self.resolve_module(type_id)
-            if module is None:
-                return {**base, "outcome": "error", "error": f"Modultyp unbekannt: {type_id}"}
-            result = module.run(ModuleJob(asset_path, settings, stop, self.tool_path, metadata or {}))
-        except JobStopped:
-            return {**base, "outcome": "cancelled"}
-        except RetryableError as error:
-            return {**base, "outcome": "error", "error": str(error) or "RetryableError", "retry": True}
-        except Exception as error:
-            return {**base, "outcome": "error", "error": str(error) or type(error).__name__}
-        if not isinstance(result, ModuleResult):
-            return {**base, "outcome": "error", "error": "Modul lieferte kein ModuleResult"}
-        spawned = [
-            {
-                "path": asset.path,
-                "output": asset.output,
-                "log": list(asset.log),
-                **({"metadata": dict(asset.metadata)} if asset.metadata is not None else {}),
+            try:
+                command = self.host_command()
+                if not command:
+                    raise OSError("Host-Befehl ist leer")
+                creation_options: dict[str, Any] = {}
+                if os.name == "nt":
+                    creation_options["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                else:
+                    creation_options["start_new_session"] = True
+                process = subprocess.Popen(
+                    command,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=stderr_file,
+                    bufsize=0,
+                    **creation_options,
+                )
+            except (OSError, ValueError) as error:
+                return {**base, "outcome": "error", "error": f"Laufzeit nicht verfügbar: {error}", "retry": True}
+
+            reader = threading.Thread(
+                target=read_stdout, args=(process.stdout,), name=f"marathon-host-reader-{asset_id}", daemon=True
+            )
+            reader.start()
+            start_deadline = time.monotonic() + self.host_start_timeout_s
+            job_line = {
+                "type_id": type_id,
+                "asset_path": asset_path,
+                "settings": dict(settings),
+                "metadata": dict(metadata or {}),
             }
-            for asset in result.spawned
-        ]
-        payload = {
-            "worker_id": self.worker_id,
-            "outcome": "result",
-            "output": result.output,
-            "log": list(result.log),
-            "asset_path": result.asset_path,
-            "spawned": spawned,
-        }
-        if result.metadata is not None:
-            payload["metadata"] = dict(result.metadata)
-        return payload
+            if not send_host_message(job_line):
+                invalid_reason = "Eingabe konnte nicht gesendet werden"
+
+            while True:
+                now = time.monotonic()
+                if stop.is_set() and not stop_sent:
+                    send_host_message({"stop": True})
+                    stop_sent = True
+                    stop_deadline = now + self.host_stop_grace_s
+                if stop_deadline is not None and now >= stop_deadline and process.poll() is None:
+                    stop_tree(force=False)
+                    stop_deadline = None
+                    kill_deadline = now + self.host_kill_wait_s
+                    force_sent = False
+                if kill_deadline is not None and now >= kill_deadline and process.poll() is None:
+                    if force_sent:
+                        break
+                    stop_tree(force=True)
+                    force_sent = True
+                    kill_deadline = now + max(host_poll_interval_s, self.host_kill_wait_s)
+                if result_payload is not None and process.poll() is None:
+                    if result_deadline is None:
+                        result_deadline = now + self.host_exit_timeout_s
+                    elif now >= result_deadline:
+                        stop_tree(force=False)
+                        result_deadline = now + self.host_kill_wait_s
+                        kill_deadline = result_deadline
+                        force_sent = False
+                if now >= start_deadline and result_payload is None and process.poll() is None and not startup_expired:
+                    invalid_reason = invalid_reason or "Zeitüberschreitung beim Modul-Host-Start"
+                    startup_expired = True
+                    startup_kill_deadline = now + self.host_kill_wait_s
+                    stop_tree(force=True)
+                if startup_expired and startup_kill_deadline is not None and now >= startup_kill_deadline:
+                    break
+                if process.poll() is not None and (result_payload is not None or stop.is_set() or startup_expired):
+                    break
+                try:
+                    kind, value = messages.get(timeout=host_poll_interval_s)
+                except queue.Empty:
+                    if process.poll() is not None:
+                        break
+                    continue
+                if kind == "progress":
+                    if isinstance(value, Mapping) and state is not None:
+                        self._queue_progress(state, asset_id, value)
+                elif kind == "tool":
+                    name = value.get("tool")
+                    if not isinstance(name, str) or not name:
+                        invalid_reason = "Ungültige Zusatzprogramm-Anfrage"
+                        continue
+                    tool_request_id += 1
+                    request_id = tool_request_id
+
+                    def resolve_tool_request(name: str = name, request_id: int = request_id) -> None:
+                        try:
+                            if self.tool_path is None:
+                                raise ToolMissing(f"Zusatzprogramm fehlt: {name}")
+                            path = Path(self.tool_path(name)).resolve()
+                            response = {"tool": name, "path": str(path)}
+                        except Exception as error:
+                            response = {
+                                "tool": name,
+                                "error": str(error) or f"Zusatzprogramm fehlt: {name}",
+                            }
+                        messages.put(("tool_result", (request_id, response)))
+
+                    threading.Thread(
+                        target=resolve_tool_request,
+                        name=f"marathon-tool-resolver-{asset_id}-{request_id}",
+                        daemon=True,
+                    ).start()
+                elif kind == "tool_result":
+                    request_id, response = value
+                    if request_id != tool_request_id or stop.is_set() or process.poll() is not None or result_payload is not None:
+                        continue
+                    send_host_message(response)
+                elif kind == "result":
+                    result_payload = dict(value)
+                elif kind == "invalid":
+                    invalid_reason = invalid_reason or f"Ungültige Ergebniszeile: {value}"
+                elif kind == "reader_error":
+                    invalid_reason = invalid_reason or str(value)
+                elif kind == "eof" and process.poll() is not None:
+                    break
+
+            if stop.is_set():
+                return {**base, "outcome": "cancelled"}
+            if process.poll() is None:
+                try:
+                    process.wait(timeout=self.host_exit_timeout_s)
+                except subprocess.TimeoutExpired:
+                    stop_tree(force=False)
+                    try:
+                        process.wait(timeout=self.host_kill_wait_s)
+                    except subprocess.TimeoutExpired:
+                        stop_tree(force=True)
+                        process.wait(timeout=max(1.0, self.host_kill_wait_s))
+            if invalid_reason is not None or result_payload is None:
+                return {
+                    **base,
+                    "outcome": "error",
+                    "error": f"Modul-Host beendet ohne Ergebnis: {stderr_summary()}",
+                    "retry": True,
+                }
+            return {**base, **result_payload}
+        except (OSError, subprocess.SubprocessError, ValueError) as error:
+            if stop.is_set():
+                return {**base, "outcome": "cancelled"}
+            return {**base, "outcome": "error", "error": f"Modul-Host beendet ohne Ergebnis: {error}", "retry": True}
+        finally:
+            if process is not None:
+                if process.poll() is None:
+                    if stop.is_set():
+                        send_host_message({"stop": True})
+                    stop_tree(force=True)
+                    try:
+                        process.wait(timeout=max(1.0, self.host_kill_wait_s))
+                    except subprocess.TimeoutExpired:
+                        pass
+                elif os.name != "nt":
+                    stop_tree(force=True)
+                for pipe in (process.stdin, process.stdout):
+                    if pipe is not None:
+                        pipe.close()
+            if reader is not None:
+                reader.join(timeout=1.0)
+            stderr_file.close()
+
+    def _queue_progress(self, state: _RunningJob, asset_id: str, value: Mapping[str, Any]) -> None:
+        done = value.get("done")
+        if isinstance(done, (int, float)):
+            with state.progress_condition:
+                state.progress_by_asset[asset_id] = dict(value)
+                reports = list(state.progress_by_asset.values())
+                rates = [item["rate"] for item in reports if isinstance(item.get("rate"), (int, float))]
+                etas = [item["eta_s"] for item in reports if isinstance(item.get("eta_s"), (int, float))]
+                units = [item["unit"] for item in reports if isinstance(item.get("unit"), str)]
+                state.progress_pending = {
+                    "worker_id": self.worker_id,
+                    "done": sum(float(item["done"]) for item in reports) / len(reports),
+                    "rate": sum(float(rate) for rate in rates) if rates else None,
+                    "unit": units[0] if units else None,
+                    "eta_s": max(etas) if etas else None,
+                }
+                if state.progress_thread is None:
+                    state.progress_thread = threading.Thread(
+                        target=self._progress_loop, args=(state,), name=f"marathon-progress-{state.job_id}", daemon=True
+                    )
+                    state.progress_thread.start()
+                state.progress_condition.notify()
+
+    def _progress_loop(self, state: _RunningJob) -> None:
+        last_sent = 0.0
+        while True:
+            with state.progress_condition:
+                while state.progress_pending is None and not state.progress_stopping:
+                    state.progress_condition.wait()
+                if state.progress_stopping:
+                    return
+                delay = self.progress_interval_s - (time.monotonic() - last_sent)
+                if delay > 0:
+                    state.progress_condition.wait(delay)
+                    continue
+                payload, state.progress_pending = state.progress_pending, None
+            if payload is None:
+                continue
+            status, _ = self._post(f"/worker/jobs/{state.job_id}/progress", payload, self.request_timeout_s)
+            if status is None or not 200 <= status < 300:
+                logger.warning("Fortschritt für Job %s konnte nicht gesendet werden (HTTP %s)", state.job_id, status)
+            last_sent = time.monotonic()
+
+    def _stop_progress(self, state: _RunningJob) -> None:
+        with state.progress_condition:
+            state.progress_stopping = True
+            state.progress_pending = None
+            state.progress_condition.notify_all()
 
     def _send_result(self, state: _RunningJob, asset_id: str, payload: Mapping[str, Any]) -> None:
         deadline = time.monotonic() + self.result_deadline_s
@@ -469,16 +781,13 @@ class WorkerRuntime:
         metadata: Mapping[str, Any],
     ) -> None:
         try:
-            self._send_result(
-                state,
-                asset_id,
-                self._job_result(type_id, asset_path, settings, state.stop, metadata),
-            )
+            payload = self._job_result(type_id, asset_path, settings, state.stop, metadata, state, asset_id)
+            self._send_result(state, asset_id, payload)
         finally:
             with self._jobs_lock:
                 state.remaining_assets -= 1
                 if state.remaining_assets == 0 and self._jobs.get(state.job_id) is state:
-                    # Keep the job running until results are sent; otherwise the server may mark it stale.
+                    self._stop_progress(state)
                     del self._jobs[state.job_id]
 
     def _process_fs_request(
@@ -681,7 +990,9 @@ class WorkerRuntime:
         for state in jobs:
             state.stop.set()
             threads.extend(state.threads)
-        deadline = time.monotonic() + self.shutdown_timeout_s
+        deadline = time.monotonic() + max(
+            self.shutdown_timeout_s, self.host_stop_grace_s + self.host_kill_wait_s + 0.5
+        )
         for thread in threads:
             remaining = deadline - time.monotonic()
             if remaining <= 0:

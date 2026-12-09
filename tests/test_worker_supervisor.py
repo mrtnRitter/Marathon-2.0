@@ -41,8 +41,8 @@ def test_server_url():
     assert server_url("10.0.0.5", 9000) == "http://10.0.0.5:9000"
 
 
-def test_server_worker_command_includes_tools_dir_without_transcode_skill():
-    config = ServerWorkerConfig(skills=("copy_file",))
+def test_server_worker_command_includes_tools_dir():
+    config = ServerWorkerConfig()
     command = server_worker_command("http://127.0.0.1:8080", config)
     assert command == [
         sys.executable, "-m", "marathon.worker", "--server", "http://127.0.0.1:8080",

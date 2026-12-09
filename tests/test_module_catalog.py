@@ -307,3 +307,145 @@ def test_module_outputs_omits_rows_that_collide_with_fixed_output_ids():
         {"id": "r-2", "label": "Dynamic output", "description": "Rendition"},
         {"id": "r-1", "label": "Fixed", "description": "Keep fixed output"},
     ]
+
+
+def test_sync_new_worker_skills_and_standard_presets(db_engine):
+    new_worker = {
+        **_spec("new-worker", 1),
+        "execution": "worker",
+        "settings": [
+            {"key": "enabled", "label": "Enabled", "default": True},
+            {"key": "target", "label": "Target", "default": "/work"},
+        ],
+    }
+    watchfolder_spec = {
+        **_spec("watchfolder", 2),
+        "settings": [{"key": "path", "label": "Path", "default": "/watch"}],
+    }
+
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO workers (id, name, status, skills) "
+            "VALUES ('server-worker', 'Server-Worker', 'ready', '[\"base\"]'::jsonb)"
+        ))
+        assert sync_module_types(connection, [new_worker, watchfolder_spec]) == 2
+        initial_skills = connection.execute(text(
+            "SELECT skills FROM workers WHERE id = 'server-worker'"
+        )).scalar_one()
+        connection.execute(text(
+            "UPDATE workers SET skills = '[\"base\", \"watchfolder\"]'::jsonb WHERE id = 'server-worker'"
+        ))
+        assert sync_module_types(connection, [new_worker, watchfolder_spec]) == 2
+        skills_after_resync = connection.execute(text(
+            "SELECT skills FROM workers WHERE id = 'server-worker'"
+        )).scalar_one()
+        presets = connection.execute(text(
+            "SELECT id, name, description, owner_user_id, settings, locked_keys, hidden_keys, "
+            "is_standard, revision FROM presets WHERE module_type_id = 'new-worker'"
+        )).mappings().all()
+        history = connection.execute(text(
+            "SELECT revision, settings, locked_keys, hidden_keys FROM preset_revisions "
+            "WHERE preset_id = :preset_id"
+        ), {"preset_id": presets[0]["id"]}).mappings().one()
+        share = connection.execute(text(
+            "SELECT object_type, object_id, user_id, access FROM object_shares "
+            "WHERE object_id = :preset_id"
+        ), {"preset_id": presets[0]["id"]}).mappings().one()
+        preset_counts = connection.execute(text(
+            "SELECT module_type_id, count(*) AS count FROM presets WHERE is_standard "
+            "GROUP BY module_type_id ORDER BY module_type_id"
+        )).mappings().all()
+
+    assert initial_skills == ["base", "new-worker", "watchfolder"]
+    assert skills_after_resync == ["base", "watchfolder"]
+    assert len(presets) == 1
+    assert presets[0] == {
+        "id": presets[0]["id"],
+        "name": "Standard",
+        "description": "",
+        "owner_user_id": None,
+        "settings": {"enabled": True, "target": "/work"},
+        "locked_keys": [],
+        "hidden_keys": [],
+        "is_standard": True,
+        "revision": 1,
+    }
+    assert history == {
+        "revision": 1,
+        "settings": {"enabled": True, "target": "/work"},
+        "locked_keys": [],
+        "hidden_keys": [],
+    }
+    assert share == {
+        "object_type": "preset",
+        "object_id": presets[0]["id"],
+        "user_id": None,
+        "access": "use",
+    }
+    assert preset_counts == [
+        {"module_type_id": "new-worker", "count": 1},
+        {"module_type_id": "watchfolder", "count": 1},
+    ]
+
+
+def _worker_spec(type_id: str, sort_order: int, execution: str = "worker") -> dict[str, Any]:
+    return {**_spec(type_id, sort_order), "execution": execution}
+
+
+@pytest.mark.parametrize("seed_first", [True, False], ids=["seed-before-sync", "sync-before-seed"])
+def test_fresh_start_worker_skills_follow_catalog_order(db_engine, seed_first):
+    from marathon.server.config import ServerConfig
+    from marathon.server.db.seed import seed_defaults
+
+    specs = [
+        _worker_spec("watchfolder", 1, "none"),
+        _worker_spec("alpha-worker", 2),
+        _worker_spec("zeta-worker", 2),
+    ]
+    with db_engine.begin() as connection:
+        if seed_first:
+            seed_defaults(connection, ServerConfig())
+            sync_module_types(connection, specs)
+        else:
+            sync_module_types(connection, specs)
+            seed_defaults(connection, ServerConfig())
+        skills = connection.execute(text(
+            "SELECT skills FROM workers WHERE id = 'server-worker'"
+        )).scalar_one()
+
+    assert skills == ["watchfolder", "alpha-worker", "zeta-worker"]
+
+
+def test_worker_type_added_by_later_sync_is_appended(db_engine):
+    from marathon.server.config import ServerConfig
+    from marathon.server.db.seed import seed_defaults
+
+    with db_engine.begin() as connection:
+        seed_defaults(connection, ServerConfig())
+        assert sync_module_types(connection, [_worker_spec("first-worker", 1)]) == 1
+        assert sync_module_types(connection, [_worker_spec("later-worker", 2)]) == 1
+        skills = connection.execute(text(
+            "SELECT skills FROM workers WHERE id = 'server-worker'"
+        )).scalar_one()
+
+    assert skills == ["first-worker", "later-worker"]
+
+
+def test_removed_known_worker_type_stays_removed_after_sync_and_seed(db_engine):
+    from marathon.server.config import ServerConfig
+    from marathon.server.db.seed import seed_defaults
+
+    spec = _worker_spec("admin-removed", 1)
+    with db_engine.begin() as connection:
+        assert sync_module_types(connection, [spec]) == 1
+        seed_defaults(connection, ServerConfig())
+        connection.execute(text(
+            "UPDATE workers SET skills = '[]'::jsonb WHERE id = 'server-worker'"
+        ))
+        assert sync_module_types(connection, [spec]) == 1
+        seed_defaults(connection, ServerConfig())
+        skills = connection.execute(text(
+            "SELECT skills FROM workers WHERE id = 'server-worker'"
+        )).scalar_one()
+
+    assert skills == []

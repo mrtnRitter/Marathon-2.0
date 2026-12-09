@@ -7,20 +7,38 @@ from typing import Any
 
 import pytest
 
+from marathon.client.tools import ToolError
 from marathon.modules._job import ModuleJob, ModuleResult, ToolMissing
 from marathon.worker.__main__ import main
 from marathon.worker import runtime as worker_runtime
 from marathon.worker.runtime import WorkerRuntime
-from worker_runtime_helpers import WorkerTestServer, server, job, start_runtime, stop_runtime, wait_until
+from worker_runtime_helpers import WorkerTestServer, server, job, stop_runtime, wait_until
+from worker_module_host_helpers import host_command, start_runtime
 
 
 def test_worker_capabilities_filters_execution(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        worker_runtime,
-        "load_catalog",
-        lambda: [{"id": "local", "execution": "local"}, {"id": "worker", "execution": "worker"}],
-    )
-    assert worker_runtime.worker_capabilities() == ["worker", "watchfolder"]
+    class CatalogResult:
+        stdout = '{"version":"test","capabilities":["worker"]}'
+
+    monkeypatch.setattr(worker_runtime.subprocess, "run", lambda *args, **kwargs: CatalogResult())
+    assert worker_runtime.worker_capabilities(lambda: ["python"]) == ["worker", "watchfolder"]
+
+
+@pytest.mark.parametrize("catalog_json", ["[]", '{"capabilities":"worker"}', '{"capabilities":[1]}', '{"capabilities":["worker"]}', "not json"])
+def test_worker_capabilities_invalid_catalog_falls_back(monkeypatch: pytest.MonkeyPatch, catalog_json: str) -> None:
+    class CatalogResult:
+        stdout = catalog_json
+
+    monkeypatch.setattr(worker_runtime.subprocess, "run", lambda *args, **kwargs: CatalogResult())
+    assert worker_runtime.worker_capabilities(lambda: ["python"]) == ["watchfolder"]
+
+
+def test_worker_capabilities_timeout_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    def timed_out(*args: Any, **kwargs: Any) -> Any:
+        raise worker_runtime.subprocess.TimeoutExpired(args[0], kwargs["timeout"])
+
+    monkeypatch.setattr(worker_runtime.subprocess, "run", timed_out)
+    assert worker_runtime.worker_capabilities(lambda: ["python"]) == ["watchfolder"]
 
 
 def test_register_and_poll_report_availability_and_revision(server: WorkerTestServer) -> None:
@@ -235,21 +253,14 @@ def test_main_tools_dir_missing_raises_tool_missing(monkeypatch: pytest.MonkeyPa
         captured["tool_path"]("ffmpeg")
 
 
-def test_runtime_passes_tool_resolver_to_module_job() -> None:
+def test_runtime_passes_tool_resolver_to_module_host() -> None:
     tool = Path("/tools/ffmpeg")
-    observed: list[Path] = []
-
-    def run(module_job: ModuleJob) -> ModuleResult:
-        observed.append(module_job.tool("ffmpeg"))
-        return ModuleResult("done")
-
     runtime = WorkerRuntime(
-        "https://localhost", "token", "w", "W", (),
-        resolve_module=lambda _: SimpleNamespace(run=run),
+        "https://localhost", "token", "w", "W", (), host_command=host_command,
         tool_path=lambda name: tool if name == "ffmpeg" else Path(name),
     )
-    runtime._job_result("x", "/asset", {}, threading.Event())
-    assert observed == [tool]
+    payload = runtime._job_result("x", "/asset", {"test_mode": "tool", "tool_name": "ffmpeg"}, threading.Event())
+    assert payload["output"] == str(tool)
 
 
 def test_running_jobs_returns_current_job_count() -> None:
@@ -316,3 +327,19 @@ def test_availability_config_callbacks_keep_response_order(server: WorkerTestSer
         release_callback.set()
         stop_runtime(stop, thread)
     assert revisions == [1, 2]
+
+
+def test_tool_store_error_is_returned_to_module_host() -> None:
+    def missing_tool(_: str) -> Path:
+        raise ToolError("Zusatzprogramm fehlt: ffmpeg")
+
+    runtime = WorkerRuntime(
+        "https://localhost", "token", "w", "W", (),
+        host_command=host_command, tool_path=missing_tool,
+    )
+    payload = runtime._job_result(
+        "x", "/asset", {"test_mode": "tool", "tool_name": "ffmpeg"}, threading.Event()
+    )
+
+    assert payload["outcome"] == "error"
+    assert payload["error"] == "Zusatzprogramm fehlt: ffmpeg"

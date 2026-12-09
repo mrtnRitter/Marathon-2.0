@@ -8,7 +8,7 @@ from marathon.server.config import load_server_config
 def _server_config(tmp_path, servers='[{ name = "Filer", address = "10.0.77.11" }]'):
     config_file = tmp_path / "marathon.toml"
     config_file.write_text(
-        f'[folder_dialog]\nservers = {servers}\n\n[server_worker]\nskills = ["move_file", "copy_file"]\n\n'
+        f'[folder_dialog]\nservers = {servers}\n\n[server_worker]\n'
         '[proxy]\npublic_url = "https://seed-host"\nbuiltin = false\ntrusted_proxies = ["10.0.0.1"]\n',
         encoding="utf-8",
     )
@@ -53,7 +53,7 @@ def test_seed_defaults_inserts_servers_and_proxy_once(db_engine, tmp_path):
         "name": "Server-Worker",
         "status": "ready",
         "online": False,
-        "skills": ["move_file", "copy_file"],
+        "skills": [],
         "capabilities": [],
         "client_version": "",
     }
@@ -143,4 +143,25 @@ def test_seed_skips_auth_and_smtp(db_engine):
     assert auth_or_smtp_settings == 0
     assert legacy_setting_count == 0
     assert user_count == 0
-    assert worker_skills == ["copy_file", "move_file", "rename_file", "watchfolder"]
+    assert worker_skills == []
+
+
+def test_seed_worker_skills_follow_catalog_order(db_engine):
+    from marathon.server.config import ServerConfig
+    from marathon.server.db.seed import seed_defaults
+
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO module_types "
+            "(id, name, category, icon, description, has_input, outputs, settings, sort_order, execution) VALUES "
+            "('later', 'Later', 'test', 'test', '', false, '[]'::jsonb, '[]'::jsonb, 2, 'worker'), "
+            "('watchfolder', 'Watch', 'test', 'test', '', false, '[]'::jsonb, '[]'::jsonb, 1, 'none'), "
+            "('engine-only', 'Engine', 'test', 'test', '', false, '[]'::jsonb, '[]'::jsonb, 0, 'engine'), "
+            "('earlier', 'Earlier', 'test', 'test', '', false, '[]'::jsonb, '[]'::jsonb, 2, 'worker')"
+        ))
+        seed_defaults(connection, ServerConfig())
+        skills = connection.execute(text(
+            "SELECT skills FROM workers WHERE id = 'server-worker'"
+        )).scalar_one()
+
+    assert skills == ["watchfolder", "earlier", "later"]

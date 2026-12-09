@@ -206,6 +206,41 @@ def _job_counts(db_engine, workflow_ids: list[str]) -> dict[str, int]:
 
 # TESTS
 
+def test_invalid_transcode_settings_fail_asset_and_tick_assigns_next_module(db_engine):
+    bad_watch = _module("bad-watch", "watchfolder", "Watchfolder")
+    good_watch = _module("good-watch", "watchfolder", "Watchfolder")
+    transcode = _module("transcode", "transcode", "Transcode")
+    transcode["settings"] = {
+        "renditions": [{"id": "r_one", "name": "Proxy", "profile": "unknown_profile"}],
+    }
+    copy = _module("copy", "copy_file", "Kopieren")
+    workflow_id = _workflow(
+        db_engine,
+        [bad_watch, good_watch, transcode, copy],
+        [
+            _connection("bad-watch", "success", "transcode"),
+            _connection("good-watch", "success", "copy"),
+        ],
+    )
+    _asset(db_engine, workflow_id, "bad-profile", current_module_id="transcode", list_position=1)
+    _asset(db_engine, workflow_id, "valid-asset", current_module_id="copy", list_position=2)
+    _worker(db_engine, capabilities=["transcode", "copy_file"], skills=["transcode", "copy_file"])
+
+    _step(db_engine, assign_jobs, NOW, EngineConfig())
+
+    failed = _asset_row(db_engine, "bad-profile")
+    error_texts = [row["text"] for row in _history(db_engine, "bad-profile")]
+    assert failed["status"] == "failed"
+    assert any("Einstellungen für den Job ungültig: " in value for value in error_texts)
+    assert _asset_row(db_engine, "valid-asset")["step_status"] == "running"
+    jobs = _rows(db_engine, "SELECT module_id FROM jobs WHERE workflow_id = :id", id=workflow_id)
+    assert jobs == [{"module_id": "copy"}]
+
+    history_count = len(_history(db_engine, "bad-profile"))
+    assert _step(db_engine, assign_jobs, NOW + timedelta(seconds=1), EngineConfig()) == 0
+    assert len(_history(db_engine, "bad-profile")) == history_count
+
+
 def test_schedule_waiting_still_processes_running_job_failures(db_engine):
     workflow_id = _workflow(db_engine)
     with db_engine.begin() as connection:

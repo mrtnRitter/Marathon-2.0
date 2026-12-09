@@ -26,7 +26,7 @@ def test_presets_table_and_object_type_constraints(db_engine):
     columns = {column["name"]: column for column in inspector.get_columns("presets")}
     assert set(columns) == {
         "id", "name", "description", "owner_user_id", "created_at", "updated_at",
-        "module_type_id", "settings", "locked_keys", "revision",
+        "module_type_id", "settings", "locked_keys", "revision", "hidden_keys", "is_standard", "deleted_at",
     }
     assert columns["id"]["nullable"] is False
     assert columns["name"]["nullable"] is False
@@ -47,13 +47,11 @@ def test_presets_table_and_object_type_constraints(db_engine):
     assert owner_fk["referred_table"] == "users"
     assert owner_fk["options"]["ondelete"] == "SET NULL"
 
-    expected_object_type_check = "object_type = 'workflow'::text"
-    for table, constraint_name in (
-        ("object_shares", "ck_object_shares_object_type"),
-        ("edit_locks", "ck_edit_locks_object_type"),
-    ):
-        constraints = {item["name"]: item["sqltext"] for item in inspect(db_engine).get_check_constraints(table)}
-        assert constraints[constraint_name] == expected_object_type_check
+    share_checks = {item["name"]: item["sqltext"] for item in inspect(db_engine).get_check_constraints("object_shares")}
+    lock_checks = {item["name"]: item["sqltext"] for item in inspect(db_engine).get_check_constraints("edit_locks")}
+    assert "workflow" in share_checks["ck_object_shares_object_type"]
+    assert "preset" in share_checks["ck_object_shares_object_type"]
+    assert lock_checks["ck_edit_locks_object_type"] == "object_type = 'workflow'::text"
 
     with db_engine.begin() as connection:
         user = create_test_user(connection, "preset-schema@example.test")
@@ -64,12 +62,11 @@ def test_presets_table_and_object_type_constraints(db_engine):
         assert defaults["description"] == ""
         assert defaults["created_at"] is not None
         assert defaults["updated_at"] is not None
-    with pytest.raises(IntegrityError):
-        with db_engine.begin() as connection:
-            connection.execute(text(
-                "INSERT INTO object_shares (object_type, object_id, user_id, access) "
-                "VALUES ('preset', 'preset-schema', :user_id, 'view')"
-            ), {"user_id": user.id})
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO object_shares (object_type, object_id, user_id, access) "
+            "VALUES ('preset', 'preset-schema', :user_id, 'use')"
+        ), {"user_id": user.id})
 
     with pytest.raises(IntegrityError):
         with db_engine.begin() as connection:
@@ -149,7 +146,7 @@ def test_presets_downgrade_and_upgrade(db_engine):
             "SELECT count(*) FROM object_events WHERE object_id = 'preset-migration'"
         )).scalar_one() == 1
 
-    assert upgrade_database(db_engine) == "0006"
+    assert upgrade_database(db_engine) == "0007"
     assert {"presets", "preset_revisions"} <= set(inspect(db_engine).get_table_names())
 
 

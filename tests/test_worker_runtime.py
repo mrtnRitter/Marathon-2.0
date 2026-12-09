@@ -13,7 +13,8 @@ import pytest
 from marathon.modules._job import JobStopped
 from marathon.worker.__main__ import main
 from marathon.worker.runtime import WorkerRuntime
-from worker_runtime_helpers import WorkerTestServer, server, job, start_runtime, stop_runtime, wait_until
+from worker_runtime_helpers import WorkerTestServer, server, job, stop_runtime, wait_until
+from worker_module_host_helpers import host_command, start_runtime
 
 
 def test_requests_use_api_prefix(server: WorkerTestServer) -> None:
@@ -140,7 +141,7 @@ def test_stop_during_result_retry_is_prompt(server: WorkerTestServer) -> None:
         return 500, {}
 
     server.routes["result"] = reject_result
-    stop, thread, result = start_runtime(server, lambda _: ModuleResult("success"))
+    stop, thread, result = start_runtime(server, settings={"output": "success"})
     try:
         assert first_result.wait(1)
         stop.set()
@@ -162,7 +163,7 @@ def test_result_retried_until_accepted(server: WorkerTestServer) -> None:
         return (500, {}) if results <= 2 else (200, {"accepted": True})
 
     server.routes["result"] = result
-    stop, thread, _ = start_runtime(server, lambda _: ModuleResult("success"))
+    stop, thread, _ = start_runtime(server, settings={"output": "success"})
     try:
         assert wait_until(lambda: len(server.matching("/result")) == 3)
         assert len(server.matching("/result")) == 3
@@ -170,17 +171,11 @@ def test_result_retried_until_accepted(server: WorkerTestServer) -> None:
         stop_runtime(stop, thread)
 
 
-def test_shutdown_reports_cancel_and_returns(server: WorkerTestServer) -> None:
-    module_started = threading.Event()
-
-    def module(module_job: Any) -> None:
-        module_started.set()
-        module_job.stop.wait(2)
-        raise JobStopped
-
+def test_shutdown_reports_cancel_and_returns(server: WorkerTestServer, tmp_path: Path) -> None:
+    marker = tmp_path / "started"
     server.routes["poll"] = lambda _: (200, {"jobs": [job()], "cancel": []}) if not server.matching("/start") else (200, {"jobs": [], "cancel": []})
-    stop, thread, result = start_runtime(server, module)
-    assert module_started.wait(1)
+    stop, thread, result = start_runtime(server, settings={"test_mode": "hang", "marker": str(marker)})
+    assert wait_until(marker.exists)
     stop.set()
     thread.join(1.5)
     assert not thread.is_alive()
