@@ -21,7 +21,6 @@ max_attempts = 3
 
 [server_worker]
 enabled = true
-skills = ["copy_file", "move_file", "rename_file", "watchfolder"]
 
 [folder_dialog]
 servers = []
@@ -62,7 +61,7 @@ Die optionale `config/marathon.local.toml` liegt neben `config/marathon.toml` un
 
 `tick_interval_s` ist die Engine-Taktzeit in Sekunden (0,05–10); `poll_timeout_s` hält eine Worker-Anfrage höchstens 1–60 Sekunden offen; `worker_timeout_s` bestimmt nach 10–600 Sekunden ohne Meldung den Ausfall; `pickup_timeout_s` ist die Abholfrist für zugeteilte Jobs (1–600); `max_attempts` ist die Höchstzahl unterbrochener Versuche je Asset und Modul (Ganzzahl 1–10).
 
-Der Server-Worker startet standardmäßig mit dem Server. `skills` ist eine Liste eindeutiger Modultyp-IDs in Prioritätsreihenfolge. Jede ID entspricht `^[a-z0-9_]{1,64}$`. `folder_dialog.servers` ist eine Liste von Dateiservern `{ name = "…", address = "…" }`; Prüfung, Übernahme des bisherigen `server_address` und Einstellung in der Datenbank stehen in [file-dialog.md](file-dialog.md).
+Der Server-Worker startet standardmäßig mit dem Server. `[server_worker] skills` entfällt ab Release B (ein vorhandener Eintrag wird ignoriert); die Fähigkeiten pflegt die Worker-Seite. Bausteine, die der Server-Worker ausführen kann (`execution = "worker"` sowie `watchfolder`), die `sync_module_types()` neu in `module_types` einträgt, hängt dieselbe Transaktion hinten an seine Skills an (letzte Wahl), sofern sie fehlen; vom Admin entfernte bleiben entfernt. `config/marathon.toml` enthält nur Werte, die vor der Datenbank gebraucht werden oder nicht über die Oberfläche änderbar sein sollen; Startwerte für Oberflächeneinstellungen gelten nur bis zum ersten Speichern. `folder_dialog.servers` ist eine Liste von Dateiservern `{ name = "…", address = "…" }`; Prüfung, Übernahme des bisherigen `server_address` und Einstellung in der Datenbank stehen in [file-dialog.md](file-dialog.md).
 
 Zahlen akzeptieren `int` oder `float`, aber kein `bool`; `max_attempts` verlangt eine Ganzzahl. Ungültige Werte führen zu `ConfigError` mit Abschnitt und Schlüssel. Unbekannte Schlüssel werden ignoriert. `host` bleibt reine Serverkonfiguration und ist nicht über die Oberfläche änderbar.
 

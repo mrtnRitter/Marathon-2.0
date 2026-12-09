@@ -4,7 +4,7 @@ Das Datenmodell für Freigaben und Sperren steht in [access.md](access.md), für
 
 ## Navigation und Rollen
 
-„Presets“ steht direkt nach „Workflows“, „Module“ direkt nach „Presets“. Normale Nutzer sehen weder „Module“ noch „Einstellungen“ noch „Nutzer“; Admins sehen alle drei.
+„Module“ steht direkt nach „Workflows“ und ist für alle Nutzer sichtbar; die Seite „Presets“ entfällt ([presets.md](presets.md)). Normale Nutzer sehen weder „Einstellungen“ noch „Nutzer“; Admins sehen beide.
 
 Einstellungsfelder vom Typ `rows` erscheinen als Tabelle mit den Spalten der Einstellung, einer Schaltfläche zum Entfernen je Zeile und der Schaltfläche `add_label` darunter; mit `row_id: true` erhält jede neue Zeile eine zufällige `id` aus `r_` und 8 Hex-Zeichen. Ausgänge aus Einstellungen ([engine.md](engine.md)) erscheinen wie feste Ausgänge am Modul; im Überwachungsmodus steht hinter dem Label die Zahl aus `counters.outputs`, wenn vorhanden.
 
@@ -23,6 +23,23 @@ Workflow-Steuerung in der Workflow-Liste (Zeile und Kopfleiste für die Auswahl)
 Im Modus „Überwachen“ zeigt ein reguläres Modul die Zähler „wartet“, „läuft“, „erledigt“ und „Fehler“. Das Warten-Modul zeigt dieselben Zähler; ein Asset in der Wartezeit zählt als „läuft“. Das Watchfolder-Modul zeigt „neu“ (Assets des zuletzt abgeschlossenen Scans) und „erfasst“; mit dem nächsten Scan wechseln die neuen zu „erfasst“. Die Asset-Zeitleiste zeigt je Asset den Ausgang aus `job_assets.output_id`.
 
 Das Modul-Log hat die Reiterbezeichnung „Logs“. Es zeigt die neuesten 500 Warnungen und Fehler des Moduls einschließlich Jobs in aufsteigender Zeitreihenfolge: Zeit, Stufe, Asset-Name oder „–“, Worker-Name oder „–“ und Text. Ohne Einträge erscheint „Keine Vorkommnisse“. Die Liste nutzt die verfügbare Höhe des Seitenpanels. Einstellungen sind im Modus „Überwachen“ schreibgeschützt und ausgegraut. Verbindungslinien beginnen und enden am äußeren Rand der Kreise, auch beim Ziehen.
+
+### Darstellung: Block „Original“ und Ausgangs-Knoten (Release B, B2)
+
+Reine Darstellung: Engine, Graph, Ausgangs-IDs und Verbindungen bleiben unverändert.
+
+- **Block „Original“:** Ein Modul mit dem Ausgang `original` (Kopieren, Transcode) zeigt diesen Ausgang nicht am Modul, sondern an einem kleineren Block „Original“ rechts neben dem Modul. Eine feste, nicht löschbare Linie führt von der Mitte der rechten Modulkante zum Block; der Block trägt rechts den Ausgang `original` mit seinem Zähler.
+- **Ausgangs-Knoten:** Hat ein Modul mehr als einen Ausgang aus Einstellungen (`outputs_from`), stehen diese an einem Knoten mit dem Label der Einstellung (z. B. „Renditions“), fest mit dem Modul verbunden; je Ausgang eine Zeile mit Label, Zähler und Anschluss. Bei genau einem steht er wie bisher am Modul. Wechselt die Zahl von 1 auf 2, hängt die bestehende Verbindung am selben Ausgang nun am Knoten (gleiche Ausgangs-ID).
+- Feste Ausgänge außer `original` (z. B. „Abgelehnt“, „Fehler“) bleiben am Modul.
+- Block und Knoten haben kein eigenes Panel; ein Klick wählt das Modul. Beide lassen sich im Modus „Bearbeiten“ verschieben und folgen dem Modul; ihre Lage relativ zum Modul steht im reservierten Schlüssel `_layout = {"original": {"x", "y"}, "outputs": {"x", "y"}}` der Moduleinstellungen (fehlt er: „Original“ rechts oberhalb, Knoten rechts unterhalb der Modulmitte, ohne Überlappung). `_layout` zählt nicht als Änderung der Einstellungen (Presets, „Übernehmen“).
+
+### Fortschritt im Modul (Release B, B3)
+
+Im Modus „Überwachen“ lädt der Editor einmal je Sekunde `GET …/progress` ([progress.md](progress.md)), solange die Seite sichtbar ist.
+
+- Der Kopfbereich des Moduls (Icon, Name, Art) wird von links nach Anteil `done` gefüllt, im Blau der aktiven Verarbeitung, stark gedämpft im Hintergrund; ohne `done` keine Füllung.
+- Rechts im Kopfbereich eine kleine Zahl im ausgegrauten Grau der Oberfläche: bei Jobs umschaltbar per Klick zwischen Tempo („{v} MB/s“ mit einer Nachkommastelle, „{v} fps“ ganzzahlig, „{v}x“ mit einer Nachkommastelle), Restzeit („ETA m:ss“, ab einer Stunde „ETA h:mm:ss“) und Prozent („{n} %“); Wahl je Modul im Browser gespeichert. Warten: Restzeit „{n} s“ bzw. „m:ss“. Scan: Laufzeit „{n} s“. Ohne Wert keine Zahl.
+- Moduldetails: Reiter „Jobs“, „Assets“ und „Worker“ zeigen zusätzlich die Spalte „Tempo“; bei „Worker“ mit der Auswahl „Seit Start“, „Tag“, „Stunde“, „Minute“ (Standard „Seit Start“).
 
 ## Freigaben und Sperren
 

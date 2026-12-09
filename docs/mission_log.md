@@ -108,15 +108,19 @@ R1 Metadaten & Muster, R2 Presets & Sperren, R3 Transcode, R5 Sammelpunkt & Lös
 
 Aus der ersten Runde von Release A (Martins Punkte 1–3) und R6 QC.
 
-##### Offen: Wo läuft der Modulcode? (blockiert B3 und B5)
+##### B0 Brücke und Laufzeit
 
-Martin: Der Client soll eine schlanke Brücke sein; heute steckt der Code aller Worker-Bausteine (z. B. der Bau des ffmpeg-Befehls) fest in der Client-Exe.
+Vertrag: `docs/spec/runtime.md`.
 
-- Vorschlag 1 – Server plant, Worker führt Einzelschritte aus: Der Client kennt nur allgemeine Schritte (Programm mit Argumenten ausführen, Datei kopieren/verschieben/löschen, Ordner auflisten); Bausteine liegen nur auf dem Server und zerlegen ihre Arbeit in Schritte (Transcode: ffprobe → Server baut den Befehl → ffmpeg; QC: Server baut den Prüfplan → Zusatzprogramm `qc`) (CodeZilla)
-- Vorschlag 2 – Modulcode kommt vom Server (wie FileFlows, Tdarr, Jenkins): Der Client ist Brücke plus Laufzeit; Bausteine samt Bibliotheken (z. B. numpy) kommen als versionierte Pakete über die Client-Tools und laufen in einem eigenen Prozess; Änderungen an Bausteinen brauchen kein Client-Update (CodeZilla, Empfehlung)
-- Nicht passend: FFAStrans-Prinzip (dasselbe Vollprogramm auf jedem Rechner von einer Freigabe, ohne zentralen Server)
+- Entschieden: Der Worker-Client ist die Brücke; alles, was der Worker braucht, kommt vom Server (Weg 2, Martin). Vorbild FileFlows, Tdarr, Jenkins
+- [ ] Laufzeit `marathon-runtime` (eingebettetes Python, Bibliotheken wie numpy, Code der Bausteine) als Zusatzprogramm über die Client-Tools; die Client-Exe enthält keine Bausteine mehr (CodeZilla)
+- [ ] Modul-Host: je Asset ein eigener Prozess; Stopp beendet ihn sofort; Server-Worker nutzt denselben Weg mit `.venv` (CodeZilla)
+- [ ] Der Server setzt die Profilwerte in die Einstellungen des Jobs (`prepare_job_settings`, `_profiles`); behebt den Fehler aus Release A (Profile fehlten in der Client-Exe) (CodeZilla)
+- Entschieden: Ein Muster für alle Bausteine; QC braucht kein eigenes Zusatzprogramm (CodeZilla)
 
 ##### B1 Module, Varianten und Presets
+
+Vertrag: `docs/spec/presets.md`.
 
 - [ ] Varianten: Ein Baustein und ein Preset bilden eine Variante, die als eigener Baustein in der Palette steht; Name = Preset-Name, die Art des Bausteins ist nie veränderbar (Martin)
   - Entschieden: Nutzer verwenden immer nur Varianten; nur Admins haben Zugriff auf die Grund-Bausteine (Martin)
@@ -125,18 +129,22 @@ Martin: Der Client soll eine schlanke Brücke sein; heute steckt der Code aller 
 - [ ] Einstellungen im Preset mit Schloss (gesperrt: sichtbar, ausgegraut) und Auge (ausgeblendet: unsichtbar und damit gesperrt) (Martin)
 - [ ] Teilen: Presets teilen erlaubt nur die Verwendung, nie die Änderung; kein Weiterteilen (Martin)
   - Entschieden: geteilt wird wie bei Workflows an einzelne Nutzer oder „Alle“; Nutzergruppen gibt es nicht (CodeZilla)
-  - Entschieden: Sperren, Ausblenden und Teilen dürfen Besitzer und Admins (CodeZilla)
+  - Entschieden: Presets anlegen, ändern, sperren, ausblenden, teilen und löschen nur Admins; Nutzer verwenden die mit ihnen geteilten Varianten (Martin: „nur der Admin hat Zugriff auf die Module“, Schnitt CodeZilla)
 - [ ] Presets löschen: gelöschte Presets gehen in den Papierkorb; Workflows behalten die Werte und lassen sich weiter speichern (Martin, Regel CodeZilla)
 - [ ] Seite „Presets“ entfällt; Presets liegen auf der Seite „Module“ beim Baustein; die Übersicht der Moduleinstellungen entfällt, was sich einstellen lässt, zeigt das Preset (Martin)
-  - Entschieden: „Module“ sehen alle Nutzer; Nutzer sehen dort nur die Varianten, die sie verwenden dürfen, und verwalten ihre eigenen (CodeZilla)
+  - Entschieden: „Module“ sehen alle Nutzer; Nutzer sehen dort nur die Varianten, die sie verwenden dürfen, schreibgeschützt (CodeZilla)
 
 ##### B2 Workflow-Darstellung
+
+Vertrag: `docs/spec/ui.md` („Darstellung“).
 
 - [ ] Block „Original“: feste, nie löschbare Verbindung rechts mittig aus dem Modul zu einem kleineren Block „Original“ mit dem Ausgang (Martin)
 - [ ] Ausgangs-Knoten: bei mehr als einer Rendition ein fest verdrahteter Knoten mit den Ausgängen der Renditions; beim Umschalten von 1 auf 2 Renditions hängt sich die bestehende Verbindung an den Knoten (Martin)
   - Entschieden: reine Darstellung am Modul; Engine, Graph und Ausgangs-IDs bleiben unverändert (Martin, CodeZilla)
 
 ##### B3 Fortschritt
+
+Vertrag: `docs/spec/progress.md`, `docs/spec/ui.md` („Fortschritt im Modul“).
 
 - [ ] Kopfbereich des Moduls als Fortschrittsbalken: gedämpftes Blau der aktiven Verarbeitung im Hintergrund; rechts eine kleine Zahl im ausgegrauten Grau (Tempo, Restzeit oder Wartezeit), per Klick im Modus „Überwachen“ umschaltbar; der Fokus liegt nicht auf der Anzeige (Martin)
   - Entschieden: Transcode, Kopieren, Warten und Scans melden Fortschritt; bei mehreren Renditions ein Balken für die Gesamtverarbeitung; bei mehreren gleichzeitigen Jobs der Mittelwert (Martin)
@@ -149,19 +157,15 @@ Martin: Der Client soll eine schlanke Brücke sein; heute steckt der Code aller 
 - [ ] Neue Worker-Bausteine hängt der Server beim Katalogabgleich hinten an den Server-Worker an (letzte Wahl); vom Admin entfernte bleiben entfernt; bestehende Installationen erhalten „Löschen“ und „Transcode“ einmalig (CodeZilla, zu Martins Punkt 3)
 - Entschieden: `config/marathon.toml` bleibt nur für Werte, die vor der Datenbank gebraucht werden oder nicht über die Oberfläche änderbar sein sollen (Adresse, Port, Datenbank, Rolle, Update-Schlüssel, Zulassungspflicht, Signierbefehl); `[server_worker] skills` entfällt (CodeZilla, zu Martins Punkt 3)
 
-- [ ] Fehler aus Release A: Der Worker-Client enthält die Transcode-Profile nicht (die Exe bündelt nur den Code von `marathon/modules`, nicht `profiles/*.toml`); Transcode auf einem Worker-Client findet dadurch kein Profil (CodeZilla)
-  - Entschieden: Der Server löst Profile beim Erstellen des Jobs auf und schickt ihre Werte mit den Einstellungen; der Worker liest keine Profildateien. Gilt für Transcode und QC und passt zu den Profilen aus der Datenbank im Release „Oberfläche aufräumen & Profile“ (CodeZilla)
-
 ##### B5 QC (R6)
 
-Vorlage: `PROGRESS-MAM/AQC` (Prüftools, Prüfplanlogik).
+Vertrag: `docs/spec/qc.md`. Vorlage: `PROGRESS-MAM/AQC` (Prüftools, Prüfplanlogik).
 
 - [ ] Baustein „QC“ mit Prüfplan im Preset für die Vorprüfung des Masters und den QC der Proxys; Ausgänge „Bestanden“, „Nicht bestanden“ und „Fehler“ (E12)
 - [ ] Prüfbericht je Asset im Asset-Detail (E19)
 - [ ] Für den Server-Worker über die Fähigkeiten-Rangliste als letzte Wahl (B4)
 - Entschieden: Nachbau in Marathon wie beim Transcoder: Prüftools mit ffprobe, ffmpeg und numpy in `marathon/modules/qc/`; AQC ist nur Vorlage, Ergebnisse dürfen abweichen (Martin)
-- Entschieden: Der Rechenteil mit numpy (Marathon-Code unter `marathon/modules/qc/`) wird mit `build.py` als Zusatzprogramm `qc` gebaut und kommt wie ffmpeg über die Client-Tools; der Baustein im Worker plant, ruft `qc` auf und wertet aus. Der Client bleibt leicht, Änderungen am Rechenteil brauchen kein Client-Update (Martin, Schnitt CodeZilla)
-- Entschieden: Muster für spätere Bausteine mit eigenen Python-Bibliotheken: Rechenteil als Zusatzprogramm über die Client-Tools (CodeZilla)
+- Entschieden: QC ist ein Baustein wie Transcode; numpy kommt mit der Laufzeit (B0) (CodeZilla)
 - Entschieden: Ein Stopp beendet die Prüfung sofort, 600 s ohne Fortschritt ergeben einen neuen Versuch (CodeZilla)
 - Entschieden: Prüfplan als Zeilen „Prüftool – Konfiguration – muss scheitern“; die Konfigurationen liegen bis zum Release „Oberfläche aufräumen & Profile“ als TOML wie die Transcode-Profile (CodeZilla)
 - Entschieden: FFE-Tafel und erwartete Stille bleiben im Release QC des Marathon-Nachbaus (CodeZilla)

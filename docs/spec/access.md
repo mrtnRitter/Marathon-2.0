@@ -74,7 +74,7 @@ Eine Freigabe kann für einen einzelnen Nutzer oder für „Alle“ gesetzt werd
 
 ### Freigaben, Besitzer und Verlauf
 
-Die Routen liegen unter `/api/v1/access/workflow/{workflow_id}`. `GET …/shares` (Stufe `owner`) liefert `{ "owner": {id, email, display_name} | null, "shares": [{"user_id": str | null, "email", "display_name", "access"}] }`. Der Eintrag „Alle“ steht zuerst (`email` leer, `display_name` „Alle“), danach folgen Nutzer nach E-Mail.
+Die Routen liegen unter `/api/v1/access/workflow/{workflow_id}`. Ab Release B gibt es dieselben Routen für Presets unter `/api/v1/access/preset/{preset_id}` (nur Admins, nur Stufe `use`; [presets.md](presets.md)). `GET …/shares` (Stufe `owner`) liefert `{ "owner": {id, email, display_name} | null, "shares": [{"user_id": str | null, "email", "display_name", "access"}] }`. Der Eintrag „Alle“ steht zuerst (`email` leer, `display_name` „Alle“), danach folgen Nutzer nach E-Mail.
 
 `PUT …/shares` (Stufe `owner`) nimmt `{ "shares": [{"user_id": str | null, "access": "view" | "use" | "edit"}] }` an und ersetzt sämtliche bisherigen Freigaben; eine leere Liste macht den Workflow privat. `422` erfolgt vor Änderungen bei „Unbekannter Nutzer: {id}“ (auch für das Notfallkonto), „Der Besitzer kann nicht freigegeben werden“, „Nutzer doppelt: {id}“, „„Alle“ doppelt“ oder „Ungültige Freigabestufe: {access}“. Die Antwort entspricht `GET …/shares`.
 

@@ -1,5 +1,7 @@
 # Worker-Client
 
+Ab Release B ist der Client nur die Brücke; Bausteine, Bibliotheken und Python kommen als Zusatzprogramm `marathon-runtime` vom Server ([runtime.md](runtime.md)).
+
 Der Windows-Worker-Client läuft im Benutzerkontext, nicht als Windows-Dienst. Je Benutzer ist nur eine Instanz aktiv. Die Dateien `__main__.py`, `app.py`, `api.py`, `local_state.py`, `sensors.py`, `tray.py`, `availability.py`, `tools.py`, `starter.py`, `update.py` und `installer.py` liegen in `marathon/client/`; der Client verwendet die Laufzeit in `marathon/worker/runtime.py`. Die gepinnten Laufzeitpakete stehen in `requirements/client.txt` (`pystray`, `Pillow`, `psutil`, `truststore`), PyInstaller in `requirements/client-build.txt`. Eingaben liest `GetLastInputInfo`; die GPU-Messung ist best effort und ohne GPU-Sensor wird die GPU-Bedingung als erfüllt gewertet.
 
 ## Bau und Installation

@@ -27,7 +27,7 @@ Prüfung (`validate_settings`, Feldfehler wörtlich):
 
 ## Profile
 
-TOML unter `profiles/`, Name = Dateiname ohne Endung, Auswahl alphabetisch. Martin passt die Werte direkt dort an.
+TOML unter `profiles/` (bis zum Release „Oberfläche aufräumen & Profile“), Name = Dateiname ohne Endung, Auswahl alphabetisch. Ab Release B setzt `prepare_job_settings` beim Anlegen des Jobs `_profiles` mit den Werten aller benutzten Profile ([runtime.md](runtime.md)); `run` liest nur `_profiles` („Profil fehlt im Job: {name}“ als `RuntimeError`). Fortschritt nach [progress.md](progress.md).
 
 | Profil | Bitrate | maxrate | bufsize |
 |---|---|---|---|
@@ -66,5 +66,5 @@ Gemeinsam (Ton und Auflösung wie 10 Mbit): `container = "mp4"`, `faststart = tr
 ## Server-Worker und Zusatzprogramm
 
 - Der Server-Worker startet mit `--tools-dir <datenordner>/client-tools`, also dem Ordner, aus dem die Worker-Clients ihre Zusatzprogramme beziehen. ffmpeg liegt dort unter `ffmpeg/`.
-- `config/marathon.toml` `[server_worker] skills` ab Werk: `["copy_file", "move_file", "rename_file", "delete_file", "watchfolder", "transcode"]`; Transcode steht als letzte Wahl am Ende.
+- Fähigkeiten des Server-Workers: siehe [config.md](config.md) („Engine und Server-Worker“); Transcode steht als letzte Wahl am Ende.
 - NVENC und der Lauf auf einem echten Client stehen im Prüfplan (P14).

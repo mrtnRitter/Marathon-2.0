@@ -87,6 +87,10 @@ Ein Ausgang mit `fail_unconnected: true` beendet das Asset ohne verbundenes Ziel
 - Server: Ist `attempts + 1 < max_attempts`, steigt `attempts` um eins, Log `warn` „Versuch {n} von {max} fehlgeschlagen: {text}“ und das Asset wartet erneut am selben Modul. Sonst gilt der Fehler wie bisher (Ausgang `error`, sonst fehlgeschlagen) mit „Nach {n} Versuchen fehlgeschlagen: {text}“. `n = attempts + 1`.
 - Fehler ohne `retry` verhalten sich unverändert.
 
+### Einstellungen für Worker-Jobs (Release B)
+
+Beim Anlegen eines Worker-Jobs ruft der Server `prepare_job_settings(settings)` des Bausteins auf, falls vorhanden, und speichert das Ergebnis als `jobs.settings` ([runtime.md](runtime.md)). Eine Ausnahme beendet die betroffenen Assets als fehlgeschlagen mit „Einstellungen für den Job ungültig: {Fehler}“.
+
 ### Sofort-Module
 
 - Ein Engine-Deskriptor mit `instant: True` wird beim Eintritt in aktiven Workflows im Schritt der wartenden Assets sofort ausgeführt: ein Job (`status = 'succeeded'`, ohne Worker) mit einer Zeile in `job_assets`, `run(ModuleJob(...))` mit Pfad, Einstellungen, nicht gesetztem Stopp-Ereignis und Metadaten, danach dieselbe Ergebnisübernahme wie für Worker-Ergebnisse (Metadaten mit Historie, Weiterleitung). Eine Ausnahme gilt als Modulfehler.
