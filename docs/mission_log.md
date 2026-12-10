@@ -35,11 +35,14 @@ Aus der Abnahme des Releases Worker-Client & Steuerung.
 
 - [ ] Downloadseite `https://<Marathon-Adresse>/download` ohne Anmeldung, mit der der Client heruntergeladen wird (nutzt `GET /api/v1/client/download`): Marathon-Logo, Layout und Stil von Marathon, „Client herunterladen“ als Schaltfläche in der Mitte, kurzer Begleittext: was man herunterlädt und was der Client dann tut (Martin)
   - Entschieden: Die Zertifikatswarnung des Browsers auf einem Rechner ohne Stammzertifikat wird hier vorerst hingenommen; der installierte Client importiert das Stammzertifikat danach selbst
-  - Entschieden: Ohne gebautes Client-Paket ist die Schaltfläche gesperrt, darunter „Der Client steht noch nicht bereit – wende Dich an Deinen Admin.“ (CodeZilla)
+  - Entschieden: Ohne Client-Paket kommt praktisch nicht vor, weil der Client immer mit dem Server gebaut wird; die Seite zeigt dann nur die Meldung von `GET /api/v1/client` (Martin)
+- [ ] Stammzertifikat des mitgelieferten Proxys: Installation als Option im Installer, Entfernen möglich (Martin)
+  - Stand: Mit externem Proxy bettet der Bau kein Zertifikat ein, der Installer importiert nichts. Mit mitgeliefertem Proxy importiert er es ohne Rückfrage; die Deinstallation lässt es stehen
+  - Entschieden: Der Installer fragt, ob das Stammzertifikat installiert werden soll; die Deinstallation fragt, ob es entfernt werden soll (Fingerabdruck im Installationsordner). Der Worker vertraut dem eingebetteten Zertifikat in beiden Fällen (CodeZilla)
 - [ ] Worker-Seite: Status reduzieren; „Verfügbar“ als grüner Punkt statt „ja“; „wartet auf Freigabe“ steht nicht mehr als zweites Abzeichen zwischen den Status (Martin)
   - Entschieden: Die Spalten „Status“ und „Verbindung“ werden eine Spalte „Status“ mit genau einem Abzeichen in dieser Rangfolge: „wartet auf Freigabe“, „Offline“, „gestoppt“, „Wird gestoppt“, „Wird pausiert“, „bereit“. „Verfügbar“ bleibt eine eigene Spalte: grüner Punkt verfügbar, grauer Punkt nicht verfügbar, der Grund als neutraler Tooltip (CodeZilla)
 - [ ] Worker-Client (Exe und Installer) mit dem Marathon-M als Symbol; `marathon/common/marathon.ico` enthält bereits 16, 24, 32, 48, 64, 128 und 256 px (Martin)
-  - Entschieden: Das Tray-Symbol bleibt der farbige Statuspunkt (CodeZilla)
+  - Entschieden: Auch das Tray-Symbol ist das M; ist der Worker inaktiv, ist es ausgegraut (Martin). Aktiv heißt: verbunden, zugelassen, bereit und verfügbar; der Zustand steht weiter in Tooltip und Statuszeile (CodeZilla)
 - [ ] Tray-Symbol aktualisiert sich zu langsam (Martin)
   - Entschieden: erst Ursache analysieren; Ziel: Der Tray zeigt einen Statuswechsel spätestens 2 s, nachdem Server oder Client ihn kennen (CodeZilla)
 - [ ] Starten, Pause und Stopp direkt über das Tray-Menü, Namen wie in der Oberfläche: „Starten“, „Pause“, „Stopp“ (Martin)
@@ -58,7 +61,7 @@ Aus der Abnahme des Releases Worker-Client & Steuerung.
   - Vorschlag: Pakete – Migration `0006` (Laufnummer an `watch_files`, Laufzustand an `worker_scan_requests`), Worker-Auflistung in Seiten, Seiten-Endpunkt mit Abgleich und Abschluss (`plan_scan` geteilt), Lebenszeichen im Engine-Takt, Doku; der bisherige Ergebnis-Endpunkt entfällt ohne Übergang
 - [ ] Pfadzuordnung je Worker (Server-Worker unter Linux sieht `/mnt/...` statt `\\server\freigabe`) und erreichbare Speicherorte je Worker: Jobs nur an Worker, die die Pfade erreichen
   - Stand: nicht umgesetzt. Umgesetzt sind der Linux-Betrieb als Dienst (Prod-Installer) und die Bindung lokaler Pfade an einen Rechner (Sticky Locality); Netzwerkpfade bekommt heute jeder geeignete Worker ohne Prüfung, ob er sie erreicht
-  - Offen: Umfang und Zeitpunkt (Frage an Martin)
+  - Entschieden: jetzt bauen, ohne Einschränkung je Worker; ein Worker bekommt nur Jobs, deren Pfade er erreicht, und das wird geprüft (Martin)
 
 #### Module
 
@@ -74,6 +77,7 @@ Aus der Abnahme des Releases Worker-Client & Steuerung.
   - Ursache: `@tanstack/react-virtual` steht nicht in `ui/package.json`, sondern in einem `package.json` im Hauptordner des Repos. Das eingecheckte `node_modules` dort bringt eine zweite React-Kopie mit; die Listenansicht des Dialogs ruft ihre Hooks aus dieser Kopie auf, React bricht ab und die Seite bleibt leer (CodeZilla)
   - Behebung: Martin installiert das Paket lokal in `ui/` (`ui/package.json`, `ui/package-lock.json`) und entfernt `package.json`, `package-lock.json` und `node_modules` im Hauptordner
   - Entschieden: Ein Oberflächentest prüft, dass jedes Paket, das `ui/src` importiert, in `ui/package.json` steht (CodeZilla)
+  - Behoben von Martin am 10.12.2026; offen ist nur der Test
 
 ### Release Oberfläche aufräumen & Profile
 

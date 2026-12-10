@@ -12,7 +12,7 @@ Admins verwalten alle Workflows, Worker, Einstellungen und Nutzer. Normale Nutze
 
 ## Workflow-Editor
 
-Der Editor wechselt zwischen „Überwachen“ und „Bearbeiten“. Im Modus „Bearbeiten“ zeigt die Palette alle Bausteine aus `GET /api/v1/module-types`; Nutzer mit Workflow-Recht `view` können den Workflow ansehen, `use` erlaubt Ausführung und `edit` das Bearbeiten und Speichern. Ein Teilen-Dialog wird ausschließlich für Workflows angeboten.
+Der Editor wechselt zwischen „Überwachen“ und „Bearbeiten“. Im Modus „Bearbeiten“ zeigt die Palette alle Bausteine aus `GET /api/v1/module-types`, gruppiert nach Kategorie. Ein Klick auf die Kategorie-Überschrift (mit Pfeil `chevron-down` bzw. `chevron-right`) klappt sie auf oder zu; anfangs sind alle aufgeklappt. Die zugeklappten Kategorien stehen als JSON-Liste in `localStorage` unter `marathon.palette.collapsed`. Bei einem Suchbegriff sind alle Kategorien mit Treffern aufgeklappt, ohne den gespeicherten Zustand zu ändern; Nutzer mit Workflow-Recht `view` können den Workflow ansehen, `use` erlaubt Ausführung und `edit` das Bearbeiten und Speichern. Ein Teilen-Dialog wird ausschließlich für Workflows angeboten.
 
 Ist ein Modultyp im aktuellen Katalog nicht bekannt, zeigt der Editor das Icon `workflow` und die Beschreibung „Unbekannter Modultyp“.
 
