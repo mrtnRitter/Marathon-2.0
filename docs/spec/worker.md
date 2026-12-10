@@ -17,7 +17,7 @@ Das aktuelle Protokoll ist Version 3. `POST /worker/register` und `POST /worker/
 
 Ein Ergebnis enthält `outcome` (`result`, `error` oder `cancelled`), `output`, `log`, `asset_path`, `spawned` und `error`, ab Release B optional `report` ([qc.md](qc.md)), `rate` und `rate_unit` ([progress.md](progress.md)). Bausteine laufen ab Release B in einem Modul-Host je Asset ([runtime.md](runtime.md)). Der Server prüft Job, Asset und Worker-Zuordnung. Ein fertiges Ergebnis, das bereits erledigt oder verspätet ist, wird nicht erneut angewendet.
 
-Poll ist ein Long-Poll bis `poll_timeout_s`. Der Server aktualisiert `last_seen` und `online` zu Beginn und danach höchstens alle fünf Sekunden. Jobs, Abbruchsignale, Ordner-Anfragen oder neue Verfügbarkeitsregeln lösen eine sofortige Antwort aus; sonst wird höchstens alle 0,5 Sekunden geprüft. Bei Server-Shutdown oder Verbindungsende antwortet die offene Poll-Anfrage mit leeren Job- und Abbruchlisten.
+Poll ist ein Long-Poll bis `poll_timeout_s`. Der Server aktualisiert `last_seen` und `online` zu Beginn und danach höchstens alle fünf Sekunden. Jobs, Abbruchsignale, Ordner-Anfragen, neue Verfügbarkeitsregeln oder ein Status bzw. eine Freigabe, die von `known_status` bzw. `known_approved` abweicht, lösen eine sofortige Antwort aus. `known_status` (Text) und `known_approved` (bool) sind optionale Felder von `POST /worker/poll` in Protokoll 3: der zuletzt vom Worker gesehene Wert; fehlt ein Feld, entfällt sein Vergleich; sonst wird höchstens alle 0,5 Sekunden geprüft. Bei Server-Shutdown oder Verbindungsende antwortet die offene Poll-Anfrage mit leeren Job- und Abbruchlisten.
 
 ## Worker-Laufzeit
 

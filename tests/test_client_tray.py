@@ -34,6 +34,7 @@ def test_status_text_rules(state, expected):
     ("state", "expected"),
     [
         ({"connected": True, "approved": True, "status": "ready", "available": True}, True),
+        ({"status": "ready", "available": True}, False),
         ({"connected": False, "approved": True, "status": "ready", "available": True}, False),
         ({"connected": True, "approved": False, "status": "ready", "available": True}, False),
         ({"connected": True, "approved": True, "status": "stopped", "available": True}, False),

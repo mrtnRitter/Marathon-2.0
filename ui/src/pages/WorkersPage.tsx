@@ -11,16 +11,17 @@ import { StatusTabs } from '../components/StatusTabs'
 import { notify, not_available } from '../components/Toast'
 import { approve_worker, client_download_url, delete_worker, get_client_info, get_module_types, get_workers, start_worker, stop_drain_worker, stop_now_worker, update_worker, update_worker_availability } from '../data/api'
 import { use_auth_user } from '../data/auth'
-import type { AvailabilityConfig, FieldSpec, Worker, WorkerInput, WorkerStatus } from '../data/types'
+import type { AvailabilityConfig, FieldSpec, Worker, WorkerInput } from '../data/types'
+import type { WorkerDisplayStatus } from '../lib/worker_actions'
 import { use_data } from '../data/use_data'
 import { use_server_connected } from '../data/use_connection'
 import { format_datetime, format_relative } from '../lib/format'
-import { availability_text, can_delete, can_start, can_stop_drain, can_stop_now, worker_action_message, worker_toggle_action } from '../lib/worker_actions'
+import { can_delete, can_start, can_stop_drain, can_stop_now, worker_action_message, worker_display_order, worker_display_status, worker_status_title, worker_toggle_action } from '../lib/worker_actions'
 import { shown_skills } from '../lib/skills'
-import { is_online, online_meta, shown_worker_status, worker_approval_meta, worker_status_meta } from '../theme/status'
+import { worker_display_meta } from '../theme/status'
 
 const name_field: FieldSpec = { key: 'name', label: 'Name', type: 'text' }
-const status_tiles: WorkerStatus[] = ['ready', 'draining', 'stopped']
+const status_tiles: WorkerDisplayStatus[] = ['ready', 'unavailable', 'draining', 'stopped', 'offline', 'pending_approval']
 const skills_help = 'Weiter oben = höhere Priorität. Nicht in der Liste = übernimmt diesen Modultyp nicht.'
 type WorkerAction = 'start' | 'stop_drain' | 'stop_now' | 'approve'
 
@@ -180,20 +181,18 @@ export function WorkersPage() {
       },
     }] : []),
     { key: 'name', label: 'Name', render: row => <strong>{row.name}</strong> },
-    { key: 'status', label: 'Status', render: row => <>{<StatusBadge meta={worker_status_meta[shown_worker_status(row, connected)]} />}{!row.approved && <StatusBadge meta={worker_approval_meta} />}</> },
-    { key: 'online', label: 'Verbindung', render: row => <StatusBadge meta={online_meta(is_online(row, connected))} />, sort_value: row => Number(is_online(row, connected)) },
-    { key: 'available', label: 'Verfügbar', render: availability_text, sort_value: availability_text },
+    { key: 'status', label: 'Status', render: row => <span title={worker_status_title(row, connected)}><StatusBadge meta={worker_display_meta[worker_display_status(row, connected)]} /></span>, sort_value: row => worker_display_order.indexOf(worker_display_status(row, connected)) },
     { key: 'skills', label: 'Fähigkeiten', render: row => { const skills = shown_skills(row.skills, row.capabilities); return skills.length ? skills.map(id => <span key={id} className="chip">{module_types.find(module => module.id === id)?.name || id}</span>) : <span className="dim">–</span> }, sort_value: row => shown_skills(row.skills, row.capabilities).map(id => module_types.find(module => module.id === id)?.name || id).join(', ') },
     { key: 'running_jobs', label: 'Jobs', render: row => row.running_jobs, sort_value: row => row.running_jobs, align: 'right' },
     { key: 'client_version', label: 'Client-Version' },
     { key: 'last_seen', label: 'Zuletzt gesehen', render: row => <span title={format_datetime(row.last_seen)}>{format_relative(row.last_seen)}</span>, sort_value: row => row.last_seen },
   ], [busy_ids, connected, is_admin, module_types])
 
-  const status_items = [
-    ...status_tiles.map(status => ({ id: status, ...worker_status_meta[status], count: workers?.filter(worker => worker.status === status).length ?? 0 })),
-    { id: 'offline', ...online_meta(false), count: workers?.filter(worker => !is_online(worker, connected)).length ?? 0 },
-    { id: 'pending-approval', ...worker_approval_meta, count: workers?.filter(worker => !worker.approved).length ?? 0 },
-  ]
+  const status_items = status_tiles.map(status => ({
+    id: status,
+    ...worker_display_meta[status],
+    count: workers?.filter(worker => worker_display_status(worker, connected) === status).length ?? 0,
+  }))
   const none = selected_workers.length === 0
   const client_unavailable_title = client_info?.detail || (client_info_error ? 'Clientinformationen nicht verfügbar' : 'Clientinformationen werden geladen')
   const selected_toggle_action: 'start' | 'stop_drain' = selected_workers.length === 0 || selected_workers.some(can_start) ? 'start' : 'stop_drain'

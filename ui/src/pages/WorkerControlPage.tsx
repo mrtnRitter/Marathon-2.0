@@ -4,8 +4,8 @@ import { Icon } from '../components/Icon'
 import { StatusBadge } from '../components/StatusBadge'
 import { WorkerControlError, exchange_worker_control_token, get_worker_control_self, start_worker_control, stop_drain_worker_control, stop_now_worker_control, update_worker_control_availability, type WorkerControlView } from '../data/worker_control'
 import type { AvailabilityConfig } from '../data/types'
-import { availability_text, can_start, can_stop_drain, can_stop_now, worker_toggle_action } from '../lib/worker_actions'
-import { worker_approval_meta, worker_status_meta } from '../theme/status'
+import { can_start, can_stop_drain, can_stop_now, worker_display_status, worker_status_title, worker_toggle_action } from '../lib/worker_actions'
+import { worker_display_meta } from '../theme/status'
 import './WorkerControlPage.css'
 
 const refresh_interval_ms = 5_000
@@ -189,12 +189,10 @@ export function WorkerControlPage() {
           <div className="worker-control-heading">
             <h2>{worker.name}</h2>
             <div className="worker-control-badges">
-              <StatusBadge meta={worker_status_meta[worker.status]} />
-              {!worker.approved && <StatusBadge meta={worker_approval_meta} />}
+              <span title={worker_status_title(worker)}><StatusBadge meta={worker_display_meta[worker_display_status(worker)]} /></span>
             </div>
           </div>
           {!worker.approved && <p className="worker-control-pending">Dieser Worker wartet auf Freigabe durch einen Administrator</p>}
-          <div className="worker-control-availability"><span>Verfügbar</span><strong>{availability_text(worker)}</strong></div>
           <div className="worker-control-actions">
             <button type="button" className="button" title={pause ? 'Pause' : 'Starten'} aria-label={pause ? 'Pause' : 'Starten'} disabled={Boolean(busy) || !(pause ? can_stop_drain(worker) : can_start(worker))} onClick={() => { void run_action(pause ? 'stop_drain' : 'start') }}><Icon name={pause ? 'pause' : 'play'} size={14} /><span>{pause ? 'Pause' : 'Starten'}</span></button>
             <button type="button" className="button" title="Stopp" aria-label="Stopp" disabled={Boolean(busy) || !can_stop_now(worker)} onClick={() => { void run_action('stop_now') }}><Icon name="stop-red" size={14} /><span>Stopp</span></button>

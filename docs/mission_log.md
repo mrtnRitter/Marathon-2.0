@@ -45,6 +45,10 @@ Aus der Abnahme des Releases Worker-Client & Steuerung.
   - Entschieden: Auch das Tray-Symbol ist das M; ist der Worker inaktiv, ist es ausgegraut (Martin). Aktiv heißt: verbunden, zugelassen, bereit und verfügbar; der Zustand steht weiter in Tooltip und Statuszeile (CodeZilla)
 - [ ] Tray-Symbol aktualisiert sich zu langsam (Martin)
   - Entschieden: erst Ursache analysieren; Ziel: Der Tray zeigt einen Statuswechsel spätestens 2 s, nachdem Server oder Client ihn kennen (CodeZilla)
+  - Ursache: Der offene Poll (bis 25 s) antwortet bei Start, Pause, Stopp und Freigabe nicht sofort; lokal gemessene Verfügbarkeit und Jobstart erreichen den Tray erst mit der nächsten Poll-Antwort (CodeZilla)
+  - Entschieden: Der Worker schickt im Poll den zuletzt gesehenen Status und die Freigabe mit (`known_status`, `known_approved`, optional in Protokoll 3); weicht der Server ab, antwortet er sofort. Lokale Verfügbarkeit, Jobstart und Jobende meldet der Client sofort an den Tray, ohne zusätzlichen Poll (CodeZilla)
+  - Entschieden: Ein Verbindungsverlust fällt nicht unter das 2-s-Ziel; ihn erkennt der Client weiter erst am Zeitlimit der Anfrage (CodeZilla)
+  - Entschieden: keine Aufteilung von `marathon/server/api/worker.py` und `marathon/worker/runtime.py` für dieses Paket (CodeZilla)
 - [ ] Starten, Pause und Stopp direkt über das Tray-Menü, Namen wie in der Oberfläche: „Starten“, „Pause“, „Stopp“ (Martin)
   - Entschieden: wirkt wie die Knöpfe der Seite Worker-Steuerung; nicht mögliche Einträge sind ausgegraut (CodeZilla)
 

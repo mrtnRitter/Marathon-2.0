@@ -1,4 +1,5 @@
 import type { AssetMessage, AssetStatus, JobStatus, LogLevel, StepStatus, Worker, WorkerStatus, Workflow } from '../data/types'
+import type { WorkerDisplayStatus } from '../lib/worker_actions'
 
 export interface StatusMeta {
   label: string
@@ -31,6 +32,16 @@ export const worker_status_meta: Record<WorkerStatus, StatusMeta> = {
 }
 
 export const worker_approval_meta: StatusMeta = { label: 'wartet auf Freigabe', color: color('pending') }
+
+export const worker_display_meta: Record<WorkerDisplayStatus, StatusMeta> = {
+  pending_approval: { label: 'wartet auf Freigabe', color: color('pending') },
+  offline: { label: 'Offline', color: color('offline') },
+  stopped: { label: 'gestoppt', color: color('failed') },
+  stopping: { label: 'Wird gestoppt', color: color('failed') },
+  draining: { label: 'Wird pausiert', color: color('on-hold') },
+  unavailable: { label: 'nicht verfügbar', color: color('on-hold') },
+  ready: { label: 'bereit', color: color('done') },
+}
 
 export const job_status_meta: Record<JobStatus, StatusMeta> = {
   open: { label: 'offen', color: color('pending') },

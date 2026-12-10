@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { availability_text, can_delete, can_start, can_stop_drain, can_stop_now, worker_action_message, worker_toggle_action } from '../src/lib/worker_actions.ts'
+import { can_delete, can_start, can_stop_drain, can_stop_now, worker_action_message, worker_display_order, worker_display_status, worker_status_title, worker_toggle_action } from '../src/lib/worker_actions.ts'
 
 const worker = (overrides = {}) => ({
   id: 'worker-1',
   name: 'Worker 1',
   status: 'ready',
   approved: true,
+  online: true,
   available: true,
   availability_reason: '',
   running_jobs: 0,
@@ -41,10 +42,21 @@ test('can_delete excludes the server worker and workers with running jobs', () =
   assert.equal(can_delete(worker({ running_jobs: 1 })), false)
 })
 
-test('availability_text prioritizes available, then reason, then nein', () => {
-  assert.equal(availability_text(worker({ available: true, availability_reason: 'Grund' })), 'ja')
-  assert.equal(availability_text(worker({ available: false, availability_reason: 'Zeitplan' })), 'Zeitplan')
-  assert.equal(availability_text(worker({ available: false, availability_reason: '' })), 'nein')
+test('worker display status applies the required precedence', () => {
+  assert.deepEqual(worker_display_order, ['pending_approval', 'offline', 'stopped', 'stopping', 'draining', 'unavailable', 'ready'])
+  assert.equal(worker_display_status(worker({ approved: false, online: false })), 'pending_approval')
+  assert.equal(worker_display_status(worker({ online: false, status: 'stopped' })), 'offline')
+  assert.equal(worker_display_status(worker({ online: true }), false), 'offline')
+  assert.equal(worker_display_status(worker({ status: 'ready', available: false })), 'unavailable')
+  assert.equal(worker_display_status(worker({ status: 'ready', available: true })), 'ready')
+  assert.equal(worker_display_status(worker({ status: 'draining', available: false })), 'draining')
+})
+
+test('worker status title explains only unavailable workers', () => {
+  assert.equal(worker_status_title(worker({ status: 'ready', available: false, availability_reason: ' Zeitplan ' })), 'Zeitplan')
+  assert.equal(worker_status_title(worker({ status: 'ready', available: false, availability_reason: '  ' })), 'nicht verfügbar')
+  assert.equal(worker_status_title(worker({ status: 'ready', available: true, availability_reason: 'Grund' })), undefined)
+  assert.equal(worker_status_title(worker({ status: 'draining', available: false, availability_reason: 'Grund' })), undefined)
 })
 
 

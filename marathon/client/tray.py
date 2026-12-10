@@ -49,8 +49,8 @@ def status_text(state: Mapping[str, Any]) -> str:
 def icon_active(state: Mapping[str, Any]) -> bool:
     """Return whether the worker state qualifies for the active tray symbol."""
     return (
-        state.get("connected") is not False
-        and state.get("approved") is not False
+        state.get("connected") is True
+        and state.get("approved") is True
         and state.get("status") == "ready"
         and bool(state.get("available"))
     )

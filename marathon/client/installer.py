@@ -25,7 +25,7 @@ display_name = "Marathon-Worker"
 thumbprint_file = "root_ca_thumbprint.txt"
 main_log = logging.getLogger(__name__)
 _running_message = "Marathon-Worker läuft bereits. Bitte im Tray-Menü „Beenden“ wählen und den Vorgang erneut starten."
-_certificate_warning = "Stammzertifikat konnte nicht importiert werden. Browser und Worker vertrauen dem Server dann nicht."
+_certificate_warning = "Stammzertifikat konnte nicht importiert werden. Browser vertrauen dem Server dann nicht."
 
 
 # FUNC

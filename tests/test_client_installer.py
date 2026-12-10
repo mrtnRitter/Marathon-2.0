@@ -163,7 +163,7 @@ def test_install_certificate_import_failure_warns_but_continues(tmp_path: Path) 
     ops = FakeInstallerOps(import_result=False, confirm_results=[True, True])
 
     assert install(source, Bootstrap("https://server.example", ssl.DER_cert_to_PEM_cert(b"marathon-test"), "1.0.0"), base, ops, lambda: False) == 0
-    assert any("Stammzertifikat konnte nicht importiert werden. Browser und Worker vertrauen dem Server dann nicht." == text for _, text, _ in ops.messages)
+    assert any("Stammzertifikat konnte nicht importiert werden. Browser vertrauen dem Server dann nicht." == text for _, text, _ in ops.messages)
     assert not (base / "root_ca_thumbprint.txt").exists()
     assert ops.launches
 
