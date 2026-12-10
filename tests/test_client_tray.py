@@ -2,8 +2,10 @@ import threading
 import types
 
 import pytest
+from PIL import Image, ImageDraw
 
-from marathon.client.tray import TrayController, status_text
+from marathon.client import tray
+from marathon.client.tray import TrayController, icon_active, status_text
 
 
 @pytest.mark.parametrize(
@@ -26,6 +28,61 @@ from marathon.client.tray import TrayController, status_text
 )
 def test_status_text_rules(state, expected):
     assert status_text(state) == expected
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        ({"connected": True, "approved": True, "status": "ready", "available": True}, True),
+        ({"connected": False, "approved": True, "status": "ready", "available": True}, False),
+        ({"connected": True, "approved": False, "status": "ready", "available": True}, False),
+        ({"connected": True, "approved": True, "status": "stopped", "available": True}, False),
+        ({"connected": True, "approved": True, "status": "ready", "available": False}, False),
+    ],
+)
+def test_icon_active_rules(state, expected):
+    assert icon_active(state) is expected
+
+
+def test_make_image_active_uses_scaled_marathon_icon():
+    controller = TrayController(lambda: None, lambda: None)
+    controller.set_status({"connected": True, "approved": True, "status": "ready", "available": True})
+
+    actual = controller._make_image(Image, ImageDraw)
+    with Image.open(tray._icon_path) as source:
+        expected = source.convert("RGBA").resize((64, 64))
+
+    assert actual.size == (64, 64)
+    assert actual.tobytes() == expected.tobytes()
+
+
+def test_make_image_inactive_is_grayscale_with_reduced_alpha():
+    controller = TrayController(lambda: None, lambda: None)
+    controller.set_status({"connected": True, "approved": True, "status": "ready", "available": False})
+
+    actual = controller._make_image(Image, ImageDraw)
+    with Image.open(tray._icon_path) as source:
+        original = source.convert("RGBA").resize((64, 64))
+
+    original_pixels = original.tobytes()
+    actual_pixels = actual.tobytes()
+    for offset in range(0, len(actual_pixels), 4):
+        red, green, blue, alpha = actual_pixels[offset:offset + 4]
+        assert red == green == blue
+        assert alpha <= original_pixels[offset + 3] * 0.55 + 1
+
+
+def test_missing_marathon_icon_falls_back_to_status_circle(monkeypatch, tmp_path, caplog):
+    monkeypatch.setattr(tray, "_icon_path", tmp_path / "missing.ico", raising=False)
+    controller = TrayController(lambda: None, lambda: None)
+    controller.set_status({"connected": False})
+
+    first = controller._make_image(Image, ImageDraw)
+    second = controller._make_image(Image, ImageDraw)
+
+    assert first.getpixel((32, 32)) == (205, 48, 48, 255)
+    assert second.getpixel((32, 32)) == (205, 48, 48, 255)
+    assert sum("Unable to load worker tray icon" in record.message for record in caplog.records) == 1
 
 
 class FakeMenu:
@@ -73,7 +130,8 @@ class FakeIcon:
         self.update_count += 1
 
 
-def test_tray_menu_status_tooltip_and_quit(monkeypatch):
+def test_tray_menu_status_tooltip_and_quit(monkeypatch, tmp_path):
+    monkeypatch.setattr(tray, "_icon_path", tmp_path / "missing.ico", raising=False)
     import sys
     monkeypatch.setitem(sys.modules, "pystray", FakePystray)
     opened, quit_called = [], []

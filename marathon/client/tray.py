@@ -2,11 +2,13 @@
 import logging
 import threading
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Any
 
 
 # CONFIG
 _APP_NAME = "Marathon-Worker"
+_icon_path = Path(__file__).resolve().parents[1] / "common" / "marathon.ico"
 
 
 # INIT
@@ -44,6 +46,16 @@ def status_text(state: Mapping[str, Any]) -> str:
     return "Verbinde …"
 
 
+def icon_active(state: Mapping[str, Any]) -> bool:
+    """Return whether the worker state qualifies for the active tray symbol."""
+    return (
+        state.get("connected") is not False
+        and state.get("approved") is not False
+        and state.get("status") == "ready"
+        and bool(state.get("available"))
+    )
+
+
 def _status_color(state: Mapping[str, Any]) -> tuple[int, int, int]:
     if state.get("connected") is False:
         return (205, 48, 48)
@@ -77,6 +89,8 @@ class TrayController:
         self._status: dict[str, Any] = {}
         self._icon: Any | None = None
         self._image_modules: tuple[Any, Any] | None = None
+        self._base_image: Any | None = None
+        self._image_load_attempted = False
         self._stopped = False
         self._run_started = False
         self._settings_running = False
@@ -87,6 +101,23 @@ class TrayController:
         return f"{_APP_NAME} – {status_text(self._status)}"
 
     def _make_image(self, image_module: Any, draw_module: Any) -> Any:
+        if not self._image_load_attempted:
+            self._image_load_attempted = True
+            try:
+                with image_module.open(_icon_path) as source:
+                    self._base_image = source.convert("RGBA").resize((64, 64))
+            except (OSError, ValueError) as error:
+                main_log.warning(
+                    "Unable to load worker tray icon %s; using status circle: %s", _icon_path, error,
+                )
+
+        if self._base_image is not None:
+            if icon_active(self._status):
+                return self._base_image.copy()
+            luminance, alpha = self._base_image.convert("LA").split()
+            faded_alpha = alpha.point(lambda value: round(value * 0.55))
+            return image_module.merge("LA", (luminance, faded_alpha)).convert("RGBA")
+
         image = image_module.new("RGBA", (64, 64), (0, 0, 0, 0))
         draw_module.Draw(image).ellipse((6, 6, 58, 58), fill=_status_color(self._status))
         return image

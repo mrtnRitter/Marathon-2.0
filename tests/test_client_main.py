@@ -25,16 +25,46 @@ def test_development_requires_run_or_uninstall(tmp_path, monkeypatch, capsys):
 
 def test_run_and_uninstall_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(client_main, "client_dir", lambda: tmp_path)
-    monkeypatch.setattr(client_main, "read_bootstrap", lambda path: Bootstrap("https://server.example", "ca", "1.2.3"))
+    bootstrap = Bootstrap("https://server.example", "ca", "1.2.3")
+    monkeypatch.setattr(client_main, "read_bootstrap", lambda path: bootstrap)
+    monkeypatch.setattr(client_main, "_bootstrap_path", lambda args, frozen: tmp_path / "bootstrap.json")
     called = []
-    monkeypatch.setattr(client_main, "run_client", lambda base, bootstrap: called.append((base, bootstrap)) or 7)
+    monkeypatch.setattr(client_main, "run_client", lambda base, data: called.append((base, data)) or 7)
     assert client_main.main(["--run", "--bootstrap", str(tmp_path / "bootstrap.json")]) == 7
     assert called and called[0][0] == tmp_path
 
     ops = FakeOps()
     monkeypatch.setattr(client_main, "windows_ops", lambda: ops)
-    monkeypatch.setattr(client_main, "uninstall", lambda base, actual_ops, running: 9)
+    uninstall_calls = []
+    monkeypatch.setattr(
+        client_main,
+        "uninstall",
+        lambda base, actual_ops, running, root_ca_pem="": uninstall_calls.append(root_ca_pem) or 9,
+    )
     assert client_main.main(["--uninstall"]) == 9
+    assert uninstall_calls == ["ca"]
+
+
+@pytest.mark.parametrize("error_type", [OSError, ValueError])
+def test_uninstall_bootstrap_failure_passes_empty_certificate(tmp_path, monkeypatch, error_type):
+    monkeypatch.setattr(client_main, "client_dir", lambda: tmp_path)
+    monkeypatch.setattr(client_main, "_bootstrap_path", lambda args, frozen: tmp_path / "bootstrap.json")
+
+    def fail_read(path):
+        raise error_type("bootstrap unavailable")
+
+    monkeypatch.setattr(client_main, "read_bootstrap", fail_read)
+    ops = FakeOps()
+    monkeypatch.setattr(client_main, "windows_ops", lambda: ops)
+    passed_pem = []
+    monkeypatch.setattr(
+        client_main,
+        "uninstall",
+        lambda base, actual_ops, running, root_ca_pem: passed_pem.append(root_ca_pem) or 0,
+    )
+
+    assert client_main.main(["--uninstall"]) == 0
+    assert passed_pem == [""]
 
 
 def test_frozen_installs_when_not_running_from_installed_copy(tmp_path, monkeypatch):

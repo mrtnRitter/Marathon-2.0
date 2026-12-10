@@ -794,6 +794,7 @@ def _build_client_exe(
     work_dir.mkdir(parents=True, exist_ok=True)
     bootstrap_path = work_dir / "client_bootstrap.json"
     version_info_path = work_dir / "version_info.txt"
+    icon_path = root_dir / "marathon" / "common" / "marathon.ico"
     write_client_bootstrap(bootstrap_path, server_url, root_ca_pem)
     write_client_version_info(version_info_path)
 
@@ -801,6 +802,7 @@ def _build_client_exe(
         str(client_venv_python()), "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
         "--name", "MarathonWorker", "--distpath", str(work_dir / "dist"),
         "--workpath", str(work_dir / "work"), "--specpath", str(work_dir),
+        "--icon", str(icon_path), "--add-data", f"{icon_path}{os.pathsep}marathon/common",
         "--add-data", f"{bootstrap_path}{os.pathsep}.", "--paths", str(root_dir),
         "--hidden-import", "pystray._win32",
         "--version-file", str(version_info_path), str(root_dir / "marathon" / "client" / "__main__.py"),

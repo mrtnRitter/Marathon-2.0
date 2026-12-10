@@ -212,6 +212,8 @@ def test_pyinstaller_command_excludes_module_submodules(tmp_path, monkeypatch, c
         str(build.client_venv_python()), "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
         "--name", "MarathonWorker", "--distpath", str(paths.client_build_dir / "dist"),
         "--workpath", str(paths.client_build_dir / "work"), "--specpath", str(paths.client_build_dir),
+        "--icon", str(paths.root / "marathon" / "common" / "marathon.ico"),
+        "--add-data", f"{paths.root / 'marathon' / 'common' / 'marathon.ico'}{build.os.pathsep}marathon/common",
         "--add-data", f"{paths.client_build_dir / 'client_bootstrap.json'}{build.os.pathsep}.",
         "--paths", str(paths.root), "--hidden-import", "pystray._win32",
         "--version-file", str(paths.client_build_dir / "version_info.txt"),
@@ -291,6 +293,7 @@ def _prepare_client_sources(paths):
         source_dir = paths.root / "marathon" / name
         source_dir.mkdir(parents=True, exist_ok=True)
         (source_dir / "source.py").write_text(f"{name} source\n", encoding="utf-8")
+    (paths.root / "marathon" / "common" / "marathon.ico").write_bytes(b"initial icon")
 
 
 def test_client_skipped_when_unchanged(tmp_path, monkeypatch, capsys):
@@ -321,8 +324,10 @@ def test_client_rebuilt_when_source_changes(tmp_path, monkeypatch):
     build.build_client()
     (paths.root / "marathon" / "worker" / "source.py").write_text("changed source\n", encoding="utf-8")
     build.build_client()
+    (paths.root / "marathon" / "common" / "marathon.ico").write_bytes(b"changed icon")
+    build.build_client()
 
-    assert sum("PyInstaller" in command for command in commands) == 2
+    assert sum("PyInstaller" in command for command in commands) == 3
 
 
 def test_client_rebuilt_when_exe_missing(tmp_path, monkeypatch):

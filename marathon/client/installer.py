@@ -1,6 +1,9 @@
 # IMPORTS
+import hashlib
+import logging
 import os
 import shutil
+import ssl
 import tempfile
 from pathlib import Path
 from typing import Callable, Mapping, Protocol
@@ -19,6 +22,8 @@ from marathon.client.local_state import (
 # CONFIG
 app_key = "MarathonWorker"
 display_name = "Marathon-Worker"
+thumbprint_file = "root_ca_thumbprint.txt"
+main_log = logging.getLogger(__name__)
 _running_message = "Marathon-Worker läuft bereits. Bitte im Tray-Menü „Beenden“ wählen und den Vorgang erneut starten."
 _certificate_warning = "Stammzertifikat konnte nicht importiert werden. Browser und Worker vertrauen dem Server dann nicht."
 
@@ -37,9 +42,16 @@ class InstallerOps(Protocol):
 
     def import_root_cert(self, pem_path: Path) -> bool: ...
 
+    def remove_root_cert(self, thumbprint: str) -> bool: ...
+
     def launch(self, args: list[str]) -> None: ...
 
     def schedule_delete(self, path: Path) -> None: ...
+
+
+def root_ca_thumbprint(root_ca_pem: str) -> str:
+    """Return the lowercase SHA-1 fingerprint of a PEM-encoded root certificate."""
+    return hashlib.sha1(ssl.PEM_cert_to_DER_cert(root_ca_pem)).hexdigest()
 
 
 def is_installed_copy(exe_path: Path, base: Path) -> bool:
@@ -92,18 +104,36 @@ def install(
         failed = old_state.failed if old_state else []
         save_version_state(base, VersionState(bootstrap.client_version, previous, False, failed))
 
-        if bootstrap.root_ca_pem:
-            with tempfile.NamedTemporaryFile(
-                mode="w", encoding="utf-8", suffix=".crt", dir=base, delete=False
-            ) as certificate_file:
-                certificate_file.write(bootstrap.root_ca_pem)
-                certificate_path = Path(certificate_file.name)
+        if bootstrap.root_ca_pem and ops.confirm(
+            "Marathon-Worker installieren",
+            "Stammzertifikat von Marathon installieren? Nötig, wenn Marathon den mitgelieferten Proxy nutzt. Browser vertrauen dem Server dann ohne Warnung.",
+        ):
+            certificate_path = None
             try:
+                with tempfile.NamedTemporaryFile(
+                    mode="w", encoding="utf-8", suffix=".crt", dir=base, delete=False
+                ) as certificate_file:
+                    certificate_path = Path(certificate_file.name)
+                    certificate_file.write(bootstrap.root_ca_pem)
                 imported = ops.import_root_cert(certificate_path)
+            except OSError as error:
+                imported = False
+                main_log.warning("Stammzertifikat konnte nicht verarbeitet werden: %s", error)
             finally:
-                certificate_path.unlink(missing_ok=True)
+                if certificate_path is not None:
+                    try:
+                        certificate_path.unlink(missing_ok=True)
+                    except OSError as error:
+                        main_log.warning("Temporäres Stammzertifikat konnte nicht entfernt werden: %s", error)
             if not imported:
                 ops.message(display_name, _certificate_warning)
+            else:
+                try:
+                    (base / thumbprint_file).write_text(
+                        root_ca_thumbprint(bootstrap.root_ca_pem), encoding="ascii"
+                    )
+                except (OSError, ValueError) as error:
+                    main_log.warning("Stammzertifikat-Fingerabdruck konnte nicht gespeichert werden: %s", error)
 
         ops.set_run_entry(app_key, f'"{starter}"')
         ops.set_uninstall_entry(app_key, {
@@ -123,13 +153,38 @@ def install(
     return 0
 
 
-def uninstall(base: Path, ops: InstallerOps, is_running: Callable[[], bool]) -> int:
+def uninstall(
+    base: Path,
+    ops: InstallerOps,
+    is_running: Callable[[], bool],
+    root_ca_pem: str = "",
+) -> int:
     """Remove the current user's client registration and schedule its files for deletion."""
     if is_running():
         ops.message(display_name, _running_message)
         return 1
     if not ops.confirm("Marathon-Worker entfernen", "Marathon-Worker von diesem Rechner entfernen?"):
         return 1
+
+    thumbprint = None
+    try:
+        candidate = (base / thumbprint_file).read_text(encoding="ascii").strip().lower()
+    except (OSError, UnicodeError):
+        candidate = ""
+    if len(candidate) == 40 and all(character in "0123456789abcdef" for character in candidate):
+        thumbprint = candidate
+    elif root_ca_pem:
+        try:
+            thumbprint = root_ca_thumbprint(root_ca_pem)
+        except ValueError:
+            pass
+
+    if thumbprint is not None and ops.confirm(
+        "Marathon-Worker entfernen",
+        "Stammzertifikat von Marathon ebenfalls entfernen?",
+    ):
+        if not ops.remove_root_cert(thumbprint):
+            ops.message(display_name, "Stammzertifikat konnte nicht entfernt werden.")
 
     ops.set_run_entry(app_key, None)
     ops.set_uninstall_entry(app_key, None)
@@ -184,6 +239,18 @@ def windows_ops() -> InstallerOps:
             try:
                 result = subprocess.run(
                     ["certutil", "-user", "-addstore", "Root", str(pem_path)],
+                    timeout=120,
+                    capture_output=True,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                return False
+            return result.returncode == 0
+
+        def remove_root_cert(self, thumbprint: str) -> bool:
+            try:
+                result = subprocess.run(
+                    ["certutil", "-user", "-delstore", "Root", thumbprint],
                     timeout=120,
                     capture_output=True,
                     creationflags=subprocess.CREATE_NO_WINDOW,

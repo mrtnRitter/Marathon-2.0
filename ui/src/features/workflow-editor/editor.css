@@ -87,7 +87,7 @@
 .module-palette { display: flex; flex-direction: column; width: 240px; flex-shrink: 0; background: var(--bg-panel); border-right: 1px solid var(--border); }
 .module-palette-search { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3); border-bottom: 1px solid var(--border); color: var(--text-dim); }
 .module-palette-list { flex: 1; overflow: auto; padding: var(--space-2) var(--space-3); }
-.module-palette-category { margin: var(--space-3) 0 var(--space-1); font-size: var(--font-size-xs); color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.1em; }
+.module-palette-category { display: flex; align-items: center; gap: var(--space-1); width: 100%; margin: var(--space-3) 0 var(--space-1); padding: 0; border: 0; background: none; color: var(--text-dim); text-align: left; font: inherit; font-size: var(--font-size-xs); text-transform: uppercase; letter-spacing: 0.1em; cursor: pointer; }
 .module-palette-item { display: flex; align-items: center; gap: var(--space-2); padding: 5px var(--space-2); margin-bottom: 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-panel-raised); cursor: grab; font-size: var(--font-size-sm); }
 .module-palette-item:hover { border-color: var(--accent); }
 .module-palette-item .module-node-icon { width: 22px; height: 22px; }

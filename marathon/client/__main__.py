@@ -77,7 +77,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     if args.uninstall:
-        return uninstall(base, windows_ops(), is_client_running)
+        try:
+            root_ca_pem = read_bootstrap(_bootstrap_path(args, frozen)).root_ca_pem
+        except (OSError, ValueError):
+            root_ca_pem = ""
+        return uninstall(base, windows_ops(), is_client_running, root_ca_pem)
     if not frozen and not args.run:
         parser.print_help()
         return 2

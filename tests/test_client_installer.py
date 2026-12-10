@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import importlib
+import ssl
 import sys
 from pathlib import Path
 from typing import Mapping
@@ -20,20 +22,28 @@ from marathon.client.local_state import (
 
 
 class FakeInstallerOps:
-    def __init__(self, *, import_result: bool = True) -> None:
+    def __init__(
+        self,
+        *,
+        import_result: bool = True,
+        remove_result: bool = True,
+        confirm_results: list[bool] | None = None,
+    ) -> None:
         self.import_result = import_result
-        self.confirm_result = True
+        self.remove_result = remove_result
+        self.confirm_results = list(confirm_results) if confirm_results is not None else []
         self.confirmations: list[tuple[str, str]] = []
         self.messages: list[tuple[str, str, bool]] = []
         self.run_entries: list[tuple[str, str | None]] = []
         self.uninstall_entries: list[tuple[str, Mapping[str, str | int] | None]] = []
         self.imported_paths: list[Path] = []
+        self.removed_thumbprints: list[str] = []
         self.launches: list[list[str]] = []
         self.scheduled_deletions: list[Path] = []
 
     def confirm(self, title: str, text: str) -> bool:
         self.confirmations.append((title, text))
-        return self.confirm_result
+        return self.confirm_results.pop(0) if self.confirm_results else True
 
     def message(self, title: str, text: str, error: bool = False) -> None:
         self.messages.append((title, text, error))
@@ -49,11 +59,24 @@ class FakeInstallerOps:
         self.imported_paths.append(pem_path)
         return self.import_result
 
+    def remove_root_cert(self, thumbprint: str) -> bool:
+        self.removed_thumbprints.append(thumbprint)
+        return self.remove_result
+
     def launch(self, args: list[str]) -> None:
         self.launches.append(args)
 
     def schedule_delete(self, path: Path) -> None:
         self.scheduled_deletions.append(path)
+
+
+def test_root_ca_thumbprint_uses_der_sha1_and_rejects_invalid_pem() -> None:
+    from marathon.client.installer import root_ca_thumbprint
+
+    pem = ssl.DER_cert_to_PEM_cert(b"marathon-test")
+    assert root_ca_thumbprint(pem) == hashlib.sha1(b"marathon-test").hexdigest()
+    with pytest.raises(ValueError):
+        root_ca_thumbprint("not a PEM certificate")
 
 
 def test_install_creates_files_state_entries_imports_certificate_and_launches(tmp_path: Path) -> None:
@@ -62,8 +85,9 @@ def test_install_creates_files_state_entries_imports_certificate_and_launches(tm
     source = tmp_path / "source.exe"
     source.write_bytes(b"client-exe")
     base = tmp_path / "profile" / "MarathonWorker"
-    bootstrap = Bootstrap("https://server.example", "-----BEGIN CERTIFICATE-----\nabc\n", "1.2.3")
-    ops = FakeInstallerOps()
+    pem = ssl.DER_cert_to_PEM_cert(b"marathon-test")
+    bootstrap = Bootstrap("https://server.example", pem, "1.2.3")
+    ops = FakeInstallerOps(confirm_results=[True, True])
 
     assert install(source, bootstrap, base, ops, lambda: False) == 0
 
@@ -71,10 +95,18 @@ def test_install_creates_files_state_entries_imports_certificate_and_launches(tm
     versioned = version_exe(base, "1.2.3")
     assert starter.read_bytes() == versioned.read_bytes() == b"client-exe"
     assert load_version_state(base) == VersionState("1.2.3")
-    assert ops.confirmations == [(
-        "Marathon-Worker installieren",
-        "Marathon-Worker auf diesem Rechner installieren? Der Worker startet danach automatisch mit Windows.",
-    )]
+    thumbprint = hashlib.sha1(b"marathon-test").hexdigest()
+    assert ops.confirmations == [
+        (
+            "Marathon-Worker installieren",
+            "Marathon-Worker auf diesem Rechner installieren? Der Worker startet danach automatisch mit Windows.",
+        ),
+        (
+            "Marathon-Worker installieren",
+            "Stammzertifikat von Marathon installieren? Nötig, wenn Marathon den mitgelieferten Proxy nutzt. Browser vertrauen dem Server dann ohne Warnung.",
+        ),
+    ]
+    assert (base / "root_ca_thumbprint.txt").read_text(encoding="utf-8") == thumbprint
     assert ops.run_entries == [(app_key, f'"{starter}"')]
     assert ops.uninstall_entries == [(app_key, {
         "DisplayName": display_name,
@@ -100,6 +132,26 @@ def test_install_without_certificate_skips_import(tmp_path: Path) -> None:
 
     assert install(source, Bootstrap("https://server.example", "", "1.0.0"), tmp_path / "base", ops, lambda: False) == 0
     assert ops.imported_paths == []
+    assert ops.confirmations == [(
+        "Marathon-Worker installieren",
+        "Marathon-Worker auf diesem Rechner installieren? Der Worker startet danach automatisch mit Windows.",
+    )]
+    assert not (tmp_path / "base" / "root_ca_thumbprint.txt").exists()
+
+
+def test_install_certificate_opt_out_continues_without_import_or_thumbprint(tmp_path: Path) -> None:
+    from marathon.client.installer import install
+
+    source = tmp_path / "source.exe"
+    source.write_bytes(b"exe")
+    base = tmp_path / "base"
+    ops = FakeInstallerOps(confirm_results=[True, False])
+
+    assert install(source, Bootstrap("https://server.example", ssl.DER_cert_to_PEM_cert(b"marathon-test"), "1.0.0"), base, ops, lambda: False) == 0
+    assert len(ops.confirmations) == 2
+    assert ops.imported_paths == []
+    assert not (base / "root_ca_thumbprint.txt").exists()
+    assert ops.launches
 
 
 def test_install_certificate_import_failure_warns_but_continues(tmp_path: Path) -> None:
@@ -107,10 +159,12 @@ def test_install_certificate_import_failure_warns_but_continues(tmp_path: Path) 
 
     source = tmp_path / "source.exe"
     source.write_bytes(b"exe")
-    ops = FakeInstallerOps(import_result=False)
+    base = tmp_path / "base"
+    ops = FakeInstallerOps(import_result=False, confirm_results=[True, True])
 
-    assert install(source, Bootstrap("https://server.example", "pem", "1.0.0"), tmp_path / "base", ops, lambda: False) == 0
+    assert install(source, Bootstrap("https://server.example", ssl.DER_cert_to_PEM_cert(b"marathon-test"), "1.0.0"), base, ops, lambda: False) == 0
     assert any("Stammzertifikat konnte nicht importiert werden. Browser und Worker vertrauen dem Server dann nicht." == text for _, text, _ in ops.messages)
+    assert not (base / "root_ca_thumbprint.txt").exists()
     assert ops.launches
 
 
@@ -121,7 +175,7 @@ def test_install_declined_makes_no_changes(tmp_path: Path) -> None:
     source.write_bytes(b"exe")
     base = tmp_path / "base"
     ops = FakeInstallerOps()
-    ops.confirm_result = False
+    ops.confirm_results = [False]
 
     assert install(source, Bootstrap("https://server.example", "pem", "1.0.0"), base, ops, lambda: False) == 1
     assert not base.exists()
@@ -189,23 +243,114 @@ def test_is_installed_copy_accepts_starter_or_version_only(tmp_path: Path) -> No
     assert not is_installed_copy(base / "versions" / "not-version" / exe_name, base)
 
 
-def test_uninstall_removes_entries_credentials_and_schedules_directory_delete(tmp_path: Path) -> None:
-    from marathon.client.installer import app_key, uninstall
+@pytest.mark.parametrize("failure_point", ["temporary_file_creation", "temporary_file_cleanup"])
+def test_install_certificate_file_errors_do_not_abort_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure_point: str
+) -> None:
+    from marathon.client import installer
+
+    source = tmp_path / "source.exe"
+    source.write_bytes(b"exe")
+    base = tmp_path / "base"
+    ops = FakeInstallerOps(confirm_results=[True, True])
+
+    if failure_point == "temporary_file_creation":
+        def fail_temporary_file(*args: object, **kwargs: object) -> None:
+            raise OSError("certificate file unavailable")
+
+        monkeypatch.setattr(installer.tempfile, "NamedTemporaryFile", fail_temporary_file)
+    else:
+        original_unlink = Path.unlink
+
+        def fail_certificate_cleanup(path: Path, *args: object, **kwargs: object) -> None:
+            if path.suffix == ".crt":
+                raise OSError("certificate file cannot be removed")
+            original_unlink(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "unlink", fail_certificate_cleanup)
+
+    bootstrap = Bootstrap(
+        "https://server.example", ssl.DER_cert_to_PEM_cert(b"marathon-test"), "1.0.0"
+    )
+    assert installer.install(source, bootstrap, base, ops, lambda: False) == 0
+    assert ops.run_entries
+    assert ops.launches == [[str(base / exe_name)]]
+
+
+def test_uninstall_removes_entries_credentials_and_saved_root_cert(tmp_path: Path) -> None:
+    from marathon.client.installer import app_key, uninstall, thumbprint_file
 
     base = tmp_path / "base"
     save_credentials(base, WorkerCredentials("https://server.example", "worker-1", "secret"))
-    ops = FakeInstallerOps()
+    (base / thumbprint_file).write_text("A" * 40, encoding="utf-8")
+    ops = FakeInstallerOps(confirm_results=[True, True])
 
     assert uninstall(base, ops, lambda: False) == 0
-    assert ops.confirmations == [(
-        "Marathon-Worker entfernen",
-        "Marathon-Worker von diesem Rechner entfernen?",
-    )]
+    assert ops.confirmations == [
+        ("Marathon-Worker entfernen", "Marathon-Worker von diesem Rechner entfernen?"),
+        ("Marathon-Worker entfernen", "Stammzertifikat von Marathon ebenfalls entfernen?"),
+    ]
+    assert ops.removed_thumbprints == ["a" * 40]
     assert ops.run_entries == [(app_key, None)]
     assert ops.uninstall_entries == [(app_key, None)]
     assert not (base / "worker.json").exists()
     assert ops.scheduled_deletions == [base]
     assert ops.messages[-1] == ("Marathon-Worker", "Marathon-Worker wurde entfernt.", False)
+
+
+@pytest.mark.parametrize("invalid_file", [False, True])
+def test_uninstall_uses_pem_thumbprint_when_file_is_missing_or_invalid(
+    tmp_path: Path, invalid_file: bool
+) -> None:
+    from marathon.client.installer import thumbprint_file, uninstall
+
+    pem = ssl.DER_cert_to_PEM_cert(b"marathon-test")
+    base = tmp_path / "base"
+    base.mkdir()
+    if invalid_file:
+        (base / thumbprint_file).write_bytes(b"\xff" * 40)
+    ops = FakeInstallerOps(confirm_results=[True, True])
+    assert uninstall(base, ops, lambda: False, pem) == 0
+    assert ops.removed_thumbprints == [hashlib.sha1(b"marathon-test").hexdigest()]
+
+
+def test_uninstall_without_thumbprint_skips_certificate_question(tmp_path: Path) -> None:
+    from marathon.client.installer import uninstall
+
+    ops = FakeInstallerOps()
+    assert uninstall(tmp_path / "base", ops, lambda: False) == 0
+    assert ops.confirmations == [(
+        "Marathon-Worker entfernen",
+        "Marathon-Worker von diesem Rechner entfernen?",
+    )]
+    assert ops.removed_thumbprints == []
+
+
+def test_uninstall_root_cert_failure_reports_error_and_continues(tmp_path: Path) -> None:
+    from marathon.client.installer import uninstall, thumbprint_file
+
+    base = tmp_path / "base"
+    base.mkdir()
+    (base / thumbprint_file).write_text("b" * 40, encoding="utf-8")
+    ops = FakeInstallerOps(remove_result=False, confirm_results=[True, True])
+
+    assert uninstall(base, ops, lambda: False) == 0
+    assert ops.removed_thumbprints == ["b" * 40]
+    assert ("Marathon-Worker", "Stammzertifikat konnte nicht entfernt werden.", False) in ops.messages
+    assert ops.scheduled_deletions == [base]
+
+
+def test_uninstall_root_cert_decline_skips_removal_and_continues(tmp_path: Path) -> None:
+    from marathon.client.installer import uninstall, thumbprint_file
+
+    base = tmp_path / "base"
+    base.mkdir()
+    (base / thumbprint_file).write_text("c" * 40, encoding="utf-8")
+    ops = FakeInstallerOps(confirm_results=[True, False])
+
+    assert uninstall(base, ops, lambda: False) == 0
+    assert ops.removed_thumbprints == []
+    assert ops.scheduled_deletions == [base]
 
 
 def test_uninstall_declined_makes_no_changes(tmp_path: Path) -> None:
@@ -214,7 +359,7 @@ def test_uninstall_declined_makes_no_changes(tmp_path: Path) -> None:
     base = tmp_path / "base"
     save_credentials(base, WorkerCredentials("https://server.example", "worker-1", "secret"))
     ops = FakeInstallerOps()
-    ops.confirm_result = False
+    ops.confirm_results = [False]
 
     assert uninstall(base, ops, lambda: False) == 1
     assert (base / "worker.json").exists()
@@ -235,6 +380,43 @@ def test_module_imports_on_linux_without_calling_windows_ops() -> None:
     assert callable(module.windows_ops)
     if sys.platform != "win32":
         assert module.__name__ == "marathon.client.installer"
+
+
+def test_windows_remove_root_cert_uses_mocked_subprocess(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+
+    from marathon.client import installer
+
+    calls: list[tuple[list[str], dict[str, object]]] = []
+    results = [types.SimpleNamespace(returncode=0), types.SimpleNamespace(returncode=1), OSError("missing")]
+
+    def fake_run(args: list[str], **kwargs: object) -> object:
+        calls.append((args, kwargs))
+        result = results.pop(0)
+        if isinstance(result, OSError):
+            raise result
+        return result
+
+    fake_subprocess = types.ModuleType("subprocess")
+    fake_subprocess.CREATE_NO_WINDOW = 0x08000000
+    fake_subprocess.TimeoutExpired = type("TimeoutExpired", (Exception,), {})
+    fake_subprocess.run = fake_run
+    fake_winreg = types.ModuleType("winreg")
+    fake_ctypes = types.ModuleType("ctypes")
+    fake_ctypes.windll = types.SimpleNamespace(user32=object())
+    monkeypatch.setitem(sys.modules, "subprocess", fake_subprocess)
+    monkeypatch.setitem(sys.modules, "winreg", fake_winreg)
+    monkeypatch.setitem(sys.modules, "ctypes", fake_ctypes)
+
+    ops = installer.windows_ops()
+    assert ops.remove_root_cert("a" * 40) is True
+    assert ops.remove_root_cert("b" * 40) is False
+    assert ops.remove_root_cert("c" * 40) is False
+    assert calls[0] == (
+        ["certutil", "-user", "-delstore", "Root", "a" * 40],
+        {"timeout": 120, "capture_output": True, "creationflags": fake_subprocess.CREATE_NO_WINDOW},
+    )
+    assert len(calls) == 3
 
 
 def test_windows_schedule_delete_uses_validated_environment_path(
