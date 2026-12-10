@@ -162,21 +162,20 @@ Aus der Abnahme des Releases Worker-Client & Steuerung.
 
 - [ ] Downloadseite `https://<Marathon-Adresse>/download` ohne Anmeldung, mit der der Client heruntergeladen wird (nutzt `GET /api/v1/client/download`)
   - Entschieden: Die Zertifikatswarnung des Browsers auf einem Rechner ohne Stammzertifikat wird hier vorerst hingenommen; der installierte Client importiert das Stammzertifikat danach selbst
-  - Offen: Inhalt der Seite (nur Schaltfläche oder zusätzlich kurze Installationsschritte) und Verhalten ohne gebautes Client-Paket
-- [ ] Client: installation zertificat: braucht es dass auch für den firmen reverse-proxy? Wenn ja, wird cert immer mit installiert, wenn nein, soll es optional im Installer sein (Marathon arbeitet mit einem Proxy - eigenen Proxy verwenden oder Proxy von Marathon (installaliert Zertifikat)). (Martin)
-- [ ] Etwas unklar, was jetz die Staus bereit, online und verfügbar darstellen - lässt sich das reduzieren? Verfügbar stellen war als grünen Punkt dar statt "ja" (Martin)
+  - Offen: Inhalt der Seite (nur Schaltfläche oder zusätzlich kurze Installationsschritte) und Verhalten ohne gebautes Client-Paket -- Maraton-Logo und layout / stil von Maraton - Client Download zentral als Button in der Mitte. Begleittext, kurz: Was lädt man runter, was bringt der client dann
+- [ ] Client: installation zertificat: braucht es dass auch für den firmen reverse-proxy? Wenn ja, wird cert immer mit installiert, wenn nein, soll es optional im Installer sein (Marathon arbeitet mit einem Proxy - eigenen Proxy verwenden oder Proxy von Marathon (installaliert Zertifikat)). (Martin)  - diese frage ist noch offen
+- [ ] Etwas unklar, was jetz die Staus bereit, online und verfügbar darstellen - lässt sich das reduzieren? Verfügbar stellen war als grünen Punkt dar statt "ja" (Martin) - dazu gibt es einen glitch für clients, die noch nicht aktiviert wurden - "nicht aktiviert" steht zwischen den anderen Status und sieht unaufgeräumt aus
 - [ ] Client Installer mit Marathon-M als Icon - beachte alle Icon-Größen (16x16 bis 256x256 oder was auch immer der Standard ist) (Martin)
-- [ ] Workereinstellungen UI überarbeiten und Rangfolge der Bedingungen klären (Martin)
-  - [ ] Tray-Icon updated sich zu langsam
-  - [ ] Starten, Pause und Stopp direkt über das Tray-Menü (Namen siehe Release Workflow-Steuerung)
+- [ ] Workereinstellungen UI überarbeiten und Rangfolge der Bedingungen klären (Martin) - das geht zum UI Release
+- [ ] |[ ] Tray-Icon updated sich zu langsam
+- [ ] Starten, Pause und Stopp direkt über das Tray-Menü (Namen siehe Release Workflow-Steuerung)
 
 ## Backlog
 
 ### Engine und Worker
 
-- [ ] Pfadzuordnung je Worker (Server-Worker unter Linux sieht `/mnt/...` statt `\\server\freigabe`); Linux-Betrieb als Dienst kommt mit dem Release Prod-Installer
-- [ ] Erreichbare Speicherorte je Worker: Jobs nur an Worker, die die Pfade erreichen – zusammen mit der Pfadzuordnung
-- [ ] Synthetisches Testprogramm für den Server: Martin beendet parallel von Hand den Worker, um das Verhalten zu prüfen (Martin; ergänzt P1)
+- [ ] Pfadzuordnung je Worker (Server-Worker unter Linux sieht `/mnt/...` statt `\\server\freigabe`); Linux-Betrieb als Dienst kommt mit dem Release Prod-Installer - ist das nicht schon umgesetzt? Prod-Installer haben wir ja schon.
+- [ ] Erreichbare Speicherorte je Worker: Jobs nur an Worker, die die Pfade erreichen – zusammen mit der Pfadzuordnung - gleiche Frage wie oben hier - hatten wir doch schon mit  "[Worker] Pfad gelöst".
 - [ ] Watchfolder-Scan in Seiten statt einer Liste in einem Stück, damit auch sehr große Ordner ohne Grenze durchlaufen (heute: Abbruch mit Fehler über 100.000 Dateien, Auflistung höchstens 45 s)
   - Entschieden: Der Worker schickt Seiten `{seq, files, done}`; der Server gleicht jede Seite sofort mit `watch_files` ab, legt stabile Dateien gleich als Asset an und bestätigt erst dann; als verschwunden gilt eine Datei nur nach vollständigem Lauf mit lückenloser Folge (Martin, Ablauf CodeZilla)
   - Entschieden: Keine Obergrenze für Dateien und kein Gesamtlimit für die Laufzeit; ein Lauf läuft, bis er fertig ist. Keine stillen Limits (Martin)
@@ -192,9 +191,9 @@ Aus der Abnahme des Releases Worker-Client & Steuerung.
 - [ ] Modulpanel mit ausklappbaren Kategorien zur Sortierung
 - [ ] Watchfolder: ersetzte Datei – altes Asset beenden („Quelldatei kann nicht mehr zugeordnet werden“), neues Asset mit Hinweis auf die verlorene Vorgängerdatei
   - Offen: Welcher Status ist „beendet“ – Erledigt oder Fehlgeschlagen?
-- [ ] Arbeitsordner je Job & Cleanup-Modul: Marschrichtung ein flacher Arbeitsordner je Job, den ein Cleanup-Modul am Ende löscht
-- Geplante Module (Marathon-Nachbau siehe „Geplant“):
-  - [ ] Mailversand
+    - Martin: altes Assets ist mit Status Fehlgeschlagen beendet. Das neue Assets hat keinen Bezug auf die alte Datei, da wir ja genau diesen verlieren, daher hinfällig: "neues Asset mit Hinweis auf die verlorene Vorgängerdatei".
+- [ ] Arbeitsordner je Job & Cleanup-Modul: Marschrichtung ein flacher Arbeitsordner je Job, den ein Cleanup-Modul am Ende löscht - mit ist unklar, was damit gemeint ist und es mag etwas aus der sehr frühen Entwicklung sein. Prüfe Specs und Code nach Hinweisen, was wir hiermit meinen und welches Problem wir lösen wollten.
+- [ ] [ ] Mailversand - das soll ein Modul werden, lege es bitte mit zu den geplanten modulen. 
 
 ### Assets und Daten
 
@@ -237,7 +236,7 @@ Aus der Abnahme des Releases Worker-Client & Steuerung.
   - Erst nach Klärung des Mail-Wegs (SMTP, Graph API) und nach wichtigeren Releases
 - [ ] Öffentlicher Zugang aus dem Internet (HTTPS im LAN kommt mit Release HTTPS)
   - Offen: Übernimmt den Zugang von außen ein übergeordneter Server / Reverse-Proxy?
-- [ ] Papierkorb auch für User, aber nur mit deren Elementen - Papierkorb vom Admin sieht alles; setzt Release Freigaben & Besitz voraus (Martin)
+- [ ] Papierkorb auch für User, aber nur mit deren Elementen - Papierkorb vom Admin sieht alles; setzt Release Freigaben & Besitz voraus (Martin) - das haben wir doch auch schon umgesetzt? 
 
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
