@@ -22,8 +22,9 @@ from marathon.client.tray import TrayController, icon_active, status_text
         ({"status": "ready", "approved": True, "available": True}, "Bereit"),
         ({"status": "ready", "approved": True, "available": True, "running": 1}, "Bereit · 1 Job läuft"),
         ({"status": "ready", "approved": True, "available": True, "running": 3}, "Bereit · 3 Jobs laufen"),
-        ({"status": "ready", "approved": True, "available": False, "reason": "CPU-Last zu hoch"}, "Bereit · CPU-Last zu hoch"),
-        ({"status": "ready", "approved": True, "available": False}, "Bereit · nicht verfügbar"),
+        ({"status": "ready", "approved": True, "available": False, "reason": "CPU-Last zu hoch"}, "Nicht verfügbar · CPU-Last zu hoch"),
+        ({"status": "ready", "approved": True, "available": False, "availability_reason": "Wartungsfenster"}, "Nicht verfügbar · Wartungsfenster"),
+        ({"status": "ready", "approved": True, "available": False}, "Nicht verfügbar"),
     ],
 )
 def test_status_text_rules(state, expected):
@@ -47,7 +48,9 @@ def test_icon_active_rules(state, expected):
 
 def test_make_image_active_uses_scaled_marathon_icon():
     controller = TrayController(lambda: None, lambda: None)
-    controller.set_status({"connected": True, "approved": True, "status": "ready", "available": True})
+    controller.set_status({
+        "connected": True, "approved": True, "status": "ready", "available": True,
+    })
 
     actual = controller._make_image(Image, ImageDraw)
     with Image.open(tray._icon_path) as source:
@@ -150,7 +153,9 @@ def test_tray_menu_status_tooltip_and_quit(monkeypatch, tmp_path):
         quit_called.append(True)
         quit_finished.set()
 
-    controller = TrayController(lambda: opened.append(True), on_quit, factory)
+    controller = TrayController(
+        lambda: opened.append(True), on_quit, factory, on_control=lambda _action: None
+    )
     controller.set_status({"status": "ready", "approved": True, "available": True})
     run_thread = threading.Thread(target=controller.run)
     run_thread.start()
@@ -162,14 +167,16 @@ def test_tray_menu_status_tooltip_and_quit(monkeypatch, tmp_path):
     assert icon.icon.getpixel((32, 32)) == (40, 155, 75, 255)
     assert icon.menu.items[0].text == "Worker-Einstellungen öffnen"
     assert icon.menu.items[0].kwargs["default"] is True
-    assert icon.menu.items[1].text(icon.menu.items[1]) == "Status: Bereit"
-    assert icon.menu.items[1].kwargs["enabled"] is False
-    assert icon.menu.items[2] is FakeMenu.SEPARATOR
-    assert icon.menu.items[3].text == "Beenden"
+    assert icon.menu.items[1] is FakeMenu.SEPARATOR
+    assert [item.text for item in icon.menu.items[2:5]] == ["Starten", "Pause", "Stopp"]
+    assert icon.menu.items[5].text(icon.menu.items[5]) == "Status: Bereit"
+    assert icon.menu.items[5].kwargs["enabled"] is False
+    assert icon.menu.items[6] is FakeMenu.SEPARATOR
+    assert icon.menu.items[7].text == "Beenden"
 
     controller.set_status({"connected": False})
     assert icon.title == "Marathon-Worker – Keine Verbindung zum Server"
-    assert icon.menu.items[1].text(icon.menu.items[1]) == "Status: Keine Verbindung zum Server"
+    assert icon.menu.items[5].text(icon.menu.items[5]) == "Status: Keine Verbindung zum Server"
     assert icon.icon.getpixel((32, 32)) == (205, 48, 48, 255)
 
     for state, color in (
@@ -181,7 +188,7 @@ def test_tray_menu_status_tooltip_and_quit(monkeypatch, tmp_path):
         controller.set_status(state)
         assert icon.icon.getpixel((32, 32)) == color
 
-    icon.menu.items[3].action(icon, icon.menu.items[3])
+    icon.menu.items[7].action(icon, icon.menu.items[7])
     assert quit_finished.wait(1)
     assert quit_called == [True]
     assert icon.stopped
@@ -255,3 +262,100 @@ def test_quit_action_returns_while_shutdown_callback_is_waiting():
         action.join(1)
         if callback_threads:
             callback_threads[0].join(1)
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        ({}, (False, False, False)),
+        ({"connected": False, "status": "ready", "approved": True}, (False, False, False)),
+        ({"connected": True, "status": None, "approved": True}, (False, False, False)),
+        ({"connected": True, "status": "stopped", "approved": True}, (True, False, False)),
+        ({"connected": True, "status": "draining", "approved": True}, (True, False, True)),
+        ({"connected": True, "status": "stopping", "approved": True}, (False, False, False)),
+        ({"connected": True, "status": "ready", "approved": True}, (False, True, True)),
+        ({"connected": True, "status": "stopped", "approved": False}, (False, False, False)),
+    ],
+)
+def test_control_menu_enabled_rules(monkeypatch, tmp_path, state, expected):
+    import sys
+    monkeypatch.setattr(tray, "_icon_path", tmp_path / "missing.ico", raising=False)
+    monkeypatch.setitem(sys.modules, "pystray", FakePystray)
+    icons = []
+    created = threading.Event()
+
+    def factory(name, image, title, menu):
+        icon = FakeIcon(name, image, title, menu)
+        icons.append(icon)
+        created.set()
+        return icon
+
+    controller = TrayController(lambda: None, lambda: None, factory, on_control=lambda _action: None)
+    controller.set_status(state)
+    run_thread = threading.Thread(target=controller.run)
+    run_thread.start()
+    assert created.wait(1)
+    icon = icons[0]
+    assert icon.run_started.wait(1)
+    items = {
+        item.text: item for item in icon.menu.items
+        if item is not FakeMenu.SEPARATOR and isinstance(item.text, str)
+    }
+    actual = tuple(items[label].kwargs["enabled"](items[label]) for label in ("Starten", "Pause", "Stopp"))
+    assert actual == expected
+    controller.stop()
+    run_thread.join(1)
+    assert not run_thread.is_alive()
+
+
+@pytest.mark.parametrize(
+    ("label", "action", "status"),
+    [("Starten", "start", "stopped"), ("Pause", "stop-drain", "ready"), ("Stopp", "stop-now", "draining")],
+)
+def test_control_action_runs_in_one_daemon_thread_and_ignores_duplicate_click(
+    monkeypatch, label, action, status
+):
+    import sys
+    monkeypatch.setitem(sys.modules, "pystray", FakePystray)
+    started = threading.Event()
+    release = threading.Event()
+    calls = []
+    icons = []
+    created = threading.Event()
+
+    def factory(name, image, title, menu):
+        icon = FakeIcon(name, image, title, menu)
+        icons.append(icon)
+        created.set()
+        return icon
+
+    def on_control(action):
+        calls.append((action, threading.current_thread()))
+        started.set()
+        release.wait(2)
+
+    controller = TrayController(lambda: None, lambda: None, factory, on_control=on_control)
+    controller.set_status({
+        "connected": True, "approved": True, "status": status, "available": True,
+    })
+    run_thread = threading.Thread(target=controller.run)
+    run_thread.start()
+    assert created.wait(1)
+    icon = icons[0]
+    assert icon.run_started.wait(1)
+    item = next(
+        item for item in icon.menu.items
+        if item is not FakeMenu.SEPARATOR and item.text == label
+    )
+    item.action(icon, item)
+    assert started.wait(1)
+    item.action(icon, item)
+    assert len(calls) == 1
+    assert calls[0][0] == action
+    assert calls[0][1] is not threading.current_thread()
+    assert calls[0][1].daemon
+    release.set()
+    calls[0][1].join(1)
+    controller.stop()
+    run_thread.join(1)
+    assert not run_thread.is_alive()

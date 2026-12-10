@@ -1,7 +1,7 @@
-"""Dispatch worker watchfolder scans and apply completed scan results."""
+"""Dispatch worker watchfolder scans and manage their lifecycle."""
 
 # IMPORTS
-from datetime import datetime
+from datetime import datetime, timedelta
 import logging
 from typing import Any
 
@@ -10,18 +10,14 @@ from sqlalchemy.engine import Connection
 
 from marathon.common.path_ref import path_location
 from marathon.modules.watchfolder.rules import read_settings
-from marathon.modules.watchfolder.scan import FileStat
-from marathon.server.db.watch_writes import (
-    WatchClaim,
-    apply_scan,
-    claim_due_modules,
-    record_watch_error,
-    sync_watch_modules,
-)
+from marathon.server.config import EngineConfig
+from marathon.server.db.watch_writes import WatchClaim, claim_due_modules, record_watch_error, sync_watch_modules
 from marathon.server.db.worker_scan_requests import (
+    abort_scan_request,
     create_scan_request,
     delete_scan_request,
-    finished_scan_requests,
+    has_open_scan_request,
+    open_scan_requests,
 )
 
 
@@ -109,88 +105,76 @@ def _request_worker(connection: Connection, settings: dict[str, Any]) -> tuple[d
     return worker, _local_worker_error(worker)
 
 
-def _workflow_is_active(connection: Connection, workflow_id: str) -> bool:
-    return bool(connection.execute(
-        text(
-            "SELECT EXISTS (SELECT 1 FROM workflows WHERE id = :workflow_id "
-            "AND deleted_at IS NULL AND active)"
-        ),
-        {"workflow_id": workflow_id},
-    ).scalar_one())
+def _unresponsive_reason(request: dict[str, Any]) -> str:
+    worker_name = request["worker_name"] or request["worker_id"]
+    path = read_settings(request["settings"]).path
+    return f"{worker_name} antwortet nicht – Scan von {path} abgebrochen"
 
 
-def _apply_finished_request(connection: Connection, request: dict[str, Any], now: datetime) -> None:
-    if not _workflow_is_active(connection, request["workflow_id"]):
-        delete_scan_request(connection, request["id"])
-        return
+def _process_open_request(
+    connection: Connection, request: dict[str, Any], now: datetime, config: EngineConfig
+) -> int:
+    request_id = request["id"]
+    state = request["scan_state"]
+    if state in {"aborted", "completed"} or request["deleted_at"] is not None:
+        delete_scan_request(connection, request_id)
+        return 1
 
-    if request["result"] is not None:
-        listing = {
-            item["path"]: FileStat(item["size"], item["mtime_ns"])
-            for item in request["result"]["files"]
-        }
-        claim = WatchClaim(
-            request["workflow_id"],
-            request["module_id"],
-            request["module_name"],
-            request["settings"],
-            request["next_scan_at"],
-        )
-        apply_scan(connection, claim, listing, now)
-    elif request["error"] is not None:
-        record_watch_error(
-            connection, request["workflow_id"], request["module_id"], request["error"]
-        )
+    workflow_active = bool(request["active"])
+    if state == "pending":
+        if not workflow_active:
+            delete_scan_request(connection, request_id)
+            return 1
+        if request["expires_at"] <= now:
+            abort_scan_request(connection, request, _unresponsive_reason(request), now)
+            return 1
+        return 0
+
+    if state != "running":
+        return 0
+    path = read_settings(request["settings"]).path
+    if not workflow_active:
+        reason = f"Scan von {path} abgebrochen: Workflow gestoppt"
+    elif request["pausing"] or request["paused"]:
+        reason = f"Scan von {path} abgebrochen: Workflow pausiert"
+    elif request["worker_status"] in {"stopping", "stopped"}:
+        reason = f"Scan von {path} abgebrochen: Worker gestoppt"
     else:
-        worker = _worker(connection, request["worker_id"])
-        worker_name = worker["name"] if worker is not None else request["worker_id"]
-        path = read_settings(request["settings"]).path
-        record_watch_error(
-            connection,
-            request["workflow_id"],
-            request["module_id"],
-            f"{worker_name} antwortet nicht – Scan von {path} abgebrochen",
-        )
-    delete_scan_request(connection, request["id"])
+        last_activity = request["last_heartbeat_at"] or request["picked_at"]
+        if last_activity > now - timedelta(seconds=config.scan_heartbeat_timeout_s):
+            return 0
+        reason = _unresponsive_reason(request)
+    abort_scan_request(connection, request, reason, now)
+    return 1
 
 
-def _process_finished_requests(connection: Connection, now: datetime) -> int:
-    requests = finished_scan_requests(connection, now)
+def _process_open_requests(connection: Connection, now: datetime, config: EngineConfig) -> int:
+    requests = open_scan_requests(connection)
+    processed = 0
     for request in requests:
         try:
             with connection.begin_nested():
-                _apply_finished_request(connection, request, now)
+                request_count = _process_open_request(connection, request, now, config)
+            processed += request_count
         except Exception as error:
-            _logger.warning("Watchfolder-Ergebnis konnte nicht verarbeitet werden (%s)", type(error).__name__)
+            _logger.warning("Watchfolder-Anfrage konnte nicht verarbeitet werden (%s)", type(error).__name__)
             try:
                 with connection.begin_nested():
                     delete_scan_request(connection, request["id"])
+                processed += 1
             except Exception as delete_error:
                 _logger.warning("Watchfolder-Anfrage konnte nicht entfernt werden (%s)", type(delete_error).__name__)
-    return len(requests)
-
-
-def _has_pending_scan_request(
-    connection: Connection, workflow_id: str, module_id: str, now: datetime
-) -> bool:
-    """Return whether an unexpired request still awaits collection."""
-    return bool(connection.execute(
-        text(
-            "SELECT EXISTS (SELECT 1 FROM worker_scan_requests "
-            "WHERE workflow_id = :workflow_id AND module_id = :module_id "
-            "AND expires_at > :now)"
-        ),
-        {"workflow_id": workflow_id, "module_id": module_id, "now": now},
-    ).scalar_one())
+    return processed
 
 
 def _request_claim(connection: Connection, claim: WatchClaim, now: datetime) -> None:
-    if _has_pending_scan_request(connection, claim.workflow_id, claim.module_id, now):
+    if has_open_scan_request(connection, claim.workflow_id, claim.module_id, now):
         connection.execute(
             text(
                 "UPDATE worker_scan_requests SET next_scan_at = :next_scan_at "
                 "WHERE workflow_id = :workflow_id AND module_id = :module_id "
-                "AND expires_at > :now"
+                "AND scan_state IN ('pending', 'running') "
+                "AND (scan_state <> 'pending' OR expires_at > :now)"
             ),
             {
                 "workflow_id": claim.workflow_id,
@@ -219,9 +203,12 @@ def _request_claim(connection: Connection, claim: WatchClaim, now: datetime) -> 
     )
 
 
-def run_watch_scans(connection: Connection, now: datetime) -> int:
-    """Apply finished worker scans, then request scans for due watch modules."""
-    processed = _process_finished_requests(connection, now)
+def run_watch_scans(
+    connection: Connection, now: datetime, config: EngineConfig | None = None
+) -> int:
+    """Process worker scan lifecycles, then request scans for due watch modules."""
+    scan_config = config if config is not None else EngineConfig()
+    processed = _process_open_requests(connection, now, scan_config)
     sync_watch_modules(connection, now)
     claims = claim_due_modules(connection, now)
     for claim in claims:

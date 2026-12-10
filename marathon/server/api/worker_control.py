@@ -63,6 +63,57 @@ def _worker_response(connection: Connection, worker_id: str) -> dict:
     return worker
 
 
+def _start_worker(engine: Engine, worker_id: str) -> dict:
+    try:
+        with engine.begin() as connection:
+            if not start_worker(connection, worker_id):
+                raise HTTPException(status_code=404, detail="Worker nicht gefunden")
+            return _worker_response(connection, worker_id)
+    except WorkerConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+def _stop_worker_drain(engine: Engine, worker_id: str) -> dict:
+    with engine.begin() as connection:
+        if not drain_worker(connection, worker_id, datetime.now(timezone.utc)):
+            raise HTTPException(status_code=404, detail="Worker nicht gefunden")
+        return _worker_response(connection, worker_id)
+
+
+def _stop_worker_now(engine: Engine, worker_id: str) -> dict:
+    with engine.begin() as connection:
+        if not stop_worker_now(connection, worker_id, datetime.now(timezone.utc)):
+            raise HTTPException(status_code=404, detail="Worker nicht gefunden")
+        return _worker_response(connection, worker_id)
+
+
+@link_router.post("/control/start")
+def post_worker_control_start(
+    worker_id: str = Depends(require_worker),
+    engine: Engine = Depends(get_engine),
+) -> dict:
+    """Start the worker authenticated by its worker token."""
+    return _start_worker(engine, worker_id)
+
+
+@link_router.post("/control/stop-drain")
+def post_worker_control_stop_drain(
+    worker_id: str = Depends(require_worker),
+    engine: Engine = Depends(get_engine),
+) -> dict:
+    """Drain and stop the worker authenticated by its worker token."""
+    return _stop_worker_drain(engine, worker_id)
+
+
+@link_router.post("/control/stop-now")
+def post_worker_control_stop_now(
+    worker_id: str = Depends(require_worker),
+    engine: Engine = Depends(get_engine),
+) -> dict:
+    """Immediately stop the worker authenticated by its worker token."""
+    return _stop_worker_now(engine, worker_id)
+
+
 @link_router.post("/control-link")
 def post_control_link(
     request: Request,
@@ -136,13 +187,7 @@ def post_control_start(
     engine: Engine = Depends(get_engine),
 ) -> dict:
     """Start the worker associated with the current control session."""
-    try:
-        with engine.begin() as connection:
-            if not start_worker(connection, worker_id):
-                raise HTTPException(status_code=404, detail="Worker nicht gefunden")
-            return _worker_response(connection, worker_id)
-    except WorkerConflict as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _start_worker(engine, worker_id)
 
 
 @router.post("/self/stop-drain")
@@ -151,10 +196,7 @@ def post_control_stop_drain(
     engine: Engine = Depends(get_engine),
 ) -> dict:
     """Drain and stop the worker associated with this control session."""
-    with engine.begin() as connection:
-        if not drain_worker(connection, worker_id, datetime.now(timezone.utc)):
-            raise HTTPException(status_code=404, detail="Worker nicht gefunden")
-        return _worker_response(connection, worker_id)
+    return _stop_worker_drain(engine, worker_id)
 
 
 @router.post("/self/stop-now")
@@ -163,7 +205,4 @@ def post_control_stop_now(
     engine: Engine = Depends(get_engine),
 ) -> dict:
     """Immediately stop the worker associated with this control session."""
-    with engine.begin() as connection:
-        if not stop_worker_now(connection, worker_id, datetime.now(timezone.utc)):
-            raise HTTPException(status_code=404, detail="Worker nicht gefunden")
-        return _worker_response(connection, worker_id)
+    return _stop_worker_now(engine, worker_id)

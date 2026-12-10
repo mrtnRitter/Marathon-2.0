@@ -1,4 +1,5 @@
 # IMPORTS
+import inspect
 import logging
 import os
 import platform
@@ -15,6 +16,7 @@ from marathon.client.api import (
     ApiError,
     ClientApi,
     client_ssl_context,
+    control_worker,
     enroll,
     request_control_link,
     request_local_link,
@@ -68,6 +70,7 @@ class ClientDeps:
     enroll_fn: Callable[[ClientApi, str, str, str], tuple[str, str, bool]] = enroll
     ssl_context_factory: Callable[[str], Any] = client_ssl_context
     control_link_fn: Callable[[ClientApi], str] = request_control_link
+    control_worker_fn: Callable[[ClientApi, str], dict[str, Any]] = control_worker
     presence_token_fn: Callable[[ClientApi], str] = request_presence_token
     local_link_fn: Callable[[ClientApi], str] = request_local_link
     bridge_factory: Callable[..., LocalBridge] = LocalBridge
@@ -218,6 +221,7 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
     presence_state: tuple[str, str, float] | None = None
     bridge: LocalBridge | None = None
     latest_status: dict[str, Any] = {"status": None}
+    status_revision = 0
     notice_message: str | None = None
     notice_expires: float | None = None
     notice_generation = 0
@@ -258,32 +262,61 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
             notice_timer = None
         _publish_status()
 
-    def _publish_status(state: dict[str, Any] | None = None) -> None:
-        nonlocal latest_status, notice_message, notice_expires, notice_timer
+    def _compose_status_locked() -> dict[str, Any]:
+        nonlocal notice_message, notice_expires, notice_timer
+        if notice_message is not None and notice_expires is not None:
+            if dependencies.monotonic() >= notice_expires:
+                notice_message = None
+                notice_expires = None
+                if notice_timer is not None:
+                    notice_timer.cancel()
+                notice_timer = None
+        current = dict(latest_status)
+        if notice_message:
+            current["message"] = notice_message
+        elif maintenance_requested.is_set():
+            current["message"] = _maintenance_reason
+        elif runtime_missing_holder[0]:
+            current["message"] = "Laufzeit fehlt"
+        return current
+
+    def _publish_status(state: dict[str, Any] | None = None, *, merge: bool = False) -> None:
+        nonlocal latest_status, status_revision
         with notice_lock:
+            if shutdown_event.is_set() or exit_event.is_set():
+                return
             if state is not None:
-                latest_status = dict(state)
+                if merge:
+                    latest_status.update(state)
+                else:
+                    latest_status = dict(state)
                 latest_status.pop("message", None)
-            if notice_message is not None and notice_expires is not None:
-                if dependencies.monotonic() >= notice_expires:
-                    notice_message = None
-                    notice_expires = None
-                    if notice_timer is not None:
-                        notice_timer.cancel()
-                    notice_timer = None
-            current = dict(latest_status)
-            if notice_message:
-                current["message"] = notice_message
-            elif maintenance_requested.is_set():
-                current["message"] = _maintenance_reason
-            elif runtime_missing_holder[0]:
-                current["message"] = "Laufzeit fehlt"
-        _safe_set_status(current)
+                status_revision += 1
+            _safe_set_status(_compose_status_locked())
+
+    def _publish_control_status(state: dict[str, Any], expected_revision: int) -> None:
+        nonlocal status_revision
+        with notice_lock:
+            if (
+                shutdown_event.is_set()
+                or exit_event.is_set()
+                or expected_revision != status_revision
+            ):
+                return
+            latest_status.update({
+                "status": state.get("status"),
+                "approved": state.get("approved"),
+                "available": state.get("available"),
+                "reason": state.get("availability_reason"),
+                "connected": True,
+            })
+            status_revision += 1
+            _safe_set_status(_compose_status_locked())
 
     def _set_notice(message: str, *, permanent: bool = False) -> None:
         nonlocal notice_message, notice_expires, notice_generation, notice_timer
         with notice_lock:
-            if shutdown_event.is_set():
+            if shutdown_event.is_set() or exit_event.is_set():
                 return
             if notice_timer is not None:
                 notice_timer.cancel()
@@ -352,6 +385,29 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
             dependencies.open_browser(url)
         except Exception:
             main_log.exception("Worker-Einstellungen konnten nicht im Browser geöffnet werden")
+
+    def _control_worker(action: str) -> None:
+        with state_lock:
+            current_credentials = credentials
+            current_api = api
+        if current_credentials is None or current_api is None:
+            _set_notice("Aktion fehlgeschlagen: Noch nicht beim Server angemeldet")
+            return
+        with notice_lock:
+            if shutdown_event.is_set() or exit_event.is_set():
+                return
+            expected_revision = status_revision
+        try:
+            result = dependencies.control_worker_fn(current_api, action)
+        except ApiError as error:
+            _set_notice(f"Aktion fehlgeschlagen: {error.detail}")
+            return
+        except Exception as error:
+            main_log.exception("Worker-Aktion konnte nicht ausgeführt werden")
+            detail = str(error).strip() or "Unbekannter Fehler"
+            _set_notice(f"Aktion fehlgeschlagen: {detail}")
+            return
+        _publish_control_status(result, expected_revision)
 
     def _presence_for_bridge() -> dict[str, str] | None:
         nonlocal presence_state
@@ -457,7 +513,10 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
                 main_log.exception("Lokale Verfügbarkeit konnte nicht ermittelt werden")
                 state = (False, "Messwerte nicht lesbar")
             with state_lock:
+                changed = availability_state != state
                 availability_state = state
+            if changed:
+                _publish_status({"available": state[0], "reason": state[1]}, merge=True)
             if dependencies.wait(worker_stop, 5):
                 return
 
@@ -819,9 +878,19 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
         instance.release()
 
     try:
-        tray = dependencies.tray_factory(
-            _open_settings, lambda: _request_exit(0), on_link_browser=_link_browser
-        )
+        tray_factory = dependencies.tray_factory
+        try:
+            tray_parameters = inspect.signature(tray_factory).parameters.values()
+            accepts_control = any(
+                parameter.name == "on_control" or parameter.kind is inspect.Parameter.VAR_KEYWORD
+                for parameter in tray_parameters
+            )
+        except (TypeError, ValueError):
+            accepts_control = True
+        tray_options = {"on_link_browser": _link_browser}
+        if accepts_control:
+            tray_options["on_control"] = _control_worker
+        tray = tray_factory(_open_settings, lambda: _request_exit(0), **tray_options)
         tray.set_status({"status": None})
         _launch_thread(_start_worker, "marathon-client-main")
         tray.run()

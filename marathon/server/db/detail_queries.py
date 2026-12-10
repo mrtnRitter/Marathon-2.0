@@ -57,21 +57,24 @@ def get_graph(
                 WHERE asset.workflow_id = runtime.workflow_id
                   AND asset.current_module_id = runtime.id AND asset.status = 'failed'
                   AND (workflow.counters_since IS NULL OR asset.updated_at >= workflow.counters_since)) AS failed,
-               CASE WHEN runtime.type_id = 'watchfolder'
-                          AND (workflow.counters_since IS NULL OR watch_module.last_scan_at >= workflow.counters_since)
-                    THEN COALESCE(watch_module.last_new_count, 0) ELSE 0 END AS new,
+               watch_counters.new_count AS new,
                GREATEST((SELECT COUNT(*) FROM watch_files AS watch_file
                          JOIN assets AS discovered_asset ON discovered_asset.id = watch_file.asset_id
                          WHERE watch_file.workflow_id = runtime.workflow_id
                            AND watch_file.module_id = runtime.id
                            AND (workflow.counters_since IS NULL OR discovered_asset.created_at >= workflow.counters_since))
-                        - CASE WHEN runtime.type_id = 'watchfolder'
-                                    AND (workflow.counters_since IS NULL OR watch_module.last_scan_at >= workflow.counters_since)
-                               THEN COALESCE(watch_module.last_new_count, 0) ELSE 0 END, 0) AS discovered
+                        - watch_counters.new_count, 0) AS discovered
         FROM workflow_modules AS runtime
         JOIN workflows AS workflow ON workflow.id = runtime.workflow_id
         LEFT JOIN watch_modules AS watch_module ON watch_module.workflow_id = runtime.workflow_id
                                                 AND watch_module.module_id = runtime.id
+        LEFT JOIN LATERAL (
+            SELECT CASE WHEN runtime.type_id = 'watchfolder'
+                             AND (workflow.counters_since IS NULL OR watch_module.last_scan_at >= workflow.counters_since)
+                        THEN COALESCE(watch_module.last_new_count, 0) ELSE 0 END
+                   + CASE WHEN runtime.type_id = 'watchfolder' THEN COALESCE(watch_module.run_new_count, 0) ELSE 0 END
+                   AS new_count
+        ) AS watch_counters ON TRUE
         WHERE runtime.workflow_id = :workflow_id AND runtime.version = :version
         ORDER BY runtime.id
     """), {"workflow_id": workflow_id, "version": version}).mappings()
@@ -229,9 +232,8 @@ def get_workflow_progress(
         SELECT module_id, GREATEST(0, EXTRACT(EPOCH FROM (:now - MIN(picked_at)))) AS elapsed_s
         FROM worker_scan_requests
         WHERE workflow_id = :workflow_id
+          AND scan_state = 'running'
           AND picked_at IS NOT NULL
-          AND result IS NULL AND error IS NULL
-          AND expires_at > :now
         GROUP BY module_id
     """), {"workflow_id": workflow_id, "now": current_time}).mappings()
     for row in scan_rows:

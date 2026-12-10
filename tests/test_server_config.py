@@ -46,10 +46,33 @@ def test_repo_config_file_loads():
 
     assert config.engine.poll_timeout_s == 25.0
     assert config.engine.tick_interval_s == 0.5
+    assert config.engine.scan_page_files == 5000
+    assert config.engine.scan_heartbeat_timeout_s == 60
     assert config.server_worker.enabled is True
     assert config.prod_client == ProdClientConfig("", "")
     assert not hasattr(config.server_worker, "max_parallel")
     assert not hasattr(config.server_worker, "last" + "_choice")
+
+
+@pytest.mark.parametrize(("page_files", "heartbeat_timeout_s"), [(1, 10), (50000, 600)])
+def test_scan_config_accepts_boundaries(tmp_path, page_files, heartbeat_timeout_s):
+    config_file = tmp_path / "marathon.toml"
+    config_file.write_text(
+        f"[engine]\nscan_page_files = {page_files}\n"
+        f"scan_heartbeat_timeout_s = {heartbeat_timeout_s}\n", encoding="utf-8"
+    )
+
+    config = load_server_config(config_file).engine
+
+    assert config.scan_page_files == page_files
+    assert config.scan_heartbeat_timeout_s == heartbeat_timeout_s
+
+
+def test_repo_config_scan_comments_are_present_and_aligned():
+    lines = server_config.default_config_file.read_text(encoding="utf-8").splitlines()
+
+    assert "scan_page_files = 5000          # Dateien je Seite eines Watchfolder-Scans (1–50000)" in lines
+    assert "scan_heartbeat_timeout_s = 60   # Ohne Seite oder Lebenszeichen bricht ein Watchfolder-Scan danach ab (10–600)" in lines
 
 
 def test_engine_int_becomes_float(tmp_path):
@@ -78,6 +101,12 @@ def test_unknown_server_worker_setting_is_ignored(tmp_path):
         ("[engine]\npoll_timeout_s = 0\n", "[engine] poll_timeout_s"),
         ("[engine]\ntick_interval_s = true\n", "[engine] tick_interval_s"),
         ("[engine]\nmax_attempts = 2.5\n", "[engine] max_attempts"),
+        ("[engine]\nscan_page_files = 0\n", "[engine] scan_page_files"),
+        ("[engine]\nscan_page_files = 50001\n", "[engine] scan_page_files"),
+        ("[engine]\nscan_page_files = 1.0\n", "[engine] scan_page_files"),
+        ("[engine]\nscan_heartbeat_timeout_s = 9\n", "[engine] scan_heartbeat_timeout_s"),
+        ("[engine]\nscan_heartbeat_timeout_s = 601\n", "[engine] scan_heartbeat_timeout_s"),
+        ("[engine]\nscan_heartbeat_timeout_s = 10.0\n", "[engine] scan_heartbeat_timeout_s"),
         ('[server_worker]\nenabled = "yes"\n', "[server_worker] enabled"),
         ("engine = 5\n", "[engine] in"),
     ],

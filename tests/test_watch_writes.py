@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from marathon.modules import load_catalog
 from marathon.modules.watchfolder.scan import FileStat
 from marathon.server.db.catalog_writes import sync_module_types
+import marathon.server.db.watch_writes as watch_writes
 from marathon.server.db.watch_writes import (
     WatchClaim,
     apply_scan,
@@ -279,6 +280,159 @@ def test_apply_ignores_paused_or_reconfigured_workflow(db_engine, change):
         assert connection.execute(text("SELECT COUNT(*) FROM assets")).scalar_one() == 0
         assert connection.execute(text("SELECT COUNT(*) FROM watch_files")).scalar_one() == 0
 
+
+
+def test_scan_pages_match_whole_scan_and_ignore_duplicate_paths(db_engine):
+    now = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    paged_workflow = "wf-paged"
+    whole_workflow = "wf-whole"
+    first_path = "/mnt/in/first.mxf"
+    second_path = "/mnt/in/second.mxf"
+    listing = {
+        first_path: FileStat(10, 100),
+        second_path: FileStat(20, 200),
+    }
+    add_watch_module(db_engine, paged_workflow)
+    add_watch_module(db_engine, whole_workflow)
+
+    with db_engine.begin() as connection:
+        sync_watch_modules(connection, now)
+        first_claims = {claim.workflow_id: claim for claim in claim_due_modules(connection, now)}
+        for workflow_id in (paged_workflow, whole_workflow):
+            assert apply_scan(connection, first_claims[workflow_id], listing, now) == []
+
+        second_time = now + timedelta(seconds=5)
+        second_claims = {claim.workflow_id: claim for claim in claim_due_modules(connection, second_time)}
+        assert len(apply_scan(connection, second_claims[whole_workflow], listing, second_time)) == 2
+        paged_claim = second_claims[paged_workflow]
+        assert watch_writes.apply_scan_page(
+            connection, paged_claim, 9001, {first_path: listing[first_path]}, second_time
+        ) == 1
+        assert connection.execute(
+            text("SELECT run_new_count FROM watch_modules WHERE workflow_id = :id AND module_id = 'watch-1'"),
+            {"id": paged_workflow},
+        ).scalar_one() == 1
+        assert watch_writes.apply_scan_page(
+            connection,
+            paged_claim,
+            9001,
+            {second_path: listing[second_path], first_path: FileStat(999, 999)},
+            second_time,
+        ) == 1
+        assert connection.execute(
+            text("SELECT run_new_count FROM watch_modules WHERE workflow_id = :id AND module_id = 'watch-1'"),
+            {"id": paged_workflow},
+        ).scalar_one() == 2
+        assert watch_writes.finish_scan(connection, paged_claim, 9001, second_time) is None
+
+        paged_rows = connection.execute(
+            text("SELECT path, size, mtime_ns, missing_since FROM watch_files WHERE workflow_id = :id ORDER BY path"),
+            {"id": paged_workflow},
+        ).mappings().all()
+        whole_rows = connection.execute(
+            text("SELECT path, size, mtime_ns, missing_since FROM watch_files WHERE workflow_id = :id ORDER BY path"),
+            {"id": whole_workflow},
+        ).mappings().all()
+        assert [dict(row) for row in paged_rows] == [dict(row) for row in whole_rows]
+        assert [row["path"] for row in paged_rows] == [first_path, second_path]
+        assert connection.execute(
+            text("SELECT last_new_count, run_new_count FROM watch_modules WHERE workflow_id = :id AND module_id = 'watch-1'"),
+            {"id": paged_workflow},
+        ).one() == (2, 0)
+        assert connection.execute(
+            text("SELECT COUNT(*) FROM assets WHERE workflow_id = :id"), {"id": paged_workflow}
+        ).scalar_one() == 2
+
+
+def test_finish_scan_marks_only_unseen_assets_missing(db_engine):
+    now = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    workflow_id = "wf-finish-pages"
+    first_path = "/mnt/in/first.mxf"
+    second_path = "/mnt/in/second.mxf"
+    listing = {first_path: FileStat(10, 100), second_path: FileStat(20, 200)}
+    add_watch_module(db_engine, workflow_id)
+
+    with db_engine.begin() as connection:
+        sync_watch_modules(connection, now)
+        first_claim = claim_due_modules(connection, now)[0]
+        assert apply_scan(connection, first_claim, listing, now) == []
+        second_time = now + timedelta(seconds=5)
+        second_claim = claim_due_modules(connection, second_time)[0]
+        assert len(apply_scan(connection, second_claim, listing, second_time)) == 2
+        finish_time = now + timedelta(seconds=10)
+        finish_claim = claim_due_modules(connection, finish_time)[0]
+        assert record_watch_error(connection, workflow_id, "watch-1", "Vorübergehend nicht erreichbar") is True
+        assert watch_writes.apply_scan_page(
+            connection, finish_claim, 9002, {first_path: listing[first_path]}, finish_time
+        ) == 0
+        assert watch_writes.finish_scan(connection, finish_claim, 9002, finish_time) == (
+            "Ordner wieder erreichbar: /mnt/in"
+        )
+
+        rows = connection.execute(
+            text("SELECT path, missing_since FROM watch_files WHERE workflow_id = :id ORDER BY path"),
+            {"id": workflow_id},
+        ).mappings().all()
+        assert [(row["path"], row["missing_since"]) for row in rows] == [
+            (first_path, None),
+            (second_path, finish_time),
+        ]
+        assert connection.execute(
+            text("SELECT last_scan_at, last_new_count, run_new_count FROM watch_modules WHERE workflow_id = :id AND module_id = 'watch-1'"),
+            {"id": workflow_id},
+        ).one() == (finish_time, 0, 0)
+
+
+def test_aborted_scan_keeps_unseen_files_and_publishes_run_count(db_engine):
+    now = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    workflow_id = "wf-aborted-pages"
+    first_path = "/mnt/in/first.mxf"
+    second_path = "/mnt/in/second.mxf"
+    new_path = "/mnt/in/new.mxf"
+    listing = {first_path: FileStat(10, 100), second_path: FileStat(20, 200)}
+    add_watch_module(db_engine, workflow_id)
+
+    with db_engine.begin() as connection:
+        sync_watch_modules(connection, now)
+        first_claim = claim_due_modules(connection, now)[0]
+        assert apply_scan(connection, first_claim, listing, now) == []
+        second_time = now + timedelta(seconds=5)
+        second_claim = claim_due_modules(connection, second_time)[0]
+        assert len(apply_scan(connection, second_claim, listing, second_time)) == 2
+
+        third_time = now + timedelta(seconds=10)
+        third_claim = claim_due_modules(connection, third_time)[0]
+        assert watch_writes.apply_scan_page(
+            connection, third_claim, 9003, {new_path: FileStat(30, 300)}, third_time
+        ) == 0
+        watch_writes.close_aborted_scan(connection, workflow_id, "watch-1")
+        assert connection.execute(
+            text("SELECT last_new_count, run_new_count FROM watch_modules WHERE workflow_id = :id AND module_id = 'watch-1'"),
+            {"id": workflow_id},
+        ).one() == (0, 0)
+        assert connection.execute(
+            text("SELECT missing_since FROM watch_files WHERE workflow_id = :id AND path = :path"),
+            {"id": workflow_id, "path": second_path},
+        ).scalar_one() is None
+
+        fourth_time = now + timedelta(seconds=15)
+        fourth_claim = claim_due_modules(connection, fourth_time)[0]
+        assert watch_writes.apply_scan_page(
+            connection, fourth_claim, 9004, {new_path: FileStat(30, 300)}, fourth_time
+        ) == 1
+        assert connection.execute(
+            text("SELECT run_new_count FROM watch_modules WHERE workflow_id = :id AND module_id = 'watch-1'"),
+            {"id": workflow_id},
+        ).scalar_one() == 1
+        watch_writes.close_aborted_scan(connection, workflow_id, "watch-1")
+        assert connection.execute(
+            text("SELECT last_new_count, run_new_count, last_scan_at FROM watch_modules WHERE workflow_id = :id AND module_id = 'watch-1'"),
+            {"id": workflow_id},
+        ).one() == (1, 0, second_time)
+        assert connection.execute(
+            text("SELECT missing_since FROM watch_files WHERE workflow_id = :id AND path = :path"),
+            {"id": workflow_id, "path": second_path},
+        ).scalar_one() is None
 
 def test_watch_error_is_deduplicated_and_cleared_after_success(db_engine):
     now = datetime(2025, 1, 1, tzinfo=timezone.utc)

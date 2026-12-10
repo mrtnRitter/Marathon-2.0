@@ -19,7 +19,7 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from marathon.common.folder_scan import FileStat, FolderUnavailable, ScanStopped, WatchSettings, list_folder
+from marathon.common.folder_scan import FileStat, FolderUnavailable, ScanStopped, WatchSettings, iter_folder
 from marathon.common.version import app_version
 from marathon.worker import fs_listing
 
@@ -29,9 +29,10 @@ api_prefix = "/api/v1"
 logger = logging.getLogger("marathon.worker")
 fs_listing_slot_timeout_s = 15.0
 scan_slots = 2
-scan_listing_timeout_s = 45.0
-scan_result_timeout_s = 30
-scan_max_files = 100_000
+scan_page_timeout_s = 30
+scan_retry_delays_s = (1, 2, 5, 10)
+scan_default_page_files = 5000
+scan_default_heartbeat_s = 20
 host_stop_grace_s = 10.0
 host_kill_wait_s = 5.0
 host_start_timeout_s = 30.0
@@ -186,10 +187,14 @@ class WorkerRuntime:
         self._availability_reason = ""
         self._last_status: str | None = None
         self._last_approved: bool | None = None
+        self._last_poll_status: str | None = None
+        self._last_poll_approved: bool | None = None
+        self._last_connected = False
         self._callback_condition = threading.Condition()
         self._callback_queue: deque[tuple[str, Any] | None] = deque()
         self._callback_thread: threading.Thread | None = None
         self._callback_stopping = False
+        self._callback_active: str | None = None
         self._jobs: dict[str, _RunningJob] = {}
         self._jobs_lock = threading.Lock()
         self._stop = threading.Event()
@@ -308,11 +313,23 @@ class WorkerRuntime:
         )
         self._callback_thread.start()
 
-    def _enqueue_callback(self, kind: str, value: Any) -> None:
+    def _enqueue_callback(self, kind: str, value: Any, *, preserve_status: bool = False) -> None:
         with self._callback_condition:
-            if self._callback_stopping:
+            if self._callback_stopping or (kind == "status" and self._stop.is_set()):
                 return
-            if kind == "status":
+            if kind == "status" and preserve_status:
+                preserved = [
+                    index
+                    for index, item in enumerate(self._callback_queue)
+                    if item is not None and item[0] == "preserved_status"
+                ]
+                if len(preserved) >= 2:
+                    oldest = preserved[0]
+                    self._callback_queue = deque(
+                        item for index, item in enumerate(self._callback_queue) if index != oldest
+                    )
+                kind = "preserved_status"
+            elif kind == "status":
                 self._callback_queue = deque(
                     item for item in self._callback_queue if item is None or item[0] != "status"
                 )
@@ -330,39 +347,74 @@ class WorkerRuntime:
                 while not self._callback_queue:
                     self._callback_condition.wait()
                 item = self._callback_queue.popleft()
+                self._callback_condition.notify_all()
             if item is None:
                 return
             kind, value = item
-            callback = callbacks[kind]
+            callback_kind = "status" if kind == "preserved_status" else kind
+            if callback_kind == "status" and self._stop.is_set():
+                continue
+            callback = callbacks[callback_kind]
             if callback is None:
                 continue
+            with self._callback_condition:
+                self._callback_active = callback_kind
             try:
-                if kind == "availability":
+                if callback_kind == "availability":
                     callback(value[0], value[1])
                 else:
                     callback(value)
             except Exception:
-                logger.exception("Fehler im Worker-Callback (%s)", kind)
+                logger.exception("Fehler im Worker-Callback (%s)", callback_kind)
+            finally:
+                with self._callback_condition:
+                    self._callback_active = None
+                    self._callback_condition.notify_all()
 
     def _stop_callback_thread(self) -> None:
-        thread = self._callback_thread
-        if thread is None:
+        if self._callback_thread is None:
             return
         with self._callback_condition:
-            if not self._callback_stopping:
-                self._callback_stopping = True
-                self._callback_queue.append(None)
-                self._callback_condition.notify()
-        thread.join(1.0)
+            self._callback_stopping = True
+            self._callback_queue.append(None)
+            self._callback_condition.notify()
+            if self._callback_active != "status":
+                self._callback_condition.wait_for(
+                    lambda: self._callback_active in (None, "status")
+                    and not any(
+                        item is not None and item[0] not in ("status", "preserved_status")
+                        for item in self._callback_queue
+                    ),
+                    timeout=1.0,
+                )
+
+    def _notify_status(self, *, rejected: str | None = None, preserve: bool = False) -> None:
+        if self.on_status is None:
+            return
+        self._enqueue_callback("status", {
+            "connected": self._last_connected,
+            "status": self._last_status,
+            "approved": self._last_approved,
+            "available": self._available,
+            "reason": self._availability_reason,
+            "running": self.running_jobs(),
+            "rejected": rejected,
+        }, preserve_status=preserve)
 
     def _notify_response(self, status: int | None, response: Mapping[str, Any], *, is_poll: bool = False) -> None:
         connected = status is not None and status < 500
+        self._last_connected = connected
         successful = status is not None and 200 <= status < 300
         if successful:
             if isinstance(response.get("status"), str):
                 self._last_status = response["status"]
             if isinstance(response.get("approved"), bool):
                 self._last_approved = response["approved"]
+            if is_poll:
+                if isinstance(response.get("status"), str):
+                    self._last_poll_status = response["status"]
+                if isinstance(response.get("approved"), bool):
+                    self._last_poll_approved = response["approved"]
             availability = response.get("availability")
             if isinstance(availability, Mapping):
                 config = availability.get("config")
@@ -374,18 +426,9 @@ class WorkerRuntime:
             update = response.get("client_update")
             if is_poll and isinstance(update, Mapping) and self.on_update_offer is not None:
                 self._enqueue_callback("update", dict(update))
-        if self.on_status is not None:
-            detail = response.get("detail")
-            rejected = detail if status == 403 and isinstance(detail, str) and detail else None
-            self._enqueue_callback("status", {
-                "connected": connected,
-                "status": self._last_status,
-                "approved": self._last_approved,
-                "available": self._available,
-                "reason": self._availability_reason,
-                "running": self.running_jobs(),
-                "rejected": rejected,
-            })
+        detail = response.get("detail")
+        rejected = detail if status == 403 and isinstance(detail, str) and detail else None
+        self._notify_status(rejected=rejected)
 
     def _poll(self, timeout_s: float, stop: threading.Event) -> tuple[int | None, dict[str, Any]]:
         completed = threading.Event()
@@ -405,6 +448,10 @@ class WorkerRuntime:
                         "availability_reason": reason,
                         "availability_revision": self._availability_revision,
                     }
+                    if self._last_poll_status is not None:
+                        payload["known_status"] = self._last_poll_status
+                    if self._last_poll_approved is not None:
+                        payload["known_approved"] = self._last_poll_approved
                     status, response = self._post("/worker/poll", payload, timeout_s)
                     if stop.is_set():
                         return
@@ -453,6 +500,7 @@ class WorkerRuntime:
             if self._jobs:
                 return None, False
             self._jobs[job_id] = state
+        self._notify_status(preserve=True)
         type_id = str(offered.get("type_id", ""))
         settings = offered.get("settings") or {}
         state.threads = [
@@ -802,11 +850,15 @@ class WorkerRuntime:
             payload = self._job_result(type_id, asset_path, settings, state.stop, metadata, state, asset_id)
             self._send_result(state, asset_id, payload)
         finally:
+            job_finished = False
             with self._jobs_lock:
                 state.remaining_assets -= 1
                 if state.remaining_assets == 0 and self._jobs.get(state.job_id) is state:
                     self._stop_progress(state)
                     del self._jobs[state.job_id]
+                    job_finished = True
+            if job_finished:
+                self._notify_status(preserve=True)
 
     def _process_fs_request(
         self,
@@ -888,48 +940,183 @@ class WorkerRuntime:
         recursive: bool,
         include: list[str],
         exclude: list[str],
+        page_files: int,
+        heartbeat_s: int,
         stop: threading.Event,
         has_slot: bool,
     ) -> None:
+        scan_cancel = threading.Event()
+        listing_done = threading.Event()
+        last_activity_lock = threading.Lock()
+        last_activity = [time.monotonic()]
+        pages: queue.Queue[tuple[str, dict[str, Any], threading.Event | None]] = queue.Queue(maxsize=1)
+
+        class ScanStop:
+            def is_set(self) -> bool:
+                return stop.is_set() or scan_cancel.is_set()
+
+            def wait(self, timeout: float | None = None) -> bool:
+                deadline = None if timeout is None else time.monotonic() + timeout
+                while not self.is_set():
+                    remaining = 0.05 if deadline is None else min(0.05, max(0.0, deadline - time.monotonic()))
+                    if deadline is not None and remaining <= 0:
+                        return self.is_set()
+                    if stop.wait(remaining) or scan_cancel.wait(0):
+                        return True
+                return True
+
+        scan_stop = ScanStop()
+        heartbeat_thread: threading.Thread | None = None
+
+        def touch_activity() -> None:
+            with last_activity_lock:
+                last_activity[0] = time.monotonic()
+
+        def enqueue(kind: str, payload: dict[str, Any], ack: threading.Event | None = None) -> bool:
+            while not scan_stop.is_set():
+                try:
+                    pages.put((kind, payload, ack), timeout=0.05)
+                    return True
+                except queue.Full:
+                    continue
+            return False
+
+        def wait_for_ack(ack: threading.Event) -> bool:
+            while not scan_stop.is_set():
+                if ack.wait(0.05):
+                    return True
+            return False
+
+        def list_pages(settings: WatchSettings) -> None:
+            sequence = 0
+            files: list[dict[str, Any]] = []
+            try:
+                for file_path, file_stat in iter_folder(settings, scan_stop):
+                    if scan_stop.is_set():
+                        return
+                    files.append({"path": file_path, "size": file_stat.size, "mtime_ns": file_stat.mtime_ns})
+                    if len(files) < page_files:
+                        continue
+                    ack = threading.Event()
+                    if not enqueue("page", {"seq": sequence, "files": files, "done": False}, ack):
+                        return
+                    if not wait_for_ack(ack):
+                        return
+                    sequence += 1
+                    files = []
+                if scan_stop.is_set():
+                    return
+                enqueue("page", {"seq": sequence, "files": files, "done": True}, threading.Event())
+            except ScanStopped:
+                return
+            except FolderUnavailable as error:
+                enqueue("error", {"error": str(error)})
+            except Exception as error:
+                logger.exception("Fehler beim Auflisten für Scan %s", request_id)
+                enqueue("error", {"error": str(error)})
+            finally:
+                listing_done.set()
+
+        def send_payload(kind: str, payload: Mapping[str, Any]) -> bool:
+            endpoint = "pages" if kind in ("page", "error") else "heartbeat"
+            failures = 0
+            while not scan_stop.is_set():
+                status, _ = self._post_interruptible(
+                    f"/worker/scan-requests/{request_id}/{endpoint}",
+                    payload,
+                    scan_page_timeout_s,
+                    scan_stop,
+                )
+                if scan_stop.is_set():
+                    return False
+                if status is not None and 200 <= status < 300:
+                    return True
+                if status in (404, 409):
+                    scan_cancel.set()
+                    return False
+                if status is None or (status is not None and 500 <= status < 600):
+                    delay = scan_retry_delays_s[min(failures, len(scan_retry_delays_s) - 1)] if scan_retry_delays_s else 10
+                    failures += 1
+                    if scan_stop.wait(delay):
+                        return False
+                    continue
+                logger.warning(
+                    "Scan-Seite für Anfrage %s konnte nicht gesendet werden (HTTP %s)", request_id, status
+                )
+                scan_cancel.set()
+                return False
+            return False
+
+        def send_heartbeats() -> None:
+            try:
+                while not scan_stop.is_set():
+                    with last_activity_lock:
+                        remaining = heartbeat_s - (time.monotonic() - last_activity[0])
+                    if remaining > 0:
+                        if scan_stop.wait(min(remaining, 0.1)):
+                            return
+                        continue
+                    status, _ = self._post_interruptible(
+                        f"/worker/scan-requests/{request_id}/heartbeat", {}, scan_page_timeout_s, scan_stop
+                    )
+                    if scan_stop.is_set():
+                        return
+                    if status is not None and 200 <= status < 300:
+                        touch_activity()
+                        continue
+                    if status in (404, 409):
+                        scan_cancel.set()
+                        return
+                    logger.warning("Lebenszeichen für Scan %s konnte nicht gesendet werden (HTTP %s)", request_id, status)
+                    if scan_stop.wait(min(heartbeat_s, 5)):
+                        return
+            except Exception:
+                logger.exception("Fehler beim Lebenszeichen für Scan %s", request_id)
+                scan_cancel.set()
+
         try:
             if stop.is_set():
                 return
             if not has_slot:
-                payload: dict[str, Any] = {
+                if not send_payload("error", {
                     "error": f"Ordner antwortet nicht: {path} (vorherige Prüfung läuft noch)"
-                }
-            else:
-                settings = WatchSettings(path, tuple(include), tuple(exclude), 0, recursive)
-                try:
-                    files = list_folder(settings, scan_listing_timeout_s, stop)
-                except ScanStopped:
-                    return
-                except FolderUnavailable as error:
-                    payload = {"error": str(error)}
-                else:
-                    if stop.is_set():
-                        return
-                    if len(files) > scan_max_files:
-                        payload = {"error": f"Ordner enthält mehr als 100.000 Dateien: {path}"}
-                    else:
-                        payload = {
-                            "files": [
-                                {"path": file_path, "size": stat.size, "mtime_ns": stat.mtime_ns}
-                                for file_path, stat in files.items()
-                            ]
-                        }
-            if stop.is_set():
+                }):
+                    logger.warning("Scan-Fehler für Anfrage %s konnte nicht gesendet werden", request_id)
                 return
-            status, _ = self._post_interruptible(
-                f"/worker/scan-requests/{request_id}/result", payload, scan_result_timeout_s, stop
+
+            settings = WatchSettings(path, tuple(include), tuple(exclude), 0, recursive)
+            heartbeat_thread = threading.Thread(
+                target=send_heartbeats, name=f"marathon-worker-scan-heartbeat-{request_id}", daemon=True
             )
-            if stop.is_set():
-                return
-            if status is None or not 200 <= status < 300:
-                logger.warning("Scan-Ergebnis für Anfrage %s konnte nicht gesendet werden (HTTP %s)", request_id, status)
+            listing_thread = threading.Thread(
+                target=list_pages, args=(settings,), name=f"marathon-worker-scan-listing-{request_id}", daemon=True
+            )
+            heartbeat_thread.start()
+            listing_thread.start()
+
+            while not scan_stop.is_set():
+                try:
+                    kind, payload, ack = pages.get(timeout=0.05)
+                except queue.Empty:
+                    if not listing_done.is_set():
+                        continue
+                    try:
+                        kind, payload, ack = pages.get_nowait()
+                    except queue.Empty:
+                        break
+                if not send_payload(kind, payload):
+                    break
+                touch_activity()
+                if ack is not None:
+                    ack.set()
+                if payload.get("done") is True or kind == "error":
+                    break
         except Exception:
             logger.exception("Fehler beim Scan für Anfrage %s", request_id)
         finally:
+            scan_cancel.set()
+            if heartbeat_thread is not None:
+                heartbeat_thread.join(timeout=0.2)
             if has_slot:
                 self._scan_semaphore.release()
             with self._scan_request_ids_lock:
@@ -941,6 +1128,8 @@ class WorkerRuntime:
         recursive = request.get("recursive")
         include = request.get("include")
         exclude = request.get("exclude")
+        page_files = request.get("page_files")
+        heartbeat_s = request.get("heartbeat_s")
         if (
             not isinstance(request_id, str) or not request_id
             or not isinstance(path, str) or not path
@@ -949,6 +1138,10 @@ class WorkerRuntime:
             or not isinstance(exclude, list) or not all(isinstance(value, str) for value in exclude)
         ):
             return
+        if type(page_files) is not int or page_files < 1:
+            page_files = scan_default_page_files
+        if type(heartbeat_s) is not int or heartbeat_s < 1:
+            heartbeat_s = scan_default_heartbeat_s
         if stop.is_set():
             return
         with self._scan_request_ids_lock:
@@ -958,7 +1151,7 @@ class WorkerRuntime:
         has_slot = self._scan_semaphore.acquire(blocking=False)
         thread = threading.Thread(
             target=self._process_scan_request,
-            args=(request_id, path, recursive, include, exclude, stop, has_slot),
+            args=(request_id, path, recursive, include, exclude, page_files, heartbeat_s, stop, has_slot),
             name="marathon-worker-scan",
             daemon=True,
         )

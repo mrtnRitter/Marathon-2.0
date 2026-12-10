@@ -34,15 +34,15 @@ def status_text(state: Mapping[str, Any]) -> str:
         return "Wird gestoppt"
     if status == "draining":
         return "Wird pausiert"
-    if status == "ready" and state.get("available"):
+    if status == "ready" and not state.get("available"):
+        reason = str(state.get("reason") or state.get("availability_reason") or "").strip()
+        return f"Nicht verfügbar · {reason}" if reason else "Nicht verfügbar"
+    if status == "ready":
         running = int(state.get("running") or 0)
         if running > 0:
             noun = "Job läuft" if running == 1 else "Jobs laufen"
             return f"Bereit · {running} {noun}"
         return "Bereit"
-    if status == "ready":
-        reason = str(state.get("reason") or "").strip()
-        return f"Bereit · {reason}" if reason else "Bereit · nicht verfügbar"
     return "Verbinde …"
 
 
@@ -79,11 +79,13 @@ class TrayController:
         icon_factory: Callable[..., Any] | None = None,
         *,
         on_link_browser: Callable[[], None] | None = None,
+        on_control: Callable[[str], None] | None = None,
     ) -> None:
         """Create a tray controller without importing optional UI dependencies."""
         self._on_open_settings = on_open_settings
         self._on_quit = on_quit
         self._on_link_browser = on_link_browser
+        self._on_control = on_control
         self._icon_factory = icon_factory
         self._lock = threading.RLock()
         self._status: dict[str, Any] = {}
@@ -95,6 +97,7 @@ class TrayController:
         self._run_started = False
         self._settings_running = False
         self._link_running = False
+        self._control_running: set[str] = set()
         self._quit_running = False
 
     def _tooltip(self) -> str:
@@ -168,6 +171,45 @@ class TrayController:
                 self._link_running = False
             main_log.exception("Unable to start browser link action")
 
+    def _control_enabled(self, action: str) -> bool:
+        with self._lock:
+            if self._stopped or self._on_control is None or self._status.get("connected") is not True:
+                return False
+            status = self._status.get("status")
+            if action == "start":
+                return self._status.get("approved") is True and status in ("stopped", "draining")
+            if action == "pause":
+                return status == "ready"
+            if action == "stop-now":
+                return status in ("ready", "draining")
+            return False
+
+    def _control_action(self, action: str, _icon: Any, _item: Any) -> None:
+        with self._lock:
+            if not self._control_enabled(action) or action in self._control_running:
+                return
+            self._control_running.add(action)
+
+        def invoke() -> None:
+            try:
+                control_action = "stop-drain" if action == "pause" else action
+                self._on_control(control_action)
+            except Exception:
+                main_log.exception("Worker-Aktion fehlgeschlagen: %s", action)
+            finally:
+                with self._lock:
+                    self._control_running.discard(action)
+
+        thread = threading.Thread(
+            target=invoke, name=f"marathon-worker-control-{action}", daemon=True
+        )
+        try:
+            thread.start()
+        except RuntimeError:
+            with self._lock:
+                self._control_running.discard(action)
+            main_log.exception("Worker-Aktion konnte nicht gestartet werden: %s", action)
+
     def _quit(self, _icon: Any, _item: Any) -> None:
         with self._lock:
             if self._stopped or self._quit_running:
@@ -217,6 +259,22 @@ class TrayController:
                 menu_items.append(
                     pystray.MenuItem("Mit diesem Browser verbinden", self._link_browser)
                 )
+            menu_items.append(pystray.Menu.SEPARATOR)
+            if self._on_control is not None:
+                menu_items.extend([
+                    pystray.MenuItem(
+                        "Starten", lambda icon, item: self._control_action("start", icon, item),
+                        enabled=lambda _item: self._control_enabled("start"),
+                    ),
+                    pystray.MenuItem(
+                        "Pause", lambda icon, item: self._control_action("pause", icon, item),
+                        enabled=lambda _item: self._control_enabled("pause"),
+                    ),
+                    pystray.MenuItem(
+                        "Stopp", lambda icon, item: self._control_action("stop-now", icon, item),
+                        enabled=lambda _item: self._control_enabled("stop-now"),
+                    ),
+                ])
             menu_items.extend([
                 pystray.MenuItem(
                     lambda _item: f"Status: {status_text(self._status)}",

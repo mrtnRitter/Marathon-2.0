@@ -212,6 +212,8 @@ class EngineConfig:
     worker_timeout_s: float = 30.0
     pickup_timeout_s: float = 10.0
     max_attempts: int = 3
+    scan_page_files: int = 5000
+    scan_heartbeat_timeout_s: int = 60
 
 
 @dataclass(frozen=True)
@@ -394,6 +396,14 @@ def load_server_config(config_file: Path = default_config_file) -> ServerConfig:
         ),
         max_attempts=_validated_value(
             engine_data, "engine", "max_attempts", 3, 1, 10, source_file("engine", "max_attempts"), integer=True
+        ),
+        scan_page_files=_validated_value(
+            engine_data, "engine", "scan_page_files", 5000, 1, 50000,
+            source_file("engine", "scan_page_files"), integer=True
+        ),
+        scan_heartbeat_timeout_s=_validated_value(
+            engine_data, "engine", "scan_heartbeat_timeout_s", 60, 10, 600,
+            source_file("engine", "scan_heartbeat_timeout_s"), integer=True
         ),
     )
 

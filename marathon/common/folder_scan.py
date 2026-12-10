@@ -1,7 +1,7 @@
 """Shared, standard-library-only folder scanning for watchfolders and workers."""
 
 # IMPORTS
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 import os
 import stat as stat_module
@@ -48,6 +48,50 @@ def _folder_error(path: str, error: OSError, is_root: bool) -> FolderUnavailable
     if is_root and isinstance(error, PermissionError):
         return FolderUnavailable(f"Kein Zugriff auf {path}")
     return FolderUnavailable(f"Ordner nicht lesbar: {path} ({error})")
+
+def iter_folder(settings: WatchSettings, stop: threading.Event | None = None) -> Iterator[tuple[str, FileStat]]:
+    """Yield matching regular files without collecting a folder listing."""
+    pending = [settings.path]
+    while pending:
+        if stop is not None and stop.is_set():
+            raise ScanStopped()
+        directory = pending.pop()
+        is_root = directory == settings.path
+        try:
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    if stop is not None and stop.is_set():
+                        raise ScanStopped()
+                    try:
+                        if entry.is_symlink():
+                            continue
+                        is_junction = getattr(entry, "is_junction", None)
+                        if callable(is_junction) and is_junction():
+                            continue
+                        file_stat = entry.stat(follow_symlinks=False)
+                        if os.name == "nt" and file_stat.st_file_attributes & getattr(
+                            stat_module, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400
+                        ):
+                            continue
+                        if stat_module.S_ISDIR(file_stat.st_mode):
+                            if settings.recursive:
+                                pending.append(entry.path)
+                            continue
+                        if (
+                            stat_module.S_ISREG(file_stat.st_mode)
+                            and _matches_extensions(entry.name, settings.include, settings.exclude)
+                        ):
+                            yield entry.path, FileStat(file_stat.st_size, file_stat.st_mtime_ns)
+                    except OSError:
+                        continue
+                if stop is not None and stop.is_set():
+                    raise ScanStopped()
+        except ScanStopped:
+            raise
+        except OSError as error:
+            if is_root:
+                raise _folder_error(settings.path, error, True) from error
+
 
 def _list_folder_sync(settings: WatchSettings) -> dict[str, FileStat]:
     listing: dict[str, FileStat] = {}

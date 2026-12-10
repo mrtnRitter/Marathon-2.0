@@ -178,6 +178,18 @@ def request_control_link(api: ClientApi) -> str:
     return api.post_json("/api/v1/worker/control-link")["url"]
 
 
+def control_worker(api: ClientApi, action: str) -> dict[str, Any]:
+    """Apply a worker control action using its authenticated worker token."""
+    paths = {
+        "start": "/api/v1/worker/control/start",
+        "stop-drain": "/api/v1/worker/control/stop-drain",
+        "stop-now": "/api/v1/worker/control/stop-now",
+    }
+    if action not in paths:
+        raise ValueError(f"Unbekannte Worker-Aktion: {action}")
+    return api.post_json(paths[action])
+
+
 def request_presence_token(api: ClientApi) -> str:
     """Request a short-lived token for this worker's browser presence."""
     return api.post_json("/api/v1/worker/presence-token")["presence_token"]

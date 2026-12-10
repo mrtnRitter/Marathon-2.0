@@ -16,7 +16,11 @@ from marathon.server.api.client import client_update_offer
 from marathon.server.api.deps import get_engine
 from marathon.server.config import EngineConfig
 from marathon.server.db.worker_fs_requests import fs_error_kinds, store_fs_result
-from marathon.server.db.worker_scan_requests import scan_result_max_files, store_scan_result
+from marathon.server.db.worker_scan_requests import (
+    accept_scan_page,
+    record_scan_error,
+    record_scan_heartbeat,
+)
 from marathon.server.engine.jobs import (
     JobNotFound,
     JobWorkerMismatch,
@@ -55,6 +59,8 @@ class PollInput(BaseModel):
     available: bool = True
     availability_reason: str = ""
     availability_revision: int = -1
+    known_status: str | None = None
+    known_approved: bool | None = None
 
 
 class StartInput(BaseModel):
@@ -131,10 +137,11 @@ def _poll(
     running: Sequence[str],
     availability_revision: int,
     client_update: Mapping[str, str] | None,
+    config: EngineConfig,
 ) -> dict:
     with engine.begin() as connection:
         _set_poll_timeouts(connection)
-        return poll_commands(connection, worker_id, running, availability_revision, client_update)
+        return poll_commands(connection, worker_id, running, availability_revision, client_update, config)
 
 
 def _consume_background_result(task: asyncio.Task) -> None:
@@ -234,15 +241,26 @@ async def post_worker_poll(
             return _empty_poll
         completed, response = await _run_threadpool_until(
             hard_deadline, should_stop, _poll, engine, payload.worker_id, payload.running,
-            payload.availability_revision, client_update
+            payload.availability_revision, client_update, config
         )
         if await should_stop():
             return _empty_poll
         if not completed:
             return _empty_poll
+        status_changed = (
+            payload.known_status is not None
+            and response.get("status") is not None
+            and payload.known_status != response["status"]
+        )
+        approval_changed = (
+            payload.known_approved is not None
+            and response.get("approved") is not None
+            and payload.known_approved != response["approved"]
+        )
         if (
             response["jobs"] or response["cancel"] or "availability" in response
             or "client_update" in response or response.get("fs") or response.get("scan")
+            or status_changed or approval_changed
         ):
             return response
         remaining = deadline - loop.time()
@@ -278,47 +296,53 @@ def post_worker_fs_result(
     return {"ok": True}
 
 
-@router.post("/scan-requests/{request_id}/result")
-def post_worker_scan_result(
-    request_id: str,
-    payload: Any = Body(...),
-    authenticated_worker_id: str = Depends(require_worker),
-    engine: Engine = Depends(get_engine),
-) -> dict[str, bool]:
-    """Store a scan result from its owning worker."""
+@router.post("/scan-requests/{request_id}/pages")
+def post_worker_scan_page(request_id: str, request: Request, payload: Any = Body(...), authenticated_worker_id: str = Depends(require_worker), engine: Engine = Depends(get_engine)) -> dict[str, bool]:
+    """Apply one watchfolder scan page from its owning worker."""
     if not isinstance(payload, dict):
         raise HTTPException(status_code=422, detail="Ungültiges Anfrageergebnis")
-
-    files = None
-    error = None
-    if set(payload) == {"files"} and isinstance(payload["files"], list):
-        files = payload["files"]
-        if len(files) > scan_result_max_files or any(
-            not isinstance(item, dict)
-            or set(item) != {"path", "size", "mtime_ns"}
-            or not isinstance(item["path"], str)
-            or not item["path"]
-            or len(item["path"]) > 4096
-            or type(item["size"]) is not int
-            or item["size"] < 0
-            or type(item["mtime_ns"]) is not int
-            for item in files
-        ):
-            raise HTTPException(status_code=422, detail="Ungültiges Anfrageergebnis")
-    elif set(payload) == {"error"} and isinstance(payload["error"], str):
+    if set(payload) == {"error"} and isinstance(payload["error"], str):
         error = payload["error"].strip()
         if not 1 <= len(error) <= 500:
             raise HTTPException(status_code=422, detail="Ungültiges Anfrageergebnis")
-    else:
+        with engine.begin() as connection:
+            result = record_scan_error(connection, request_id, authenticated_worker_id, error, _utc_now())
+        _raise_scan_status(result)
+        return {"ok": True}
+    if set(payload) != {"seq", "files", "done"}:
         raise HTTPException(status_code=422, detail="Ungültiges Anfrageergebnis")
-
+    seq, files, done = payload["seq"], payload["files"], payload["done"]
+    if (type(seq) is not int or seq < 0 or type(done) is not bool or not isinstance(files, list)
+        or len(files) > request.app.state.engine_config.scan_page_files or any(
+            not isinstance(item, dict) or set(item) != {"path", "size", "mtime_ns"}
+            or not isinstance(item["path"], str) or not 1 <= len(item["path"]) <= 4096
+            or type(item["size"]) is not int or item["size"] < 0
+            or type(item["mtime_ns"]) is not int or item["mtime_ns"] < 0
+            for item in files
+        )):
+        raise HTTPException(status_code=422, detail="Ungültiges Anfrageergebnis")
     with engine.begin() as connection:
-        accepted = store_scan_result(
-            connection, request_id, authenticated_worker_id, _utc_now(), files, error
-        )
-    if not accepted:
-        raise HTTPException(status_code=404, detail="Anfrage unbekannt")
+        result = accept_scan_page(connection, request_id, authenticated_worker_id, seq, files, done, _utc_now())
+    _raise_scan_status(result)
     return {"ok": True}
+
+
+@router.post("/scan-requests/{request_id}/heartbeat")
+def post_worker_scan_heartbeat(request_id: str, authenticated_worker_id: str = Depends(require_worker), engine: Engine = Depends(get_engine)) -> dict[str, bool]:
+    """Record a heartbeat from the worker scanning a watchfolder."""
+    with engine.begin() as connection:
+        result = record_scan_heartbeat(connection, request_id, authenticated_worker_id, _utc_now())
+    _raise_scan_status(result)
+    return {"ok": True}
+
+
+def _raise_scan_status(result: str) -> None:
+    if result == "unknown":
+        raise HTTPException(status_code=404, detail="Anfrage unbekannt")
+    if result == "inactive":
+        raise HTTPException(status_code=409, detail="Scan nicht mehr aktiv")
+    if result == "gap":
+        raise HTTPException(status_code=409, detail="Scan abgebrochen: Seitenfolge unvollständig")
 
 
 @router.post("/jobs/{job_id}/start")

@@ -51,11 +51,12 @@ def _poll_worker(client, worker_id: str) -> dict:
 
 def _send_scan_result(client, worker_id: str, request_id: str, files: list[dict]) -> None:
     response = client.post(
-        f"/api/v1/worker/scan-requests/{request_id}/result",
+        f"/api/v1/worker/scan-requests/{request_id}/pages",
         headers=_headers(worker_id),
-        json={"files": files},
+        json={"seq": 0, "files": files, "done": True},
     )
     assert response.status_code == 200, response.text
+    assert response.json() == {"ok": True}
 
 
 def _module_map(graph: dict) -> dict[str, dict]:
@@ -64,7 +65,7 @@ def _module_map(graph: dict) -> dict[str, dict]:
 
 # TESTS
 def test_watchfolder_copy_and_local_worker_rebind_over_http(api_client, db_engine, monkeypatch):
-    from marathon.server.api import local_fs
+    from marathon.server.api import local_fs, worker as worker_api
 
     client = api_client
     with db_engine.begin() as connection:
@@ -136,22 +137,29 @@ def test_watchfolder_copy_and_local_worker_rebind_over_http(api_client, db_engin
     tick_at = datetime.now(timezone.utc)
     first_tick = run_engine_tick(db_engine, tick_at, engine_config)
     assert first_tick["watch_scans"] == 1
+    simulated_now = [tick_at]
+    monkeypatch.setattr(worker_api, "_utc_now", lambda: simulated_now[0])
 
     first_poll = _poll_worker(client, worker_a)
     assert len(first_poll.get("scan", [])) == 1
     first_scan = first_poll["scan"][0]
     assert first_scan["path"] == watch_path
     files = [{"path": watch_path + r"\clip.mov", "size": 16, "mtime_ns": 1_700_000_000_000_000_000}]
+    simulated_now[0] = tick_at
     _send_scan_result(client, worker_a, first_scan["id"], files)
 
-    second_tick = run_engine_tick(db_engine, tick_at + timedelta(seconds=scan_wait_s), engine_config)
-    assert second_tick["watch_scans"] == 2
+    second_tick_at = tick_at + timedelta(seconds=scan_wait_s)
+    second_tick = run_engine_tick(db_engine, second_tick_at, engine_config)
+    assert second_tick["watch_scans"] == 1
+    simulated_now[0] = second_tick_at
     second_poll = _poll_worker(client, worker_a)
     assert len(second_poll.get("scan", [])) == 1
     _send_scan_result(client, worker_a, second_poll["scan"][0]["id"], files)
 
-    third_tick = run_engine_tick(db_engine, tick_at + timedelta(seconds=2 * scan_wait_s), engine_config)
-    assert third_tick["watch_scans"] == 2
+    third_tick_at = tick_at + timedelta(seconds=2 * scan_wait_s)
+    third_tick = run_engine_tick(db_engine, third_tick_at, engine_config)
+    assert third_tick["watch_scans"] == 1
+    simulated_now[0] = third_tick_at
     graph_response = client.get(graph_url)
     assert graph_response.status_code == 200, graph_response.text
     watch_module = _module_map(graph_response.json())["watch"]
@@ -264,7 +272,7 @@ def test_watchfolder_copy_and_local_worker_rebind_over_http(api_client, db_engin
     cleanup_tick = run_engine_tick(
         db_engine, tick_at + timedelta(seconds=3 * scan_wait_s), engine_config
     )
-    assert cleanup_tick["watch_scans"] == 1
+    assert cleanup_tick["watch_scans"] == 0
     restarted = client.put(f"/api/v1/workflows/{workflow_id}/active", json={"active": True})
     assert restarted.status_code == 200, restarted.text
     rebound_tick = run_engine_tick(

@@ -61,8 +61,9 @@ def test_workflow_progress_combines_jobs_waits_and_scans_without_module_queries(
         ), {"old": now - timedelta(seconds=2), "new": now - timedelta(seconds=1)})
         connection.execute(text(
             "INSERT INTO worker_scan_requests "
-            "(id, worker_id, workflow_id, module_id, module_name, next_scan_at, settings, expires_at, picked_at) "
-            "VALUES ('scan-progress', 'w1', 'wf-a', 'm-scan', 'Scan', :now, '{}'::jsonb, :expires, :picked)"
+            "(id, worker_id, workflow_id, module_id, module_name, next_scan_at, settings, expires_at, picked_at, scan_state) "
+            "VALUES ('scan-progress', 'w1', 'wf-a', 'm-scan', 'Scan', :now, '{}'::jsonb, :expires, :picked, 'running'), "
+            "('scan-pending', 'w2', 'wf-a', 'm-pending', 'Pending scan', :now, '{}'::jsonb, :expires, :picked, 'pending')"
         ), {"now": now, "expires": now + timedelta(hours=1), "picked": now - timedelta(seconds=7)})
 
     statements = []
@@ -79,6 +80,7 @@ def test_workflow_progress_combines_jobs_waits_and_scans_without_module_queries(
     assert response.status_code == 200
     modules = response.json()["modules"]
     assert set(modules) == {"m2", "m3", "m-wait", "m-wait2", "m-wait3", "m-scan"}
+    assert "m-pending" not in modules
     assert modules["m2"] == {
         "kind": "job", "running": 3, "done": 0.5, "rate": 7, "unit": "MB/s", "eta_s": 9,
     }

@@ -499,7 +499,7 @@ def run_engine_tick(
         ("expired", lambda connection: expire_pickups(connection, now)),
         ("paused", finish_pausing),
         ("stopped", finish_worker_stops),
-        ("watch_scans", lambda connection: run_watch_scans(connection, now)),
+        ("watch_scans", lambda connection: run_watch_scans(connection, now, config)),
         ("advanced", lambda connection: advance_assets(connection, now, config)),
         ("collect", lambda connection: advance_collect_jobs(connection, now)),
         ("assigned", lambda connection: assign_jobs(connection, now, config)),

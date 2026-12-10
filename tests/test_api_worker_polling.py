@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from threading import Event, Thread
 from time import monotonic, sleep
 
@@ -14,7 +14,8 @@ from marathon.common.availability import default_availability
 from marathon.server import config as server_config
 from marathon.server.config import EngineConfig
 from marathon.server.proxy import proxy_settings
-from api_worker_helpers import api_client, _batch_job, _headers, _job, _row, _worker, headers, now
+from marathon.server.db.worker_scan_requests import create_scan_request
+from api_worker_helpers import api_client, _batch_job, _headers, _job, _row, _worker, _workflow, headers, now
 
 
 def test_poll_sends_changed_availability_and_status(api_client, db_engine):
@@ -102,6 +103,128 @@ def test_poll_returns_assigned_jobs(api_client, db_engine):
     assert response.json()["cancel"] == []
     assert response.json()["status"] == "ready"
     assert response.json()["approved"] is True
+
+
+def test_poll_returns_when_status_changes_from_known_value(api_client, db_engine, monkeypatch):
+    import marathon.server.api.worker as worker_api
+
+    _worker(db_engine)
+    api_client.app.state.engine_config = EngineConfig(poll_timeout_s=3)
+    poll_checked = Event()
+    release_poll = Event()
+    responses = []
+    original_poll = worker_api._poll
+
+    def checked_poll(*args):
+        response = original_poll(*args)
+        poll_checked.set()
+        release_poll.wait(timeout=2)
+        return response
+
+    monkeypatch.setattr(worker_api, '_poll', checked_poll)
+    poll_thread = Thread(target=lambda: responses.append(api_client.post(
+        '/api/v1/worker/poll', headers=headers, json={
+            'worker_id': 'worker-1', 'availability_revision': 0, 'known_status': 'ready',
+        }
+    )), daemon=True)
+    poll_thread.start()
+    try:
+        assert poll_checked.wait(1)
+        with db_engine.begin() as connection:
+            connection.execute(text("UPDATE workers SET status = 'stopped' WHERE id = 'worker-1'"))
+        changed_at = monotonic()
+        release_poll.set()
+        poll_thread.join(timeout=2)
+        assert not poll_thread.is_alive()
+        assert len(responses) == 1
+        assert responses[0].status_code == 200
+        assert responses[0].json()['status'] == 'stopped'
+        assert monotonic() - changed_at <= 2
+    finally:
+        release_poll.set()
+        poll_thread.join(timeout=4)
+
+
+def test_poll_returns_when_approval_changes_from_known_value(api_client, db_engine, monkeypatch):
+    import marathon.server.api.worker as worker_api
+
+    _worker(db_engine, approved=False)
+    api_client.app.state.engine_config = EngineConfig(poll_timeout_s=3)
+    poll_checked = Event()
+    release_poll = Event()
+    responses = []
+    original_poll = worker_api._poll
+
+    def checked_poll(*args):
+        response = original_poll(*args)
+        poll_checked.set()
+        release_poll.wait(timeout=2)
+        return response
+
+    monkeypatch.setattr(worker_api, '_poll', checked_poll)
+    poll_thread = Thread(target=lambda: responses.append(api_client.post(
+        '/api/v1/worker/poll', headers=headers, json={
+            'worker_id': 'worker-1', 'availability_revision': 0, 'known_approved': False,
+        }
+    )), daemon=True)
+    poll_thread.start()
+    try:
+        assert poll_checked.wait(1)
+        with db_engine.begin() as connection:
+            connection.execute(text("UPDATE workers SET approved = TRUE WHERE id = 'worker-1'"))
+        changed_at = monotonic()
+        release_poll.set()
+        poll_thread.join(timeout=2)
+        assert not poll_thread.is_alive()
+        assert len(responses) == 1
+        assert responses[0].status_code == 200
+        assert responses[0].json()['approved'] is True
+        assert monotonic() - changed_at <= 2
+    finally:
+        release_poll.set()
+        poll_thread.join(timeout=4)
+
+
+def test_poll_returns_when_known_status_already_differs(api_client, db_engine):
+    _worker(db_engine)
+    api_client.app.state.engine_config = EngineConfig(poll_timeout_s=3)
+    started = monotonic()
+    response = api_client.post('/api/v1/worker/poll', headers=headers, json={
+        'worker_id': 'worker-1', 'availability_revision': 0, 'known_status': 'stopped',
+    })
+
+    assert response.status_code == 200
+    assert response.json()['status'] == 'ready'
+    assert monotonic() - started <= 2
+
+
+def test_poll_waits_when_known_state_matches_current_state(api_client, db_engine):
+    _worker(db_engine)
+    api_client.app.state.engine_config = EngineConfig(poll_timeout_s=1.1)
+    started = monotonic()
+    response = api_client.post('/api/v1/worker/poll', headers=headers, json={
+        'worker_id': 'worker-1', 'availability_revision': 0,
+        'known_status': 'ready', 'known_approved': True,
+    })
+
+    assert response.status_code == 200
+    assert response.json()['status'] == 'ready'
+    assert response.json()['approved'] is True
+    assert 0.9 <= monotonic() - started <= 2
+
+
+def test_poll_without_known_state_waits_as_before(api_client, db_engine):
+    _worker(db_engine)
+    api_client.app.state.engine_config = EngineConfig(poll_timeout_s=1.1)
+    started = monotonic()
+    response = api_client.post('/api/v1/worker/poll', headers=headers, json={
+        'worker_id': 'worker-1', 'availability_revision': 0,
+    })
+
+    assert response.status_code == 200
+    assert response.json()['status'] == 'ready'
+    assert response.json()['approved'] is True
+    assert 0.9 <= monotonic() - started <= 2
 
 
 def test_poll_times_out_empty(api_client, db_engine):
@@ -399,3 +522,30 @@ def test_poll_does_not_offer_client_for_different_public_address(
 
     assert response.status_code == 200
     assert "client_update" not in response.json()
+
+
+def test_poll_returns_configured_scan_page_and_heartbeat_limits(api_client, db_engine):
+    worker_id = "worker-1"
+    _worker(db_engine, worker_id)
+    workflow_id = _workflow(db_engine)
+    created_at = datetime.now(timezone.utc)
+    settings = {
+        "path": {"location": "local", "worker_id": worker_id, "path": "/watch"},
+        "include": "mxf", "exclude": "tmp", "wait_s": 5, "recursive": True,
+    }
+    with db_engine.begin() as connection:
+        create_scan_request(
+            connection, worker_id, workflow_id, "watch", "Watch", created_at, settings, created_at
+        )
+    api_client.app.state.engine_config = EngineConfig(
+        poll_timeout_s=1, scan_page_files=7, scan_heartbeat_timeout_s=10
+    )
+
+    response = api_client.post(
+        "/api/v1/worker/poll", headers=_headers(worker_id),
+        json={"worker_id": worker_id, "availability_revision": 0},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["scan"][0]["page_files"] == 7
+    assert response.json()["scan"][0]["heartbeat_s"] == 3

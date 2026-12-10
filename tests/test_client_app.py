@@ -18,16 +18,20 @@ from marathon.worker import runtime as worker_runtime
 
 
 class FakeTray:
-    def __init__(self, on_open_settings, on_quit, *, on_link_browser=None):
+    def __init__(self, on_open_settings, on_quit, *, on_link_browser=None, on_control=None):
         self.on_open_settings = on_open_settings
         self.on_quit = on_quit
         self.on_link_browser = on_link_browser
+        self.on_control = on_control
         self.states = []
+        self.status_condition = threading.Condition()
         self.started = threading.Event()
         self.stopped = threading.Event()
 
     def set_status(self, state):
-        self.states.append(dict(state))
+        with self.status_condition:
+            self.states.append(dict(state))
+            self.status_condition.notify_all()
 
     def run(self):
         self.started.set()
@@ -35,6 +39,11 @@ class FakeTray:
 
     def stop(self):
         self.stopped.set()
+
+    def trigger_control(self, action):
+        thread = threading.Thread(target=self.on_control, args=(action,), daemon=True)
+        thread.start()
+        return thread
 
 
 class FakeApi:
@@ -135,7 +144,10 @@ class FakeBridge:
 
 
 class Harness:
-    def __init__(self, tmp_path, *, enroll_fn=None, runtime_behavior=None, sample=None, update_blocking=False):
+    def __init__(
+        self, tmp_path, *, enroll_fn=None, runtime_behavior=None, sample=None,
+        update_blocking=False, control_worker_fn=None,
+    ):
         self.tmp_path = tmp_path
         self.enroll_calls = []
         self.delays = []
@@ -153,6 +165,8 @@ class Harness:
         self.lifecycle = []
         self.update = None
         self.api_tokens = []
+        self.control_calls = []
+        self.control_worker_fn = control_worker_fn or self._default_control_worker
 
         def api_factory(server_url, ssl_context, token=None):
             self.api_tokens.append(token)
@@ -184,8 +198,10 @@ class Harness:
             self.tools.on_sync = self.sync_behavior
             return self.tools
 
-        def tray_factory(on_open_settings, on_quit, *, on_link_browser=None):
-            self.tray = FakeTray(on_open_settings, on_quit, on_link_browser=on_link_browser)
+        def tray_factory(on_open_settings, on_quit, *, on_link_browser=None, on_control=None):
+            self.tray = FakeTray(
+                on_open_settings, on_quit, on_link_browser=on_link_browser, on_control=on_control
+            )
             return self.tray
 
         def wait(stop, seconds):
@@ -214,7 +230,15 @@ class Harness:
             monotonic=time.monotonic,
             wait=wait,
         )
+        self.deps.control_worker_fn = self.control_worker_fn
         self.browser_urls = []
+
+    def _default_control_worker(self, api, action):
+        self.control_calls.append((api.token, action))
+        return {
+            "status": "ready", "approved": True, "available": True,
+            "availability_reason": "", "running": 0,
+        }
 
 
     def stop(self, code=0):
@@ -464,7 +488,6 @@ def test_single_instance_lock(tmp_path, monkeypatch):
     second.release()
 
 
-
 def test_temporary_notice_survives_status_expires_and_can_be_replaced(tmp_path, monkeypatch):
     clock = [100.0]
     timers = []
@@ -553,7 +576,6 @@ def test_status_rejection_uses_temporary_tray_notice(tmp_path, rejected, expecte
 
     assert harness.tray.states[-1].get("message") == expected_message
     quit_harness(harness)
-
 
 
 def test_host_command_uses_active_runtime_python(tmp_path, monkeypatch):
@@ -859,5 +881,200 @@ def test_activation_error_retries_before_runtime_restart(tmp_path):
         assert harness.tools.activate_calls == 2
         assert harness.tools.pending() == frozenset()
         assert harness.lifecycle[-2:] == ["activate", "runtime"]
+    finally:
+        quit_harness(harness)
+
+
+def test_tray_control_success_merges_worker_state_and_preserves_running_jobs(tmp_path):
+    harness = Harness(tmp_path)
+    start_harness(harness)
+    runtime = wait_runtime(harness)
+    runtime.callbacks["on_status"]({
+        "connected": False, "status": "ready", "approved": True,
+        "available": True, "running": 3, "local_metric": "retained",
+    })
+    previous_message = harness.tray.states[-1].get("message")
+
+    action_thread = harness.tray.trigger_control("stop-now")
+    action_thread.join(1)
+
+    assert not action_thread.is_alive()
+    assert harness.control_calls == [("token_1", "stop-now")]
+    current = harness.tray.states[-1]
+    assert current["connected"] is True
+    assert current["status"] == "ready"
+    assert current["approved"] is True
+    assert current["available"] is True
+    assert current["reason"] == ""
+    assert current["running"] == 3
+    assert current["local_metric"] == "retained"
+    assert current.get("message") == previous_message
+    quit_harness(harness)
+
+
+def test_tray_control_failure_shows_temporary_notice(tmp_path, monkeypatch):
+    timers = []
+
+    class FakeTimer:
+        def __init__(self, interval, _function, args=()):
+            self.interval = interval
+            self.args = args
+            timers.append(self)
+
+        def start(self):
+            pass
+
+        def cancel(self):
+            pass
+
+    monkeypatch.setattr(client_app.threading, "Timer", FakeTimer)
+
+    def fail(_api, _action):
+        raise ApiError(409, "Worker-Konflikt")
+
+    harness = Harness(tmp_path, control_worker_fn=fail)
+    start_harness(harness)
+    wait_runtime(harness)
+    action_thread = harness.tray.trigger_control("start")
+    action_thread.join(1)
+
+    assert not action_thread.is_alive()
+    assert harness.tray.states[-1]["message"] == "Aktion fehlgeschlagen: Worker-Konflikt"
+    assert timers[-1].interval == 30.0
+    quit_harness(harness)
+
+
+def test_older_control_response_does_not_replace_newer_poll_status(tmp_path):
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_control(_api, _action):
+        started.set()
+        assert release.wait(2)
+        return {
+            "status": "ready", "approved": True, "available": True,
+            "availability_reason": "veralteter Status",
+        }
+
+    harness = Harness(tmp_path, control_worker_fn=slow_control)
+    start_harness(harness)
+    runtime = wait_runtime(harness)
+    runtime.callbacks["on_status"]({
+        "connected": True, "status": "ready", "approved": True,
+        "available": True, "running": 1,
+    })
+    action_thread = harness.tray.trigger_control("stop-drain")
+    assert started.wait(1)
+    runtime.callbacks["on_status"]({
+        "connected": True, "status": "draining", "approved": True,
+        "available": False, "reason": "neuer Poll", "running": 2,
+    })
+    release.set()
+    action_thread.join(1)
+
+    assert not action_thread.is_alive()
+    assert harness.tray.states[-1]["status"] == "draining"
+    assert harness.tray.states[-1]["reason"] == "neuer Poll"
+    assert harness.tray.states[-1]["running"] == 2
+    quit_harness(harness)
+
+
+def test_quit_does_not_wait_for_control_action_and_discards_late_response(tmp_path):
+    started = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+
+    def hanging_control(_api, _action):
+        started.set()
+        release.wait(3)
+        finished.set()
+        return {
+            "status": "ready", "approved": True, "available": True,
+            "availability_reason": "late",
+        }
+
+    harness = Harness(tmp_path, control_worker_fn=hanging_control)
+    start_harness(harness)
+    wait_runtime(harness)
+    action_thread = harness.tray.trigger_control("start")
+    assert started.wait(1)
+    before_quit = len(harness.tray.states)
+    quit_harness(harness)
+    assert action_thread.is_alive() and action_thread.daemon
+    release.set()
+    assert finished.wait(1)
+    action_thread.join(1)
+    assert len(harness.tray.states) == before_quit
+
+
+def test_changed_availability_is_published_once_without_replacing_status(tmp_path):
+    harness = Harness(tmp_path)
+    sample_condition = threading.Condition()
+    sample_count = 0
+    successful_sample_count = 0
+    raise_sensor_error = True
+
+    class Sensors:
+        def sample(self, _now):
+            nonlocal sample_count, successful_sample_count
+            with sample_condition:
+                sample_count += 1
+                current_error = raise_sensor_error
+                if not current_error:
+                    successful_sample_count += 1
+                sample_condition.notify_all()
+            if current_error:
+                raise OSError("sensor unavailable")
+            return Sample(datetime(2026, 11, 25, 12), None, 1, 1, None, ())
+
+    harness.deps.sensor_factory = Sensors
+    start_harness(harness)
+    try:
+        runtime = wait_runtime(harness)
+        with sample_condition:
+            assert sample_condition.wait_for(lambda: sample_count >= 1, timeout=2)
+        runtime.callbacks["on_status"]({
+            "connected": True,
+            "status": "ready",
+            "approved": True,
+            "available": False,
+            "reason": "previous measurement",
+            "running": 0,
+            "rejected": None,
+        })
+        with harness.tray.status_condition:
+            assert harness.tray.status_condition.wait_for(
+                lambda: any(
+                    state.get("available") is False
+                    and state.get("reason") == "previous measurement"
+                    and state.get("status") == "ready"
+                    for state in harness.tray.states
+                ),
+                timeout=2,
+            )
+        with sample_condition:
+            before_success_count = successful_sample_count
+            before_count = sample_count
+        changed_at = time.monotonic()
+        raise_sensor_error = False
+        with sample_condition:
+            assert sample_condition.wait_for(
+                lambda: successful_sample_count > before_success_count, timeout=2
+            )
+        with harness.tray.status_condition:
+            assert harness.tray.status_condition.wait_for(
+                lambda: any(
+                    state.get("available") is True
+                    and state.get("reason") == ""
+                    and state.get("status") == "ready"
+                    for state in harness.tray.states
+                ),
+                timeout=2,
+            )
+        assert time.monotonic() - changed_at <= 2
+        published_count = len(harness.tray.states)
+        with sample_condition:
+            assert sample_condition.wait_for(lambda: sample_count >= before_count + 3, timeout=2)
+        assert len(harness.tray.states) == published_count
     finally:
         quit_harness(harness)

@@ -18,6 +18,7 @@ from marathon.client.api import (
     client_ssl_context,
     enroll,
     request_control_link,
+    control_worker,
     tool_fetchers,
 )
 
@@ -232,6 +233,26 @@ def test_enroll_posts_payload_and_returns_credentials(server: ApiTestServer) -> 
 def test_request_control_link_returns_url(server: ApiTestServer) -> None:
     server.routes[("POST", "/api/v1/worker/control-link")] = {"url": "https://control.test/once"}
     assert request_control_link(ClientApi(server.url, None)) == "https://control.test/once"
+
+
+@pytest.mark.parametrize("action", ["start", "stop-drain", "stop-now"])
+def test_control_worker_posts_action_with_worker_token(server: ApiTestServer, action: str) -> None:
+    record = {"id": "worker-7", "status": "ready", "approved": True, "available": True}
+    path = f"/api/v1/worker/control/{action}"
+    server.routes[("POST", path)] = record
+    api = ClientApi(server.url, None, token="worker-secret")
+
+    assert control_worker(api, action) == record
+    request = server.requests[-1]
+    assert request["method"] == "POST"
+    assert request["path"] == path
+    assert request["headers"]["Authorization"] == "Bearer worker-secret"
+
+
+def test_control_worker_rejects_unknown_action_without_request(server: ApiTestServer) -> None:
+    with pytest.raises(ValueError):
+        control_worker(ClientApi(server.url, None), "restart")
+    assert server.requests == []
 
 
 def test_tool_fetchers_manifest_and_encoded_download_path(server: ApiTestServer, tmp_path: Path) -> None:

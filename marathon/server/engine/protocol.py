@@ -148,6 +148,7 @@ def poll_commands(
     running: Sequence[str],
     availability_revision: int = -1,
     client_update: Mapping[str, str] | None = None,
+    config: EngineConfig = EngineConfig(),
 ) -> dict[str, Any]:
     """Return jobs, worker state, and updates the client lacks."""
     worker = connection.execute(
@@ -231,7 +232,14 @@ def poll_commands(
             response["fs"] = fs_requests
         scan_requests = take_scan_requests(connection, worker_id, now)
         if scan_requests:
-            response["scan"] = scan_requests
+            response["scan"] = [
+                {
+                    **scan_request,
+                    "page_files": config.scan_page_files,
+                    "heartbeat_s": max(1, config.scan_heartbeat_timeout_s // 3),
+                }
+                for scan_request in scan_requests
+            ]
     return response
 
 

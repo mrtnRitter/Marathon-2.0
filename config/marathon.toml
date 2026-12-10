@@ -14,6 +14,8 @@ poll_timeout_s = 25     # So lange hält der Server die Anfrage eines Workers of
 worker_timeout_s = 30   # Ohne Meldung gilt ein Worker danach als ausgefallen (10–600)
 pickup_timeout_s = 10   # Abhol-Frist für zugeteilte Jobs (1–600)
 max_attempts = 3        # Unterbrochene Versuche je Asset und Modul (1–10)
+scan_page_files = 5000          # Dateien je Seite eines Watchfolder-Scans (1–50000)
+scan_heartbeat_timeout_s = 60   # Ohne Seite oder Lebenszeichen bricht ein Watchfolder-Scan danach ab (10–600)
 
 [folder_dialog]
 servers = []         # Dateiserver für den Datei-Dialog, z. B. [{ name = "Filer", address = "10.0.77.11" }]; danach gilt der Wert aus der Oberfläche

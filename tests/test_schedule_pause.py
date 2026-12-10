@@ -10,7 +10,11 @@ from sqlalchemy.dialects.postgresql import JSONB
 from marathon.modules import load_catalog
 from marathon.server.db.catalog_writes import sync_module_types
 from marathon.server.db.workflow_writes import create_workflow, save_graph
-from marathon.server.db.worker_scan_requests import store_scan_result
+from marathon.server.db.worker_scan_requests import (
+    accept_scan_page,
+    record_scan_error,
+    take_scan_requests,
+)
 from marathon.server.engine.watch_scan import run_watch_scans
 from marathon.server.scheduler import run_schedule_tick
 
@@ -28,14 +32,21 @@ def _add_worker(connection):
 
 
 def _complete_watch_scan(db_engine, workflow_id, now, *, files=None, error=None):
+    worker_id = "server-worker"
     with db_engine.begin() as connection:
         requested = run_watch_scans(connection, now)
     with db_engine.begin() as connection:
+        requests = take_scan_requests(connection, worker_id, now)
         request = connection.execute(
-            text("SELECT id, worker_id FROM worker_scan_requests WHERE workflow_id = :id"),
+            text("SELECT id FROM worker_scan_requests WHERE workflow_id = :id"),
             {"id": workflow_id},
         ).mappings().one()
-        assert store_scan_result(connection, request["id"], request["worker_id"], now, files, error)
+        assert request["id"] in {item["id"] for item in requests}
+        if error is None:
+            result = accept_scan_page(connection, request["id"], worker_id, 0, files or [], True, now)
+        else:
+            result = record_scan_error(connection, request["id"], worker_id, error, now)
+        assert result == "ok"
     with db_engine.begin() as connection:
         applied = run_watch_scans(connection, now)
     return requested, applied
@@ -156,7 +167,7 @@ def test_scheduled_run_waits_for_stable_watchfolder_asset_and_completion(db_engi
 
     first = [{"path": str(source_file), "size": 10, "mtime_ns": 1_000_000_000}]
     requested, applied = _complete_watch_scan(db_engine, workflow_id, first_scan_at, files=first)
-    assert (requested, applied) == (1, 1)
+    assert (requested, applied) == (1, 0)
     with db_engine.connect() as connection:
         watched_file = connection.execute(
             text(
@@ -172,7 +183,7 @@ def test_scheduled_run_waits_for_stable_watchfolder_asset_and_completion(db_engi
     assert before_stable == {"started": [], "waiting": []}
 
     requested, applied = _complete_watch_scan(db_engine, workflow_id, stable_scan_at, files=first)
-    assert (requested, applied) == (1, 1)
+    assert (requested, applied) == (1, 0)
     with db_engine.connect() as connection:
         asset = connection.execute(
             text("SELECT id, status FROM assets WHERE workflow_id = :workflow_id"),
