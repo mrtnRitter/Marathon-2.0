@@ -2,7 +2,7 @@
 
 Zentrale Spezifikation für Marathon 2.0. Bezeichner im Code sind englisch (`snake_case`); Nutzertexte sind deutsch und wörtlich wie in der Oberfläche.
 
-Geplante Releases, offene Punkte und Abnahmen stehen in [`docs/mission_log.md`](../mission_log.md).
+Geplante Releases und offene Punkte stehen in [`docs/mission_log.md`](../mission_log.md), Prüfpläne für Martin in [`docs/approval.md`](../approval.md).
 
 ## 1.1 Ziel, Rahmen und Leitplanken
 

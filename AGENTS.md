@@ -1,6 +1,6 @@
 # AGENTS.md – Marathon 2.0
 
-Leitfaden für Co-Agenten. Vertrag: Einstieg `docs/spec/index.md`. Fahrplan: `docs/mission_log.md`. Nutzung: `README.md`. Alle drei Dokumente pflegt der Hauptagent; ändere sie nur, wenn Dein Briefing es verlangt.
+Leitfaden für Co-Agenten. Vertrag: Einstieg `docs/spec/index.md`. Fahrplan: `docs/mission_log.md`. Prüfpläne für Martin: `docs/approval.md`. Nutzung: `README.md`. Alle vier Dokumente pflegt der Hauptagent; ändere sie nur, wenn Dein Briefing es verlangt.
 
 ## Zweck
 
@@ -103,7 +103,7 @@ ui/src/pages/ModulesPage.tsx Adminseite für bausteinbezogene Presets
 ui/src/features/workflow-editor/SavePresetPanel.tsx Preset im Workflow-Modul speichern
 ui/src/features/settings/   Abschnitte der Einstellungen
 tests/                      pytest; conftest.py, auth_helpers.py, records.py
-docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (Fahrplan)
+docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (Fahrplan), approval.md (Prüfpläne für Martin; alle neuen Prüfpläne kommen dorthin)
 ```
 
 ## Testkarte
