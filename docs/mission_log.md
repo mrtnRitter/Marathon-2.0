@@ -62,10 +62,14 @@ Aus der Abnahme des Releases Worker-Client & Steuerung.
   - Entschieden: Der Worker überspringt Windows-Verzeichnisverbindungen (Junctions) wie symbolische Links, damit kein Lauf endlos kreist (CodeZilla)
   - Entschieden: Ein laufender Scan verhält sich wie ein Job – Pause oder Nicht-Verfügbarkeit des Workers: läuft zu Ende; Stopp des Workers, Pause oder Stopp des Workflows: Abbruch (CodeZilla)
   - Entschieden: „neu“ zählt während des Laufs mit und gilt bis zum Ende des nächsten Laufs (CodeZilla)
-  - Vorschlag: Pakete – Migration `0006` (Laufnummer an `watch_files`, Laufzustand an `worker_scan_requests`), Worker-Auflistung in Seiten, Seiten-Endpunkt mit Abgleich und Abschluss (`plan_scan` geteilt), Lebenszeichen im Engine-Takt, Doku; der bisherige Ergebnis-Endpunkt entfällt ohne Übergang
+  - Vertrag: `docs/spec/local-watchfolder.md`, „Scan in Seiten“; Migration `0008`, Konfiguration `[engine] scan_page_files`, `scan_heartbeat_timeout_s` (CodeZilla)
+  - Entschieden: `seq` ab 0; eine schon übernommene Seite wird bestätigt, aber nicht erneut übernommen; Lebenszeichen als eigener Aufruf alle 20 s; „neu“ zeigt den letzten Lauf plus den laufenden; der bisherige Ergebnis-Endpunkt entfällt ohne Übergang, Server und Client werden gemeinsam aktualisiert (CodeZilla)
 - [ ] Pfadzuordnung je Worker (Server-Worker unter Linux sieht `/mnt/...` statt `\\server\freigabe`) und erreichbare Speicherorte je Worker: Jobs nur an Worker, die die Pfade erreichen
   - Stand: nicht umgesetzt. Umgesetzt sind der Linux-Betrieb als Dienst (Prod-Installer) und die Bindung lokaler Pfade an einen Rechner (Sticky Locality); Netzwerkpfade bekommt heute jeder geeignete Worker ohne Prüfung, ob er sie erreicht
   - Entschieden: jetzt bauen, ohne Einschränkung je Worker; ein Worker bekommt nur Jobs, deren Pfade er erreicht, und das wird geprüft (Martin)
+  - Entschieden: Der Server übersetzt Pfade am Rand des Worker-Protokolls hin und zurück; in Datenbank und Einstellungen bleibt immer `\\server\freigabe`. Windows-Worker erreichen Freigaben direkt, Linux-Worker nur mit Zuordnung; die Plattform des Workers wird gespeichert (CodeZilla)
+  - Entschieden: Erreichbarkeit je Worker und Freigabe über eine Ordner-Anfrage (10 s), Ergebnis 300 s gültig, Zuordnungsänderung verwirft es; bis zum Ergebnis wartet das Asset, andere Worker dürfen es nehmen; erreicht kein Worker die Freigabe, wartet das Asset und das Modul nennt den Grund einmal im Log (CodeZilla)
+  - Entschieden: nach dem Scan in Seiten, ohne Aufteilung großer Dateien (CodeZilla)
 
 #### Module
 

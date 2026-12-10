@@ -18,6 +18,8 @@ poll_timeout_s = 25
 worker_timeout_s = 30
 pickup_timeout_s = 10
 max_attempts = 3
+scan_page_files = 5000
+scan_heartbeat_timeout_s = 60
 
 [server_worker]
 enabled = true
@@ -86,3 +88,7 @@ Der Standard für Mail ist leerer Host, Port 587, leerer Benutzername und Absend
 ## Bearbeitungssperre
 
 `edit_lock.ttl_s` ist eine Ganzzahl von 30 bis 3600 Sekunden, Standard 120. Das Lebenszeichenintervall beträgt `max(5, ttl_s // 4)` Sekunden. Die Sperren gelten für Workflows; Details stehen in [access.md](access.md).
+
+## Watchfolder-Scan
+
+`[engine] scan_page_files` (1–50.000, Standard 5.000) ist die Zahl der Dateien je Seite eines Watchfolder-Scans; `[engine] scan_heartbeat_timeout_s` (10–600, Standard 60) die längste Zeit ohne Seite oder Lebenszeichen, bevor der Server den Scan abbricht ([local-watchfolder.md](local-watchfolder.md), „Scan in Seiten“). Kommentare in `config/marathon.toml`: „Dateien je Seite eines Watchfolder-Scans (1–50000)“ und „Ohne Seite oder Lebenszeichen bricht ein Watchfolder-Scan danach ab (10–600)“. Fehler wie bei den übrigen `[engine]`-Werten.
