@@ -6,16 +6,15 @@ Laufendes Protokoll: Hier planen wir die Releases und halten fest, was Martin pr
 - `[ ]` offen. Umgesetzte Punkte werden gestrichen, nicht abgehakt; die Historie liegt in Git.
 - Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
 - Marathon 2.0 assimiliert alle bestehenden Tools (Searcher, Restorer, Transcoder, AQC u. a.) als eigene Module; die Tools und Marathon 1 sind nur Vorlagen, übernommen werden die Erkenntnisse, nicht der Code. Abweichende Ergebnisse sind zulässig, solange Marathon 1 produktiv läuft (Martin; Regel in `docs/spec/index.md`, 1.1)
-- Abgleich mit dem Code: Prio-Workflow Proxy-Renditions Release A (R1, R2, R3, R5) umgesetzt 08.12.2026, Release B (B0–B5) umgesetzt 09.12.2026
+- Abgeglichen mit dem Code: 10.12.2026
 
 ---
 
 ## Fahrplan
 
-1. **Prio-Workflow Proxy-Renditions:** Release A (R1, R2, R3, R5) und Release B (Varianten & Presets, Darstellung, Fortschritt, Server-Worker, QC) umgesetzt
-2. **Oberfläche aufräumen & Profile**
-3. **Marathon-Nachbau:** danach Modul für Modul; Marathon bleibt Richtschnur für einen hochkomplexen Workflow
-4. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
+1. **Oberfläche aufräumen & Profile**
+2. **Marathon-Nachbau:** danach Modul für Modul; Marathon bleibt Richtschnur für einen hochkomplexen Workflow
+3. Danach die übrigen Releases unter „Geplant“ in ihrer Reihenfolge
 
 Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht sich jedes Modul an, Detailänderungen folgen später (Martin).
 
@@ -98,44 +97,6 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt.
 
-### Prio-Workflow Proxy-Renditions
-
-Ziel (Martin): Master-Clips aus einem NAS-Ordner werden zu Proxys in mindestens drei Renditions gerechnet (1.5 Mbit VBR, 5 Mbit, 10 Mbit), bei Bedarf mit Vorprüfung und abschließendem QC. Die Proxys gehen in einen festen Ablagepfad, danach wird der Master bei Bedarf gelöscht.
-
-Workflow: Watchfolder (NAS) → QC (Vorprüfung, optional) → Transcode (Renditions 10, 5, 1.5 VBR aus einem Lesevorgang) → je Rendition: QC → Verschieben; der Master läuft über „Original“ → Sammelpunkt → Löschen.
-
-- Entschieden: Der Pfad muss nicht ins EditShare-Feld 39d; damit entfällt die Clip-Zuordnung (Martin)
-- Entschieden: zwei Releases mit je einem Chat. **Release A** = R1, R2, R3, R5 (umgesetzt). **Release B** = alles Übrige (umgesetzt) (Martin)
-
-#### Release A (umgesetzt)
-
-R1 Metadaten & Muster, R2 Presets & Sperren, R3 Transcode, R5 Sammelpunkt & Löschen sind umgesetzt; Vertrag: `docs/spec/metadata.md`, `presets.md`, `transcode.md`, `collect-delete.md`, `engine.md` („Release A: Kernregeln“). Prüfung auf echten Rechnern: P14, P15.
-
-- Entschieden: Keine Fehlerausgänge je Rendition; ein Ausgang „Fehler“ am Modul für alle Fehlerarten, der Grund steht im Log (Martin) – so umgesetzt
-
-#### Release B (umgesetzt)
-
-B0 Brücke und Laufzeit (`marathon-runtime`, Modul-Host, Profile im Job), B1 Module, Varianten und Presets (Seite „Module“, Schloss und Auge, Teilen zur Verwendung, Papierkorb), B2 Block „Original“ und Ausgangs-Knoten, B3 Fortschritt und Tempo, B4 Server-Worker im Katalogabgleich, B5 QC mit Prüfbericht sind umgesetzt; Vertrag: `docs/spec/runtime.md`, `presets.md`, `ui.md` („Darstellung“, „Fortschritt im Modul“), `progress.md`, `config.md`, `qc.md`. Prüfung auf echten Rechnern: P15, P16, P17, P18.
-
-- Entschieden: Der Worker-Client ist die Brücke; alles, was der Worker braucht, kommt vom Server (Weg 2, Martin). Vorbild FileFlows, Tdarr, Jenkins
-- Entschieden: Ein Muster für alle Bausteine; QC braucht kein eigenes Zusatzprogramm (CodeZilla)
-- Entschieden: Nutzer verwenden immer nur Varianten; nur Admins haben Zugriff auf die Grund-Bausteine (Martin)
-- Entschieden: Jeder Baustein hat das Preset „Standard“, in dem alle Einstellungen frei sind (Martin)
-- Entschieden: „Standard“ ist anfangs für „Alle“ freigegeben, damit bestehende Nutzer weiterarbeiten; der Admin schränkt es bei Bedarf ein (CodeZilla)
-- Entschieden: geteilt wird wie bei Workflows an einzelne Nutzer oder „Alle“; Nutzergruppen gibt es nicht (CodeZilla)
-- Entschieden: Presets anlegen, ändern, sperren, ausblenden, teilen und löschen nur Admins; Nutzer verwenden die mit ihnen geteilten Varianten (Martin: „nur der Admin hat Zugriff auf die Module“, Schnitt CodeZilla)
-- Entschieden: „Module“ sehen alle Nutzer; Nutzer sehen dort nur die Varianten, die sie verwenden dürfen, schreibgeschützt (CodeZilla)
-- Entschieden: reine Darstellung am Modul; Engine, Graph und Ausgangs-IDs bleiben unverändert (Martin, CodeZilla)
-- Entschieden: Transcode, Kopieren, Warten und Scans melden Fortschritt; bei mehreren Renditions ein Balken für die Gesamtverarbeitung; bei mehreren gleichzeitigen Jobs der Mittelwert (Martin)
-- Entschieden: Die Anzeige aktualisiert einmal pro Sekunde (Martin)
-- Entschieden: Fortschrittsmeldungen sind optional, gedrosselt und entkoppelt; sie halten weder Jobs noch Abschluss auf (CodeZilla)
-- Entschieden: `config/marathon.toml` bleibt nur für Werte, die vor der Datenbank gebraucht werden oder nicht über die Oberfläche änderbar sein sollen (Adresse, Port, Datenbank, Rolle, Update-Schlüssel, Zulassungspflicht, Signierbefehl); `[server_worker] skills` entfällt (CodeZilla, zu Martins Punkt 3)
-- Entschieden: Nachbau in Marathon wie beim Transcoder: Prüftools mit ffprobe, ffmpeg und numpy in `marathon/modules/qc/`; AQC ist nur Vorlage, Ergebnisse dürfen abweichen (Martin)
-- Entschieden: QC ist ein Baustein wie Transcode; numpy kommt mit der Laufzeit (B0) (CodeZilla)
-- Entschieden: Ein Stopp beendet die Prüfung sofort, 600 s ohne Fortschritt ergeben einen neuen Versuch (CodeZilla)
-- Entschieden: Prüfplan als Zeilen „Prüftool – Konfiguration – muss scheitern“; die Konfigurationen liegen bis zum Release „Oberfläche aufräumen & Profile“ als TOML wie die Transcode-Profile (CodeZilla)
-- Entschieden: FFE-Tafel und erwartete Stille bleiben im Release QC des Marathon-Nachbaus (CodeZilla)
-
 ### Release Oberfläche aufräumen & Profile
 
 - [ ] Profile (Transcode, QC) im UI anlegen: Maske je Profilart; die TOML-Profile entfallen ohne Übernahme als Startwerte (Martin)
@@ -144,7 +105,7 @@ B0 Brücke und Laufzeit (`marathon-runtime`, Modul-Host, Profile im Job), B1 Mod
 
 ### Marathon-Nachbau – fehlende Module
 
-Ziel: Der Ablauf des alten Marathon (`PROGRESS-MAM/Marathon`) läuft als ein Workflow in Marathon 2.0. Grundlage: README des alten Marathon. Vorhanden sind Watchfolder, Kopieren (mit Prüfsumme), Verschieben, Umbenennen, Warten und Prioliste. Die fehlenden Module stehen in den folgenden Abschnitten; das sind Modulsammlungen, keine Releases. Umgesetzt wird nach dem Prio-Workflow Modul für Modul, je Modul ein Release. Der Workflow ist ein Benchmark und läuft nie produktiv (Martin, F2).
+Ziel: Der Ablauf des alten Marathon (`PROGRESS-MAM/Marathon`) läuft als ein Workflow in Marathon 2.0. Grundlage: README des alten Marathon. Die fehlenden Module stehen in den folgenden Abschnitten; das sind Modulsammlungen, keine Releases. Umgesetzt wird Modul für Modul, je Modul ein Release. Der Workflow ist ein Benchmark und läuft nie produktiv (Martin, F2).
 
 | Schritt im alten Marathon | Modul in Marathon 2.0 | Stand | Release |
 |---|---|---|---|
@@ -154,21 +115,15 @@ Ziel: Der Ablauf des alten Marathon (`PROGRESS-MAM/Marathon`) läuft als ein Wor
 | Clip ohne Veritone-ID wartet vor dem Transcode | Weiche nach Metadaten, Warten | Weiche fehlt | Bausteine |
 | Prioliste je Stufe nach Kollektion | Prioliste nach Metadaten | Erweiterung | Bausteine |
 | Restore-Sammeljob nach Hauptband | Restore (ARK) | fehlt | Restore (ARK) |
-| Transcode mit Proxy-Name, FFE-Tafel, neuem Master | Transcode mit Preset | fehlt | Transcode |
-| Neuer Master nach `master_dir` oder in die Prüfungsablage | Verschieben mit Zielordner nach Muster | vorhanden | – |
-| QC des Proxys | QC mit Prüfplan als Preset | fehlt | QC |
-| Proxy in den Zielordner der Kollektion ausliefern | Verschieben mit Zielordner nach Muster | vorhanden | – |
-| Restore-Master nach der Auslieferung löschen | Löschen | vorhanden | – |
+| Transcode mit Proxy-Name, FFE-Tafel, neuem Master | Transcode mit Preset | Erweiterung | Transcode |
 | EditShare-Feld `39d 10 Mbit Proxy Path` setzen | EditShare-Feld setzen | fehlt | EditShare & Veritone |
 | `send-to-ftp`: letzte Prüfung in EditShare und Veritone | Letzte Prüfung | fehlt | EditShare & Veritone |
-| FTP-Worker: Tonprüfung | QC mit Prüfplan „Ton“ | fehlt | QC |
-| Kopie nach `ftp_dir`, Größe prüfen | Kopieren | vorhanden | – |
-| Proxy im Zielordner umbenennen in `<Identifier>__<Titel>.mp4` | Umbenennen nach Muster | vorhanden | – |
+| FTP-Worker: Tonprüfung | QC mit Prüfplan „Ton“ | Erweiterung | QC |
 
-- Ohne eigenes Modul: `retry-<stufe>` → „Assets erneut verarbeiten“; Test-Modus → eigener Workflow mit Testliste; `delete-folder` → Backlog „Arbeitsordner je Job & Cleanup-Modul“
+- Ohne eigenes Modul: Test-Modus → eigener Workflow mit Testliste; `delete-folder` → Backlog „Arbeitsordner je Job & Cleanup-Modul“
 - [ ] Berichte wie im alten Marathon: Tagesbericht (Zahlen je Stufe und Kollektion, FTP), Detailbericht je Stufe mit den Fehlern je Asset und den häufigsten QC-Kriterien, Fehlerlisten von Suche, Abgleich und Ingest
   - Entschieden F1
-- [ ] Abnahme: Der Workflow „Marathon“ läuft in Dev mit allen Schritten der Tabelle
+- [ ] Abnahme: Der Workflow „Marathon“ läuft in Dev mit allen Schritten des alten Marathon
   - Entschieden F2
 
 #### Entscheidungen Marathon-Nachbau
@@ -183,7 +138,6 @@ Adresse: Modul – Element – Entscheidung. F = Martin, E = CodeZilla.
 - **F4** Liste – FFE – als Bedingung im Wenn-Modul („Name ist Element von Liste FFE“ → Transcode mit Preset „ffe_filmtafel“); externe Dateien (z. B. Excel) liest ein Modul „Interpreter“ und speist die Werte als Bedingung ein
 - **F5** Datei finden – entfällt; Vorarbeiten (vorhandene Master und Proxys) erfasst ein Modul „Fileingest“: läuft einmal mit dem Workflowstart oder manuell, bekommt keine Assets, erzeugt aber welche
 - **F6** Prüfungsablage – Der Restore-Master wartet vor einer Weiche, der bestandene QC gibt sie frei, dann Löschen; alte Master sammeln = Löschen durch Verschieben ersetzen; Aufräumen von Hand oder mit einem eigenen Flow
-- **F7** Presets – Änderungen werden nicht automatisch übernommen, Hinweis im Workflow
 - **F8** EditShare-Suche – Zeitpunkt – eigener Zeitplan, bei jedem Workflow-Lauf (auch nach Zeitplan) und manuell
 - **F9** EditShare-Suche – wiederholte Suche – wie heute
 - **F10** EditShare-Suche – unvollständige Metadaten – Suche wie heute (der Searcher ist Vorlage), sie liefert leere Felder; ein nachgeschaltetes Modul prüft die kritischen Metadaten und gibt die Assets frei
@@ -192,22 +146,14 @@ Adresse: Modul – Element – Entscheidung. F = Martin, E = CodeZilla.
 
 **CodeZilla**
 
-- **E1** Erneut verarbeiten – Startpunkt – startet am Modul, an dem das Asset endete; ersetzt `retry-<stufe>`; Auswahl über Filter nach Modul und Status in der Asset-Ansicht
-- **E2** Metadaten – Schlüssel – `snake_case`: `clip_id`, `identifier`, `title`, `collection`, `veritone_id`, `masters`, `ffe_tafel`, `silence_expected`, `restore_master`; jede Änderung durch ein Modul steht mit altem und neuem Wert in der Historie
-- **E3** Muster – Syntax – `{schlüssel}` aus den Metadaten, dazu `{name}` und `{ext}` der Datei des Assets; fehlt ein Wert oder ist er leer, Ausgang „Fehler“ mit dem Schlüssel im Log; ein Muster-Helfer für alle Module
+- **E2** Metadaten – Schlüssel – `snake_case`: `clip_id`, `identifier`, `title`, `collection`, `veritone_id`, `masters`, `ffe_tafel`, `silence_expected`, `restore_master`
 - **E4** Weiche – Regeln – von oben nach unten: Feld, Bedingung (gleich, beginnt mit, enthält, vorhanden, leer), optional ohne Groß-/Kleinschreibung; je Regel ein Ausgang plus „Sonst“; die erste passende Regel gilt
 - **E5** Weiche – Clip ohne Veritone-ID – Weiche „`veritone_id` vorhanden“ → nein → Warten → zurück zur Weiche; die ID ergänzt die wiederholte Suche (F9)
-- **E9** Muster – Zielordner und Namen – unzulässige Zeichen `<>:"/\|?*` und Steuerzeichen in eingesetzten Werten werden `_`; fehlende Zielordner nach Muster werden angelegt; vorhandene Ziele werden nie überschrieben (Ausgang „Fehler“, außer „Namenskonflikt lösen“)
-- **E10** Löschen – Grenze – löscht Datei oder Ordner des Assets bzw. einen Pfad aus einem Metadatum nur unterhalb eines Pflichtordners „Erlaubter Bereich“; außerhalb Ausgang „Fehler“; Verknüpfungen und Junctions werden nicht verfolgt
 - **E11** Prioliste – Metadatum – Einträge sind Werte eines gewählten Metadatums (z. B. `collection`); nicht aufgeführte Werte folgen nach Eingangszeit; je Modul eine Prioliste über den bestehenden Datenausgang
-- **E12** Transcode, QC – Ausgänge ohne Verbindung – „Abgelehnt“ und „Nicht bestanden“ beenden das Asset ohne Verbindung als *Fehlgeschlagen* mit Grund (Kennzeichen am Ausgang im Deskriptor, Regel in der Engine); kein weiterer Versuch, nur „Erneut verarbeiten“
 - **E13** Transcode – Referenzdateien – Tafel-PNG und FFE-Clips liegen in einem Ordner auf einer Freigabe, der im Preset steht; der Worker liest sie dort
 - **E14** Transcode – Neuer Master – eigenes Asset über den Ausgang „Neuer Master“ mit kopierten Metadaten (wie „Original“ beim Kopieren); der Proxy läuft über „Erfolg“ und trägt den Restore-Master als `restore_master` für Löschen oder Verschieben nach dem QC
 - **E15** Transcode – Proxy-Name – nach Muster; ein anderer Name oder eine zweite, nicht gemeldete Mediendatei ergibt „Fehler“ (wie alt)
-- **E16** Transcode – Zusatzprogramm – `ffmpeg`/`ffprobe` über `job.tool()`; das Modul nutzt NVENC, wenn der Worker es kann, sonst die CPU-Variante des Presets
-- **E17** Presets – Bezug und Rechte – ein Preset gehört genau einem Baustein (`module_type_id` und Einstellungen); ändern und überschreiben dürfen Besitzer und Admins, andere speichern als neues Preset
 - **E18** QC – Prüfplan und Stille – Prüfplan-Preset wie AQC `qc_plan`; `ffe_tafel` schaltet die FFE-Tools zu, Referenzbild aus dem Preset-Ordner; „Stille erwartet“ ist das Metadatum `silence_expected`, gesetzt über Interpreter und Wenn-Modul (Kollektion und Identifier-Präfix, alt `expected_silence`/`silent_clips`), gelesen von Transcode und QC; im Prüfplan „Ton“ gilt die Ausnahme nicht (wie AQC)
-- **E19** QC – Prüfbericht – am Job-Ergebnis gespeichert, im Asset-Detail als Tabelle Kriterium – Soll – Ist; Grundlage des Detailberichts QC
 - **E20** Test-Modus – eigener Workflow mit Liste als Quelle und ohne ausliefernde Module; keine Wirkung auf die Produktion
 - **E21** EditShare-Suche – Umfang – Kollektionen als Einstellung der Quelle; Kriterien und Feldzuordnung wie `core/search.py` und `core/index.py`; je neuer `clip_id` ein Asset, eine vorhandene `clip_id` (auch erledigt) ergibt kein neues Asset
 - **E22** Letzte Prüfung – Kriterien wie alt (genau ein EditShare-Clip, Kollektion, Identifier, Titel und Veritone-ID wie in den Metadaten, Identifier eindeutig in der Kollektion, Barcode genau ein Veritone-Asset); Ausgänge „Bestanden“, „Nicht bestanden“, „Fehler“ (Dienst nicht erreichbar)
@@ -223,7 +169,7 @@ Adresse: Modul – Element – Entscheidung. F = Martin, E = CodeZilla.
 
 ### Release Bausteine für Stapelverarbeitung
 
-Generische Bausteine für den Marathon-Nachbau. Metadaten, Muster und Löschen kommen mit dem Prio-Workflow (R1, R5).
+Generische Bausteine für den Marathon-Nachbau.
 
 - [ ] Wenn-Modul (Weiche) nach Metadaten, Listen und Dateisystem (z. B. `ffe_tafel`, Kollektion, Präfix des Identifiers, Veritone-ID vorhanden, steht auf Liste, Datei vorhanden)
   - Entschieden E4, E5, E29
@@ -238,8 +184,6 @@ Generische Bausteine für den Marathon-Nachbau. Metadaten, Muster und Löschen k
 
 Vorlage: `PROGRESS-MAM/Transcoder`; Ergebnisregeln aus der README des alten Marathon („Worker-Ergebnis und Auslieferung“).
 
-Baustein, Presets und Zusatzprogramm kommen mit R2 und R3; hier stehen die Marathon-Erweiterungen.
-
 - [ ] Liest aus den Metadaten `ffe_tafel` (FFE-Tafel bzw. Referenzclips) und „Stille erwartet“ (Kollektion und Präfix des Identifiers); Name des Proxys nach Muster
   - Entschieden E13, E18
 - [ ] Neuer Master (repariert oder mit FFE-Tafel), falls der Transcode einen erzeugt
@@ -249,14 +193,12 @@ Baustein, Presets und Zusatzprogramm kommen mit R2 und R3; hier stehen die Marat
 
 Vorlage: `PROGRESS-MAM/AQC`.
 
-Der Baustein kommt mit R6; hier stehen die Marathon-Erweiterungen.
-
 - [ ] Mit `ffe_tafel` prüft QC gegen das Referenzbild der FFE-Tafel
 - [ ] Prüfplan „Ton“ für die Prüfung vor dem FTP: beide Kanäle, keine Stille, kein Rauschen
 
 ### Release API-Baustein
 
-Bisher R4 im Prio-Workflow (Martin). Vorlagen: `PROGRESS-MAM/ES-Search`, `TOOLBOX`, altes Marathon (`core/editshare.py`).
+Vorlagen: `PROGRESS-MAM/ES-Search`, `TOOLBOX`, altes Marathon (`core/editshare.py`).
 
 - [ ] Baustein „API“ mit Adaptern je System im Kern; Anbindung EditShare unter Einstellungen → „Anbindungen“ (E24)
 - [ ] Preset bzw. Variante „EditShare“ mit der Aktion „Felder lesen“ (EditShare-Feld → Metadatum) oder „Felder schreiben“ (Muster → EditShare-Feld); Feldliste, Zuordnung und „Clip finden über“ im Preset
