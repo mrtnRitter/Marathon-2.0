@@ -161,6 +161,77 @@ def test_asset_result_persists_report_and_rate_fields(api_client, db_engine):
     assert dict(stored) == {"report": {"keep": True}, "rate": 4.5, "rate_unit": "x"}
 
 
+
+def _add_worker_media_mapping(db_engine, platform="Linux"):
+    with db_engine.begin() as connection:
+        connection.execute(text("UPDATE workers SET platform = :platform WHERE id = 'worker-1'"), {"platform": platform})
+        connection.execute(
+            text(
+                "INSERT INTO worker_path_mappings (worker_id, share, share_key, local, position) "
+                "VALUES ('worker-1', :share, :share_key, '/mnt/media', 0)"
+            ),
+            {"share": r"\\srv\media", "share_key": r"\\srv\media".casefold()},
+        )
+
+
+def test_asset_result_translates_worker_path_to_unc(api_client, db_engine):
+    job_id, _, asset_id = _job(db_engine, status="running")
+    _add_worker_media_mapping(db_engine)
+
+    response = api_client.post(
+        f"/api/v1/worker/jobs/{job_id}/assets/{asset_id}/result", headers=headers,
+        json={
+            "worker_id": "worker-1", "outcome": "result", "output": "success",
+            "asset_path": "/mnt/media/out/a.mxf",
+        },
+    )
+
+    assert response.status_code == 200
+    asset = _row(db_engine, "assets", "id", asset_id)
+    assert asset["metadata"]["path"] == r"\\srv\media\out\a.mxf"
+    assert asset["locality_worker_id"] is None
+
+
+def test_job_result_translates_spawned_path_to_unc(api_client, db_engine):
+    job_id, workflow_id, _ = _job(db_engine, status="running")
+    _add_worker_media_mapping(db_engine)
+
+    response = api_client.post(
+        f"/api/v1/worker/jobs/{job_id}/result", headers=headers,
+        json={
+            "worker_id": "worker-1", "outcome": "result", "output": "success",
+            "spawned": [{"path": "/mnt/media/out/child.mxf", "output": "success"}],
+        },
+    )
+
+    assert response.status_code == 200
+    with db_engine.connect() as connection:
+        asset = connection.execute(
+            text("SELECT metadata, locality_worker_id FROM assets WHERE workflow_id = :workflow_id "
+                 "AND parent_asset_id IS NOT NULL"),
+            {"workflow_id": workflow_id},
+        ).mappings().one()
+    assert asset["metadata"]["path"] == r"\\srv\media\out\child.mxf"
+    assert asset["locality_worker_id"] is None
+
+
+def test_windows_worker_result_path_is_not_translated(api_client, db_engine):
+    job_id, _, asset_id = _job(db_engine, status="running")
+    _add_worker_media_mapping(db_engine, "Windows")
+
+    response = api_client.post(
+        f"/api/v1/worker/jobs/{job_id}/assets/{asset_id}/result", headers=headers,
+        json={
+            "worker_id": "worker-1", "outcome": "result", "output": "success",
+            "asset_path": "/mnt/media/out/a.mxf",
+        },
+    )
+
+    assert response.status_code == 200
+    asset = _row(db_engine, "assets", "id", asset_id)
+    assert asset["metadata"]["path"] == "/mnt/media/out/a.mxf"
+    assert asset["locality_worker_id"] == "worker-1"
+
 def test_result_endpoint(api_client, db_engine):
     job_id, _, _ = _job(db_engine, status="running")
     payload = {"worker_id": "worker-1", "outcome": "result", "output": "success", "log": ["done"]}

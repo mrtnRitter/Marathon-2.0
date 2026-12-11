@@ -29,6 +29,7 @@ from marathon.server.engine.jobs import (
     apply_job_result,
     start_job,
 )
+from marathon.server.engine.path_translation import worker_path_context, worker_path_to_unc
 from marathon.server.engine.protocol import (
     job_progress,
     poll_commands,
@@ -411,12 +412,18 @@ def post_worker_asset_result(
     check_worker_id(authenticated_worker_id, payload.worker_id)
     try:
         with engine.begin() as connection:
+            result = payload.model_dump(exclude={"worker_id"})
+            if result["asset_path"] is not None or result["spawned"]:
+                platform, mappings = worker_path_context(connection, payload.worker_id)
+                result["asset_path"] = worker_path_to_unc(result["asset_path"], platform, mappings)
+                for spawned in result["spawned"]:
+                    spawned["path"] = worker_path_to_unc(spawned["path"], platform, mappings)
             accepted = apply_asset_result(
                 connection,
                 job_id,
                 asset_id,
                 payload.worker_id,
-                payload.model_dump(exclude={"worker_id"}),
+                result,
                 _utc_now(),
                 request.app.state.engine_config.max_attempts,
             )
@@ -439,11 +446,17 @@ def post_worker_job_result(
     check_worker_id(authenticated_worker_id, payload.worker_id)
     try:
         with engine.begin() as connection:
+            result = payload.model_dump(exclude={"worker_id"})
+            if result["asset_path"] is not None or result["spawned"]:
+                platform, mappings = worker_path_context(connection, payload.worker_id)
+                result["asset_path"] = worker_path_to_unc(result["asset_path"], platform, mappings)
+                for spawned in result["spawned"]:
+                    spawned["path"] = worker_path_to_unc(spawned["path"], platform, mappings)
             accepted = apply_job_result(
                 connection,
                 job_id,
                 payload.worker_id,
-                payload.model_dump(exclude={"worker_id"}),
+                result,
                 _utc_now(),
                 request.app.state.engine_config.max_attempts,
             )

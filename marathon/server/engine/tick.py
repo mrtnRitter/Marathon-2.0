@@ -10,10 +10,20 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
+from marathon.common.worker_paths import share_key
 from marathon.modules import catalog_module, module_path_refs
 from marathon.server.config import EngineConfig
+from marathon.server.db.share_checks import expire_share_checks
 from marathon.server.db.worker_fs_requests import purge_fs_requests
 from marathon.server.engine.flow import asset_file_path, enter_asset, fail_asset, load_graph, route_asset
+from marathon.server.engine.share_reach import (
+    ReachContext,
+    load_reach_context,
+    needed_shares,
+    request_missing_checks,
+    unreached_share,
+    worker_reach,
+)
 from marathon.server.engine.watch_scan import run_watch_scans
 from marathon.server.engine.jobs import (
     advance_collect_jobs,
@@ -352,6 +362,7 @@ def _assign_workflow_asset(
     workers: list[dict[str, Any]],
     assigned_worker_ids: set[str],
     now: datetime,
+    reach_context: ReachContext,
     assignment_index: int,
     pickup_timeout_s: float,
 ) -> tuple[bool, int]:
@@ -393,7 +404,57 @@ def _assign_workflow_asset(
             [worker for worker in workers if worker["id"] == target_worker_id]
             if target_worker_id is not None else workers
         )
-        worker = _worker_for_type(eligible_workers, module.type_id, assigned_worker_ids)
+        shares = needed_shares(module.type_id, module.settings, asset["metadata"] or {})
+        if shares:
+            candidates = [
+                worker
+                for worker in eligible_workers
+                if module.type_id in (worker["skills"] or [])
+                and module.type_id in (worker["capabilities"] or [])
+            ]
+            reachable_workers = []
+            pending = False
+            for candidate in candidates:
+                status, _ = worker_reach(reach_context, candidate["id"], shares)
+                if status == "reachable":
+                    reachable_workers.append(candidate)
+                elif status == "pending":
+                    pending = True
+                    request_missing_checks(
+                        connection, reach_context, candidate["id"], shares, now
+                    )
+
+            has_open_checks = any(
+                (candidate["id"], share_key(share)) in reach_context.open_checks
+                for candidate in candidates
+                for share in shares
+            )
+            if not reachable_workers and not pending and not has_open_checks and candidates:
+                candidate_worker_ids = [candidate["id"] for candidate in candidates]
+                unreachable = unreached_share(reach_context, candidate_worker_ids, shares)
+                message = f"Kein Worker erreicht {unreachable}"
+                last_message = connection.execute(
+                    text(
+                        "SELECT text FROM log_lines WHERE workflow_id = :workflow_id "
+                        "AND module_id = :module_id ORDER BY id DESC LIMIT 1"
+                    ),
+                    {"workflow_id": workflow_id, "module_id": module.id},
+                ).scalar_one_or_none()
+                if last_message != message:
+                    connection.execute(
+                        text(
+                            "INSERT INTO log_lines "
+                            "(workflow_id, module_id, job_id, level, text) "
+                            "VALUES (:workflow_id, :module_id, NULL, 'warn', :text)"
+                        ),
+                        {"workflow_id": workflow_id, "module_id": module.id, "text": message},
+                    )
+                continue
+            selection_workers = reachable_workers
+        else:
+            selection_workers = eligible_workers
+
+        worker = _worker_for_type(selection_workers, module.type_id, assigned_worker_ids)
         if worker is None:
             continue
 
@@ -419,6 +480,12 @@ def _assign_workflow_asset(
                 continue
             if candidate_target != target_worker_id:
                 continue
+            if worker_reach(
+                reach_context,
+                worker["id"],
+                needed_shares(module.type_id, module.settings, candidate["metadata"] or {}),
+            )[0] != "reachable":
+                continue
             batch_ids.append(candidate["id"])
 
         try:
@@ -437,6 +504,7 @@ def _assign_workflow_asset(
 def assign_jobs(connection: Connection, now: datetime, config: EngineConfig) -> int:
     """Assign bundles fairly to ready online workers, at most one job per worker per tick."""
     workers = _available_workers(connection)
+    reach_context = load_reach_context(connection, now)
     processed = 0
     assignment_index = 0
     assigned_worker_ids: set[str] = set()
@@ -460,6 +528,7 @@ def assign_jobs(connection: Connection, now: datetime, config: EngineConfig) -> 
                 workers,
                 assigned_worker_ids,
                 now,
+                reach_context,
                 assignment_index + 1,
                 config.pickup_timeout_s,
             )
@@ -499,6 +568,7 @@ def run_engine_tick(
         ("expired", lambda connection: expire_pickups(connection, now)),
         ("paused", finish_pausing),
         ("stopped", finish_worker_stops),
+        ("share_checks", lambda connection: expire_share_checks(connection, now)),
         ("watch_scans", lambda connection: run_watch_scans(connection, now, config)),
         ("advanced", lambda connection: advance_assets(connection, now, config)),
         ("collect", lambda connection: advance_collect_jobs(connection, now)),
@@ -507,7 +577,7 @@ def run_engine_tick(
     results = {}
     for name, operation in steps:
         result = _run_step(engine, name, operation)
-        if name != "collect":
+        if name not in {"collect", "share_checks"}:
             results[name] = result
     _run_step(engine, "fs_requests", lambda connection: purge_fs_requests(connection, now))
     return results

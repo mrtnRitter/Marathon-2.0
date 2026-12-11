@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
 from marathon.common.path_ref import path_location
+from marathon.common.worker_paths import share_root
 from marathon.modules.watchfolder.rules import read_settings
 from marathon.server.config import EngineConfig
 from marathon.server.db.watch_writes import WatchClaim, claim_due_modules, record_watch_error, sync_watch_modules
@@ -18,6 +19,12 @@ from marathon.server.db.worker_scan_requests import (
     delete_scan_request,
     has_open_scan_request,
     open_scan_requests,
+)
+from marathon.server.engine.share_reach import (
+    load_reach_context,
+    request_missing_checks,
+    unreached_share,
+    worker_reach,
 )
 
 
@@ -69,7 +76,9 @@ def _local_worker_error(worker: dict[str, Any] | None) -> str | None:
     return None
 
 
-def _network_worker(connection: Connection) -> dict[str, Any] | None:
+def _network_worker(
+    connection: Connection, share: str, now: datetime
+) -> tuple[dict[str, Any] | None, str | None]:
     rows = connection.execute(
         text(
             "SELECT id, name, status, online, approved, client_available, skills, capabilities "
@@ -77,26 +86,51 @@ def _network_worker(connection: Connection) -> dict[str, Any] | None:
         )
     ).mappings().all()
     candidates = [dict(row) for row in rows if _supports_watchfolder(row)]
-    server_worker = next((worker for worker in candidates if worker["id"] == "server-worker"), None)
-    if server_worker is not None:
-        return server_worker
     if not candidates:
-        return None
+        return None, "Kein Worker für den Watchfolder verfügbar"
+
+    context = load_reach_context(connection, now)
+    reachable = []
+    pending = False
+    candidate_ids = []
+    for worker in candidates:
+        worker_id = worker["id"]
+        candidate_ids.append(worker_id)
+        state, _ = worker_reach(context, worker_id, [share])
+        if state == "reachable":
+            reachable.append(worker)
+        elif state == "pending":
+            pending = True
+            request_missing_checks(connection, context, worker_id, [share], now)
+
+    if not reachable:
+        if pending:
+            return None, None
+        missing_share = unreached_share(context, candidate_ids, [share])
+        return None, f"Kein Worker erreicht {missing_share}"
+
+    server_worker = next((worker for worker in reachable if worker["id"] == "server-worker"), None)
+    if server_worker is not None:
+        return server_worker, None
     return min(
-        candidates,
+        reachable,
         key=lambda worker: (
             worker["skills"].index("watchfolder"),
             worker["name"],
             worker["id"],
         ),
-    )
+    ), None
 
 
-def _request_worker(connection: Connection, settings: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+def _request_worker(
+    connection: Connection, settings: dict[str, Any], now: datetime
+) -> tuple[dict[str, Any] | None, str | None]:
     watch_settings = read_settings(settings)
     if path_location(watch_settings.path) == "network":
-        worker = _network_worker(connection)
-        return worker, None if worker is not None else "Kein Worker für den Watchfolder verfügbar"
+        share = share_root(watch_settings.path)
+        if share is None:
+            return None, "Kein Worker für den Watchfolder verfügbar"
+        return _network_worker(connection, share, now)
 
     worker_id = watch_settings.worker_id
     if worker_id is None:
@@ -185,7 +219,7 @@ def _request_claim(connection: Connection, claim: WatchClaim, now: datetime) -> 
         )
         return
 
-    worker, error = _request_worker(connection, claim.settings)
+    worker, error = _request_worker(connection, claim.settings, now)
     if error is not None:
         record_watch_error(connection, claim.workflow_id, claim.module_id, error)
         return

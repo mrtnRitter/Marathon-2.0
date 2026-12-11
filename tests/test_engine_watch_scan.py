@@ -62,6 +62,41 @@ def _worker(connection, worker_id, *, name=None, status="ready", online=True, ap
     })
 
 
+def _set_worker_platform(connection, worker_id, platform):
+    connection.execute(
+        text("UPDATE workers SET platform = :platform WHERE id = :worker_id"),
+        {"worker_id": worker_id, "platform": platform},
+    )
+
+
+def _add_mapping(connection, worker_id, share, local):
+    connection.execute(
+        text(
+            "INSERT INTO worker_path_mappings "
+            "(worker_id, share, share_key, local, position) "
+            "VALUES (:worker_id, :share, :share_key, :local, 0)"
+        ),
+        {"worker_id": worker_id, "share": share, "share_key": share.casefold(), "local": local},
+    )
+
+
+def _add_reachability(connection, worker_id, share, reachable, now):
+    connection.execute(
+        text(
+            "INSERT INTO worker_share_reachability "
+            "(worker_id, share_key, reachable, checked_at, expires_at) "
+            "VALUES (:worker_id, :share_key, :reachable, :now, :expires_at)"
+        ),
+        {
+            "worker_id": worker_id,
+            "share_key": share.casefold(),
+            "reachable": reachable,
+            "now": now,
+            "expires_at": now + timedelta(seconds=300),
+        },
+    )
+
+
 def _scan(db_engine, now, config=None):
     with db_engine.begin() as connection:
         if config is None:
@@ -116,6 +151,10 @@ def test_network_watchfolder_prefers_ready_server_worker(db_engine):
         workflow_id = _workflow(connection, path=r"\\nas\media", worker_id=None)
         _worker(connection, "server-worker")
         _worker(connection, "other-worker", skills=["watchfolder"], capabilities=["watchfolder"])
+        _set_worker_platform(connection, "server-worker", "Windows")
+        _set_worker_platform(connection, "other-worker", "Windows")
+        _add_reachability(connection, "server-worker", r"\\nas\media", True, now)
+        _add_reachability(connection, "other-worker", r"\\nas\media", True, now)
 
     assert _scan(db_engine, now) == 1
     assert _request(db_engine, workflow_id)["worker_id"] == "server-worker"
@@ -128,9 +167,85 @@ def test_stopped_server_worker_uses_best_ranked_alternative(db_engine):
         _worker(connection, "server-worker", status="stopped")
         _worker(connection, "rank-one", name="A", skills=["copy", "watchfolder"])
         _worker(connection, "rank-zero", name="Z", skills=["watchfolder", "copy"])
+        _set_worker_platform(connection, "rank-one", "Windows")
+        _set_worker_platform(connection, "rank-zero", "Windows")
+        _add_reachability(connection, "rank-one", r"\\nas\media", True, now)
+        _add_reachability(connection, "rank-zero", r"\\nas\media", True, now)
 
     assert _scan(db_engine, now) == 1
     assert _request(db_engine, workflow_id)["worker_id"] == "rank-zero"
+
+
+def test_network_watchfolder_chooses_reachable_worker_over_unmapped_server(db_engine):
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    share = r"\\srv\media"
+    with db_engine.begin() as connection:
+        workflow_id = _workflow(connection, path=share, worker_id=None)
+        _worker(connection, "server-worker")
+        _worker(connection, "worker-b")
+        _set_worker_platform(connection, "server-worker", "Linux")
+        _set_worker_platform(connection, "worker-b", "Windows")
+        _add_reachability(connection, "worker-b", share, True, now)
+
+    assert _scan(db_engine, now) == 1
+    assert _request(db_engine, workflow_id)["worker_id"] == "worker-b"
+
+
+def test_network_watchfolder_prefers_reachable_mapped_server_worker(db_engine):
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    share = r"\\srv\media"
+    with db_engine.begin() as connection:
+        workflow_id = _workflow(connection, path=share, worker_id=None)
+        _worker(connection, "server-worker")
+        _worker(connection, "worker-b")
+        _set_worker_platform(connection, "server-worker", "Linux")
+        _set_worker_platform(connection, "worker-b", "Windows")
+        _add_mapping(connection, "server-worker", share, "/mnt/media")
+        _add_reachability(connection, "server-worker", share, True, now)
+        _add_reachability(connection, "worker-b", share, True, now)
+
+    assert _scan(db_engine, now) == 1
+    assert _request(db_engine, workflow_id)["worker_id"] == "server-worker"
+
+
+def test_pending_network_reachability_requests_checks_without_scan_or_error(db_engine):
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    share = r"\\srv\media"
+    with db_engine.begin() as connection:
+        workflow_id = _workflow(connection, path=share, worker_id=None)
+        _worker(connection, "server-worker")
+        _worker(connection, "worker-b")
+        _set_worker_platform(connection, "server-worker", "Linux")
+        _set_worker_platform(connection, "worker-b", "Windows")
+        _add_mapping(connection, "server-worker", share, "/mnt/media")
+
+    assert _scan(db_engine, now) == 1
+    assert _request(db_engine, workflow_id) is None
+    assert _log_texts(db_engine, workflow_id) == []
+    with db_engine.connect() as connection:
+        checks = connection.execute(
+            text("SELECT worker_id, path FROM worker_fs_requests WHERE purpose = 'share_check'")
+        ).mappings().all()
+    assert {(row["worker_id"], row["path"]) for row in checks} == {
+        ("server-worker", "/mnt/media"),
+        ("worker-b", share),
+    }
+
+
+def test_unreachable_network_workers_record_share_error(db_engine):
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    share = r"\\srv\media"
+    with db_engine.begin() as connection:
+        workflow_id = _workflow(connection, path=share, worker_id=None)
+        _worker(connection, "server-worker")
+        _worker(connection, "worker-b")
+        _set_worker_platform(connection, "server-worker", "Linux")
+        _set_worker_platform(connection, "worker-b", "Windows")
+        _add_reachability(connection, "worker-b", share, False, now)
+
+    assert _scan(db_engine, now) == 1
+    assert _request(db_engine, workflow_id) is None
+    assert f"Kein Worker erreicht {share}" in _log_texts(db_engine, workflow_id)
 
 
 def test_local_watchfolder_uses_only_selected_worker_and_logs_offline(db_engine):
@@ -251,6 +366,9 @@ def test_scan_page_creates_asset_with_correct_locality_and_new_count(
     with db_engine.begin() as connection:
         workflow_id = _workflow(connection, path=path, worker_id=worker_id)
         _worker(connection, selected_worker)
+        if path.startswith("\\\\"):
+            _set_worker_platform(connection, selected_worker, "Windows")
+            _add_reachability(connection, selected_worker, path, True, now)
 
     file_path = path.rstrip("/\\") + ("/" if path.startswith("/") else "\\") + "clip.mxf"
     file = {"path": file_path, "size": 10, "mtime_ns": 1_000_000_000}

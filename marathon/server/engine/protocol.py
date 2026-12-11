@@ -12,6 +12,7 @@ from sqlalchemy.engine import Connection
 from marathon.common.availability import AvailabilityError, default_availability, normalize_availability
 from marathon.server.config import EngineConfig
 from marathon.server.engine.flow import asset_file_path
+from marathon.server.engine.path_translation import job_for_worker, worker_path_context
 from marathon.server.db.worker_fs_requests import take_fs_requests
 from marathon.server.db.worker_scan_requests import take_scan_requests
 from marathon.server.engine.jobs import (
@@ -194,6 +195,10 @@ def poll_commands(
                 "path": asset_file_path(row["metadata"] or {}),
                 "metadata": row["metadata"] or {},
             })
+
+    if jobs:
+        platform, mappings = worker_path_context(connection, worker_id)
+        jobs = [job_for_worker(job, platform, mappings) for job in jobs]
 
     cancelling = list(connection.execute(
         text("SELECT id FROM jobs WHERE worker_id = :worker_id AND status = 'cancelling' ORDER BY id"),

@@ -14,6 +14,7 @@ from marathon.modules import load_catalog
 from marathon.server.config import EngineConfig
 from marathon.server.db.catalog_writes import sync_module_types
 from marathon.server.db.workflow_writes import create_workflow, save_graph
+from marathon.server.db.share_checks import request_share_check
 from marathon.server.engine.jobs import apply_job_result
 from marathon.server.engine.tick import (
     EngineRunner,
@@ -447,3 +448,225 @@ def test_drain_returns_unstarted_asset_for_next_assignment(db_engine):
         "WHERE job_assets.asset_id = 'drain-asset' AND jobs.status = 'assigned'",
     )
     assert assignment == [{"worker_id": "replacement"}]
+
+
+UNC_SHARE = r"\\srv\media"
+
+
+def _set_worker_platform(db_engine, worker_id: str, platform: str) -> None:
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE workers SET platform = :platform WHERE id = :worker_id"),
+            {"platform": platform, "worker_id": worker_id},
+        )
+
+
+def _set_share_result(db_engine, worker_id: str, reachable: bool) -> None:
+    with db_engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO worker_share_reachability "
+                "(worker_id, share_key, reachable, checked_at, expires_at) "
+                "VALUES (:worker_id, :share_key, :reachable, :now, :expires_at)"
+            ),
+            {
+                "worker_id": worker_id,
+                "share_key": UNC_SHARE.casefold(),
+                "reachable": reachable,
+                "now": NOW,
+                "expires_at": NOW + timedelta(minutes=5),
+            },
+        )
+
+
+def test_assigns_unc_asset_to_reachable_worker(db_engine):
+    workflow_id = _workflow(db_engine)
+    _asset(db_engine, workflow_id, metadata={"path": UNC_SHARE + r"\a.mxf"})
+    _worker(db_engine, "linux", name="A")
+    _worker(db_engine, "windows", name="B")
+    _set_worker_platform(db_engine, "linux", "Linux")
+    _set_worker_platform(db_engine, "windows", "Windows")
+    _set_share_result(db_engine, "windows", True)
+
+    assert _step(db_engine, assign_jobs, NOW, EngineConfig()) == 1
+    assert _rows(db_engine, "SELECT worker_id FROM jobs") == [{"worker_id": "windows"}]
+
+
+def test_pending_unc_checks_only_workers_that_can_translate_path(db_engine):
+    workflow_id = _workflow(db_engine)
+    _asset(db_engine, workflow_id, metadata={"path": UNC_SHARE + r"\a.mxf"})
+    _worker(db_engine, "linux", name="A")
+    _worker(db_engine, "windows", name="B")
+    _set_worker_platform(db_engine, "linux", "Linux")
+    _set_worker_platform(db_engine, "windows", "Windows")
+
+    assert _step(db_engine, assign_jobs, NOW, EngineConfig()) == 0
+    requests = _rows(
+        db_engine,
+        "SELECT worker_id, path FROM worker_fs_requests WHERE purpose = 'share_check'",
+    )
+    assert requests == [{"worker_id": "windows", "path": UNC_SHARE}]
+    assert _rows(db_engine, "SELECT id FROM jobs") == []
+    assert _rows(db_engine, "SELECT id FROM log_lines WHERE workflow_id = :id", id=workflow_id) == []
+
+
+def test_unreachable_unc_asset_logs_once_and_keeps_waiting(db_engine):
+    workflow_id = _workflow(db_engine)
+    _asset(db_engine, workflow_id, metadata={"path": UNC_SHARE + r"\a.mxf"})
+    _worker(db_engine, "linux", name="A")
+    _worker(db_engine, "windows", name="B")
+    _set_worker_platform(db_engine, "linux", "Linux")
+    _set_worker_platform(db_engine, "windows", "Windows")
+    _set_share_result(db_engine, "windows", False)
+
+    assert _step(db_engine, assign_jobs, NOW, EngineConfig()) == 0
+    assert _step(db_engine, assign_jobs, NOW + timedelta(seconds=1), EngineConfig()) == 0
+    logs = _rows(
+        db_engine,
+        "SELECT level, module_id, job_id, text FROM log_lines WHERE workflow_id = :id ORDER BY id",
+        id=workflow_id,
+    )
+    assert logs == [{
+        "level": "warn",
+        "module_id": "copy",
+        "job_id": None,
+        "text": f"Kein Worker erreicht {UNC_SHARE}",
+    }]
+    assert _asset_row(db_engine, "asset-1")["step_status"] == "waiting"
+    assert _rows(db_engine, "SELECT id FROM jobs") == []
+
+
+def test_open_share_check_suppresses_unreachable_log(db_engine):
+    first_share = UNC_SHARE
+    second_share = r"\\other\media"
+    modules = [
+        _module("watch", "watchfolder"),
+        {**_module("copy", "copy_file"), "settings": {
+            "target": {"location": "network", "path": second_share},
+        }},
+    ]
+    workflow_id = _workflow(
+        db_engine, modules, [_connection("watch", "success", "copy")]
+    )
+    _asset(db_engine, workflow_id, metadata={"path": first_share + r"\a.mxf"})
+    _worker(db_engine, "windows")
+    _set_worker_platform(db_engine, "windows", "Windows")
+    _set_share_result(db_engine, "windows", False)
+    with db_engine.begin() as connection:
+        request_share_check(
+            connection, "windows", second_share.casefold(), second_share, NOW
+        )
+
+    assert _step(db_engine, assign_jobs, NOW, EngineConfig()) == 0
+    assert _rows(
+        db_engine,
+        "SELECT text FROM log_lines WHERE workflow_id = :id",
+        id=workflow_id,
+    ) == []
+    assert _rows(
+        db_engine,
+        "SELECT share_key FROM worker_fs_requests WHERE purpose = 'share_check'",
+    ) == [{"share_key": second_share.casefold()}]
+
+
+def test_local_asset_assignment_is_unchanged(db_engine):
+    workflow_id = _workflow(db_engine)
+    _asset(db_engine, workflow_id)
+    _worker(db_engine, "linux")
+    _set_worker_platform(db_engine, "linux", "Linux")
+
+    assert _step(db_engine, assign_jobs, NOW, EngineConfig()) == 1
+    assert _rows(db_engine, "SELECT worker_id FROM jobs") == [{"worker_id": "linux"}]
+    assert _rows(db_engine, "SELECT id FROM worker_fs_requests WHERE purpose = 'share_check'") == []
+
+
+def test_busy_worker_without_result_still_gets_share_check(db_engine):
+    workflow_id = _workflow(db_engine)
+    _asset(db_engine, workflow_id, "active", step_status="running")
+    _worker(db_engine, "busy", name="Busy")
+    _set_worker_platform(db_engine, "busy", "Windows")
+    _job(db_engine, workflow_id, job_id="active-job", asset_id="active", worker_id="busy")
+    _asset(db_engine, workflow_id, "waiting", metadata={"path": UNC_SHARE + r"\a.mxf"}, list_position=2)
+
+    assert _step(db_engine, assign_jobs, NOW, EngineConfig()) == 0
+    assert _rows(
+        db_engine,
+        "SELECT worker_id, share_key FROM worker_fs_requests WHERE purpose = 'share_check'",
+    ) == [{"worker_id": "busy", "share_key": UNC_SHARE.casefold()}]
+    assert _rows(db_engine, "SELECT id FROM jobs WHERE id <> 'active-job'") == []
+
+
+def test_parallel_batch_excludes_asset_on_unreachable_share(db_engine):
+    workflow_id = _workflow(
+        db_engine,
+        [_module("watch", "watchfolder"), _module("copy", "copy_file")],
+        [_connection("watch", "success", "copy")],
+    )
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE workflow_modules SET settings = '{\"parallel\": 2}'::jsonb WHERE workflow_id = :id AND id = 'copy'"),
+            {"id": workflow_id},
+        )
+    _asset(db_engine, workflow_id, "first", metadata={"path": UNC_SHARE + r"\a.mxf"}, list_position=1)
+    other_share = r"\\other\media"
+    _asset(db_engine, workflow_id, "second", metadata={"path": other_share + r"\b.mxf"}, list_position=2)
+    _worker(db_engine, "windows")
+    _set_worker_platform(db_engine, "windows", "Windows")
+    _set_share_result(db_engine, "windows", True)
+    with db_engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO worker_share_reachability "
+                "(worker_id, share_key, reachable, checked_at, expires_at) "
+                "VALUES ('windows', :share_key, false, :now, :expires_at)"
+            ),
+            {
+                "share_key": other_share.casefold(),
+                "now": NOW,
+                "expires_at": NOW + timedelta(minutes=5),
+            },
+        )
+
+    assert _step(db_engine, assign_jobs, NOW, EngineConfig()) == 1
+    assert _rows(db_engine, "SELECT asset_id FROM job_assets") == [{"asset_id": "first"}]
+    assert _asset_row(db_engine, "second")["step_status"] == "waiting"
+
+
+def test_engine_tick_expires_share_checks_before_watch_scans(db_engine, monkeypatch):
+    from marathon.server.engine import tick
+
+    _worker(db_engine, "windows")
+    _set_worker_platform(db_engine, "windows", "Windows")
+    with db_engine.begin() as connection:
+        request_share_check(connection, "windows", UNC_SHARE.casefold(), UNC_SHARE, NOW)
+        connection.execute(
+            text("UPDATE worker_fs_requests SET expires_at = :at WHERE purpose = 'share_check'"),
+            {"at": NOW},
+        )
+
+    events = []
+    expired_counts = []
+    expire_checks = tick.expire_share_checks
+    watch_scans = tick.run_watch_scans
+
+    def record_expiry(connection, now):
+        events.append("share_checks")
+        expired_counts.append(expire_checks(connection, now))
+        return expired_counts[-1]
+
+    def record_watch_scans(connection, now, config):
+        events.append("watch_scans")
+        return watch_scans(connection, now, config)
+
+    monkeypatch.setattr(tick, "expire_share_checks", record_expiry)
+    monkeypatch.setattr(tick, "run_watch_scans", record_watch_scans)
+    run_engine_tick(db_engine, NOW + timedelta(seconds=1), EngineConfig())
+
+    assert events == ["share_checks", "watch_scans"]
+    assert expired_counts == [1]
+    assert _rows(db_engine, "SELECT id FROM worker_fs_requests WHERE purpose = 'share_check'") == []
+    assert _rows(
+        db_engine,
+        "SELECT reachable FROM worker_share_reachability WHERE worker_id = 'windows' AND share_key = :share",
+        share=UNC_SHARE.casefold(),
+    ) == [{"reachable": False}]

@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from api_worker_helpers import _headers, _worker, api_client
 from auth_helpers import create_test_user, edit_lock_headers, sign_in
+from marathon.common.worker_paths import share_key, share_root
 from marathon.server.config import EngineConfig
 from marathon.server.engine.tick import run_engine_tick
 
@@ -83,12 +84,30 @@ def test_watchfolder_copy_and_local_worker_rebind_over_http(api_client, db_engin
         with db_engine.begin() as connection:
             connection.execute(
                 text(
-                    "UPDATE workers SET online = true, client_available = true, last_seen = :now, "
+                    "UPDATE workers SET online = true, client_available = true, platform = 'Windows', last_seen = :now, "
                     "capabilities = CAST(:skills AS jsonb), skills = CAST(:skills AS jsonb) "
                     "WHERE id = :worker_id"
                 ),
                 {"now": datetime.now(timezone.utc), "skills": json.dumps(skills), "worker_id": worker_id},
             )
+
+    target_share = share_root(copy_target)
+    assert target_share is not None
+    checked_at = datetime.now(timezone.utc)
+    with db_engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO worker_share_reachability "
+                "(worker_id, share_key, reachable, checked_at, expires_at) "
+                "VALUES (:worker_id, :share_key, true, :checked_at, :expires_at)"
+            ),
+            {
+                "worker_id": worker_a,
+                "share_key": share_key(target_share),
+                "checked_at": checked_at,
+                "expires_at": checked_at + timedelta(minutes=5),
+            },
+        )
 
     created = client.post("/api/v1/workflows", json={"name": "Lokaler Watchfolder E2E"})
     assert created.status_code == 201, created.text

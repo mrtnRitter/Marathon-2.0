@@ -105,6 +105,49 @@ def test_poll_returns_assigned_jobs(api_client, db_engine):
     assert response.json()["approved"] is True
 
 
+
+def test_poll_translates_job_paths_for_linux_worker(api_client, db_engine):
+    from sqlalchemy import bindparam
+
+    job_id, _, asset_id = _job(db_engine, status="assigned")
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE workers SET platform = 'Linux' WHERE id = 'worker-1'")
+        )
+        connection.execute(
+            text(
+                "INSERT INTO worker_path_mappings (worker_id, share, share_key, local, position) "
+                "VALUES ('worker-1', :share, :share_key, '/mnt/media', 0)"
+            ),
+            {"share": r"\\srv\media", "share_key": r"\\srv\media".casefold()},
+        )
+        connection.execute(
+            text("UPDATE jobs SET settings = :settings WHERE id = :job_id").bindparams(
+                bindparam("settings", type_=JSONB)
+            ),
+            {"settings": {"target": r"\\srv\media\out"}, "job_id": job_id},
+        )
+        connection.execute(
+            text("UPDATE assets SET metadata = :metadata WHERE id = :asset_id").bindparams(
+                bindparam("metadata", type_=JSONB)
+            ),
+            {
+                "metadata": {"path": r"\\srv\media\in\input.mxf", "source_path": r"\\srv\media\source.mxf"},
+                "asset_id": asset_id,
+            },
+        )
+
+    response = api_client.post(
+        "/api/v1/worker/poll", headers=headers,
+        json={"worker_id": "worker-1", "availability_revision": 0},
+    )
+
+    assert response.status_code == 200
+    job = response.json()["jobs"][0]
+    assert job["settings"]["target"] == "/mnt/media/out"
+    assert job["assets"][0]["path"] == "/mnt/media/in/input.mxf"
+    assert job["assets"][0]["metadata"]["source_path"] == "/mnt/media/source.mxf"
+
 def test_poll_returns_when_status_changes_from_known_value(api_client, db_engine, monkeypatch):
     import marathon.server.api.worker as worker_api
 
