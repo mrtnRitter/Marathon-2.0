@@ -64,7 +64,7 @@ Die Funktionen in `marathon/server/engine/jobs.py` laufen in der Transaktion des
 
 `run_engine_tick()` in `marathon/server/engine/tick.py` verarbeitet getrennte Schritte in dieser Reihenfolge: Worker-Ausfälle, abgelaufene Abholfristen, Abschluss pausierender Workflows, Abschluss gestoppter Worker, Watchfolder-Scans (`run_watch_scans` in `engine/watch_scan.py`), wartende und abgelaufene Assets, anschließend Job-Zuteilung. Ein Schritt verwendet eine eigene Transaktion, begrenzt Sperr- und Abfragewartezeiten und überspringt ihn, wenn die Engine-Sperre nicht verfügbar ist. Fehler in einem Schritt verhindern die folgenden Schritte nicht.
 
-Jobs erhalten Worker mit `ready`, `online`, `approved` und `client_available`. Fähigkeiten (`skills`) werden in ihrer Rangfolge gegen `capabilities` geprüft; ausgewählt wird der beste passende Worker nach Rang, Name und ID. Die Engine durchläuft aktive Workflows fair nach `last_assigned_at` und vergibt höchstens einen neuen Job je Workflow und Durchgang. Die Einstellung `parallel` bündelt bis zu 16 Assets desselben Moduls.
+Jobs erhalten Worker mit `ready`, `online`, `approved` und `client_available`. Fähigkeiten (`skills`) werden in ihrer Rangfolge gegen `capabilities` geprüft; ausgewählt wird der beste passende Worker nach Rang, Name und ID. Die Engine durchläuft aktive Workflows fair nach `last_assigned_at` und vergibt höchstens einen neuen Job je Workflow und Durchgang. Die Einstellung `parallel` bündelt bis zu 16 Assets desselben Moduls. Für Netzwerkpfade kommt nur ein Worker infrage, der alle benötigten Freigaben erreicht; sonst wartet das Asset ohne Fehlschlag ([path-mapping.md](path-mapping.md)).
 
 ## Release A: Kernregeln
 

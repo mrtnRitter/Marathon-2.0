@@ -42,6 +42,7 @@ class ScanPlan:
     upserts: dict[str, KnownFile]
     deletes: tuple[str, ...]
     ready: tuple[str, ...]
+    replaced: tuple[str, ...] = ()
 
 
 
@@ -64,6 +65,7 @@ def plan_scan(
     upserts: dict[str, KnownFile] = {}
     deletes = []
     ready = []
+    replaced = []
 
     for path, stat in listing.items():
         previous = known.get(path)
@@ -74,14 +76,18 @@ def plan_scan(
                 upserts[path] = KnownFile(stat.size, stat.mtime_ns, now, None, None)
             elif (now - previous.stable_since).total_seconds() >= wait_s:
                 ready.append(path)
-        elif (previous.size, previous.mtime_ns) == (stat.size, stat.mtime_ns) and previous.missing_since is not None:
-            upserts[path] = KnownFile(
-                previous.size,
-                previous.mtime_ns,
-                previous.stable_since,
-                previous.asset_id,
-                None,
-            )
+        else:
+            if (previous.size, previous.mtime_ns) != (stat.size, stat.mtime_ns):
+                upserts[path] = KnownFile(stat.size, stat.mtime_ns, now, None, None)
+                replaced.append(path)
+            elif previous.missing_since is not None:
+                upserts[path] = KnownFile(
+                    previous.size,
+                    previous.mtime_ns,
+                    previous.stable_since,
+                    previous.asset_id,
+                    None,
+                )
 
     for path, previous in known.items():
         if path in listing:
@@ -97,7 +103,12 @@ def plan_scan(
                 now,
             )
 
-    return ScanPlan(upserts, tuple(sorted(deletes)), tuple(sorted(ready)))
+    return ScanPlan(
+        upserts,
+        tuple(sorted(deletes)),
+        tuple(sorted(ready)),
+        tuple(sorted(replaced)),
+    )
 
 
 def _watchfolder_list_folder(

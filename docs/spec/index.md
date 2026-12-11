@@ -63,4 +63,5 @@ Der Server entscheidet, der Worker führt aus. Ein Worker kennt keinen Workflow,
 | Prod-Installer | [prod-installer.md](prod-installer.md) | umgesetzt | keine Migration; Protokoll unverändert |
 | Lokale Watchfolder und Rechnerwechsel | [local-watchfolder.md](local-watchfolder.md) | umgesetzt | `0003_local_worker`, `0005_local_paths`; Worker-Protokoll 3 mit optionalem `fs` und `scan` |
 | Datei- und Ordner-Dialog | [file-dialog.md](file-dialog.md) | umgesetzt, mit Quelle „Dieser Rechner“ | keine Migration |
+| Pfadzuordnung und Erreichbarkeit je Worker | [path-mapping.md](path-mapping.md) | geplant | `0009_worker_paths`; Worker-Protokoll 3 mit optionalem `platform` und `fs[].purpose` |
 | Server-Backup | [backup.md](backup.md) | umgesetzt | keine Migration; Worker-Protokoll unverändert |

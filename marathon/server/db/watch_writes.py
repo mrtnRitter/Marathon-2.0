@@ -14,6 +14,8 @@ from sqlalchemy.engine import Connection
 
 from marathon.modules.watchfolder.rules import WatchSettings, read_settings
 from marathon.modules.watchfolder.scan import FileStat, KnownFile, plan_scan
+from marathon.server.engine.flow import fail_asset
+from marathon.server.engine.jobs import cancel_job
 
 # CONFIG
 watch_type_id = "watchfolder"
@@ -235,6 +237,27 @@ def _apply_scan_file(
             ),
             {"workflow_id": claim.workflow_id, "module_id": claim.module_id, "path": deleted_path},
         )
+
+    if path in plan.replaced:
+        replaced_asset_id = previous_row["asset_id"]
+        active_jobs = connection.execute(
+            text(
+                "SELECT jobs.id FROM job_assets "
+                "JOIN jobs ON jobs.id = job_assets.job_id "
+                "WHERE job_assets.asset_id = :asset_id AND job_assets.outcome IS NULL "
+                "AND jobs.status IN ('assigned', 'running', 'cancelling') ORDER BY jobs.id"
+            ),
+            {"asset_id": replaced_asset_id},
+        ).mappings().all()
+        message = "Quelldatei kann nicht mehr zugeordnet werden"
+        for job in active_jobs:
+            cancel_job(connection, job["id"], message, scanned_at)
+        asset_status = connection.execute(
+            text("SELECT status FROM assets WHERE id = :asset_id FOR UPDATE"),
+            {"asset_id": replaced_asset_id},
+        ).scalar_one_or_none()
+        if asset_status in {"pending", "in_progress", "on_hold"}:
+            fail_asset(connection, replaced_asset_id, message)
 
     upsert = text(
         "INSERT INTO watch_files "

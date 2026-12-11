@@ -72,6 +72,71 @@ def get_watch_row(connection, workflow_id="wf-watch", module_id="watch-1"):
     ).mappings().one_or_none()
 
 
+replacement_message = "Quelldatei kann nicht mehr zugeordnet werden"
+
+
+def make_watch_asset(db_engine, *, status="pending", workflow_id="wf-replaced"):
+    path = "/mnt/in/clip.mxf"
+    now = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    original = FileStat(10, 100)
+    add_watch_module(db_engine, workflow_id)
+    with db_engine.begin() as connection:
+        sync_watch_modules(connection, now)
+        first_claim = claim_due_modules(connection, now)[0]
+        assert apply_scan(connection, first_claim, {path: original}, now) == []
+        stable_at = now + timedelta(seconds=5)
+        second_claim = claim_due_modules(connection, stable_at)[0]
+        created = apply_scan(connection, second_claim, {path: original}, stable_at)
+        assert len(created) == 1
+        asset_id = created[0]
+        connection.execute(
+            text("UPDATE assets SET status = :status, step_status = :step_status WHERE id = :asset_id"),
+            {
+                "status": status,
+                "step_status": "running" if status == "in_progress" else None,
+                "asset_id": asset_id,
+            },
+        )
+    return workflow_id, path, asset_id, now, original
+
+
+def make_watch_job(db_engine, workflow_id, asset_id, *, status, worker_id="watch-worker"):
+    now = datetime(2025, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=5)
+    with db_engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO workers (id, name, status, capabilities) "
+                "VALUES (:id, 'Watch test worker', 'ready', '[]'::jsonb) ON CONFLICT (id) DO NOTHING"
+            ),
+            {"id": worker_id},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO jobs (id, workflow_id, module_id, status, worker_id, attempt, type_id, version, "
+                "settings, created_at, started_at, pickup_deadline) "
+                "VALUES ('job-replaced', :workflow_id, 'watch-1', :status, :worker_id, 1, 'watchfolder', 1, "
+                "'{}'::jsonb, :now, :started_at, :deadline)"
+            ),
+            {
+                "workflow_id": workflow_id,
+                "status": status,
+                "worker_id": worker_id,
+                "now": now,
+                "started_at": now if status == "running" else None,
+                "deadline": now + timedelta(seconds=30),
+            },
+        )
+        connection.execute(
+            text("INSERT INTO job_assets (job_id, asset_id) VALUES ('job-replaced', :asset_id)"),
+            {"asset_id": asset_id},
+        )
+
+
+def apply_replacement(connection, workflow_id, path, scanned_at):
+    claim = claim_due_modules(connection, scanned_at)[0]
+    return apply_scan(connection, claim, {path: FileStat(20, 200)}, scanned_at)
+
+
 # TESTS
 def test_sync_watch_modules_tracks_active_modules_and_removes_stale_rows(db_engine):
     now = datetime(2025, 1, 1, tzinfo=timezone.utc)
@@ -456,3 +521,111 @@ def test_watch_error_is_deduplicated_and_cleared_after_success(db_engine):
             ("warn", "Netzwerkfehler"),
             ("info", "Ordner wieder erreichbar: /mnt/in"),
         ]
+
+
+@pytest.mark.parametrize(("old_status", "expected_status"), [("pending", "failed"), ("done", "done")])
+def test_replaced_file_resets_watch_state_and_reingests_after_stability(db_engine, old_status, expected_status):
+    workflow_id, path, old_asset_id, now, _original = make_watch_asset(db_engine, status=old_status)
+    replaced_at = now + timedelta(seconds=10)
+    replacement = FileStat(20, 200)
+
+    with db_engine.begin() as connection:
+        assert apply_replacement(connection, workflow_id, path, replaced_at) == []
+        watch_file = connection.execute(
+            text("SELECT size, mtime_ns, stable_since, asset_id FROM watch_files WHERE workflow_id = :id AND path = :path"),
+            {"id": workflow_id, "path": path},
+        ).mappings().one()
+        assert (watch_file["size"], watch_file["mtime_ns"], watch_file["stable_since"], watch_file["asset_id"]) == (
+            replacement.size, replacement.mtime_ns, replaced_at, None
+        )
+        old_asset = connection.execute(
+            text("SELECT status FROM assets WHERE id = :id"), {"id": old_asset_id}
+        ).scalar_one()
+        assert old_asset == expected_status
+        history = connection.execute(
+            text("SELECT kind, text FROM asset_history WHERE asset_id = :id ORDER BY id"),
+            {"id": old_asset_id},
+        ).mappings().all()
+        if old_status == "pending":
+            assert [(row["kind"], row["text"]) for row in history][-1] == ("error", replacement_message)
+        else:
+            assert all(row["text"] != replacement_message for row in history)
+
+        stable_at = replaced_at + timedelta(seconds=5)
+        new_claim = claim_due_modules(connection, stable_at)[0]
+        new_ids = apply_scan(connection, new_claim, {path: replacement}, stable_at)
+        assert len(new_ids) == 1
+        assert new_ids[0] != old_asset_id
+        new_asset = connection.execute(
+            text("SELECT status, parent_asset_id FROM assets WHERE id = :id"), {"id": new_ids[0]}
+        ).one()
+        assert new_asset == ("pending", None)
+        assert connection.execute(
+            text("SELECT status FROM assets WHERE id = :id"), {"id": old_asset_id}
+        ).scalar_one() == expected_status
+
+
+@pytest.mark.parametrize(("job_status", "expected_job_status"), [("running", "cancelling"), ("assigned", "cancelled")])
+def test_replaced_file_cancels_active_job_and_fails_asset(db_engine, job_status, expected_job_status):
+    workflow_id, path, old_asset_id, now, _original = make_watch_asset(db_engine, status="in_progress")
+    make_watch_job(db_engine, workflow_id, old_asset_id, status=job_status)
+    replaced_at = now + timedelta(seconds=10)
+
+    with db_engine.begin() as connection:
+        assert apply_replacement(connection, workflow_id, path, replaced_at) == []
+        job = connection.execute(
+            text("SELECT status, error FROM jobs WHERE id = 'job-replaced'")
+        ).one()
+        assert job == (expected_job_status, replacement_message)
+        assert connection.execute(
+            text("SELECT status FROM assets WHERE id = :id"), {"id": old_asset_id}
+        ).scalar_one() == "failed"
+        assert connection.execute(
+            text("SELECT kind, text FROM asset_history WHERE asset_id = :id ORDER BY id DESC LIMIT 1"),
+            {"id": old_asset_id},
+        ).one() == ("error", replacement_message)
+        if job_status == "assigned":
+            assert connection.execute(
+                text("SELECT step_status FROM assets WHERE id = :id"), {"id": old_asset_id}
+            ).scalar_one() is None
+
+
+def test_unchanged_owned_file_is_not_failed(db_engine):
+    workflow_id, path, old_asset_id, now, original = make_watch_asset(db_engine)
+    scanned_at = now + timedelta(seconds=10)
+
+    with db_engine.begin() as connection:
+        claim = claim_due_modules(connection, scanned_at)[0]
+        assert apply_scan(connection, claim, {path: original}, scanned_at) == []
+        assert connection.execute(
+            text("SELECT asset_id FROM watch_files WHERE workflow_id = :id AND path = :path"),
+            {"id": workflow_id, "path": path},
+        ).scalar_one() == old_asset_id
+        assert connection.execute(
+            text("SELECT status FROM assets WHERE id = :id"), {"id": old_asset_id}
+        ).scalar_one() == "pending"
+        assert connection.execute(
+            text("SELECT COUNT(*) FROM asset_history WHERE asset_id = :id AND text = :message"),
+            {"id": old_asset_id, "message": replacement_message},
+        ).scalar_one() == 0
+
+
+def test_repeated_replacement_page_does_not_fail_asset_twice(db_engine):
+    workflow_id, path, old_asset_id, now, _original = make_watch_asset(db_engine)
+    scanned_at = now + timedelta(seconds=10)
+    replacement = FileStat(20, 200)
+
+    with db_engine.begin() as connection:
+        claim = claim_due_modules(connection, scanned_at)[0]
+        scan_no = 8123
+        assert watch_writes.apply_scan_page(connection, claim, scan_no, {path: replacement}, scanned_at) == 0
+        assert watch_writes.apply_scan_page(connection, claim, scan_no, {path: replacement}, scanned_at) == 0
+        assert connection.execute(
+            text("SELECT COUNT(*) FROM asset_history WHERE asset_id = :id AND text = :message"),
+            {"id": old_asset_id, "message": replacement_message},
+        ).scalar_one() == 1
+        watch_file = connection.execute(
+            text("SELECT asset_id, size, stable_since FROM watch_files WHERE workflow_id = :id AND path = :path"),
+            {"id": workflow_id, "path": path},
+        ).one()
+        assert watch_file == (None, replacement.size, scanned_at)

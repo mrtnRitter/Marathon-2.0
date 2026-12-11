@@ -8,8 +8,8 @@ Das aktuelle Protokoll ist Version 3. `POST /worker/register` und `POST /worker/
 
 | Endpunkt | Wesentliche Eingabe | Antwort |
 |---|---|---|
-| `POST /worker/register` | `worker_id`, `name`, `client_version`, `capabilities`, `protocol`, `available`, `availability_reason` | `worker_id`, `status`, `protocol`, `poll_timeout_s`, `approved`, `availability` mit Regeln und Revision |
-| `POST /worker/poll` | `worker_id`, `running`, `available`, `availability_reason`, `availability_revision` | angebotene `jobs`, `cancel`, `status`, `approved`; bei abweichender Revision zusätzlich `availability`; bei offenen Ordner-Anfragen `fs`, bei offenen Scan-Anfragen `scan` ([local-watchfolder.md](local-watchfolder.md)) |
+| `POST /worker/register` | `worker_id`, `name`, `client_version`, `capabilities`, `protocol`, `available`, `availability_reason`, optional `platform` ([path-mapping.md](path-mapping.md)) | `worker_id`, `status`, `protocol`, `poll_timeout_s`, `approved`, `availability` mit Regeln und Revision |
+| `POST /worker/poll` | `worker_id`, `running`, `available`, `availability_reason`, `availability_revision` | angebotene `jobs`, `cancel`, `status`, `approved`; bei abweichender Revision zusätzlich `availability`; bei offenen Ordner-Anfragen `fs` (mit `purpose`), bei offenen Scan-Anfragen `scan` ([local-watchfolder.md](local-watchfolder.md)); Pfade übersetzt nach [path-mapping.md](path-mapping.md) |
 | `POST /worker/jobs/{job_id}/start` | `worker_id` | `{"ok": true}`; `409` wenn der Job nicht mehr gültig ist |
 | `POST /worker/jobs/{job_id}/progress` | `worker_id`, `progress` 0–100, `log` | `cancel: bool` |
 | `POST /worker/jobs/{job_id}/assets/{asset_id}/result` | Ergebnis eines Assets | `accepted: bool`; `404` für unbekannten Job oder Asset, `403` bei anderem Worker |

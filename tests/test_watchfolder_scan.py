@@ -13,7 +13,6 @@ from marathon.modules.watchfolder.scan import (
     FileStat,
     FolderUnavailable,
     KnownFile,
-    ScanPlan,
     ScanStopped,
     list_folder,
     plan_scan,
@@ -114,12 +113,16 @@ def test_returned_unchanged_owned_file_clears_missing_without_becoming_ready():
     assert plan.ready == ()
 
 
-def test_changed_owned_file_is_ignored():
-    known = make_known(asset_id="asset-1")
+@pytest.mark.parametrize("missing_since", [None, datetime(2025, 1, 2)])
+def test_changed_owned_file_is_replaced(missing_since):
+    now = datetime(2025, 1, 3)
+    known = make_known(asset_id="asset-1", missing_since=missing_since)
 
-    plan = plan_scan({"a.mxf": known}, {"a.mxf": FileStat(20, 200)}, datetime(2025, 1, 3), 10)
+    plan = plan_scan({"a.mxf": known}, {"a.mxf": FileStat(20, 200)}, now, 10)
 
-    assert plan == ScanPlan({}, (), ())
+    assert plan.upserts == {"a.mxf": KnownFile(20, 200, now, None, None)}
+    assert plan.replaced == ("a.mxf",)
+    assert plan.ready == ()
 
 
 def test_ready_paths_are_sorted():
