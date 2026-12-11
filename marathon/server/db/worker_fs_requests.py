@@ -48,13 +48,18 @@ def take_fs_requests(connection: Connection, worker_id: str, now: datetime) -> l
         text(
             "UPDATE worker_fs_requests SET picked_at = :now "
             "WHERE worker_id = :worker_id AND picked_at IS NULL AND expires_at > :now "
-            "RETURNING id, path, include_files, created_at"
+            "RETURNING id, path, include_files, created_at, purpose"
         ),
         {"worker_id": worker_id, "now": now},
     ).mappings().all()
     rows.sort(key=lambda row: (row["created_at"], row["id"]))
     return [
-        {"id": row["id"], "path": row["path"], "include_files": row["include_files"]}
+        {
+            "id": row["id"],
+            "path": row["path"],
+            "include_files": row["include_files"],
+            "purpose": row["purpose"],
+        }
         for row in rows
     ]
 

@@ -869,6 +869,7 @@ class WorkerRuntime:
         include_files: bool,
         stop: threading.Event,
         has_slot: bool,
+        purpose: Any = None,
     ) -> None:
         if not has_slot:
             if stop.is_set():
@@ -885,11 +886,19 @@ class WorkerRuntime:
                 return
             listing_result: list[tuple[bool, Any]] = []
 
+            listing_done = threading.Event()
+
             def list_directory() -> None:
                 try:
-                    listing_result.append((True, fs_listing.list_local(path, include_files)))
+                    if purpose == "share_check":
+                        fs_listing.check_folder(path)
+                        listing_result.append((True, {"ok": True}))
+                    else:
+                        listing_result.append((True, fs_listing.list_local(path, include_files)))
                 except BaseException as error:
                     listing_result.append((False, error))
+                finally:
+                    listing_done.set()
 
             listing_thread = threading.Thread(
                 target=list_directory,
@@ -897,8 +906,13 @@ class WorkerRuntime:
                 daemon=True,
             )
             listing_thread.start()
-            listing_thread.join(fs_listing_slot_timeout_s)
-            if listing_thread.is_alive() or stop.is_set():
+            deadline = time.monotonic() + fs_listing_slot_timeout_s
+            while not listing_done.is_set() and not stop.is_set():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                stop.wait(min(0.05, remaining))
+            if stop.is_set() or not listing_done.is_set():
                 return
             succeeded, value = listing_result[0]
             payload = {"result": value} if succeeded else {"error": fs_listing.error_kind(value)}
@@ -918,6 +932,7 @@ class WorkerRuntime:
         request_id = request.get("id")
         path = request.get("path")
         include_files = request.get("include_files")
+        purpose = request.get("purpose")
         if not isinstance(request_id, str) or not isinstance(path, str) or not isinstance(include_files, bool):
             return
         if stop.is_set():
@@ -925,7 +940,7 @@ class WorkerRuntime:
         has_slot = self._fs_listing_semaphore.acquire(blocking=False)
         thread = threading.Thread(
             target=self._process_fs_request,
-            args=(request_id, path, include_files, stop, has_slot),
+            args=(request_id, path, include_files, stop, has_slot, purpose),
             name="marathon-worker-fs",
             daemon=True,
         )

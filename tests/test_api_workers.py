@@ -60,7 +60,7 @@ def test_list_workers_returns_release_record(api_client, db_engine):
     assert set(worker) == {
         "id", "name", "status", "online", "capabilities", "skills", "running_jobs",
         "client_version", "last_seen", "ip_address", "approved", "available",
-        "availability_reason", "availability_config", "availability_revision",
+        "availability_reason", "availability_config", "availability_revision", "platform",
     }
     assert worker["approved"] is True
     assert worker["available"] is True

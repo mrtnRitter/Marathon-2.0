@@ -96,6 +96,35 @@ def test_list_local_parent_paths(
     assert fs_listing.list_local(path, False)["parent"] == parent
 
 
+def test_check_folder_accepts_readable_absolute_directory(tmp_path: Path) -> None:
+    path = str(tmp_path)
+    assert path.startswith("/")
+
+    assert fs_listing.check_folder(path) is None
+
+
+def test_check_folder_missing_path_maps_to_not_found(tmp_path: Path) -> None:
+    error: BaseException | None = None
+    try:
+        fs_listing.check_folder(str(tmp_path / "missing"))
+    except OSError as caught:
+        error = caught
+
+    assert error is not None
+    assert fs_listing.error_kind(error) == "not_found"
+
+
+def test_check_folder_relative_path_maps_to_not_found() -> None:
+    error: BaseException | None = None
+    try:
+        fs_listing.check_folder("relative/share")
+    except OSError as caught:
+        error = caught
+
+    assert error is not None
+    assert fs_listing.error_kind(error) == "not_found"
+
+
 @pytest.mark.parametrize(
     ("error", "expected"),
     [
@@ -146,6 +175,41 @@ def test_handle_poll_sends_listing_result_in_fs_thread(monkeypatch: pytest.Monke
         10,
         "marathon-worker-fs",
     )]
+
+
+def test_handle_poll_sends_share_check_result_without_listing(monkeypatch: pytest.MonkeyPatch) -> None:
+    finished = threading.Event()
+    checked_paths: list[str] = []
+    listing_calls: list[str] = []
+    posts: list[tuple[str, dict[str, Any], float, str]] = []
+    runtime = _runtime()
+
+    def check_folder(path: str) -> None:
+        checked_paths.append(path)
+
+    def list_local(path: str, _include_files: bool) -> dict[str, Any]:
+        listing_calls.append(path)
+        return {"path": path}
+
+    monkeypatch.setattr(fs_listing, "check_folder", check_folder)
+    monkeypatch.setattr(fs_listing, "list_local", list_local)
+    runtime._post = lambda path, payload, timeout: (
+        posts.append((path, dict(payload), timeout, threading.current_thread().name))
+        or finished.set()
+        or (200, {})
+    )
+
+    runtime._handle_poll(
+        {"fs": [{"id": "share", "path": "/mnt/media", "include_files": False, "purpose": "share_check"}]},
+        threading.Event(),
+    )
+
+    _wait(finished)
+    assert checked_paths == ["/mnt/media"]
+    assert listing_calls == []
+    assert posts == [
+        ("/worker/fs-requests/share/result", {"result": {"ok": True}}, 10, "marathon-worker-fs")
+    ]
 
 
 def test_handle_poll_does_not_wait_for_listing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -426,18 +490,84 @@ def test_timed_out_listing_releases_slot_and_discards_late_result(
     assert slots.release_count == 2
 
 
+def test_timed_out_share_check_releases_slot_and_discards_late_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first_started = threading.Event()
+    release_first = threading.Event()
+    first_finished = threading.Event()
+    second_sent = threading.Event()
+    posts: list[tuple[str, dict[str, Any]]] = []
+    calls = 0
+    calls_lock = threading.Lock()
+    runtime = _runtime()
+    slots = _ReleaseTrackingSemaphore()
+    monkeypatch.setattr(runtime, "_fs_listing_semaphore", slots)
+    monkeypatch.setattr(worker_runtime, "fs_listing_slot_timeout_s", 0.05)
+
+    def check_folder(_path: str) -> None:
+        nonlocal calls
+        with calls_lock:
+            calls += 1
+            call_number = calls
+        if call_number == 1:
+            first_started.set()
+            assert release_first.wait(5), "Test hat die erste Prüfung nicht freigegeben"
+            first_finished.set()
+
+    def post(path: str, payload: dict[str, Any], _timeout: float) -> tuple[int, dict[str, Any]]:
+        posts.append((path, dict(payload)))
+        if path.endswith("req-2/result"):
+            second_sent.set()
+        return 200, {}
+
+    monkeypatch.setattr(fs_listing, "check_folder", check_folder)
+    runtime._post = post
+    stop = threading.Event()
+    first = {"id": "req-1", "path": "/mnt/media", "include_files": False, "purpose": "share_check"}
+    second = {"id": "req-2", "path": "/mnt/media", "include_files": False, "purpose": "share_check"}
+
+    try:
+        runtime._handle_poll({"fs": [first]}, stop)
+        _wait(first_started)
+        _wait(slots.released)
+        assert slots.release_count == 1
+        assert posts == []
+
+        runtime._handle_poll({"fs": [second]}, stop)
+        _wait(second_sent)
+        assert posts == [("/worker/fs-requests/req-2/result", {"result": {"ok": True}})]
+        assert slots.release_count == 2
+    finally:
+        release_first.set()
+        if first_started.is_set():
+            _wait(first_finished)
+            _wait_for_fs_listing_threads()
+
+    assert posts == [("/worker/fs-requests/req-2/result", {"result": {"ok": True}})]
+    assert slots.release_count == 2
+
+
 def test_stop_during_listing_wait_suppresses_post_and_releases_slot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     listing_started = threading.Event()
     release_listing = threading.Event()
     listing_finished = threading.Event()
+    process_finished = threading.Event()
     posts: list[Any] = []
     runtime = _runtime()
     slots = _ReleaseTrackingSemaphore()
     monkeypatch.setattr(runtime, "_fs_listing_semaphore", slots)
     monkeypatch.setattr(worker_runtime, "fs_listing_slot_timeout_s", 1.0)
     stop = threading.Event()
+    process = runtime._process_fs_request
+
+    def track_process(*args: Any) -> None:
+        try:
+            process(*args)
+        finally:
+            process_finished.set()
 
     def list_local(_path: str, _include_files: bool) -> dict[str, bool]:
         listing_started.set()
@@ -446,16 +576,19 @@ def test_stop_during_listing_wait_suppresses_post_and_releases_slot(
         return {"late": True}
 
     monkeypatch.setattr(fs_listing, "list_local", list_local)
+    monkeypatch.setattr(runtime, "_process_fs_request", track_process)
     runtime._post = lambda *args: posts.append(args) or (200, {})
     try:
         runtime._handle_poll({"fs": [{"id": "stopped", "path": "C:\\", "include_files": True}]}, stop)
         _wait(listing_started)
         stop.set()
+        assert process_finished.wait(0.3)
+        assert slots.release_count == 1
+        assert posts == []
     finally:
         release_listing.set()
 
     _wait(listing_finished)
-    _wait(slots.released)
     _wait_for_fs_listing_threads()
     assert posts == []
     assert slots.release_count == 1

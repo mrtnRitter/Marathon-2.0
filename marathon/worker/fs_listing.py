@@ -174,6 +174,15 @@ def _list_entries(path: str, include_files: bool) -> list[dict[str, Any]]:
     return entries
 
 
+def check_folder(path: str) -> None:
+    """Return when an absolute folder can be read; otherwise raise its OS error."""
+    path = path.strip()
+    if not path.startswith("\\\\") and not path.startswith("/"):
+        raise FileNotFoundError(path)
+    with os.scandir(path) as entries:
+        next(entries, None)
+
+
 def list_local(path: str, include_files: bool) -> dict[str, Any]:
     """List a local drive or directory using the Windows worker path format."""
     normalized_path = _normalize_path(path)

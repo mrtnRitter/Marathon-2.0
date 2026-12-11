@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from marathon.server.api.client import client_update_offer
 from marathon.server.api.deps import get_engine
 from marathon.server.config import EngineConfig
+from marathon.server.db.share_checks import complete_share_check
 from marathon.server.db.worker_fs_requests import fs_error_kinds, store_fs_result
 from marathon.server.db.worker_scan_requests import (
     accept_scan_page,
@@ -288,10 +289,13 @@ def post_worker_fs_result(
     else:
         raise HTTPException(status_code=422, detail="Ungültiges Anfrageergebnis")
 
+    now = _utc_now()
     with engine.begin() as connection:
         accepted = store_fs_result(
-            connection, request_id, authenticated_worker_id, _utc_now(), result, error
+            connection, request_id, authenticated_worker_id, now, result, error
         )
+        if accepted:
+            complete_share_check(connection, request_id, now)
     if not accepted:
         raise HTTPException(status_code=404, detail="Anfrage unbekannt")
     return {"ok": True}

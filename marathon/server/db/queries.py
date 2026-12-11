@@ -126,7 +126,7 @@ _worker_select = (
     "AND jobs.worker_id = worker.id) AS running_jobs, worker.client_version, "
     "COALESCE(worker.last_seen, worker.created_at) AS last_seen, worker.ip_address, worker.approved, "
     "worker.client_available AS available, worker.availability_reason, worker.availability_config, "
-    "worker.availability_revision "
+    "worker.availability_revision, worker.platform "
     "FROM workers AS worker "
 )
 

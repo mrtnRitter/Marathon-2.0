@@ -1,6 +1,7 @@
 """Worker management endpoints."""
 
 from datetime import datetime, timezone
+from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel
@@ -8,7 +9,13 @@ from sqlalchemy.engine import Connection, Engine
 
 from marathon.server.api.deps import get_engine, require_admin
 from marathon.server.auth.sessions import AuthUser
+from marathon.common.worker_paths import PathMapping, parse_mappings
 from marathon.server.db.queries import get_worker
+from marathon.server.db.worker_path_mappings import (
+    WorkerBusy,
+    read_path_mappings,
+    replace_path_mappings,
+)
 from marathon.server.db.worker_writes import (
     WorkerConflict,
     WorkerValidationError,
@@ -139,3 +146,55 @@ def delete_worker_endpoint(
     except WorkerConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"ok": True}
+
+
+@router.get("/workers/{worker_id}/path-mappings")
+def get_worker_path_mappings(
+    worker_id: str,
+    _admin: AuthUser = Depends(require_admin),
+    engine: Engine = Depends(get_engine),
+) -> dict:
+    """Return a worker's platform and ordered path mappings."""
+    with engine.connect() as connection:
+        worker = get_worker(connection, worker_id)
+        if worker is None:
+            raise HTTPException(status_code=404, detail="Worker nicht gefunden")
+        return {
+            "worker_id": worker_id,
+            "platform": worker["platform"],
+            "mappings": [
+                {"share": mapping.share, "local": mapping.local}
+                for mapping in read_path_mappings(connection, worker_id)
+            ],
+        }
+
+
+@router.put("/workers/{worker_id}/path-mappings")
+def put_worker_path_mappings(
+    worker_id: str,
+    payload: Any = Body(...),
+    _admin: AuthUser = Depends(require_admin),
+    engine: Engine = Depends(get_engine),
+) -> dict:
+    """Replace a worker's ordered path mappings."""
+    if not isinstance(payload, dict) or set(payload) != {"mappings"}:
+        raise HTTPException(status_code=422, detail="Ungültige Zuordnung")
+    try:
+        mappings: list[PathMapping] = parse_mappings(payload["mappings"])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    try:
+        with engine.begin() as connection:
+            changed = replace_path_mappings(connection, worker_id, mappings)
+            if not changed:
+                raise HTTPException(status_code=404, detail="Worker nicht gefunden")
+            worker = get_worker(connection, worker_id)
+    except WorkerBusy as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return {
+        "worker_id": worker_id,
+        "platform": worker["platform"],
+        "mappings": [{"share": mapping.share, "local": mapping.local} for mapping in mappings],
+    }
