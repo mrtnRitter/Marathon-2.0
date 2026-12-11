@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AvailabilityEditor } from '../components/AvailabilityEditor'
 import { DataTable, type Column } from '../components/DataTable'
 import { FormField, FormSection } from '../components/FormField'
@@ -9,15 +9,16 @@ import { SlidePanel } from '../components/SlidePanel'
 import { StatusBadge } from '../components/StatusBadge'
 import { StatusTabs } from '../components/StatusTabs'
 import { notify, not_available } from '../components/Toast'
-import { approve_worker, client_download_url, delete_worker, get_client_info, get_module_types, get_workers, start_worker, stop_drain_worker, stop_now_worker, update_worker, update_worker_availability } from '../data/api'
+import { approve_worker, client_download_url, delete_worker, get_client_info, get_module_types, get_worker_path_mappings, get_workers, start_worker, stop_drain_worker, stop_now_worker, update_worker, update_worker_availability, update_worker_path_mappings } from '../data/api'
 import { use_auth_user } from '../data/auth'
-import type { AvailabilityConfig, FieldSpec, Worker, WorkerInput } from '../data/types'
+import type { AvailabilityConfig, FieldSpec, PathMapping, Worker, WorkerInput } from '../data/types'
 import type { WorkerDisplayStatus } from '../lib/worker_actions'
 import { use_data } from '../data/use_data'
 import { use_server_connected } from '../data/use_connection'
 import { format_datetime, format_relative } from '../lib/format'
 import { can_delete, can_start, can_stop_drain, can_stop_now, worker_action_message, worker_display_order, worker_display_status, worker_status_title, worker_toggle_action } from '../lib/worker_actions'
 import { shown_skills } from '../lib/skills'
+import { clean_path_mappings, path_mappings_changed, platform_label, remove_path_mapping, update_path_mapping, uses_path_mappings } from '../lib/worker_path_mappings'
 import { worker_display_meta } from '../theme/status'
 
 const name_field: FieldSpec = { key: 'name', label: 'Name', type: 'text' }
@@ -50,6 +51,10 @@ export function WorkersPage() {
   const [editing_worker, set_editing_worker] = useState<Worker | null>(null)
   const [form, set_form] = useState<WorkerInput | null>(null)
   const [availability_config, set_availability_config] = useState<AvailabilityConfig | null>(null)
+  const [path_mappings, set_path_mappings] = useState<PathMapping[] | null>(null)
+  const [initial_path_mappings, set_initial_path_mappings] = useState<PathMapping[] | null>(null)
+  const [path_mappings_loading, set_path_mappings_loading] = useState(false)
+  const [path_mappings_error, set_path_mappings_error] = useState<string | null>(null)
   const [saving, set_saving] = useState(false)
   const [acting, set_acting] = useState(false)
   const [busy_ids, set_busy_ids] = useState<string[]>([])
@@ -61,20 +66,53 @@ export function WorkersPage() {
   const selected_workers = workers?.filter(worker => selected.includes(worker.id)) ?? []
   const read_only_panel = panel_read_only || !is_admin
 
+  useEffect(() => {
+    if (!editing_worker || !is_admin) return
+    let active = true
+    set_path_mappings_loading(true)
+    void get_worker_path_mappings(editing_worker.id)
+      .then(result => {
+        if (!active) return
+        set_path_mappings(result.mappings)
+        set_initial_path_mappings(result.mappings.map(mapping => ({ ...mapping })))
+        set_path_mappings_error(null)
+      })
+      .catch(error => {
+        if (active) set_path_mappings_error(error instanceof Error ? error.message : String(error))
+      })
+      .finally(() => {
+        if (active) set_path_mappings_loading(false)
+      })
+    return () => { active = false }
+  }, [editing_worker?.id, is_admin])
+
   const edit = (worker: Worker, read_only = false) => {
     set_editing_worker(worker)
     set_panel_read_only(read_only || !is_admin)
     set_form({ name: worker.name, skills: shown_skills(worker.skills, worker.capabilities) })
     set_availability_config(worker.availability_config)
+    set_path_mappings(null)
+    set_initial_path_mappings(null)
+    set_path_mappings_loading(is_admin)
+    set_path_mappings_error(null)
   }
 
   const save = async () => {
-    if (!is_admin || panel_read_only || !editing_worker || !form || !availability_config || saving || !form.name.trim()) return
+    if (!is_admin || panel_read_only || !editing_worker || !form || !availability_config || saving || !form.name.trim() || path_mappings_loading || !initial_path_mappings || !path_mappings) return
     set_saving(true)
     try {
       await update_worker(editing_worker.id, form)
       if (JSON.stringify(availability_config) !== JSON.stringify(editing_worker.availability_config)) {
         await update_worker_availability(editing_worker.id, availability_config)
+      }
+      const cleaned_path_mappings = clean_path_mappings(path_mappings)
+      if (path_mappings_changed(initial_path_mappings, cleaned_path_mappings)) {
+        try {
+          await update_worker_path_mappings(editing_worker.id, cleaned_path_mappings)
+        } catch (error) {
+          set_path_mappings_error(error instanceof Error ? error.message : String(error))
+          return
+        }
       }
       notify('Gespeichert')
       set_editing_worker(null)
@@ -165,6 +203,10 @@ export function WorkersPage() {
     set_editing_worker(null)
     set_form(null)
     set_availability_config(null)
+    set_path_mappings(null)
+    set_initial_path_mappings(null)
+    set_path_mappings_loading(false)
+    set_path_mappings_error(null)
     set_panel_read_only(false)
   }
 
@@ -222,7 +264,7 @@ export function WorkersPage() {
       <SlidePanel open={editing_worker !== null && form !== null} title={editing_worker?.name ?? ''} icon="server" on_close={close_panel}
         actions={[
           { label: read_only_panel ? 'Schließen' : 'Abbrechen', icon: 'close', on_click: close_panel, disabled: saving },
-          ...(!read_only_panel && is_admin ? [{ label: 'Speichern', icon: 'save', primary: true, on_click: save, disabled: !form?.name.trim() || !editing_worker || !form || saving }] : []),
+          ...(!read_only_panel && is_admin ? [{ label: 'Speichern', icon: 'save', primary: true, on_click: save, disabled: !form?.name.trim() || !editing_worker || !form || saving || path_mappings_loading || !initial_path_mappings }] : []),
         ]}>
         {editing_worker && form && (
           <FormSection title="Allgemein">
@@ -251,6 +293,49 @@ export function WorkersPage() {
             {editing_worker.id === 'server-worker'
               ? <p>Der Server-Worker ist immer verfügbar.</p>
               : <AvailabilityEditor value={availability_config} on_change={set_availability_config} disabled={saving} read_only={read_only_panel} />}
+          </FormSection>
+        )}
+        {editing_worker && is_admin && (
+          <FormSection title="Pfadzuordnung">
+            <div className="form-field">
+              <div className="form-field-label">Plattform</div>
+              <div>{platform_label(editing_worker.platform)}</div>
+            </div>
+            {uses_path_mappings(editing_worker.platform) ? (
+              path_mappings_loading ? <p>Wird geladen …</p> : path_mappings === null
+                ? path_mappings_error && <p className="form-field-error">{path_mappings_error}</p>
+                : <>
+                    {path_mappings.map((mapping, index) => (
+                      <div className="form-field" key={index}>
+                        <div className="form-field-row">
+                          <label className="form-field-control">
+                            <span className="form-field-label">Freigabe</span>
+                            <input className="input" value={mapping.share} placeholder={'\\\\server\\freigabe'} disabled={saving} onChange={event => {
+                              set_path_mappings(rows => rows === null ? rows : update_path_mapping(rows, index, 'share', event.target.value))
+                              set_path_mappings_error(null)
+                            }} />
+                          </label>
+                          <label className="form-field-control">
+                            <span className="form-field-label">Pfad auf dem Worker</span>
+                            <input className="input" value={mapping.local} placeholder="/mnt/freigabe" disabled={saving} onChange={event => {
+                              set_path_mappings(rows => rows === null ? rows : update_path_mapping(rows, index, 'local', event.target.value))
+                              set_path_mappings_error(null)
+                            }} />
+                          </label>
+                          <button type="button" className="button" title="Zuordnung entfernen" aria-label="Zuordnung entfernen" disabled={saving} onClick={() => {
+                            set_path_mappings(rows => rows === null ? rows : remove_path_mapping(rows, index))
+                            set_path_mappings_error(null)
+                          }}><Icon name="trash" size={14} /></button>
+                        </div>
+                      </div>
+                    ))}
+                    {path_mappings_error && <p className="form-field-error">{path_mappings_error}</p>}
+                    <button type="button" className="button" disabled={saving} onClick={() => {
+                      set_path_mappings(rows => [...(rows ?? []), { share: '', local: '' }])
+                      set_path_mappings_error(null)
+                    }}><Icon name="plus" size={14} /><span>Zuordnung hinzufügen</span></button>
+                  </>
+            ) : <p>Windows-Worker erreichen Freigaben direkt</p>}
           </FormSection>
         )}
       </SlidePanel>

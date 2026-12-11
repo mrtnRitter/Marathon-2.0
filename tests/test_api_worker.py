@@ -165,6 +165,14 @@ def test_register_platform_change_clears_reachability(api_client, db_engine):
                 "VALUES (:worker_id, 'media', true, :checked_at, :expires_at)"
             ), {"worker_id": worker_id, "checked_at": now, "expires_at": now + timedelta(hours=1)},
         )
+        connection.execute(
+            text(
+                "INSERT INTO worker_fs_requests "
+                "(id, worker_id, path, include_files, expires_at, purpose, share_key) "
+                "VALUES ('listing-request', :worker_id, '/mnt/listing', false, :expires_at, 'listing', NULL), "
+                "('share-check-request', :worker_id, '/mnt/share', false, :expires_at, 'share_check', 'media')"
+            ), {"worker_id": worker_id, "expires_at": now + timedelta(minutes=1)},
+        )
 
     def register(platform: str):
         return api_client.post(
@@ -178,6 +186,10 @@ def test_register_platform_change_clears_reachability(api_client, db_engine):
             text("SELECT count(*) FROM worker_share_reachability WHERE worker_id = :worker_id"),
             {"worker_id": worker_id},
         ).scalar_one() == 1
+        assert connection.execute(
+            text("SELECT purpose FROM worker_fs_requests WHERE worker_id = :worker_id ORDER BY purpose"),
+            {"worker_id": worker_id},
+        ).scalars().all() == ["listing", "share_check"]
 
     assert register("Windows").status_code == 200
     with db_engine.connect() as connection:
@@ -185,6 +197,10 @@ def test_register_platform_change_clears_reachability(api_client, db_engine):
             text("SELECT count(*) FROM worker_share_reachability WHERE worker_id = :worker_id"),
             {"worker_id": worker_id},
         ).scalar_one() == 0
+        assert connection.execute(
+            text("SELECT purpose FROM worker_fs_requests WHERE worker_id = :worker_id ORDER BY purpose"),
+            {"worker_id": worker_id},
+        ).scalars().all() == ["listing"]
     assert _row(db_engine, "workers", "id", worker_id)["platform"] == "Windows"
 
 

@@ -10,8 +10,9 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 - [ ] **P4 Dev & Prod und Update** – *Muss vor dem Prod-Betrieb, zusammen mit P1*
   - Prod mit dem Prod-Installer einrichten (P5); den Schlüssel aus `python build.py --package-key` (Dev) gibst Du bei der Einrichtung an.
   - Erwartet: Nur Dev zeigt den roten Banner. Ein Prod-Client, der per hosts-Eintrag auf Dev zeigt, arbeitet nicht und nach Rücknahme wieder für Prod.
-  - In Dev einmalig `[prod_client]` in `config/marathon.local.toml` eintragen: `public_url` von Prod und das Stammzertifikat aus `sudo marathon root-ca` bzw. `marathon.cmd root-ca` als `root_ca_file`.
+  - In Dev einmalig unter Einstellungen → „Prod-Client“ die Adresse von Prod eintragen. Nutzt Prod den mitgelieferten Proxy, den Schalter einschalten und das Stammzertifikat aus `sudo marathon root-ca` bzw. `marathon.cmd root-ca` als Datei im Projektordner angeben.
   - In Dev `app_version` erhöhen, committen, `python build.py --update-package`; in Prod unter Einstellungen → „Update“ einspielen, während ein Worker-Client einen langen Kopierjob bearbeitet. Erwartet: Der Job läuft durch, Prod startet neu, die Clients aktualisieren sich nach dem Ende ihrer Jobs.
+  - Worauf achten: Ist der Abschnitt „Prod-Client“ ohne Erklärung verständlich?
 - [ ] **P5 Prod-Installer** – *Muss vor dem Prod-Betrieb, zusammen mit P4*
   - In Dev committen und `python build.py --prod-installer` ausführen; Ergebnis unter `.data/packages/out/`.
   - Windows: `MarathonServer-Setup-<version>.exe` auf einem Rechner ohne Internet ausführen. Nach einer Neuanmeldung startet der Tray; ausprobieren: „Admin-Code anzeigen“, „Neu starten“, „Log öffnen“, „Beenden“ und `marathon.cmd admin-code`. Die Firewall-Abfrage für Caddy braucht einmal Admin-Rechte.
@@ -51,7 +52,7 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 - [ ] **P15 Seite „Module“, Varianten und Presets** – *Kann, jederzeit*
   - Als Admin unter „Module“ ein Preset „Transcode Proxy“ anlegen, eine Einstellung sperren, eine ausblenden und es mit dem Test-Dummy teilen. Als Test-Dummy die Variante aus der Palette ziehen, eine freie Einstellung ändern und speichern. Danach als Admin das Preset ändern, im Workflow „Übernehmen“ wählen, das Preset löschen und den Workflow erneut speichern.
   - Erwartet: Der Test-Dummy sieht „Transcode Proxy“ und „Transcode“ in der Palette, die gesperrte Einstellung ausgegraut, die ausgeblendete nicht. Ein gelöschtes Preset liegt im Papierkorb; der Workflow behält die Werte und zeigt den Hinweis.
-  - Worauf achten: Sind Schloss, Auge, Teilen-Dialog („Zur Verwendung“) und die Hinweise verständlich? Passen Lage und Wortwahl der Seite „Module“?
+  - Worauf achten: Sind Schloss, Auge, Teilen-Dialog („Zur Verwendung“) und die Hinweise verständlich? Passen Lage und Wortwahl der Seite „Module“? Lassen sich die Kategorien der Palette gut auf- und zuklappen?
 - [ ] **P16 Laufzeit und Modul-Host auf Windows** – *Muss vor dem Betrieb des Prio-Workflows*
   - In Dev `python build.py --client`, den Worker-Client auf einem Windows-Rechner aktualisieren lassen und einen langen Transcode starten; während der Verarbeitung „Stopp“ wählen.
   - Erwartet: Der Tray meldet „Zusatzprogramme werden aktualisiert“, danach arbeitet der Client mit der Laufzeit. Nach „Stopp“ ist der Prozess des Bausteins im Task-Manager sofort weg, das Asset ist *Abgebrochen*.
@@ -67,3 +68,15 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 - [ ] **P2 Freigaben & Besitz aus Sicht einer zweiten Person** – *Kann, jederzeit*
   - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Palette, Asset-Detail, Bearbeitungssperre, Besitzer; unter „Module“ sieht er nur seine eigenen.
   - Worauf achten: Ist der Teilen-Dialog verständlich? Sind die Sperrhinweise klar?
+- [ ] **P19 Worker-Client: Downloadseite, Installer und Tray** – *Kann, in Prod mit einem Windows-Rechner*
+  - `https://<Marathon-Adresse>/download` ohne Anmeldung öffnen und den Client herunterladen. Installieren, einmal mit und einmal ohne Stammzertifikat; deinstallieren, einmal mit Entfernen des Zertifikats. Im Tray „Starten“, „Pause“ und „Stopp“ nutzen, während die Worker-Seite offen ist.
+  - Erwartet: Der Client arbeitet mit und ohne Stammzertifikat. Nach dem Entfernen steht das Zertifikat nicht mehr unter den vertrauenswürdigen Stammzertifizierungsstellen des Nutzers. Tray und Worker-Seite zeigen jeden Wechsel nach spätestens 2 s; ist der Worker inaktiv, ist das M im Tray grau.
+  - Worauf achten: Sind Downloadseite, Fragen des Installers und Tray-Menü verständlich? Ist der eine Status auf der Worker-Seite klar?
+- [ ] **P20 Großer Watchfolder** – *Kann, jederzeit*
+  - Einen Watchfolder auf einer Freigabe mit mehr als 100.000 Dateien laufen lassen; einmal während des Scans den Worker-Client beenden. Danach eine schon erfasste Datei durch eine neue Version ersetzen.
+  - Erwartet: Der Scan läuft ohne Fehler durch, „neu“ zählt während des Laufs mit. Nach dem Beenden steht der Abbruch mit Grund im Modul-Log, keine Datei gilt als verschwunden, der nächste Lauf läuft normal. Das offene alte Asset der ersetzten Datei endet als *Fehlgeschlagen* mit „Quelldatei kann nicht mehr zugeordnet werden“, die neue Datei wird ein neues Asset.
+  - Worauf achten: Wie lange dauert ein Lauf? Ist der Fortschritt am Modul verständlich?
+- [ ] **P21 Linux-Worker und Pfadzuordnung** – *Muss vor dem Betrieb mit Linux-Prod*
+  - In Linux-Prod eine Freigabe einhängen (z. B. `/mnt/freigabe`) und auf der Worker-Seite beim Server-Worker unter „Pfadzuordnung“ `\\server\freigabe` → `/mnt/freigabe` eintragen. Einen Workflow mit Watchfolder und Kopieren auf dieser Freigabe laufen lassen, danach die Zuordnung wieder entfernen.
+  - Erwartet: Mit Zuordnung findet und kopiert der Server-Worker die Dateien; Oberfläche und Log zeigen weiter `\\server\freigabe\…`. Ohne Zuordnung bekommt er keine Jobs dieser Freigabe; erreicht sie kein Worker, warten die Assets, und das Modul-Log nennt einmal „Kein Worker erreicht …“.
+  - Worauf achten: Ist der Abschnitt „Pfadzuordnung“ ohne Erklärung verständlich?

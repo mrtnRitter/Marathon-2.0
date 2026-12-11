@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Connection
 
 from marathon.common.availability import AvailabilityError, default_availability, normalize_availability
+from marathon.common.worker_paths import to_worker_path
 from marathon.server.config import EngineConfig
 from marathon.server.engine.flow import asset_file_path
 from marathon.server.engine.path_translation import job_for_worker, worker_path_context
@@ -97,6 +98,13 @@ def register_worker(
         if worker["platform"] != platform:
             connection.execute(
                 text("DELETE FROM worker_share_reachability WHERE worker_id = :worker_id"),
+                {"worker_id": worker_id},
+            )
+            connection.execute(
+                text(
+                    "DELETE FROM worker_fs_requests "
+                    "WHERE worker_id = :worker_id AND purpose = 'share_check'"
+                ),
                 {"worker_id": worker_id},
             )
 
@@ -196,8 +204,10 @@ def poll_commands(
                 "metadata": row["metadata"] or {},
             })
 
+    path_context = None
     if jobs:
-        platform, mappings = worker_path_context(connection, worker_id)
+        path_context = worker_path_context(connection, worker_id)
+        platform, mappings = path_context
         jobs = [job_for_worker(job, platform, mappings) for job in jobs]
 
     cancelling = list(connection.execute(
@@ -243,14 +253,18 @@ def poll_commands(
             response["fs"] = fs_requests
         scan_requests = take_scan_requests(connection, worker_id, now)
         if scan_requests:
-            response["scan"] = [
-                {
+            if path_context is None:
+                path_context = worker_path_context(connection, worker_id)
+            platform, mappings = path_context
+            response["scan"] = []
+            for scan_request in scan_requests:
+                worker_path = to_worker_path(scan_request["path"], platform, mappings)
+                response["scan"].append({
                     **scan_request,
+                    "path": scan_request["path"] if worker_path is None else worker_path,
                     "page_files": config.scan_page_files,
                     "heartbeat_s": max(1, config.scan_heartbeat_timeout_s // 3),
-                }
-                for scan_request in scan_requests
-            ]
+                })
     return response
 
 

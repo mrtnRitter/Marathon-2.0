@@ -36,7 +36,7 @@ Jeder Befehl läuft unter 170 s.
 
 ## Basisstand für Diffs
 
-Der Repo-Snapshot enthält kein `.git`. Basis ist der Snapshot, so wie er ankommt; `SNAPSHOT.md` nennt Branch, HEAD und die lokal geänderten oder bereitgehaltenen Dateien. Für einen `BASELINE`-Lauf den neuen Test gegen eine unveränderte Kopie des Snapshots ausführen.
+Basis für Diffs ist HEAD `9861ba4fd79169669685b5aa363267ad5ed81f34` auf `main` (siehe `SNAPSHOT.md`). Der Repo-Snapshot enthält kein `.git`. Für einen `BASELINE`-Lauf den neuen Test gegen eine unveränderte Kopie dieses Snapshots ausführen.
 
 ## Konventionen
 
@@ -59,6 +59,8 @@ marathon/common/            Version (app_name, app_version)
 marathon/common/path_ref.py Pfadobjekt `{location, worker_id, path}`
 marathon/common/marathon.ico Symbol für Prod-Installer und Tray
 marathon/common/local_bridge.py Port und Origin-Vergleich
+marathon/common/folder_scan.py Watchfolder-Ordner in begrenzten Seiten scannen
+marathon/common/worker_paths.py Netzwerkfreigaben und workerbezogene Pfadzuordnungen
 marathon/prod/                setup.py, linux.py, windows.py, tray.py, bundle.py
 marathon.cmd                  Windows-Befehle für Marathon
 marathon/packaging.py       Update-Pakete (Signatur und Prüfung)
@@ -77,7 +79,11 @@ marathon/client/            Worker-Client für Windows (Tray, Installation, Verf
 marathon/client/bridge.py Loopback-Bridge 127.0.0.1:47125
 marathon/server/            Server: app.py, config.py, live.py, scheduler.py, worker_supervisor.py, updates.py
 marathon/server/local_worker.py Presence-Token, Tray-Link und Browser-Sitzung als Nachweis des lokalen Rechners
+marathon/server/prod_client_settings.py Prod-Client-Konfiguration (nur Dev)
 marathon/server/api/local_worker.py /local-worker, /local-worker/exchange, /worker/presence-token, /worker/local-link
+marathon/server/api/prod_client.py /prod-client (nur Dev)
+  api/workers.py Worker-Verwaltung, Plattform, Freigabeprüfung und Pfadzuordnungen
+  api/worker.py Worker-Protokoll, Job-Ergebnisse und seitenweise Watchfolder-Scans
 marathon/server/api/local_fs.py /local-worker/entries
 marathon/server/api/workflow_bind.py `/workflows/{id}/bind-local-worker`
 marathon/server/db/worker_fs_requests.py Ordner-Anfragen an Worker
@@ -88,20 +94,35 @@ marathon/server/db/worker_scan_requests.py Scan-Anfragen an Worker
   api/                      Router unter /api/v1 (Registrierung in api/__init__.py); api/update.py = Updates, api/backup.py = Backup und Einspielen
   auth/                     Anmeldung, Codes, Sitzungen
   db/                       Abfragen und Schreibzugriffe; object_access.py = Freigaben, edit_locks.py = Sperren; dump.py = Datenbank-Export/-Import (python -m marathon.server.db export|import)
-  db/migrations/versions/   Alembic; Basis 0001_initial.py; neue Migrationen bauen auf 0006_release_a.py auf
+  db/share_checks.py       Freigabeprüfungen je Worker und Gültigkeitsdauer
+  db/worker_path_mappings.py Gespeicherte Pfadzuordnungen je Worker
+  db/migrations/env.py     Alembic-Umgebung
+  db/migrations/versions/0001_initial.py Grundschema
+  db/migrations/versions/0002_presets.py Presets
+  db/migrations/versions/0003_local_worker.py Lokaler Worker
+  db/migrations/versions/0004_workflow_control.py Workflow-Steuerung
+  db/migrations/versions/0005_local_paths.py Lokale Pfade
+  db/migrations/versions/0006_release_a.py Release A
+  db/migrations/versions/0007_release_b.py Release B
+  db/migrations/versions/0008_watch_scan_pages.py Seiten für Watchfolder-Scans
+  db/migrations/versions/0009_worker_paths.py Plattformen, Pfadzuordnungen und Freigabestatus
   engine/                   Weiterleiten (flow), Jobs, Takt (tick), Worker-Protokoll
 marathon/server/engine/watch_scan.py Watchfolder-Scans als Nebenanfrage an Worker
+marathon/server/engine/share_reach.py Freigabezugriff je Worker für Jobs und Scans
+marathon/server/engine/path_translation.py Plattformbezogene Pfadzuordnungen anwenden
 ui/src/                     app/ (Rahmen, navigation.ts, routes.tsx), components/, data/ (api.ts, types.ts, live.ts),
 ui/src/components/RowsField.tsx Zeilenfeld für Moduleinstellungen
 ui/src/lib/local_worker.ts und ui/src/data/local_worker.ts Erkennung im Browser
 ui/src/lib/path_ref.ts       Pfadobjekt in der Oberfläche
 ui/src/lib/module_outputs.ts Dynamische Ausgänge aus Moduleinstellungen
 ui/src/lib/local_hints.ts    Rechner-Hinweise und Startwahl
+ui/src/lib/worker_path_mappings.ts Pfadzuordnungen von Netzwerkfreigaben bearbeiten
+ui/src/lib/prod_client_settings.ts Prod-Client-Einstellungen
 ui/src/pages/WorkerPresencePage.tsx /worker-presence
 ui/src/pages/ModulesPage.tsx Adminseite für bausteinbezogene Presets
                             lib/ (reine Logik; Tests unter ui/tests), pages/, features/, theme/
 ui/src/features/workflow-editor/SavePresetPanel.tsx Preset im Workflow-Modul speichern
-ui/src/features/settings/   Abschnitte der Einstellungen
+ui/src/features/settings/   Abschnitte der Einstellungen, einschließlich ProdClientSection.tsx
 tests/                      pytest; conftest.py, auth_helpers.py, records.py
 docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (Fahrplan), approval.md (Prüfpläne für Martin; alle neuen Prüfpläne kommen dorthin)
 ```
@@ -111,24 +132,24 @@ docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (
 | Bereich | Testdateien |
 |---|---|
 | Einrichten, Bauen, Starten | `test_build_*.py`, `test_run*.py` |
-| Dev/Prod und Updates | `test_packaging.py`, `test_updater.py`, `test_api_update.py`, `test_update_waiter.py`, `test_dev_role.py`, `test_build_update_package.py`, `test_update_e2e.py` |
-| Prod-Installer | `test_prod_*.py`, `test_build_install.py`, `test_run_service.py` |
+| Dev/Prod und Updates | `test_packaging.py`, `test_updater.py`, `test_api_update.py`, `test_update_waiter.py`, `test_dev_role.py`, `test_build_update_package.py`, `test_update_e2e.py`, `test_prod_client_settings.py` |
+| Prod-Installer | `test_prod_bundle.py`, `test_prod_linux.py`, `test_prod_setup.py`, `test_prod_tray.py`, `test_prod_windows.py`, `test_build_install.py`, `test_run_service.py` |
 | Konfiguration, Einstellungen, Mail, Proxy | `test_server_config.py`, `test_settings_validation.py`, `test_api_settings.py`, `test_api_smtp_settings.py`, `test_mail.py`, `test_proxy.py`, `test_app_proxy.py` |
-| Datenbank, Migrationen, Live-Kanal | `test_db_migrations.py`, `test_migration_0004.py`, `test_migration_0005.py`, `test_migration_0006.py`, `test_db_seed.py`, `test_db_dump.py`, `test_live.py`, `test_live_notify.py` |
+| Datenbank, Migrationen, Live-Kanal | `test_db_migrations.py`, `test_migration_0004.py`, `test_migration_0005.py`, `test_migration_0006.py`, `test_migration_0007.py`, `test_migration_0008.py`, `test_migration_0009.py`, `test_db_detail_progress.py`, `test_db_seed.py`, `test_db_dump.py`, `test_live.py`, `test_live_notify.py` |
 | Zugang, Nutzer | `test_api_auth.py`, `test_api_admin_code.py`, `test_auth_*.py`, `test_api_users.py` |
-| Freigaben, Besitz, Sperren | `test_object_access.py`, `test_api_object_access.py`, `test_api_access.py`, `test_api_workflow_access.py`, `test_edit_locks.py`, `test_read_access.py` |
-| Workflows, Assets, Reports | `test_api_workflows.py`, `test_api_workflow_graph.py`, `test_api_workflow_schedule.py`, `test_api_read.py`, `test_api_detail.py`, `test_api_assets.py`, `test_api_events.py`, `test_api_report.py`, `test_api_presets.py`, `test_api_graph_presets.py`, `test_presets_schema.py`, `test_report_csv.py`, `test_workflow_issues.py`, `test_workflow_engine_control.py`, `test_workflow_pause.py`, `test_workflow_stop.py`, `test_api_workflow_stop.py`, `test_history_module_id.py` |
+| Freigaben, Besitz, Sperren | `test_share_checks.py`, `test_share_reach.py`, `test_object_access.py`, `test_api_object_access.py`, `test_api_access.py`, `test_api_workflow_access.py`, `test_edit_locks.py`, `test_read_access.py` |
+| Workflows, Assets, Reports | `test_api_workflows.py`, `test_api_activity_progress.py`, `test_api_workflow_progress.py`, `test_api_workflow_graph.py`, `test_api_workflow_schedule.py`, `test_api_read.py`, `test_api_detail.py`, `test_api_assets.py`, `test_api_events.py`, `test_api_report.py`, `test_api_presets.py`, `test_api_graph_presets.py`, `test_presets_schema.py`, `test_report_csv.py`, `test_workflow_issues.py`, `test_workflow_engine_control.py`, `test_workflow_pause.py`, `test_workflow_stop.py`, `test_api_workflow_stop.py`, `test_history_module_id.py` |
 | Papierkorb | `test_api_trash.py`, `test_trash_*.py` |
 | Engine, Zeitsteuerung | `test_engine_*.py`, `test_engine_result_metadata.py`, `test_engine_dynamic_outputs.py`, `test_engine_instant.py`, `test_engine_collect.py`, `test_app_engine_lifespan.py`, `test_schedule*.py`, `test_scheduler.py` |
 | Bausteine, Watchfolder, Release A | `test_module_*.py`, `test_module_pattern.py`, `test_module_set_metadata.py`, `test_module_transcode.py`, `test_module_transcode_plan.py`, `test_module_delete_file.py`, `test_watchfolder_*.py`, `test_watch_writes.py`, `test_release_a_e2e.py` |
-| Bausteine, Pfade | `test_path_ref.py` |
-| Watchfolder-Scans | `test_engine_watch_scan.py`, `test_worker_scan_requests.py`, `test_worker_scan_store.py`, `test_api_worker_scan.py` |
-| Worker-Protokoll, Worker-Laufzeit, Worker-Seite | `test_api_worker.py`, `test_api_worker_polling.py`, `test_api_worker_results.py`, `test_worker_*.py`, `test_worker_metadata.py`, `test_api_workers.py`, `test_availability_rules.py` |
+| Bausteine, Pfade | `test_path_ref.py`, `test_path_translation.py`, `test_worker_paths.py` |
+| Watchfolder-Scans | `test_common_folder_scan.py`, `test_local_watchfolder_e2e.py`, `test_engine_watch_scan.py`, `test_worker_scan_requests.py`, `test_worker_scan_store.py`, `test_api_worker_scan.py` |
+| Worker-Protokoll, Worker-Laufzeit, Worker-Seite | `test_api_worker_control_token.py`, `test_api_worker_path_mappings.py`, `test_api_worker.py`, `test_api_worker_polling.py`, `test_api_worker_results.py`, `test_worker_*.py`, `test_worker_metadata.py`, `test_api_workers.py`, `test_availability_rules.py` |
 | Worker-Client | `test_client_*.py`, `test_api_client.py`, `test_client_bridge.py`, `test_client_presence.py` |
 | Backup, Einspielen | `test_backup_archive.py`, `test_backup_settings.py`, `test_backup_service.py`, `test_backup_e2e.py`, `test_api_backup.py`, `test_restore_prepare.py`, `test_api_restore.py`, `test_restore.py`, `test_run_restore.py` |
 | Datei-Dialog und lokaler Rechner | `test_api_fs.py`, `test_api_local_fs.py`, `test_api_local_worker.py`, `test_api_worker_fs.py`, `test_worker_fs_requests.py`, `test_local_worker_e2e.py`, `test_api_restart.py` |
 | Lokaler Rechner | `test_api_workflow_bind.py`, `test_workflow_local_paths.py`, `test_engine_locality.py` |
-| Oberfläche | `ui/tests/*.test.mjs`, `ui/tests/module_outputs.test.mjs`, `ui/tests/path_ref.test.mjs`, `ui/tests/local_hints.test.mjs`, `ui/tests/local_worker.test.mjs`, `ui/tests/workflow_control.test.mjs` (Logik aus `ui/src/lib` und `ui/src/features`) |
+| Oberfläche | `ui/tests/*.test.mjs`, `ui/tests/prod_client_settings.test.mjs`, `ui/tests/worker_path_mappings.test.mjs`, `ui/tests/module_outputs.test.mjs`, `ui/tests/path_ref.test.mjs`, `ui/tests/local_hints.test.mjs`, `ui/tests/local_worker.test.mjs`, `ui/tests/workflow_control.test.mjs` (Logik aus `ui/src/lib` und `ui/src/features`) |
 
 ## Grenzen
 

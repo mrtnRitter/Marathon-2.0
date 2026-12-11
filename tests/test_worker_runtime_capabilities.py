@@ -67,7 +67,8 @@ def test_register_and_poll_report_availability_and_revision(server: WorkerTestSe
         registration_payload = server.matching("/register")[0]["payload"]
         assert registration_payload == {
             "worker_id": "w", "name": "W", "client_version": worker_runtime.app_version,
-            "capabilities": [], "protocol": 3, "available": True, "availability_reason": "",
+            "capabilities": [], "protocol": 3, "platform": worker_runtime.platform_info.system(),
+            "available": True, "availability_reason": "",
         }
         poll_payloads = [request["payload"] for request in server.matching("/poll")]
         assert poll_payloads[0] == {

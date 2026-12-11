@@ -1,7 +1,7 @@
 import { get_local_presence_headers } from './local_worker'
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
-import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, Preset, PresetRevision, FieldValue, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, ActivityWindow, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
+import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, PathMapping, Preset, PresetRevision, FieldValue, ProdClientSettings, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, ActivityWindow, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, WorkerPathMappings, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
 
 export type LocalPathCheck = { module_id: string; key: string; path: string; status: 'ok' | 'missing' | 'error'; message: string | null }
 export type BindLocalWorkerResult = { graph: WorkflowGraph; checks: LocalPathCheck[] }
@@ -65,6 +65,12 @@ async function request<T>(path: string, options: { method?: 'GET' | 'POST' | 'PU
 export async function get_health(): Promise<Health | null> {
   return request<Health>('/health', { quiet: true })
 }
+
+export const get_prod_client = (): Promise<ProdClientSettings> =>
+  request<ProdClientSettings>('/prod-client').then(data => data!)
+
+export const save_prod_client = (input: ProdClientSettings): Promise<ProdClientSettings> =>
+  request<ProdClientSettings>('/prod-client', { method: 'PUT', body: input }).then(data => data!)
 
 export const request_auth_code = (email: string): Promise<{ detail: string }> =>
   request<{ detail: string }>('/auth/request-code', { method: 'POST', body: { email }, quiet: true }).then(data => data!)
@@ -300,6 +306,12 @@ export function get_assets(filter: { workflow_id?: string; status?: AssetStatus 
 export function get_asset_detail(id: string): Promise<AssetDetail | null> {
   return request<AssetDetail>(`/assets/${encodeURIComponent(id)}`, { allow_404: true })
 }
+
+export const get_worker_path_mappings = (id: string): Promise<WorkerPathMappings> =>
+  request<WorkerPathMappings>(`/workers/${encodeURIComponent(id)}/path-mappings`).then(data => data!)
+
+export const update_worker_path_mappings = (id: string, mappings: PathMapping[]): Promise<WorkerPathMappings> =>
+  request<WorkerPathMappings>(`/workers/${encodeURIComponent(id)}/path-mappings`, { method: 'PUT', body: { mappings } }).then(data => data!)
 
 export const get_workers = (): Promise<Worker[]> => request<Worker[]>('/workers').then(data => data!)
 

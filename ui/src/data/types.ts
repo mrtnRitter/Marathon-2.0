@@ -20,6 +20,11 @@ export interface Health {
   instance_role: 'dev' | 'prod'
 }
 
+export interface ProdClientSettings {
+  public_url: string
+  root_ca_file: string
+}
+
 export interface UpdateStatus {
   installed_version: string
   pending: { version: string; state: 'waiting' | 'installing'; requested_at: string } | null
@@ -408,6 +413,7 @@ export interface Job {
 
 export interface Worker {
   id: string
+  platform: string
   name: string
   status: WorkerStatus
   approved: boolean
@@ -461,6 +467,17 @@ export interface GraphImpact {
   assets: number
   jobs: number
   outcomes: { rerouted: number; done: number; failed: number }
+}
+
+export interface PathMapping {
+  share: string
+  local: string
+}
+
+export interface WorkerPathMappings {
+  worker_id: string
+  platform: string
+  mappings: PathMapping[]
 }
 
 export interface WorkerInput {

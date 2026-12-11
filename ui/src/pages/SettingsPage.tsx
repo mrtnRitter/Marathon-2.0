@@ -12,6 +12,7 @@ import { can_add_server, clean_servers } from '../lib/file_servers'
 import { last_update_text, pending_update_text } from '../lib/update_status'
 import { use_auth_user } from '../data/auth'
 import { BackupSection } from '../features/settings/BackupSection'
+import { ProdClientSection } from '../features/settings/ProdClientSection'
 import './SettingsPage.css'
 
 
@@ -477,6 +478,7 @@ export function SettingsPage() {
               </div>}
               {update_status?.last_result && <p>{last_update_text(update_status.last_result, format_time)}</p>}
             </FormSection>}
+            {is_admin && <ProdClientSection />}
             {is_admin && <BackupSection />}
           </div>
         </div>

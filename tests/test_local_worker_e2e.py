@@ -105,7 +105,7 @@ def test_local_worker_discovery_and_listing_over_http(db_engine, tmp_path, monke
             "availability_reason": "", "availability_revision": 0,
         }, 5)
         assert poll_status == 200
-        assert poll_result["fs"] == [{"id": request_id, "path": r"C:\Ingest", "include_files": True}]
+        assert poll_result["fs"] == [{"id": request_id, "path": r"C:\Ingest", "include_files": True, "purpose": "listing"}]
         handled, _ = runtime._handle_poll(poll_result, Event())
         assert handled is None
         listing_thread.join(timeout=10)

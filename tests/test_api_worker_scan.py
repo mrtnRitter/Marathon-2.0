@@ -8,14 +8,18 @@ from api_worker_helpers import _headers, _worker, _workflow, api_client
 from marathon.server.config import EngineConfig
 from marathon.server.db.worker_scan_requests import create_scan_request
 
-def _settings():
-    return {"path": {"location": "local", "worker_id": "worker-1", "path": "/watch"}, "include": "mxf", "exclude": "tmp", "wait_s": 5, "recursive": True}
+def _settings(path="/watch"):
+    location = "network" if path.startswith("\\\\") else "local"
+    path_ref = {"location": location, "path": path}
+    if location == "local":
+        path_ref["worker_id"] = "worker-1"
+    return {"path": path_ref, "include": "mxf", "exclude": "tmp", "wait_s": 5, "recursive": True}
 
-def _create_request(db_engine, *, worker_id="worker-1", module_id="watch", expires_in_s=60):
+def _create_request(db_engine, *, worker_id="worker-1", module_id="watch", expires_in_s=60, path="/watch"):
     _worker(db_engine, worker_id)
     workflow_id = _workflow(db_engine)
     now = datetime.now(timezone.utc)
-    settings = _settings()
+    settings = _settings(path)
     with db_engine.begin() as connection:
         request_id = create_scan_request(connection, worker_id, workflow_id, module_id, "Watch", now, settings, now)
         connection.execute(text("UPDATE workflows SET active = true WHERE id = :id"), {"id": workflow_id})
@@ -24,6 +28,19 @@ def _create_request(db_engine, *, worker_id="worker-1", module_id="watch", expir
         if expires_in_s != 60:
             connection.execute(text("UPDATE worker_scan_requests SET expires_at = :expires_at WHERE id = :id"), {"id": request_id, "expires_at": now + timedelta(seconds=expires_in_s)})
     return request_id
+
+def _configure_path_mapping(db_engine, platform, worker_id="worker-1"):
+    _worker(db_engine, worker_id)
+    with db_engine.begin() as connection:
+        connection.execute(text("UPDATE workers SET platform = :platform WHERE id = :worker_id"), {"platform": platform, "worker_id": worker_id})
+        connection.execute(
+            text(
+                "INSERT INTO worker_path_mappings (worker_id, share, share_key, local, position) "
+                "VALUES (:worker_id, :share, :share_key, :local, 0)"
+            ),
+            {"worker_id": worker_id, "share": r"\\srv\media", "share_key": r"\\srv\media".casefold(), "local": "/mnt/media"},
+        )
+
 
 def _poll(api_client, worker_id="worker-1"):
     return api_client.post("/api/v1/worker/poll", headers=_headers(worker_id), json={"worker_id": worker_id, "availability_revision": 0})
@@ -153,3 +170,82 @@ def test_inactive_workflow_heartbeat_deletes_request(api_client, db_engine):
     response = _heartbeat(api_client, request_id)
     assert response.status_code == 409 and response.json() == {"detail": "Scan nicht mehr aktiv"}
     assert _request(db_engine, request_id) is None
+
+
+def test_poll_translates_scan_path_for_linux_worker(api_client, db_engine):
+    _configure_path_mapping(db_engine, "Linux")
+    request_id = _create_request(db_engine, path=r"\\srv\media\in")
+
+    response = _poll(api_client)
+
+    assert response.status_code == 200
+    assert response.json()["scan"][0]["id"] == request_id
+    assert response.json()["scan"][0]["path"] == "/mnt/media/in"
+
+
+def test_poll_preserves_scan_path_for_windows_worker(api_client, db_engine):
+    _configure_path_mapping(db_engine, "Windows")
+    request_id = _create_request(db_engine, path=r"\\srv\media\in")
+
+    response = _poll(api_client)
+
+    assert response.status_code == 200
+    assert response.json()["scan"][0]["id"] == request_id
+    assert response.json()["scan"][0]["path"] == r"\\srv\media\in"
+
+
+def test_scan_page_translates_linux_worker_path_before_storage(api_client, db_engine):
+    _configure_path_mapping(db_engine, "Linux")
+    request_id = _create_request(db_engine)
+    request = _request(db_engine, request_id)
+    path = "/mnt/media/in/a.mxf"
+
+    response = _post_page(api_client, request_id, {
+        "seq": 0, "files": [{"path": path, "size": 42, "mtime_ns": 7}], "done": False,
+    })
+
+    assert response.status_code == 200
+    with db_engine.connect() as connection:
+        stored = connection.execute(
+            text("SELECT path FROM watch_files WHERE workflow_id = :id AND module_id = 'watch'"),
+            {"id": request["workflow_id"]},
+        ).scalars().all()
+    assert stored == [r"\\srv\media\in\a.mxf"]
+
+
+def test_scan_page_preserves_local_path_outside_mapping(api_client, db_engine):
+    _configure_path_mapping(db_engine, "Linux")
+    request_id = _create_request(db_engine)
+    request = _request(db_engine, request_id)
+    path = "/srv/local/in/a.mxf"
+
+    response = _post_page(api_client, request_id, {
+        "seq": 0, "files": [{"path": path, "size": 42, "mtime_ns": 7}], "done": False,
+    })
+
+    assert response.status_code == 200
+    with db_engine.connect() as connection:
+        stored = connection.execute(
+            text("SELECT path FROM watch_files WHERE workflow_id = :id AND module_id = 'watch'"),
+            {"id": request["workflow_id"]},
+        ).scalars().all()
+    assert stored == [path]
+
+
+def test_scan_page_preserves_windows_worker_path(api_client, db_engine):
+    _configure_path_mapping(db_engine, "Windows")
+    request_id = _create_request(db_engine)
+    request = _request(db_engine, request_id)
+    path = "/mnt/media/in/a.mxf"
+
+    response = _post_page(api_client, request_id, {
+        "seq": 0, "files": [{"path": path, "size": 42, "mtime_ns": 7}], "done": False,
+    })
+
+    assert response.status_code == 200
+    with db_engine.connect() as connection:
+        stored = connection.execute(
+            text("SELECT path FROM watch_files WHERE workflow_id = :id AND module_id = 'watch'"),
+            {"id": request["workflow_id"]},
+        ).scalars().all()
+    assert stored == [path]

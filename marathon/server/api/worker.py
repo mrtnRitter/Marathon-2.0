@@ -328,6 +328,12 @@ def post_worker_scan_page(request_id: str, request: Request, payload: Any = Body
         )):
         raise HTTPException(status_code=422, detail="Ungültiges Anfrageergebnis")
     with engine.begin() as connection:
+        if files:
+            platform, mappings = worker_path_context(connection, authenticated_worker_id)
+            files = [
+                {**item, "path": worker_path_to_unc(item["path"], platform, mappings)}
+                for item in files
+            ]
         result = accept_scan_page(connection, request_id, authenticated_worker_id, seq, files, done, _utc_now())
     _raise_scan_status(result)
     return {"ok": True}
