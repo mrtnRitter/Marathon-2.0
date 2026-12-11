@@ -46,9 +46,10 @@ def register_worker(
     """Register a server worker or refresh an enrolled worker and its active jobs."""
     worker_id = payload["worker_id"]
     available = payload.get("available", True)
+    platform = payload.get("platform", "")
     availability_reason = payload.get("availability_reason", "")[:200]
     worker = connection.execute(
-        text("SELECT status FROM workers WHERE id = :worker_id"), {"worker_id": worker_id}
+        text("SELECT status, platform FROM workers WHERE id = :worker_id"), {"worker_id": worker_id}
     ).mappings().one_or_none()
 
     if worker is None:
@@ -56,15 +57,15 @@ def register_worker(
             raise LookupError("Worker unbekannt")
         status = "ready"
         statement = text(
-            "INSERT INTO workers (id, name, status, capabilities, skills, online, client_version, "
+            "INSERT INTO workers (id, name, status, capabilities, skills, online, client_version, platform, "
             "ip_address, last_seen, created_at, client_available, availability_reason) "
-            "VALUES (:worker_id, :name, :status, :capabilities, :skills, true, :client_version, "
+            "VALUES (:worker_id, :name, :status, :capabilities, :skills, true, :client_version, :platform, "
             ":ip_address, :now, :now, :available, :availability_reason)"
         ).bindparams(bindparam("capabilities", type_=JSONB), bindparam("skills", type_=JSONB))
         connection.execute(statement, {
             "worker_id": worker_id, "name": payload["name"], "status": status,
             "capabilities": payload["capabilities"], "skills": payload["capabilities"],
-            "client_version": payload["client_version"], "ip_address": ip_address, "now": now,
+            "client_version": payload["client_version"], "platform": platform, "ip_address": ip_address, "now": now,
             "available": available, "availability_reason": availability_reason,
         })
     else:
@@ -82,16 +83,21 @@ def register_worker(
         connection.execute(
             text(
                 "UPDATE workers SET client_version = :client_version, capabilities = :capabilities, "
-                "ip_address = :ip_address, last_seen = :now, online = true, "
+                "platform = :platform, ip_address = :ip_address, last_seen = :now, online = true, "
                 "client_available = :available, availability_reason = :availability_reason "
                 "WHERE id = :worker_id"
             ).bindparams(bindparam("capabilities", type_=JSONB)),
             {
                 "worker_id": worker_id, "client_version": payload["client_version"],
-                "capabilities": payload["capabilities"], "ip_address": ip_address, "now": now,
+                "capabilities": payload["capabilities"], "platform": platform, "ip_address": ip_address, "now": now,
                 "available": available, "availability_reason": availability_reason,
             },
         )
+        if worker["platform"] != platform:
+            connection.execute(
+                text("DELETE FROM worker_share_reachability WHERE worker_id = :worker_id"),
+                {"worker_id": worker_id},
+            )
 
     row = connection.execute(
         text(

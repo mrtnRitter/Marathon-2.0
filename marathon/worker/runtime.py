@@ -7,6 +7,7 @@ import http.client
 import json
 import logging
 import os
+import platform as platform_info
 import queue
 import signal
 import ssl
@@ -265,6 +266,7 @@ class WorkerRuntime:
                 "client_version": app_version,
                 "capabilities": self.capabilities,
                 "protocol": 3,
+                "platform": platform_info.system(),
                 "available": available,
                 "availability_reason": reason,
             }

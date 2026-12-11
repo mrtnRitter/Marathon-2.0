@@ -29,6 +29,7 @@ table_names = {
     "users", "auth_codes", "auth_failures", "auth_locks", "sessions", "object_shares",
     "edit_locks", "object_events",
     "worker_ephemeral_tokens", "worker_control_sessions", "worker_fs_requests", "worker_scan_requests", "presets",
+    "worker_path_mappings", "worker_share_reachability",
     "preset_revisions", "job_progress", "migration_0007_renamed_presets",
 }
 
@@ -49,8 +50,8 @@ def test_initial_upgrade_creates_exact_tables(db_engine):
 
 
 def test_upgrade_is_idempotent(db_engine):
-    assert upgrade_database(db_engine) == "0008"
-    assert upgrade_database(db_engine) == "0008"
+    assert upgrade_database(db_engine) == "0009"
+    assert upgrade_database(db_engine) == "0009"
 
 
 def test_engine_columns_exist(db_engine):
@@ -88,7 +89,7 @@ def test_engine_columns_exist(db_engine):
 
 def test_worker_client_schema(db_engine):
     worker_columns = {column["name"]: column for column in inspect(db_engine).get_columns("workers")}
-    assert {"token_hash", "approved", "availability_config", "availability_revision", "client_available", "availability_reason"} <= set(worker_columns)
+    assert {"token_hash", "approved", "availability_config", "availability_revision", "client_available", "availability_reason", "platform"} <= set(worker_columns)
     assert {"worker_ephemeral_tokens", "worker_control_sessions", "worker_fs_requests"} <= set(inspect(db_engine).get_table_names())
     assert {index["name"] for index in inspect(db_engine).get_indexes("worker_ephemeral_tokens")} >= {
         "ix_worker_ephemeral_tokens_worker_id_expires_at"
@@ -100,7 +101,7 @@ def test_worker_client_schema(db_engine):
         "ix_worker_fs_requests_worker_id_created_at"
     }
     assert {column["name"] for column in inspect(db_engine).get_columns("worker_fs_requests")} == {
-        "id", "worker_id", "path", "include_files", "created_at", "expires_at", "picked_at", "result", "error"
+        "id", "worker_id", "path", "include_files", "created_at", "expires_at", "picked_at", "result", "error", "purpose", "share_key"
     }
 
     with db_engine.begin() as connection:
@@ -462,7 +463,7 @@ def test_cli_upgrades_test_database(tmp_path, pg_server, capsys):
     captured = capsys.readouterr()
 
     assert result == 0
-    assert "Revision 0008" in captured.out
+    assert "Revision 0009" in captured.out
     assert captured.err == ""
     assert password not in captured.out + captured.err
 

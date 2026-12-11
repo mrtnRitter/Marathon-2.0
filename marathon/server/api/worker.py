@@ -45,6 +45,7 @@ class RegisterInput(BaseModel):
     worker_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
     name: str
     client_version: str
+    platform: str = Field(default="", max_length=32)
     capabilities: list[str]
     protocol: int
     available: bool = True

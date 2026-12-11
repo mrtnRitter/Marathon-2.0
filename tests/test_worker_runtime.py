@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import platform
 from pathlib import Path
 import subprocess
 import sys
@@ -225,6 +226,7 @@ def test_register_uses_protocol_3_without_max_parallel(server: WorkerTestServer)
         assert wait_until(lambda: bool(server.matching("/register")))
         payload = server.matching("/register")[0]["payload"]
         assert payload["protocol"] == 3
+        assert payload["platform"] == platform.system()
         assert "max_parallel" not in payload
     finally:
         stop_runtime(stop, thread)

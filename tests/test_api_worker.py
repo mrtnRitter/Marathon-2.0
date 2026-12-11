@@ -4,6 +4,8 @@ import os
 import stat
 from datetime import timedelta
 
+from sqlalchemy import text
+
 from api_worker_helpers import (
     api_client,
     _default_availability,
@@ -127,3 +129,85 @@ def test_register_known_worker_resets_jobs(api_client, db_engine):
     interrupted = _row(db_engine, "jobs", "id", running)
     assert interrupted["status"] == "interrupted"
     assert interrupted["error"] == "Worker neu gestartet"
+
+
+
+def _register_payload(worker_id: str, platform: str | None = None) -> dict:
+    payload = {
+        "worker_id": worker_id, "name": "Worker", "client_version": "3.1",
+        "capabilities": [], "protocol": 3,
+    }
+    if platform is not None:
+        payload["platform"] = platform
+    return payload
+
+
+def test_register_stores_platform(api_client, db_engine):
+    response = api_client.post(
+        "/api/v1/worker/register", headers=server_headers,
+        json=_register_payload("server-worker", "Linux"),
+    )
+    assert response.status_code == 200
+    assert _row(db_engine, "workers", "id", "server-worker")["platform"] == "Linux"
+
+
+def test_register_platform_change_clears_reachability(api_client, db_engine):
+    worker_id = "worker-platform-change"
+    _worker(db_engine, worker_id)
+    with db_engine.begin() as connection:
+        connection.execute(text("UPDATE workers SET platform = 'Linux' WHERE id = :worker_id"), {
+            "worker_id": worker_id,
+        })
+        connection.execute(
+            text(
+                "INSERT INTO worker_share_reachability "
+                "(worker_id, share_key, reachable, checked_at, expires_at) "
+                "VALUES (:worker_id, 'media', true, :checked_at, :expires_at)"
+            ), {"worker_id": worker_id, "checked_at": now, "expires_at": now + timedelta(hours=1)},
+        )
+
+    def register(platform: str):
+        return api_client.post(
+            "/api/v1/worker/register", headers=_headers(worker_id),
+            json=_register_payload(worker_id, platform),
+        )
+
+    assert register("Linux").status_code == 200
+    with db_engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT count(*) FROM worker_share_reachability WHERE worker_id = :worker_id"),
+            {"worker_id": worker_id},
+        ).scalar_one() == 1
+
+    assert register("Windows").status_code == 200
+    with db_engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT count(*) FROM worker_share_reachability WHERE worker_id = :worker_id"),
+            {"worker_id": worker_id},
+        ).scalar_one() == 0
+    assert _row(db_engine, "workers", "id", worker_id)["platform"] == "Windows"
+
+
+def test_register_without_platform_stores_empty(api_client, db_engine):
+    worker_id = "worker-legacy-platform"
+    _worker(db_engine, worker_id)
+    with db_engine.begin() as connection:
+        connection.execute(text("UPDATE workers SET platform = 'Linux' WHERE id = :worker_id"), {
+            "worker_id": worker_id,
+        })
+    response = api_client.post(
+        "/api/v1/worker/register", headers=_headers(worker_id),
+        json=_register_payload(worker_id),
+    )
+    assert response.status_code == 200
+    assert _row(db_engine, "workers", "id", worker_id)["platform"] == ""
+
+
+def test_register_rejects_platform_over_32_chars(api_client, db_engine):
+    worker_id = "worker-long-platform"
+    _worker(db_engine, worker_id)
+    response = api_client.post(
+        "/api/v1/worker/register", headers=_headers(worker_id),
+        json=_register_payload(worker_id, "x" * 33),
+    )
+    assert response.status_code == 422
