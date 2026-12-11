@@ -61,7 +61,7 @@ Admins bearbeiten den Worker-Namen und eine sortierbare Fähigkeitenliste mit de
 
 Die Einstellungsseite zeigt nur echte Einstellungen. Im Abschnitt „Dateiserver“ stehen die Dateiserver für den Datei-Dialog; nach dem Speichern erscheint „Gespeichert“. Dialog und Dateiserver sind in [file-dialog.md](file-dialog.md) beschrieben, der Abschnitt „Backup“ in [backup.md](backup.md).
 
-In den Einstellungen kann ein Admin den Server über „Server neu starten“ neu starten. Vorher erscheint „Server jetzt neu starten? Laufende Jobs werden unterbrochen und neu verteilt.“ Während des Neustarts wird das Verbindungs-Overlay angezeigt. Nach „Server“ steht Admins außerdem der Abschnitt „Update“ zum Einspielen eines Pakets und Abbrechen eines wartenden Updates zur Verfügung (siehe [dev-prod.md](dev-prod.md)).
+In den Einstellungen kann ein Admin den Server über „Server neu starten“ neu starten. Vorher erscheint „Server jetzt neu starten? Laufende Jobs werden unterbrochen und neu verteilt.“ Während des Neustarts wird das Verbindungs-Overlay angezeigt. Nach „Server“ steht Admins außerdem der Abschnitt „Update“ zum Einspielen eines Pakets und Abbrechen eines wartenden Updates zur Verfügung (siehe [dev-prod.md](dev-prod.md)). Nur in Dev folgt der Abschnitt „Prod-Client“ ([dev-prod.md](dev-prod.md), „Abschnitt „Prod-Client““).
 
 ### Weitere Oberflächenregeln
 

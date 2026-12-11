@@ -5,14 +5,14 @@ Ein Worker bekommt nur Jobs und Watchfolder-Scans, deren Netzwerkpfade er erreic
 ## Grundsätze
 
 - In Datenbank, Modul-Einstellungen, Asset-Metadaten, `watch_files` und Oberfläche steht immer der UNC-Pfad `\\server\freigabe\…`. Der Server übersetzt nur am Rand des Worker-Protokolls, hin und zurück.
-- Freigabe = die ersten zwei Bestandteile eines UNC-Pfads (`\\server\freigabe`); als Trenner gelten `\` und `/`. Der Vergleich erfolgt mit `casefold()` (`share_key`). Platzhalter (`{…}`) im Server- oder Freigabeteil werden nicht aufgelöst; die Freigabe gilt dann für Linux-Worker als nicht zugeordnet.
+- Freigabe = die ersten zwei Bestandteile eines UNC-Pfads (`\\server\freigabe`); als Trenner gelten `\` und `/`. Der Vergleich erfolgt mit `casefold()` (`share_key`). Platzhalter (`{…}`) im Server- oder Freigabeteil werden nicht aufgelöst, sondern als Teil des Namens verglichen; eine Zuordnung greift nur, wenn sie denselben Text enthält.
 - Plattform `Windows`: UNC-Pfade gehen unverändert hinaus und kommen unverändert zurück; Zuordnungen werden nicht verwendet. Jede andere Plattform, auch leer (alter Client), erreicht eine Freigabe nur mit Zuordnung.
 - Keine Aufteilung großer Dateien als Nebenarbeit.
 
 ## Plattform
 
 - `workers.platform TEXT NOT NULL DEFAULT ''` (ab `0009`). `POST /worker/register` erhält in Protokoll 3 das optionale Feld `platform` (Text, höchstens 32 Zeichen, Standard leer). Die Worker-Laufzeit sendet `platform.system()` (`Windows`, `Linux`, …), der Server-Worker ebenso.
-- `register_worker` speichert den Wert beim Anlegen und bei jeder Anmeldung. Ändert er sich, löscht der Server die Erreichbarkeitsergebnisse dieses Workers.
+- `register_worker` speichert den Wert beim Anlegen und bei jeder Anmeldung. Ändert er sich, löscht der Server die Erreichbarkeitsergebnisse und die offenen Erreichbarkeitsprüfungen dieses Workers.
 - Die Worker-Liste (`GET /api/v1/workers`) liefert `platform` je Worker.
 
 ## Zuordnungen
@@ -20,7 +20,7 @@ Ein Worker bekommt nur Jobs und Watchfolder-Scans, deren Netzwerkpfade er erreic
 - Tabelle `worker_path_mappings`: `worker_id FK workers ON DELETE CASCADE`, `share TEXT`, `share_key TEXT`, `local TEXT`, `position INTEGER`; PK `(worker_id, share_key)`.
 - `GET /api/v1/workers/{worker_id}/path-mappings` (Admins) → `200 {"worker_id", "platform", "mappings": [{"share", "local"}]}` nach `position`.
 - `PUT /api/v1/workers/{worker_id}/path-mappings` (Admins) mit `{"mappings": [{"share", "local"}]}` ersetzt alle Zuordnungen des Workers in einer Transaktion; Antwort wie `GET`.
-  - `403` „Nur für Admins“, `404` „Worker nicht gefunden“.
+  - Reihenfolge: `403` „Nur für Admins“, dann `422` (Eingabe), dann `404` „Worker nicht gefunden“, dann `409`.
   - `422` vor jeder Änderung, erste Verletzung in Listenreihenfolge: „Freigabe muss die Form \\server\freigabe haben: {share}“, „Pfad auf dem Worker muss absolut sein, z. B. /mnt/freigabe: {local}“, „Freigabe doppelt: {share}“, „Pfade auf dem Worker überschneiden sich: {local}“, „Höchstens 100 Zuordnungen“. Ein Eintrag hat genau die Schlüssel `share` und `local` (Texte), sonst „Ungültige Zuordnung“.
   - Normalisierung: Leerraum außen entfernt; `share` ohne abschließende Trenner, `/` wird zu `\`; `local` ohne abschließendes `/`. `share` muss genau `\\server\freigabe` sein. `local` beginnt mit `/`, ist nicht `/` und enthält kein `\`. Überschneidung heißt: gleicher Pfad oder einer liegt unter dem anderen (Vergleich je Pfadbestandteil, mit Groß-/Kleinschreibung).
   - `409` „Worker arbeitet noch – erst pausieren und laufende Jobs und Scans abwarten“, solange der Worker einen Job `assigned`, `running` oder `cancelling` oder eine Scan-Anfrage `pending` oder `running` hat. So gilt für jeden laufenden Vorgang genau eine Zuordnung.
