@@ -133,6 +133,15 @@ Ein Scan hat keine Obergrenze für Dateien und kein Gesamtlimit für die Laufzei
 - Der frühere Endpunkt `POST /api/v1/worker/scan-requests/{id}/result` entfällt ohne Übergang; Server und Worker-Client werden gemeinsam aktualisiert.
 - Ein Modulfehler steht einmal je neuer Meldung im Modul-Log.
 
+### Ersetzte Datei
+
+Eine Datei gilt als ersetzt, wenn ihr Pfad in `watch_files` schon ein Asset hat und Größe oder Änderungszeit der Auflistung (`size`, `mtime_ns`) abweichen, auch wenn `missing_since` gesetzt ist. Der Abgleich geschieht in `apply_scan_page` je Datei (`plan_scan` liefert sie in `replaced`).
+
+- Ist das alte Asset `pending`, `in_progress` oder `on_hold`, werden zuerst seine aktiven Jobs mit „Quelldatei kann nicht mehr zugeordnet werden“ abgebrochen (`cancel_job`: zugeteilt → `cancelled`, laufend → `cancelling`; weitere Assets eines Sammeljobs folgen den üblichen Abbruchregeln). Danach endet das Asset als *Fehlgeschlagen* mit derselben Meldung in Historie und Modul-Log (`fail_asset`). Ein Ergebnis, das später für dieses Asset eingeht, wird nicht ausgewertet.
+- Ein beendetes Asset (`done`, `failed`, `cancelled`) bleibt unverändert.
+- Der Eintrag in `watch_files` verliert das Asset und beginnt die Stabilitätsprüfung neu (neue `size` und `mtime_ns`, `stable_since` = Scanzeit, `missing_since` = NULL). Nach der Wartezeit entsteht wie bei jeder neuen Datei ein neues Asset ohne Bezug zum alten.
+- Sperrreihenfolge wie in der Engine: Workflow (durch den Scan bereits gesperrt), Jobs, Asset.
+
 ### Sticky Locality
 
 Jedes Asset aus einem lokalen Watchfolder erhält `assets.locality_worker_id = watchfolder.worker_id`. Solange diese Bindung besteht, kommen für Folgejobs ausschließlich Jobs auf diesem Worker infrage. Schreibt ein Modul wie `copy_file` oder `move_file` die resultierende Datei auf einen Netzwerkpfad (`\\…`), wird `locality_worker_id = NULL`; schreibt es auf einen lokalen Pfad, wird das Asset an den ausführenden Worker gebunden. Ohne Bindung gilt die normale Verteilung nach Fähigkeiten-Rang.
