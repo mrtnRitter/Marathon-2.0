@@ -13,8 +13,9 @@ Laufendes Protokoll: Hier planen wir die Releases.
 
 ## Fahrplan
 
-1. **Oberfläche aufräumen & Profile**
-2. **Module:** Modul für Modul in der Reihenfolge unter „Geplant“
+1. **Modulnamen**
+2. **Oberfläche aufräumen & Profile**
+3. **Module:** Modul für Modul in der Reihenfolge unter „Geplant“
 
 Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht sich jedes Modul an, Detailänderungen folgen später (Martin).
 
@@ -23,6 +24,12 @@ Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht 
 ## Geplant
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt. Entscheidungen: F = Martin, E = CodeZilla.
+
+### Release Modulnamen
+
+- [ ] Modul „QC“ heißt „Analyse“, global und auch intern (Kennung, Ordner, Code, Tests, Texte, gespeicherte Daten, Doku); keine Abkürzungen (Martin)
+- [ ] Die Dateimodule heißen „Kopieren“, „Verschieben“, „Löschen“ und „Umbenennen“; der Bezug „File“/„Datei“ entfällt im gesamten System, in allen Ebenen (Martin)
+  - **E32** Kennungen `analyse`, `copy`, `move`, `delete`, `rename`; gespeicherte Kennungen stellt eine neue Migration um, frühere Migrationen bleiben unverändert (CodeZilla)
 
 ### Release Oberfläche aufräumen & Profile
 
@@ -85,18 +92,15 @@ Erweiterung des bestehenden Transcode. Vorlage: `PROGRESS-MAM/Transcoder`; Ergeb
 - [ ] Neuer Master (repariert oder mit FFE-Tafel), falls der Transcode einen erzeugt
   - **E14** eigenes Asset über den Ausgang „Neuer Master“ mit kopierten Metadaten (wie „Original“ beim Kopieren); der Proxy läuft über „Erfolg“ und trägt den Restore-Master als `restore_master` für Löschen oder Verschieben nach dem QC
   - **F6** Prüfungsablage – der Restore-Master wartet vor einer Weiche, der bestandene QC gibt sie frei, dann Löschen; alte Master sammeln = Löschen durch Verschieben ersetzen; Aufräumen von Hand oder mit einem eigenen Flow
-- [ ] Eingebaute Vorprüfung entfernen; die Vorprüfung übernimmt in Marathon 2.0 ein vorgeschaltetes Modul (Martin)
-  - Stand: `run` lehnt nach ffprobe ab (Ausgang „Abgelehnt“: Datei nicht lesbar, kein Videobild, Bildgröße oder Dauer unbekannt; `plan.analyse`, `Rejected`). Die ffprobe-Werte (SAR, Feldreihenfolge, Tonspuren, Dauer, Timecode) braucht Transcode weiterhin für Filtergraph und Argumente
-  - Offen: Welches Modul prüft vor – das umbenannte QC mit eigenem Prüfplan oder ein neues Modul?
-  - Offen: Ausgang „Abgelehnt“ entfällt? Vorschlag: Eine trotzdem nicht verarbeitbare Datei endet in „Fehler“
-  - Offen: Welche Teile der Vorprüfung aus Marathon 1 (Ton-, Rand- und Interlace-Analyse, passende FFE-Tafel, erwartete Stille) übernimmt das vorgeschaltete Modul, und erhält Transcode deren Ergebnisse über Metadaten?
+- [ ] Universell: Transcode verarbeitet auch reine Audiomedien (Martin)
+- [ ] Vorprüfung: Transcode arbeitet auch ohne vorgeschaltetes Prüfmodul und erkennt den Input deshalb intern selbst; ein vorgeschaltetes Modul (Analyse) ist möglich, aber nicht nötig (Martin)
+  - Stand: `run` lehnt nach ffprobe ab (Ausgang „Abgelehnt“: Datei nicht lesbar, kein Videobild, Bildgröße oder Dauer unbekannt; `plan.analyse`, `Rejected`); Ton-, Rand- und Interlace-Analyse, FFE-Tafel und erwartete Stille aus Marathon 1 fehlen noch
+  - Offen: Umfang der internen Prüfung, Verhalten bei reinem Audio und Aufgabenteilung mit einem vorgeschalteten Modul – genauer definiert bei der Überarbeitung des Moduls (Martin)
 
 ### Release QC
 
 Erweiterung des bestehenden QC. Vorlage: `PROGRESS-MAM/AQC`.
 
-- [ ] Neuer Name für das Modul QC, z. B. „Analyse“ (Martin)
-  - Offen: Name und Kennung
 - [ ] Mit `ffe_tafel` prüft QC gegen das Referenzbild der FFE-Tafel aus dem Preset-Ordner
 - [ ] Prüfplan „Ton“, z. B. für die Prüfung vor dem FTP: beide Kanäle, keine Stille, kein Rauschen
   - **E18** Prüfplan-Preset wie AQC `qc_plan`; `ffe_tafel` schaltet die FFE-Tools zu, Referenzbild aus dem Preset-Ordner; im Prüfplan „Ton“ gilt die Ausnahme „Stille erwartet“ nicht (wie AQC)
