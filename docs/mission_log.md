@@ -85,11 +85,18 @@ Erweiterung des bestehenden Transcode. Vorlage: `PROGRESS-MAM/Transcoder`; Ergeb
 - [ ] Neuer Master (repariert oder mit FFE-Tafel), falls der Transcode einen erzeugt
   - **E14** eigenes Asset über den Ausgang „Neuer Master“ mit kopierten Metadaten (wie „Original“ beim Kopieren); der Proxy läuft über „Erfolg“ und trägt den Restore-Master als `restore_master` für Löschen oder Verschieben nach dem QC
   - **F6** Prüfungsablage – der Restore-Master wartet vor einer Weiche, der bestandene QC gibt sie frei, dann Löschen; alte Master sammeln = Löschen durch Verschieben ersetzen; Aufräumen von Hand oder mit einem eigenen Flow
+- [ ] Eingebaute Vorprüfung entfernen; die Vorprüfung übernimmt in Marathon 2.0 ein vorgeschaltetes Modul (Martin)
+  - Stand: `run` lehnt nach ffprobe ab (Ausgang „Abgelehnt“: Datei nicht lesbar, kein Videobild, Bildgröße oder Dauer unbekannt; `plan.analyse`, `Rejected`). Die ffprobe-Werte (SAR, Feldreihenfolge, Tonspuren, Dauer, Timecode) braucht Transcode weiterhin für Filtergraph und Argumente
+  - Offen: Welches Modul prüft vor – das umbenannte QC mit eigenem Prüfplan oder ein neues Modul?
+  - Offen: Ausgang „Abgelehnt“ entfällt? Vorschlag: Eine trotzdem nicht verarbeitbare Datei endet in „Fehler“
+  - Offen: Welche Teile der Vorprüfung aus Marathon 1 (Ton-, Rand- und Interlace-Analyse, passende FFE-Tafel, erwartete Stille) übernimmt das vorgeschaltete Modul, und erhält Transcode deren Ergebnisse über Metadaten?
 
 ### Release QC
 
 Erweiterung des bestehenden QC. Vorlage: `PROGRESS-MAM/AQC`.
 
+- [ ] Neuer Name für das Modul QC, z. B. „Analyse“ (Martin)
+  - Offen: Name und Kennung
 - [ ] Mit `ffe_tafel` prüft QC gegen das Referenzbild der FFE-Tafel aus dem Preset-Ordner
 - [ ] Prüfplan „Ton“, z. B. für die Prüfung vor dem FTP: beide Kanäle, keine Stille, kein Rauschen
   - **E18** Prüfplan-Preset wie AQC `qc_plan`; `ffe_tafel` schaltet die FFE-Tools zu, Referenzbild aus dem Preset-Ordner; im Prüfplan „Ton“ gilt die Ausnahme „Stille erwartet“ nicht (wie AQC)
