@@ -67,8 +67,8 @@ def _worker(db_engine, worker_id="worker-1", *, status="ready", name="Worker", s
     )
     with db_engine.begin() as connection:
         connection.execute(statement, {
-            "id": worker_id, "name": name, "status": status, "capabilities": ["copy_file", "move_file"],
-            "skills": skills if skills is not None else ["copy_file", "move_file"],
+            "id": worker_id, "name": name, "status": status, "capabilities": ["copy", "move"],
+            "skills": skills if skills is not None else ["copy", "move"],
             "last_seen": last_seen, "created_at": now, "token_hash": hash_token(f"worker-token-{worker_id}"),
             "approved": approved,
         })
@@ -79,9 +79,9 @@ def _workflow(db_engine):
     modules = [
         {"id": "watch", "type_id": "watchfolder", "name": "Watch", "description": "",
          "position": {"x": 0, "y": 0}, "settings": {}, "locked": False},
-        {"id": "copy", "type_id": "copy_file", "name": "Copy", "description": "",
+        {"id": "copy", "type_id": "copy", "name": "Copy", "description": "",
          "position": {"x": 200, "y": 0}, "settings": {}, "locked": False},
-        {"id": "move", "type_id": "move_file", "name": "Move", "description": "",
+        {"id": "move", "type_id": "move", "name": "Move", "description": "",
          "position": {"x": 400, "y": 0}, "settings": {}, "locked": False},
     ]
     connections = [

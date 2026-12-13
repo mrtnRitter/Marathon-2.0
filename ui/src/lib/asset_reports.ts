@@ -1,4 +1,4 @@
-import type { AssetQCReport } from '../data/types'
+import type { AssetAnalyseReport } from '../data/types'
 
 export interface AssetReportRow {
   id: string
@@ -17,8 +17,8 @@ export interface PreparedAssetReport {
   info: string[]
 }
 
-/** Flatten QC checks into table rows while retaining all report information lines. */
-export function prepare_asset_report(report: AssetQCReport): PreparedAssetReport {
+/** Flatten analysis checks into table rows while retaining all report information lines. */
+export function prepare_asset_report(report: AssetAnalyseReport): PreparedAssetReport {
   const rows: AssetReportRow[] = []
   const info: string[] = []
 

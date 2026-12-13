@@ -80,7 +80,7 @@ def _asset(
         )
 
 
-def _job(db_engine, workflow_id: str, asset_id: str, *, module_id: str = "copy", type_id: str = "copy_file") -> str:
+def _job(db_engine, workflow_id: str, asset_id: str, *, module_id: str = "copy", type_id: str = "copy") -> str:
     job_id = f"job-{uuid4().hex[:12]}"
     with db_engine.begin() as connection:
         connection.execute(
@@ -116,7 +116,7 @@ def _history(db_engine, asset_id: str) -> list[dict]:
 
 
 def test_result_logs_spawned_logs_and_completion_have_job_module(db_engine):
-    workflow_id = _workflow(db_engine, [_module("copy", "copy_file", "Kopieren")])
+    workflow_id = _workflow(db_engine, [_module("copy", "copy", "Kopieren")])
     _asset(db_engine, workflow_id, "parent")
     job_id = _job(db_engine, workflow_id, "parent")
 
@@ -154,7 +154,7 @@ def test_result_logs_spawned_logs_and_completion_have_job_module(db_engine):
 
 
 def test_error_in_module_and_terminal_error_have_module_id(db_engine):
-    workflow_id = _workflow(db_engine, [_module("copy", "copy_file", "Kopieren")])
+    workflow_id = _workflow(db_engine, [_module("copy", "copy", "Kopieren")])
     _asset(db_engine, workflow_id, "error-asset")
     job_id = _job(db_engine, workflow_id, "error-asset")
 
@@ -171,7 +171,7 @@ def test_error_in_module_and_terminal_error_have_module_id(db_engine):
 
 
 def test_job_interruption_history_has_job_module(db_engine):
-    workflow_id = _workflow(db_engine, [_module("copy", "copy_file", "Kopieren")])
+    workflow_id = _workflow(db_engine, [_module("copy", "copy", "Kopieren")])
     _asset(db_engine, workflow_id, "interrupted-asset")
     job_id = _job(db_engine, workflow_id, "interrupted-asset")
 
@@ -187,7 +187,7 @@ def test_job_interruption_history_has_job_module(db_engine):
 
 
 def test_interrupted_result_history_has_job_module(db_engine):
-    workflow_id = _workflow(db_engine, [_module("copy", "copy_file", "Kopieren")])
+    workflow_id = _workflow(db_engine, [_module("copy", "copy", "Kopieren")])
     _asset(db_engine, workflow_id, "result-interrupted")
     job_id = _job(db_engine, workflow_id, "result-interrupted")
 
@@ -203,7 +203,7 @@ def test_interrupted_result_history_has_job_module(db_engine):
 
 
 def test_failure_after_attempts_has_module_id(db_engine):
-    workflow_id = _workflow(db_engine, [_module("copy", "copy_file", "Kopieren")])
+    workflow_id = _workflow(db_engine, [_module("copy", "copy", "Kopieren")])
     _asset(db_engine, workflow_id, "failed-after-attempts")
     job_id = _job(db_engine, workflow_id, "failed-after-attempts")
 
@@ -216,7 +216,7 @@ def test_failure_after_attempts_has_module_id(db_engine):
 
 
 def test_missing_module_failure_uses_asset_current_module(db_engine):
-    workflow_id = _workflow(db_engine, [_module("copy", "copy_file", "Kopieren")])
+    workflow_id = _workflow(db_engine, [_module("copy", "copy", "Kopieren")])
     _asset(db_engine, workflow_id, "missing-module", module_id="copy", step_status=None)
 
     with db_engine.begin() as connection:
@@ -247,7 +247,7 @@ def test_expired_wait_history_and_workflow_completion_use_wait_module(db_engine)
 
 
 def test_reprocess_history_without_module_context_is_null(db_engine):
-    modules = [_module("copy", "copy_file", "Kopieren")]
+    modules = [_module("copy", "copy", "Kopieren")]
     source_workflow = _workflow(db_engine, modules)
     target_workflow = _workflow(db_engine, modules)
     _asset(db_engine, source_workflow, "reprocess-same", module_id="copy", status="failed", step_status=None)

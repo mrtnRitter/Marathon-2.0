@@ -1,4 +1,4 @@
-"""Bounded ffprobe and ffmpeg access for QC checks."""
+"""Bounded ffprobe and ffmpeg access for analysis checks."""
 
 # IMPORTS
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -205,7 +205,7 @@ class MediaAccess:
     ]:
         """Start ffmpeg and one bounded reader thread for either byte chunks or lines."""
         if self._active_process is not None:
-            raise RuntimeError("Es läuft bereits ein QC-Dekodiervorgang.")
+            raise RuntimeError("Es läuft bereits ein Analyse-Dekodiervorgang.")
         stderr_file = tempfile.TemporaryFile()
         try:
             process = subprocess.Popen(
@@ -263,7 +263,7 @@ class MediaAccess:
             except (OSError, ValueError) as error:
                 publish(("error", error))
 
-        reader = Thread(target=read_pipe, name="marathon-qc-pipe-reader", daemon=True)
+        reader = Thread(target=read_pipe, name="marathon-analyse-pipe-reader", daemon=True)
         self._active_reader = reader
         reader.start()
         return process, stderr_file, reader, stop_reader, messages, last_data
@@ -433,7 +433,7 @@ class MediaAccess:
             self._active_stop = None
             self._active_reader = None
         if reader_alive:
-            raise RuntimeError("QC-Pipe-Leser konnte nicht beendet werden")
+            raise RuntimeError("Analyse-Pipe-Leser konnte nicht beendet werden")
 
     def close(self) -> None:
         """Stop any still-active decoder and release its pipe, thread, and temporary stderr file."""

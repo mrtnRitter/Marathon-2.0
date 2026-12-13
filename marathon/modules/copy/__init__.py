@@ -17,8 +17,8 @@ from marathon.common.path_ref import parse_path_ref, validate_path_ref
 defaults = {"target": "", "name_pattern": "", "checksum": "Keine", "numbered": False, "parallel": 1}
 MODULE = {
     "execution": "worker",
-    "id": "copy_file",
-    "name": "Datei kopieren",
+    "id": "copy",
+    "name": "Kopieren",
     "category": "Dateien",
     "icon": "copy",
     "description": "Kopiert die Datei des Assets unter ihrem Originalnamen in den Zielordner. Die Kopie läuft als neues Asset über „Erfolg“ weiter, das bisherige Asset über „Original“.",

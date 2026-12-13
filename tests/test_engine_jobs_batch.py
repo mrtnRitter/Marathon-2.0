@@ -34,8 +34,8 @@ from engine_helpers import NOW, _connection, _module
 def _workflow(db_engine, modules: list[dict] | None = None, connections: list[dict] | None = None) -> str:
     modules = modules or [
         _module("watch", "watchfolder", "Watchfolder"),
-        _module("copy", "copy_file", "Kopieren"),
-        _module("move", "move_file", "Verschieben"),
+        _module("copy", "copy", "Kopieren"),
+        _module("move", "move", "Verschieben"),
     ]
     connections = connections if connections is not None else [
         _connection("watch", "success", "copy"),
@@ -96,7 +96,7 @@ def _worker(db_engine, worker_id: str = "worker-1", name: str = "GPU") -> None:
     with db_engine.begin() as connection:
         connection.execute(
             statement,
-            {"id": worker_id, "name": name, "capabilities": ["copy_file", "move_file"]},
+            {"id": worker_id, "name": name, "capabilities": ["copy", "move"]},
         )
 
 def _job(
@@ -127,7 +127,7 @@ def _job(
                 "status": status,
                 "worker_id": worker_id,
                 "attempt": attempt,
-                "type_id": "copy_file" if module_id == "copy" else "move_file",
+                "type_id": "copy" if module_id == "copy" else "move",
                 "created_at": NOW,
                 "error": error,
             },

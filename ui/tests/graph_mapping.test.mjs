@@ -3,7 +3,7 @@ import test from 'node:test'
 import { new_module, to_graph_input, to_nodes } from '../src/features/workflow-editor/graph_mapping.ts'
 
 const module_type = {
-  id: 'copy_file', name: 'Kopieren', category: 'Dateien', icon: 'files', description: 'Kopiert Dateien',
+  id: 'copy', name: 'Kopieren', category: 'Dateien', icon: 'files', description: 'Kopiert Dateien',
   has_input: true, outputs: [{ id: 'success', label: 'Erfolg', description: '' }],
   settings: [{ key: 'target', label: 'Ziel', type: 'path', default: '/data' }],
 }

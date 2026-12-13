@@ -1,4 +1,4 @@
-"""Contract tests for stream_specs QC checks."""
+"""Contract tests for stream_specs analysis checks."""
 
 # IMPORTS
 from concurrent.futures import ThreadPoolExecutor
@@ -11,11 +11,11 @@ from types import SimpleNamespace
 import pytest
 
 from marathon.modules._job import JobStopped, ModuleJob, RetryableError
-from marathon.modules.qc.media import MediaAccess
-from marathon.modules.qc import run as qc_run
-from marathon.modules.qc.plan import CheckResult
-from marathon.modules.qc.stream_specs import check
-from qc_media_fakes import FakeFFmpeg, FakeFFprobe
+from marathon.modules.analyse.media import MediaAccess
+from marathon.modules.analyse import run as analyse_run
+from marathon.modules.analyse.plan import CheckResult
+from marathon.modules.analyse.stream_specs import check
+from analyse_media_fakes import FakeFFmpeg, FakeFFprobe
 
 
 # FUNC
@@ -75,7 +75,7 @@ def test_file_bitrate_prefers_stream_rate_then_format_rate():
 
 
 def test_measured_bitrate_uses_ffprobe_packet_sizes(monkeypatch, tmp_path):
-    import marathon.modules.qc.stream_specs as module
+    import marathon.modules.analyse.stream_specs as module
 
     calls = []
 
@@ -104,7 +104,7 @@ def test_measured_bitrate_uses_ffprobe_packet_sizes(monkeypatch, tmp_path):
 
 
 def test_measured_bitrate_stops_ffprobe_when_job_is_cancelled(monkeypatch, tmp_path):
-    import marathon.modules.qc.stream_specs as module
+    import marathon.modules.analyse.stream_specs as module
 
     probe = {"streams": [{"index": 0, "codec_type": "video"}]}
     media = FakeMedia(probe, 2.0)
@@ -169,7 +169,7 @@ def _assert_process_gone(pid_path):
 
 
 def test_hanging_measured_ffprobe_times_out_as_retryable(tmp_path, monkeypatch):
-    import marathon.modules.qc.stream_specs as module
+    import marathon.modules.analyse.stream_specs as module
 
     probe, media = _media_with_fake_tools(tmp_path, monkeypatch)
     probe.configure(monkeypatch, mode="hang")
@@ -183,7 +183,7 @@ def test_hanging_measured_ffprobe_times_out_as_retryable(tmp_path, monkeypatch):
 
 
 def test_hanging_measured_ffprobe_keeps_retryable_when_kill_and_wait_fail(tmp_path, monkeypatch):
-    import marathon.modules.qc.stream_specs as module
+    import marathon.modules.analyse.stream_specs as module
 
     probe, media = _media_with_fake_tools(tmp_path, monkeypatch)
     probe.configure(monkeypatch, mode="hang")
@@ -261,7 +261,7 @@ def test_stream_specs_runs_through_fake_ffprobe_and_reports_result(tmp_path, mon
                 "width": 1920, "height": 1080, "scan": "progressive", "fps": [24, 25],
                 "bitrate": {"min": "9M", "max": "11M"}, "bitrate_source": "file"}}}
     job = ModuleJob(str(source), settings, threading.Event(), tool_path=lambda _: tools_dir)
-    result = qc_run(job)
+    result = analyse_run(job)
     assert result.output == "passed"
     assert result.report["checks"][0]["failures"] == []
     assert result.report["checks"][0]["info"] == ["1 video-Stream(s) geprüft, Bitrate aus Datei"]

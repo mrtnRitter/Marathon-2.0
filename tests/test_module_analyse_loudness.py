@@ -10,10 +10,10 @@ import time
 import pytest
 
 from marathon.modules._job import JobStopped, ModuleJob, RetryableError
-from marathon.modules.qc.media import MediaAccess, MediaDecodeError
-import marathon.modules.qc.media as media_module
-from marathon.modules.qc._loudness import measure_loudness
-from qc_media_fakes import FakeFFmpeg, FakeFFprobe
+from marathon.modules.analyse.media import MediaAccess, MediaDecodeError
+import marathon.modules.analyse.media as media_module
+from marathon.modules.analyse._loudness import measure_loudness
+from analyse_media_fakes import FakeFFmpeg, FakeFFprobe
 
 
 # FUNC

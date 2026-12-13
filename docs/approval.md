@@ -42,7 +42,7 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
   - Erwartet: Bei Pause laufen Jobs und Wartezeiten zu Ende, danach „pausiert“; „Starten“ setzt fort. Stopp fragt mit der Zahl der Assets nach, danach sind sie *Abgebrochen*, die Zähler stehen auf 0, die Dateien im Watchfolder kommen beim nächsten Start neu.
   - Worauf achten: Sind Knöpfe, Rückfrage (rotes „Stoppen“) und Status in Workflow-Liste, Workflow-Ansicht, Dashboard und Worker-Seite verständlich? Sitzt das Stopp-Symbol mittig?
 - [ ] **P13 Lokale Watchfolder und Rechnerwechsel** – *Kann, in Prod mit zwei Windows-Rechnern mit Worker-Client*
-  - Beide Clients haben die Fähigkeit „Watchfolder“ und „Datei kopieren“. An Rechner 1 einen Workflow mit Watchfolder auf „Dieser Rechner“ (z. B. `D:\Ingest`) und Kopieren auf eine Netzwerkfreigabe anlegen, starten und Dateien ablegen. Stoppen, an Rechner 2 öffnen und „Auf diesen Rechner umstellen“; einmal mit einem Ordner, der dort fehlt. Wieder an Rechner 1 über „Starten“ den Startdialog nutzen. Zuletzt unter „Dieser Rechner“ ein gemapptes Laufwerk als Ziel wählen und den Client eines Rechners beenden.
+  - Beide Clients haben die Fähigkeit „Watchfolder“ und „Kopieren“. An Rechner 1 einen Workflow mit Watchfolder auf „Dieser Rechner“ (z. B. `D:\Ingest`) und Kopieren auf eine Netzwerkfreigabe anlegen, starten und Dateien ablegen. Stoppen, an Rechner 2 öffnen und „Auf diesen Rechner umstellen“; einmal mit einem Ordner, der dort fehlt. Wieder an Rechner 1 über „Starten“ den Startdialog nutzen. Zuletzt unter „Dieser Rechner“ ein gemapptes Laufwerk als Ziel wählen und den Client eines Rechners beenden.
   - Erwartet: Der Chip zeigt den Rechnernamen. Der gewählte Rechner findet die Dateien, „neu“ und „erfasst“ zählen mit, das Kopieren läuft auf demselben Rechner. Nach dem Umstellen gehören die Pfade zu Rechner 2; ein fehlender Ordner steht am Modul mit Zugang zum Dialog, und der Startdialog startet dann nicht. Das gemappte Laufwerk erscheint als `Z: (\\server\freigabe)`, das Ziel wird ein Netzwerkpfad ohne Chip. Ohne laufenden Client nennt das Modul den Grund.
   - Worauf achten: Sind Banner, Hinweise am Modul und Startdialog verständlich? Ist jederzeit klar, auf welchem Rechner ein Workflow läuft?
 - [ ] **P14 Transcode auf einem echten Rechner** – *Muss vor dem Betrieb des Prio-Workflows*
@@ -61,10 +61,10 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
   - Einen Transcode-Workflow erst mit einer, dann mit zwei Renditions bearbeiten; Block „Original“ und Ausgangs-Knoten verschieben, speichern, neu laden. Danach im Modus „Überwachen“ laufen lassen, die Zahl im Modul-Kopf umschalten und in den Moduldetails die Spalte „Tempo“ mit den Fenstern „Seit Start“ bis „Minute“ ansehen.
   - Erwartet: Beim Wechsel auf zwei Renditions hängt die bestehende Verbindung am Knoten. Lage und Verbindungen bleiben nach dem Neuladen erhalten. Der Kopf füllt sich gedämpft blau; die gewählte Anzeige bleibt je Modul erhalten.
   - Worauf achten: Lenkt die Anzeige von der Arbeit ab? Sind Block, Knoten und Zahl ohne Erklärung verständlich?
-- [ ] **P18 QC mit echten Mastern** – *Muss vor dem Betrieb des Prio-Workflows*
-  - Einen Workflow mit QC-Vorprüfung vor dem Transcode und QC je Rendition mit echten Mastern laufen lassen, einmal auf dem Server-Worker und einmal auf einem Worker-Client; einen fehlerhaften Master beilegen.
+- [ ] **P18 Analyse mit echten Mastern** – *Muss vor dem Betrieb des Prio-Workflows*
+  - Einen Workflow mit Analyse-Vorprüfung vor dem Transcode und Analyse je Rendition mit echten Mastern laufen lassen, einmal auf dem Server-Worker und einmal auf einem Worker-Client; einen fehlerhaften Master beilegen.
   - Erwartet: Gute Dateien laufen über „Bestanden“, der fehlerhafte über „Nicht bestanden“; im Asset-Detail steht unter „Prüfberichte“ je Prüfung das Ergebnis.
-  - Worauf achten: Sind die Prüfberichte verständlich? Passen die Grenzwerte der Profile unter `marathon/modules/qc/profiles/`?
+  - Worauf achten: Sind die Prüfberichte verständlich? Passen die Grenzwerte der Profile unter `marathon/modules/analyse/profiles/`?
 - [ ] **P2 Freigaben & Besitz aus Sicht einer zweiten Person** – *Kann, jederzeit*
   - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Palette, Asset-Detail, Bearbeitungssperre, Besitzer; unter „Module“ sieht er nur seine eigenen.
   - Worauf achten: Ist der Teilen-Dialog verständlich? Sind die Sperrhinweise klar?
@@ -80,3 +80,9 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
   - In Linux-Prod eine Freigabe einhängen (z. B. `/mnt/freigabe`) und auf der Worker-Seite beim Server-Worker unter „Pfadzuordnung“ `\\server\freigabe` → `/mnt/freigabe` eintragen. Einen Workflow mit Watchfolder und Kopieren auf dieser Freigabe laufen lassen, danach die Zuordnung wieder entfernen.
   - Erwartet: Mit Zuordnung findet und kopiert der Server-Worker die Dateien; Oberfläche und Log zeigen weiter `\\server\freigabe\…`. Ohne Zuordnung bekommt er keine Jobs dieser Freigabe; erreicht sie kein Worker, warten die Assets, und das Modul-Log nennt einmal „Kein Worker erreicht …“.
   - Worauf achten: Ist der Abschnitt „Pfadzuordnung“ ohne Erklärung verständlich?
+- [ ] **P22 Modulnamen**
+  - Marathon starten und die Seite „Module“ öffnen. Erwartet: „Analyse“, „Kopieren“, „Verschieben“, „Löschen“ und „Umbenennen“ werden angezeigt; keine früheren Modulbezeichnungen bei diesen Modulen.
+  - Einen vorhandenen Workflow mit diesen Modulen öffnen. Erwartet: Er öffnet ohne Fehler; Module mit Standardnamen tragen die neuen Namen, eigene Beschriftungen bleiben erhalten.
+  - Prüfen, dass die Presets der Module weiterhin vorhanden sind.
+  - Auf der Worker-Seite die Fähigkeiten prüfen. Erwartet: Sie zeigen die neuen Namen; nach dem Client-Update auch bei Worker-Clients.
+  - Ein Asset durch Analyse und Kopieren laufen lassen. Erwartet: Das Log enthält „Analyse bestanden: …“.

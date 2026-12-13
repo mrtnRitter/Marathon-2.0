@@ -1,4 +1,4 @@
-"""Quality-control module for checking media assets against a plan."""
+"""Analysis module for checking media assets against a plan."""
 
 # IMPORTS
 from collections.abc import Mapping
@@ -9,16 +9,16 @@ import time
 from typing import Any
 
 from marathon.modules._job import JobStopped, ModuleJob, ModuleResult, RetryableError, check_stop
-from marathon.modules.qc.media import MediaAccess, MediaDecodeError, ProbeFailure
-from marathon.modules.qc.plan import CheckResult, check_record, failure_log_lines, load_profile, profile_names, truncate_log
+from marathon.modules.analyse.media import MediaAccess, MediaDecodeError, ProbeFailure
+from marathon.modules.analyse.plan import CheckResult, check_record, failure_log_lines, load_profile, profile_names, truncate_log
 
 
 # CONFIG
 _tool_modules = {
-    "stream_specs": "marathon.modules.qc.stream_specs",
-    "digital_silence": "marathon.modules.qc.digital_silence",
-    "audible_sound": "marathon.modules.qc.audible_sound",
-    "sound_quality": "marathon.modules.qc.sound_quality",
+    "stream_specs": "marathon.modules.analyse.stream_specs",
+    "digital_silence": "marathon.modules.analyse.digital_silence",
+    "audible_sound": "marathon.modules.analyse.audible_sound",
+    "sound_quality": "marathon.modules.analyse.sound_quality",
 }
 default_plan = [
     {"id": "r_video", "tool": "stream_specs", "profile": "video_1080p_10mbit", "must_fail": "Nein"},
@@ -32,8 +32,8 @@ _PLAN_ID = re.compile(r"[a-z0-9_]{1,40}\Z")
 
 MODULE = {
     "execution": "worker",
-    "id": "qc",
-    "name": "QC",
+    "id": "analyse",
+    "name": "Analyse",
     "category": "Medien",
     "icon": "shield-check",
     "description": "Prüft die Datei des Assets nach dem Prüfplan des Presets.",
@@ -61,7 +61,7 @@ MODULE = {
 
 # FUNC
 def validate_settings(settings: Mapping[str, Any]) -> dict[str, str]:
-    """Validate the QC plan and return field-specific error messages."""
+    """Validate the analysis plan and return field-specific error messages."""
     errors: dict[str, str] = {}
     plan = settings.get("plan", default_plan)
     if not isinstance(plan, list) or not 1 <= len(plan) <= 20:
@@ -93,7 +93,7 @@ def validate_settings(settings: Mapping[str, Any]) -> dict[str, str]:
 
 
 def prepare_job_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
-    """Copy settings and load every profile used by the QC plan for the worker job."""
+    """Copy settings and load every profile used by the analysis plan for the worker job."""
     errors = validate_settings(settings)
     if errors:
         raise ValueError(f"Prüfplan: {errors['plan']}")
@@ -116,7 +116,7 @@ def _error_report(source: Path, actual: str) -> dict[str, Any]:
 
 
 def run(job: ModuleJob) -> ModuleResult:
-    """Run the configured QC checks for one asset and return a report."""
+    """Run the configured analysis checks for one asset and return a report."""
     check_stop(job.stop)
     source = Path(job.asset_path)
     if not source.is_file():
@@ -166,7 +166,7 @@ def run(job: ModuleJob) -> ModuleResult:
         except ProbeFailure as error:
             report = _error_report(source, str(error))
             check = report["checks"][0]
-            log = (f"QC nicht bestanden: ffprobe: lesbar Soll ja Ist {error}",)
+            log = (f"Analyse nicht bestanden: ffprobe: lesbar Soll ja Ist {error}",)
             return ModuleResult(output="failed", log=log, report=report)
         records: list[dict[str, Any]] = []
         for current_index, (row, profile, tool_module) in enumerate(resolved):
@@ -175,7 +175,7 @@ def run(job: ModuleJob) -> ModuleResult:
                 result = tool_module.check(media.probe, profile, media)
             except MediaDecodeError as error:
                 raise RetryableError(
-                    f"QC fehlgeschlagen: {row['tool']}({row['profile']}): {error}"
+                    f"Analyse fehlgeschlagen: {row['tool']}({row['profile']}): {error}"
                 ) from error
             check_stop(job.stop)
             if not isinstance(result, CheckResult):
@@ -186,7 +186,7 @@ def run(job: ModuleJob) -> ModuleResult:
         passed = all(record["status"] == "bestanden" for record in records)
         logs = failure_log_lines(records)
         if passed:
-            logs = [f"QC bestanden: {len(records)} Prüfungen"]
+            logs = [f"Analyse bestanden: {len(records)} Prüfungen"]
         report = {
             "file": str(source), "duration": media.duration, "passed": passed, "checks": records,
         }

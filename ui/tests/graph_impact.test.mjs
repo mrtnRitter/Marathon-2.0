@@ -6,7 +6,7 @@ test('impact_lines describes the affected workflow changes in order', () => {
   assert.deepEqual(impact_lines({
     removed_modules: [
       { id: 'm', name: 'Kopieren', assets: 3, jobs: 1 },
-      { id: 'n', name: 'QC', assets: 1, jobs: 0 },
+      { id: 'n', name: 'Analyse', assets: 1, jobs: 0 },
     ],
     assets: 4,
     jobs: 1,
@@ -17,7 +17,7 @@ test('impact_lines describes the affected workflow changes in order', () => {
     '1 Asset wird als erledigt abgeschlossen',
     '1 Asset wird als fehlgeschlagen markiert',
     '1 Job wird abgebrochen',
-    'Betroffene Module: Kopieren, QC',
+    'Betroffene Module: Kopieren, Analyse',
   ])
 })
 

@@ -42,8 +42,8 @@ def _workflow(
 ) -> str:
     modules = modules or [
         _module("watch", "watchfolder", "Watchfolder"),
-        _module("copy", "copy_file", "Kopieren"),
-        _module("move", "move_file", "Verschieben"),
+        _module("copy", "copy", "Kopieren"),
+        _module("move", "move", "Verschieben"),
     ]
     connections = connections if connections is not None else [
         _connection("watch", "success", "copy"),
@@ -108,7 +108,7 @@ def _worker(
     last_seen: datetime | None = NOW,
     created_at: datetime = NOW,
 ) -> None:
-    capabilities = ["copy_file", "move_file"] if capabilities is None else capabilities
+    capabilities = ["copy", "move"] if capabilities is None else capabilities
     skills = capabilities if skills is None else skills
     statement = text(
         "INSERT INTO workers "
@@ -158,7 +158,7 @@ def _job(
                 "module_id": module_id,
                 "status": status,
                 "worker_id": worker_id,
-                "type_id": "copy_file" if module_id == "copy" else "move_file",
+                "type_id": "copy" if module_id == "copy" else "move",
                 "pickup_deadline": pickup_deadline,
                 "created_at": created_at,
                 "started_at": created_at if status in {"running", "cancelling"} else None,

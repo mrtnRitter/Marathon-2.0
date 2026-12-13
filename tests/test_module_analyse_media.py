@@ -1,4 +1,4 @@
-"""Tests for QC's bounded ffprobe and ffmpeg pipe access."""
+"""Tests for analysis's bounded ffprobe and ffmpeg pipe access."""
 
 # IMPORTS
 from concurrent.futures import ThreadPoolExecutor
@@ -11,9 +11,9 @@ import time
 import pytest
 
 from marathon.modules._job import JobStopped, ModuleJob, RetryableError
-from marathon.modules.qc.media import MediaAccess, MediaDecodeError
-import marathon.modules.qc.media as media_module
-from qc_media_fakes import FakeFFmpeg, FakeFFprobe
+from marathon.modules.analyse.media import MediaAccess, MediaDecodeError
+import marathon.modules.analyse.media as media_module
+from analyse_media_fakes import FakeFFmpeg, FakeFFprobe
 
 
 # FUNC

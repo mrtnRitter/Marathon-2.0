@@ -17,8 +17,8 @@ from marathon.common.path_ref import parse_path_ref, validate_path_ref
 defaults = {"target": "", "name_pattern": "", "parallel": 1}
 MODULE = {
     "execution": "worker",
-    "id": "move_file",
-    "name": "Datei verschieben",
+    "id": "move",
+    "name": "Verschieben",
     "category": "Dateien",
     "icon": "move",
     "description": "Verschiebt die Datei des Assets unter ihrem Originalnamen in den Zielordner.",

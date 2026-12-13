@@ -43,8 +43,8 @@ def _workflow(
 ) -> str:
     modules = modules or [
         _module("watch", "watchfolder", "Watchfolder"),
-        _module("copy", "copy_file", "Kopieren"),
-        _module("move", "move_file", "Verschieben"),
+        _module("copy", "copy", "Kopieren"),
+        _module("move", "move", "Verschieben"),
     ]
     connections = connections if connections is not None else [
         _connection("watch", "success", "copy"),
@@ -109,7 +109,7 @@ def _worker(
     last_seen: datetime | None = NOW,
     created_at: datetime = NOW,
 ) -> None:
-    capabilities = ["copy_file", "move_file"] if capabilities is None else capabilities
+    capabilities = ["copy", "move"] if capabilities is None else capabilities
     skills = capabilities if skills is None else skills
     statement = text(
         "INSERT INTO workers "
@@ -159,7 +159,7 @@ def _job(
                 "module_id": module_id,
                 "status": status,
                 "worker_id": worker_id,
-                "type_id": "copy_file" if module_id == "copy" else "move_file",
+                "type_id": "copy" if module_id == "copy" else "move",
                 "pickup_deadline": pickup_deadline,
                 "created_at": created_at,
                 "started_at": created_at if status in {"running", "cancelling"} else None,
@@ -210,8 +210,8 @@ def _job_counts(db_engine, workflow_ids: list[str]) -> dict[str, int]:
 def test_assign_prefers_skill_rank(db_engine):
     workflow_id = _workflow(db_engine)
     _asset(db_engine, workflow_id)
-    _worker(db_engine, "normal", skills=["move_file", "copy_file"])
-    _worker(db_engine, "preferred", skills=["copy_file", "move_file"])
+    _worker(db_engine, "normal", skills=["move", "copy"])
+    _worker(db_engine, "preferred", skills=["copy", "move"])
 
     assert _step(db_engine, assign_jobs, NOW, EngineConfig()) == 1
     assert _rows(db_engine, "SELECT worker_id FROM jobs")[0]["worker_id"] == "preferred"
@@ -219,8 +219,8 @@ def test_assign_prefers_skill_rank(db_engine):
 def test_assign_skips_workers_without_matching_skill_or_capability(db_engine):
     workflow_id = _workflow(db_engine)
     _asset(db_engine, workflow_id)
-    _worker(db_engine, "skill-missing", skills=["move_file"])
-    _worker(db_engine, "capability-missing", capabilities=["move_file"], skills=["copy_file"])
+    _worker(db_engine, "skill-missing", skills=["move"])
+    _worker(db_engine, "capability-missing", capabilities=["move"], skills=["copy"])
     _worker(db_engine, "offline", online=False)
     _worker(db_engine, "stopped", status="stopped")
 
@@ -233,7 +233,7 @@ def test_worker_with_active_job_gets_no_second_job(db_engine):
     _asset(db_engine, workflow_id, "active", step_status="running")
     _job(db_engine, workflow_id, job_id="active-job", asset_id="active", status="running")
     _asset(db_engine, workflow_id, "waiting", list_position=2)
-    _worker(db_engine, "other", name="Other", skills=["move_file"])
+    _worker(db_engine, "other", name="Other", skills=["move"])
 
     assert _step(db_engine, assign_jobs, NOW, EngineConfig()) == 0
     assert _rows(db_engine, "SELECT id FROM jobs WHERE status = 'assigned'") == []
@@ -286,8 +286,8 @@ def test_round_robin_across_ticks(db_engine):
 def test_assign_does_not_lock_idle_workers(db_engine):
     workflow_id = _workflow(db_engine)
     _asset(db_engine, workflow_id)
-    _worker(db_engine, "a-idle", capabilities=["move_file"])
-    _worker(db_engine, "b-target", capabilities=["copy_file"])
+    _worker(db_engine, "a-idle", capabilities=["move"])
+    _worker(db_engine, "b-target", capabilities=["copy"])
 
     with db_engine.connect() as blocker:
         blocker.exec_driver_sql("BEGIN")
@@ -326,7 +326,7 @@ def test_invalid_parallel_setting_uses_single_asset_jobs(db_engine, parallel):
 def test_parallel_batches_waiting_assets_in_list_order(db_engine):
     workflow_id = _workflow(
         db_engine,
-        [_module("watch", "watchfolder"), _module("copy", "copy_file")],
+        [_module("watch", "watchfolder"), _module("copy", "copy")],
         [_connection("watch", "success", "copy")],
     )
     with db_engine.begin() as connection:
@@ -352,7 +352,7 @@ def test_parallel_batches_waiting_assets_in_list_order(db_engine):
 def test_asset_without_path_is_failed_and_excluded_from_batch(db_engine):
     workflow_id = _workflow(
         db_engine,
-        [_module("watch", "watchfolder"), _module("copy", "copy_file")],
+        [_module("watch", "watchfolder"), _module("copy", "copy")],
         [_connection("watch", "success", "copy")],
     )
     with db_engine.begin() as connection:
@@ -374,8 +374,8 @@ def test_skill_rank_example_and_tick_worker_limit(db_engine):
     workflow_id = _workflow(db_engine)
     _asset(db_engine, workflow_id, "copy-asset", current_module_id="copy", list_position=1)
     _asset(db_engine, workflow_id, "move-asset", current_module_id="move", list_position=2)
-    _worker(db_engine, "worker-a", name="A", skills=["copy_file", "move_file"])
-    _worker(db_engine, "worker-b", name="B", skills=["move_file", "copy_file"])
+    _worker(db_engine, "worker-a", name="A", skills=["copy", "move"])
+    _worker(db_engine, "worker-b", name="B", skills=["move", "copy"])
 
     assert _step(db_engine, assign_jobs, NOW, EngineConfig()) == 2
     assigned = {
@@ -389,8 +389,8 @@ def test_busy_best_rank_worker_falls_back_to_next_candidate(db_engine):
     _asset(db_engine, workflow_id, "active", step_status="running")
     _job(db_engine, workflow_id, job_id="active-job", asset_id="active", worker_id="worker-a")
     _asset(db_engine, workflow_id, "waiting", list_position=2)
-    _worker(db_engine, "worker-a", name="A", skills=["copy_file", "move_file"])
-    _worker(db_engine, "worker-b", name="B", skills=["move_file", "copy_file"])
+    _worker(db_engine, "worker-a", name="A", skills=["copy", "move"])
+    _worker(db_engine, "worker-b", name="B", skills=["move", "copy"])
 
     assert _step(db_engine, assign_jobs, NOW, EngineConfig()) == 1
     assert _rows(db_engine, "SELECT worker_id FROM jobs WHERE id <> 'active-job'")[0]["worker_id"] == "worker-b"
@@ -398,9 +398,9 @@ def test_busy_best_rank_worker_falls_back_to_next_candidate(db_engine):
 def test_equal_skill_rank_prefers_worker_name(db_engine):
     workflow_id = _workflow(db_engine)
     _asset(db_engine, workflow_id)
-    _worker(db_engine, "z-worker", name="Zulu", skills=["copy_file"])
-    _worker(db_engine, "b-worker", name="Alpha", skills=["copy_file"])
-    _worker(db_engine, "a-worker", name="Alpha", skills=["copy_file"])
+    _worker(db_engine, "z-worker", name="Zulu", skills=["copy"])
+    _worker(db_engine, "b-worker", name="Alpha", skills=["copy"])
+    _worker(db_engine, "a-worker", name="Alpha", skills=["copy"])
 
     assert _step(db_engine, assign_jobs, NOW, EngineConfig()) == 1
     assert _rows(db_engine, "SELECT worker_id FROM jobs")[0]["worker_id"] == "a-worker"
@@ -541,7 +541,7 @@ def test_open_share_check_suppresses_unreachable_log(db_engine):
     second_share = r"\\other\media"
     modules = [
         _module("watch", "watchfolder"),
-        {**_module("copy", "copy_file"), "settings": {
+        {**_module("copy", "copy"), "settings": {
             "target": {"location": "network", "path": second_share},
         }},
     ]
@@ -599,7 +599,7 @@ def test_busy_worker_without_result_still_gets_share_check(db_engine):
 def test_parallel_batch_excludes_asset_on_unreachable_share(db_engine):
     workflow_id = _workflow(
         db_engine,
-        [_module("watch", "watchfolder"), _module("copy", "copy_file")],
+        [_module("watch", "watchfolder"), _module("copy", "copy")],
         [_connection("watch", "success", "copy")],
     )
     with db_engine.begin() as connection:

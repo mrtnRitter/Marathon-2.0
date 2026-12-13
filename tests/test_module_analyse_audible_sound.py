@@ -1,11 +1,11 @@
-"""Tests for per-channel audible_sound QC checks."""
+"""Tests for per-channel audible_sound analysis checks."""
 
 # IMPORTS
 import math
 
 import numpy as np
 
-from marathon.modules.qc.audible_sound import check
+from marathon.modules.analyse.audible_sound import check
 
 
 # FUNC

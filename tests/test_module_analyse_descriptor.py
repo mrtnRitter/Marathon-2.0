@@ -1,4 +1,4 @@
-"""Contract tests for the QC module descriptor and bundled profiles."""
+"""Contract tests for the analysis module descriptor and bundled profiles."""
 
 # IMPORTS
 from pathlib import Path
@@ -6,8 +6,8 @@ import re
 
 import pytest
 
-from marathon.modules.qc import MODULE
-from marathon.modules.qc.plan import load_profile
+from marathon.modules.analyse import MODULE
+from marathon.modules.analyse.plan import load_profile
 
 
 # CONFIG
@@ -15,12 +15,12 @@ root = Path(__file__).resolve().parents[1]
 
 
 # TESTS
-def test_qc_descriptor_matches_spec():
+def test_analyse_descriptor_matches_spec():
     assert {key: MODULE[key] for key in (
         "id", "name", "category", "icon", "execution", "has_input", "sort_order", "description",
     )} == {
-        "id": "qc",
-        "name": "QC",
+        "id": "analyse",
+        "name": "Analyse",
         "category": "Medien",
         "icon": "shield-check",
         "execution": "worker",
@@ -112,7 +112,7 @@ def test_qc_descriptor_matches_spec():
         ),
     ],
 )
-def test_qc_profile_matches_spec(name, expected):
+def test_analyse_profile_matches_spec(name, expected):
     assert load_profile(name) == expected
 
 

@@ -13,9 +13,8 @@ Laufendes Protokoll: Hier planen wir die Releases.
 
 ## Fahrplan
 
-1. **Modulnamen**
-2. **Oberfläche aufräumen & Profile**
-3. **Module:** Modul für Modul in der Reihenfolge unter „Geplant“
+1. **Oberfläche aufräumen & Profile**
+2. **Module:** Modul für Modul in der Reihenfolge unter „Geplant“
 
 Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht sich jedes Modul an, Detailänderungen folgen später (Martin).
 
@@ -24,12 +23,6 @@ Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht 
 ## Geplant
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt. Entscheidungen: F = Martin, E = CodeZilla.
-
-### Release Modulnamen
-
-- [ ] Modul „QC“ heißt „Analyse“, global und auch intern (Kennung, Ordner, Code, Tests, Texte, gespeicherte Daten, Doku); keine Abkürzungen (Martin)
-- [ ] Die Dateimodule heißen „Kopieren“, „Verschieben“, „Löschen“ und „Umbenennen“; der Bezug „File“/„Datei“ entfällt im gesamten System, in allen Ebenen (Martin)
-  - **E32** Kennungen `analyse`, `copy`, `move`, `delete`, `rename`; gespeicherte Kennungen stellt eine neue Migration um, frühere Migrationen bleiben unverändert (CodeZilla)
 
 ### Release Oberfläche aufräumen & Profile
 

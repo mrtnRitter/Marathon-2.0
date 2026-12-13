@@ -198,7 +198,7 @@ def test_reprocess_more_than_1000_assets_is_not_rejected():
 
     assert reprocess_assets(_ReprocessConnection(rows), asset_ids, None) == asset_ids
 
-def test_asset_detail_returns_qc_reports_newest_first(api_client, db_engine):
+def test_asset_detail_returns_analyse_reports_newest_first(api_client, db_engine):
     import json
     from datetime import timedelta
 

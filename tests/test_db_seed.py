@@ -70,7 +70,7 @@ def test_seed_defaults_uses_legacy_address_and_preserves_existing_values(db_engi
         )
         connection.execute(text("INSERT INTO settings (key, value) VALUES ('proxy.public_url', '\"https://existing\"'::jsonb)"))
         connection.execute(
-            text("INSERT INTO workers (id, name, status, skills) VALUES ('server-worker', 'Existing', 'stopped', '[\"move_file\"]'::jsonb)")
+            text("INSERT INTO workers (id, name, status, skills) VALUES ('server-worker', 'Existing', 'stopped', '[\"move\"]'::jsonb)")
         )
         seed_defaults(connection, config)
         legacy = connection.execute(
@@ -89,7 +89,7 @@ def test_seed_defaults_uses_legacy_address_and_preserves_existing_values(db_engi
     assert legacy == "  existing  "
     assert servers == [{"name": "existing", "address": "existing"}]
     assert proxy_url == "https://existing"
-    assert worker == {"name": "Existing", "status": "stopped", "skills": ["move_file"]}
+    assert worker == {"name": "Existing", "status": "stopped", "skills": ["move"]}
 
 
 def test_seed_defaults_preserves_existing_server_list(db_engine, tmp_path):

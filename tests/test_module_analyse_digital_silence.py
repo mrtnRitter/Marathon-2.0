@@ -1,4 +1,4 @@
-"""Contract tests for per-channel digital_silence QC checks."""
+"""Contract tests for per-channel digital_silence analysis checks."""
 
 # IMPORTS
 import math
@@ -8,9 +8,9 @@ import threading
 import numpy as np
 
 from marathon.modules._job import ModuleJob
-from marathon.modules.qc import run as qc_run
-from marathon.modules.qc.digital_silence import check
-from qc_media_fakes import FakeFFmpeg, FakeFFprobe
+from marathon.modules.analyse import run as analyse_run
+from marathon.modules.analyse.digital_silence import check
+from analyse_media_fakes import FakeFFmpeg, FakeFFprobe
 
 
 # FUNC
@@ -100,7 +100,7 @@ def test_digital_silence_runs_through_fake_media_tools_and_reports_failure(tmp_p
     settings = {"plan": [{"id": "r_silence", "tool": "digital_silence", "profile": "keine_stille", "must_fail": "Nein"}],
                 "_profiles": {"keine_stille": {"tool": "digital_silence", "threshold": "-60dB", "min_active": "1%", "window": "1s"}}}
     job = ModuleJob(str(source), settings, threading.Event(), tool_path=lambda _: tools_dir)
-    result = qc_run(job)
+    result = analyse_run(job)
     assert result.output == "failed"
     assert result.report["checks"][0]["failures"] == [{
         "criterion": "min_active", "expected": "≥ 1%", "actual": "0.00%", "stream": 1, "channel": 1,

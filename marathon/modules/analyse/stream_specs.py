@@ -1,4 +1,4 @@
-"""Check media stream properties against a QC profile."""
+"""Check media stream properties against an analysis profile."""
 
 # IMPORTS
 from collections.abc import Mapping
@@ -10,8 +10,8 @@ import time
 from typing import Any
 
 from marathon.modules._job import RetryableError, check_stop
-from marathon.modules.qc.media import MediaAccess
-from marathon.modules.qc.plan import CheckResult
+from marathon.modules.analyse.media import MediaAccess
+from marathon.modules.analyse.plan import CheckResult
 
 
 # CONFIG

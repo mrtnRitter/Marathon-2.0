@@ -1,4 +1,4 @@
-"""Profiles, check planning, and report helpers for QC."""
+"""Profiles, check planning, and report helpers for analysis."""
 
 # IMPORTS
 from collections.abc import Mapping
@@ -16,7 +16,7 @@ profile_tools = {"stream_specs", "digital_silence", "audible_sound", "sound_qual
 # TYPES
 @dataclass(frozen=True)
 class CheckResult:
-    """Raw check outcome returned by a QC tool."""
+    """Raw check outcome returned by an analysis tool."""
 
     failures: tuple[Mapping[str, Any], ...] = ()
     info: tuple[str, ...] = ()
@@ -24,7 +24,7 @@ class CheckResult:
 
 # FUNC
 def profile_names() -> list[str]:
-    """Return available QC profile names in alphabetical order."""
+    """Return available analysis profile names in alphabetical order."""
     return sorted(path.stem for path in profiles_dir.glob("*.toml") if path.is_file())
 
 
@@ -105,9 +105,9 @@ def check_record(tool: str, profile: str, must_fail: bool, result: CheckResult) 
 
 
 def failure_log_lines(checks: tuple[Mapping[str, Any], ...] | list[Mapping[str, Any]]) -> list[str]:
-    """Format report failures as the QC module's user-facing log lines."""
+    """Format report failures as the analysis module's user-facing log lines."""
     return [
-        f"QC nicht bestanden: {check['tool']}({check['profile']}): {failure.get('criterion', '')} "
+        f"Analyse nicht bestanden: {check['tool']}({check['profile']}): {failure.get('criterion', '')} "
         f"Soll {failure.get('expected', '')} Ist {failure.get('actual', '')}"
         for check in checks
         for failure in check.get("failures", ())
@@ -115,7 +115,7 @@ def failure_log_lines(checks: tuple[Mapping[str, Any], ...] | list[Mapping[str, 
 
 
 def truncate_log(lines: list[str], limit: int = 20) -> tuple[str, ...]:
-    """Limit a QC log to `limit` lines, reserving the final line for an omitted-count notice."""
+    """Limit an analysis log to `limit` lines, reserving the final line for an omitted-count notice."""
     if len(lines) <= limit:
         return tuple(lines)
     kept = max(0, limit - 1)

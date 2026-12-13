@@ -111,7 +111,7 @@ def test_upgrade_release_b_schema_and_data(db_engine):
     assert "workflow" in edit_lock_checks["ck_edit_locks_object_type"]
     assert share == {"object_type": "preset", "object_id": "old-preset", "user_id": None, "access": "use"}
     assert share_count == 1
-    assert skills == ["copy_file", "delete_file", "transcode"]
+    assert skills == ["copy", "delete", "transcode"]
     assert defaults == {"hidden_keys": [], "is_standard": False, "deleted_at": None}
     assert revision_defaults == []
     assert progress_triggers == 0

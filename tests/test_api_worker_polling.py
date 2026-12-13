@@ -88,7 +88,7 @@ def test_poll_returns_assigned_jobs(api_client, db_engine):
     jobs = response.json()["jobs"]
     assert len(jobs) == 1
     assert jobs[0] == {
-        "job_id": job_id, "type_id": "copy_file", "settings": {},
+        "job_id": job_id, "type_id": "copy", "settings": {},
         "assets": [
             {
                 "id": asset_id,

@@ -7,7 +7,7 @@ import math
 import re
 from typing import Any
 
-from marathon.modules.qc.media import MediaAccess
+from marathon.modules.analyse.media import MediaAccess
 
 
 # CONFIG

@@ -237,7 +237,7 @@ def _create_workflow_graph(output_root: Path, move_targets: dict[str, Path]) -> 
         _module("metadata", "set_metadata", {"entries": [{"key": "collection", "value": "archiv"}]}),
         _module("transcode", "transcode", _transcode_settings(output_root)),
         _module("collect", "collect"),
-        _module("delete", "delete_file", {"allowed_root": _path_ref(output_root.parent)}),
+        _module("delete", "delete", {"allowed_root": _path_ref(output_root.parent)}),
     ]
     connections = [
         _connection("metadata", "success", "transcode"),
@@ -246,7 +246,7 @@ def _create_workflow_graph(output_root: Path, move_targets: dict[str, Path]) -> 
     ]
     for rendition in standard_renditions:
         module_id = f"move_{rendition['id']}"
-        modules.append(_module(module_id, "move_file", {"target": _path_ref(move_targets[rendition["id"]])}))
+        modules.append(_module(module_id, "move", {"target": _path_ref(move_targets[rendition["id"]])}))
         connections.append(_connection("transcode", rendition["id"], module_id))
     return modules, connections
 

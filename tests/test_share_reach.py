@@ -152,7 +152,7 @@ def test_needed_shares_preserves_order_skips_local_and_deduplicates(monkeypatch)
     monkeypatch.setattr(share_reach, "module_path_refs", lambda _type_id, _settings: path_refs)
 
     result = needed_shares(
-        "copy_file",
+        "copy",
         {"target": r"\\srv\out\x"},
         {"path": r"\\SRV\Media\a.mxf"},
     )

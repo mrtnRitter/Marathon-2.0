@@ -12,7 +12,7 @@ def test_job_for_worker_translates_network_paths_without_mutating_input():
     network_path = r"\\srv\media\out"
     job = {
         "job_id": "job-1",
-        "type_id": "copy_file",
+        "type_id": "copy",
         "settings": {"target": network_path},
         "assets": [
             {

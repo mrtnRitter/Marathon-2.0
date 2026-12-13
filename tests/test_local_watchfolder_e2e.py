@@ -77,8 +77,8 @@ def test_watchfolder_copy_and_local_worker_rebind_over_http(api_client, db_engin
     monkeypatch.setattr(local_fs, "fs_request_timeout_s", 2)
 
     for worker_id, name, skills in (
-        (worker_a, "Rechner A", ["watchfolder", "copy_file"]),
-        (worker_b, "Rechner B", ["copy_file", "watchfolder"]),
+        (worker_a, "Rechner A", ["watchfolder", "copy"]),
+        (worker_b, "Rechner B", ["copy", "watchfolder"]),
     ):
         _worker(db_engine, worker_id, name=name, skills=skills)
         with db_engine.begin() as connection:
@@ -134,8 +134,8 @@ def test_watchfolder_copy_and_local_worker_rebind_over_http(api_client, db_engin
                 ),
                 _module(
                     "copy",
-                    "copy_file",
-                    "Datei kopieren",
+                    "copy",
+                    "Kopieren",
                     {
                         "target": {"location": "network", "worker_id": None, "path": copy_target},
                         "checksum": "Keine",
@@ -205,7 +205,7 @@ def test_watchfolder_copy_and_local_worker_rebind_over_http(api_client, db_engin
     _send_scan_result(client, worker_a, owner_poll["scan"][0]["id"], files)
     assert not other_poll.get("jobs")
     job = owner_poll["jobs"][0]
-    assert job["type_id"] == "copy_file"
+    assert job["type_id"] == "copy"
     assert job["settings"]["target"]["path"] == copy_target
     assert client.post(
         f"/api/v1/worker/jobs/{job['job_id']}/start",

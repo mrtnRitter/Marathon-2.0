@@ -9,7 +9,7 @@ import pytest
 
 from marathon.modules import load_catalog
 from marathon.modules._job import JobStopped, ModuleJob
-from marathon.modules.move_file import MODULE, run, validate_settings
+from marathon.modules.move import MODULE, run, validate_settings
 
 
 # FUNC
@@ -26,8 +26,8 @@ def _job(asset_path: Path, target: Path, stop: threading.Event | None = None, *,
     )
 
 
-def test_catalog_contains_move_file_module():
-    spec = next(spec for spec in load_catalog() if spec["id"] == "move_file")
+def test_catalog_contains_move_module():
+    spec = next(spec for spec in load_catalog() if spec["id"] == "move")
 
     assert spec == {key: MODULE[key] for key in spec if key != "outputs_from"} | {"outputs_from": None}
     assert spec["has_input"] is True

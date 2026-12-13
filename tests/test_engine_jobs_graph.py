@@ -33,8 +33,8 @@ from engine_helpers import NOW, _connection, _module
 def _workflow(db_engine, modules: list[dict] | None = None, connections: list[dict] | None = None) -> str:
     modules = modules or [
         _module("watch", "watchfolder", "Watchfolder"),
-        _module("copy", "copy_file", "Kopieren"),
-        _module("move", "move_file", "Verschieben"),
+        _module("copy", "copy", "Kopieren"),
+        _module("move", "move", "Verschieben"),
     ]
     connections = connections if connections is not None else [
         _connection("watch", "success", "copy"),
@@ -95,7 +95,7 @@ def _worker(db_engine, worker_id: str = "worker-1", name: str = "GPU") -> None:
     with db_engine.begin() as connection:
         connection.execute(
             statement,
-            {"id": worker_id, "name": name, "capabilities": ["copy_file", "move_file"]},
+            {"id": worker_id, "name": name, "capabilities": ["copy", "move"]},
         )
 
 def _job(
@@ -126,7 +126,7 @@ def _job(
                 "status": status,
                 "worker_id": worker_id,
                 "attempt": attempt,
-                "type_id": "copy_file" if module_id == "copy" else "move_file",
+                "type_id": "copy" if module_id == "copy" else "move",
                 "created_at": NOW,
                 "error": error,
             },
@@ -170,7 +170,7 @@ def _create_wait_job(db_engine, asset_id: str = "wait-asset"):
 
     workflow_id = _workflow(
         db_engine,
-        modules=[_module("watch", "watchfolder"), _module("wait", "wait"), _module("move", "move_file")],
+        modules=[_module("watch", "watchfolder"), _module("wait", "wait"), _module("move", "move")],
         connections=[_connection("watch", "success", "wait"), _connection("wait", "success", "move")],
     )
     _asset(db_engine, workflow_id, asset_id, current_module_id="wait")
@@ -226,7 +226,7 @@ def test_remove_missing_modules(db_engine):
     _job(db_engine, workflow_id, job_id="running-job", asset_id="running-asset", status="running")
     with db_engine.begin() as connection:
         assert save_graph(connection, workflow_id, 2, [
-            _module("watch", "watchfolder", "Watchfolder"), _module("move", "move_file", "Verschieben")
+            _module("watch", "watchfolder", "Watchfolder"), _module("move", "move", "Verschieben")
         ], [_connection("watch", "success", "move")]) == 3
         remove_missing_modules(connection, workflow_id, NOW)
     assert (_asset_row(db_engine, "waiting-asset")["current_module_id"], _asset_row(db_engine, "waiting-asset")["step_status"]) == (
@@ -238,7 +238,7 @@ def test_result_of_removed_module_fails_asset(db_engine):
     workflow_id = _create_running_job(db_engine)
     with db_engine.begin() as connection:
         save_graph(connection, workflow_id, 2, [
-            _module("watch", "watchfolder", "Watchfolder"), _module("move", "move_file", "Verschieben")
+            _module("watch", "watchfolder", "Watchfolder"), _module("move", "move", "Verschieben")
         ], [_connection("watch", "success", "move")])
         assert apply_job_result(connection, "job-1", "worker-1", {
             "outcome": "result", "output": "success", "log": []
@@ -349,7 +349,7 @@ def test_engine_job_removed_module_is_completed_once(db_engine):
             connection,
             workflow_id,
             2,
-            [_module("watch", "watchfolder"), _module("move", "move_file")],
+            [_module("watch", "watchfolder"), _module("move", "move")],
             [_connection("watch", "success", "move")],
         )
         job_ops.remove_missing_modules(connection, workflow_id, NOW)

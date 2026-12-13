@@ -7,11 +7,11 @@ import re
 from typing import Any
 
 
-from marathon.modules.qc._loudness import measure_loudness
-from marathon.modules.qc._spectrum import analyse_stream, high_bands
-from marathon.modules.qc.digital_silence import _db_pattern, _parse, _seconds_pattern
-from marathon.modules.qc.media import MediaAccess
-from marathon.modules.qc.plan import CheckResult
+from marathon.modules.analyse._loudness import measure_loudness
+from marathon.modules.analyse._spectrum import analyse_stream, high_bands
+from marathon.modules.analyse.digital_silence import _db_pattern, _parse, _seconds_pattern
+from marathon.modules.analyse.media import MediaAccess
+from marathon.modules.analyse.plan import CheckResult
 
 
 # CONFIG

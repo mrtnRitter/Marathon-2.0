@@ -15,7 +15,7 @@ from marathon.modules._pattern import PatternError, check_name_text, render_patt
 defaults = {"prefix": "", "suffix": "", "pattern": "", "numbered": False}
 MODULE = {
     "execution": "worker",
-    "id": "rename_file",
+    "id": "rename",
     "name": "Umbenennen",
     "category": "Dateien",
     "icon": "rename",

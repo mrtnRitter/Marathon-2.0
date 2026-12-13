@@ -1,13 +1,13 @@
-"""Tests for QC profiles, validation, and report planning."""
+"""Tests for analysis profiles, validation, and report planning."""
 
 # IMPORTS
 from pathlib import Path
 
 import pytest
 
-import marathon.modules.qc as qc
-from marathon.modules.qc import plan
-from marathon.modules.qc.plan import CheckResult
+import marathon.modules.analyse as analyse
+from marathon.modules.analyse import plan
+from marathon.modules.analyse.plan import CheckResult
 
 
 # FUNC
@@ -15,7 +15,7 @@ def _row(**values):
     return {"id": "r_one", "tool": "stream_specs", "profile": "video_1080p_10mbit", "must_fail": "Nein", **values}
 
 
-def test_qc_profiles_have_specified_names_and_values():
+def test_analyse_profiles_have_specified_names_and_values():
     assert plan.profile_names() == [
         "audio_aac_stereo", "hoerbarer_ton", "keine_stille", "ton_qualitaet", "video_1080p_10mbit",
         "video_1080p_1_5mbit_vbr", "video_1080p_5mbit",
@@ -63,24 +63,24 @@ def test_load_profile_rejects_path_traversal():
     ],
 )
 def test_validate_settings_returns_specified_errors(settings, message):
-    assert qc.validate_settings(settings) == {"plan": message}
+    assert analyse.validate_settings(settings) == {"plan": message}
 
 
 def test_validate_settings_rejects_more_than_twenty_checks():
     rows = [_row(id=f"r_{index}") for index in range(21)]
-    assert qc.validate_settings({"plan": rows}) == {"plan": "1 bis 20 Prüfungen"}
+    assert analyse.validate_settings({"plan": rows}) == {"plan": "1 bis 20 Prüfungen"}
 
 
 def test_prepare_job_settings_copies_settings_and_loads_plan_profiles():
     settings = {"plan": [_row(), _row(id="r_two", profile="keine_stille", tool="digital_silence")]}
-    prepared = qc.prepare_job_settings(settings)
+    prepared = analyse.prepare_job_settings(settings)
     assert set(prepared["_profiles"]) == {"video_1080p_10mbit", "keine_stille"}
     assert "_profiles" not in settings
 
 
 def test_prepare_job_settings_rejects_invalid_plan():
     with pytest.raises(ValueError, match="Prüfplan: 1 bis 20 Prüfungen"):
-        qc.prepare_job_settings({"plan": []})
+        analyse.prepare_job_settings({"plan": []})
 
 
 def test_must_fail_converts_unexpected_pass_to_failure():
@@ -109,8 +109,8 @@ def test_failure_log_is_capped_at_twenty_lines():
     ("sound_quality", {"threshold", "min_dynamics", "window", "min_high", "max_loudness", "max_true_peak"}),
 ])
 @pytest.mark.parametrize("problem", ["missing", "unknown"])
-def test_new_qc_profiles_reject_missing_and_unknown_entries(tmp_path, monkeypatch, tool, required, problem):
-    from marathon.modules.qc import plan
+def test_new_analyse_profiles_reject_missing_and_unknown_entries(tmp_path, monkeypatch, tool, required, problem):
+    from marathon.modules.analyse import plan
 
     profile_dir = tmp_path / "profiles"
     profile_dir.mkdir()

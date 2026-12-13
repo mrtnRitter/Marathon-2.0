@@ -377,7 +377,7 @@ export interface AssetReportCheck {
   info: string[]
 }
 
-export interface AssetQCReport {
+export interface AssetAnalyseReport {
   passed: boolean
   checks: AssetReportCheck[]
 }
@@ -387,7 +387,7 @@ export interface AssetReport {
   module_id: string
   module_name: string
   finished_at: string
-  report: AssetQCReport
+  report: AssetAnalyseReport
 }
 
 export interface AssetDetail extends Asset {

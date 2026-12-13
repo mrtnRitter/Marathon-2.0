@@ -214,7 +214,7 @@ def test_normalize_file_servers_checks_limit_before_entries():
 @pytest.mark.parametrize(
     "contents",
     [
-        '[server_worker]\nskills = ["copy_file", "copy_file"]\n',
+        '[server_worker]\nskills = ["copy", "copy"]\n',
         '[server_worker]\nskills = "not a list"\n',
     ],
 )

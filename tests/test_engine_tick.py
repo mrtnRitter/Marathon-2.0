@@ -42,8 +42,8 @@ def _workflow(
 ) -> str:
     modules = modules or [
         _module("watch", "watchfolder", "Watchfolder"),
-        _module("copy", "copy_file", "Kopieren"),
-        _module("move", "move_file", "Verschieben"),
+        _module("copy", "copy", "Kopieren"),
+        _module("move", "move", "Verschieben"),
     ]
     connections = connections if connections is not None else [
         _connection("watch", "success", "copy"),
@@ -108,7 +108,7 @@ def _worker(
     last_seen: datetime | None = NOW,
     created_at: datetime = NOW,
 ) -> None:
-    capabilities = ["copy_file", "move_file"] if capabilities is None else capabilities
+    capabilities = ["copy", "move"] if capabilities is None else capabilities
     skills = capabilities if skills is None else skills
     statement = text(
         "INSERT INTO workers "
@@ -158,7 +158,7 @@ def _job(
                 "module_id": module_id,
                 "status": status,
                 "worker_id": worker_id,
-                "type_id": "copy_file" if module_id == "copy" else "move_file",
+                "type_id": "copy" if module_id == "copy" else "move",
                 "pickup_deadline": pickup_deadline,
                 "created_at": created_at,
                 "started_at": created_at if status in {"running", "cancelling"} else None,
@@ -213,7 +213,7 @@ def test_invalid_transcode_settings_fail_asset_and_tick_assigns_next_module(db_e
     transcode["settings"] = {
         "renditions": [{"id": "r_one", "name": "Proxy", "profile": "unknown_profile"}],
     }
-    copy = _module("copy", "copy_file", "Kopieren")
+    copy = _module("copy", "copy", "Kopieren")
     workflow_id = _workflow(
         db_engine,
         [bad_watch, good_watch, transcode, copy],
@@ -224,7 +224,7 @@ def test_invalid_transcode_settings_fail_asset_and_tick_assigns_next_module(db_e
     )
     _asset(db_engine, workflow_id, "bad-profile", current_module_id="transcode", list_position=1)
     _asset(db_engine, workflow_id, "valid-asset", current_module_id="copy", list_position=2)
-    _worker(db_engine, capabilities=["transcode", "copy_file"], skills=["transcode", "copy_file"])
+    _worker(db_engine, capabilities=["transcode", "copy"], skills=["transcode", "copy"])
 
     _step(db_engine, assign_jobs, NOW, EngineConfig())
 
@@ -267,7 +267,7 @@ def test_enter_only_running_workflows(db_engine):
 def test_wait_module_uses_engine_jobs_and_individual_deadlines(db_engine):
     workflow_id = _workflow(
         db_engine,
-        [_module("watch", "watchfolder"), _module("wait", "wait"), _module("copy", "copy_file")],
+        [_module("watch", "watchfolder"), _module("wait", "wait"), _module("copy", "copy")],
         [_connection("watch", "success", "wait"), _connection("wait", "success", "copy")],
     )
     with db_engine.begin() as connection:
@@ -299,7 +299,7 @@ def test_wait_module_uses_engine_jobs_and_individual_deadlines(db_engine):
 def test_due_legacy_wait_without_engine_job_uses_old_route(db_engine):
     workflow_id = _workflow(
         db_engine,
-        [_module("watch", "watchfolder"), _module("wait", "wait"), _module("copy", "copy_file")],
+        [_module("watch", "watchfolder"), _module("wait", "wait"), _module("copy", "copy")],
         [_connection("watch", "success", "wait"), _connection("wait", "success", "copy")],
     )
     _asset(db_engine, workflow_id, current_module_id="wait", step_status="running", wait_until=NOW)
@@ -311,7 +311,7 @@ def test_due_legacy_wait_without_engine_job_uses_old_route(db_engine):
 def test_schedule_waiting_blocks_engine_work_until_schedule_starts(db_engine):
     workflow_id = _workflow(
         db_engine,
-        [_module("watch", "watchfolder"), _module("wait", "wait"), _module("copy", "copy_file")],
+        [_module("watch", "watchfolder"), _module("wait", "wait"), _module("copy", "copy")],
         [_connection("watch", "success", "wait"), _connection("wait", "success", "copy")],
     )
     with db_engine.begin() as connection:
@@ -322,7 +322,7 @@ def test_schedule_waiting_blocks_engine_work_until_schedule_starts(db_engine):
         connection.execute(text("UPDATE workflows SET schedule_waiting = true WHERE id = :id"), {"id": workflow_id})
     _asset(db_engine, workflow_id, "worker-asset", current_module_id="copy", step_status="waiting")
     _asset(db_engine, workflow_id, "wait-asset", current_module_id="wait", step_status="waiting", list_position=2)
-    _worker(db_engine, capabilities=["copy_file"])
+    _worker(db_engine, capabilities=["copy"])
 
     assert _step(db_engine, advance_assets, NOW) == 0
     assert _step(db_engine, assign_jobs, NOW, EngineConfig()) == 0

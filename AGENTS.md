@@ -36,7 +36,7 @@ Jeder Befehl läuft unter 170 s.
 
 ## Basisstand für Diffs
 
-Basis für Diffs ist HEAD `9861ba4fd79169669685b5aa363267ad5ed81f34` auf `main` (siehe `SNAPSHOT.md`). Der Repo-Snapshot enthält kein `.git`. Für einen `BASELINE`-Lauf den neuen Test gegen eine unveränderte Kopie dieses Snapshots ausführen.
+Basis für Diffs ist HEAD `31c57f592c5b534f2d436717be0237da87334ccc` auf `main` (siehe `SNAPSHOT.md`). Der Repo-Snapshot enthält kein `.git`. Für einen `BASELINE`-Lauf den neuen Test gegen eine unveränderte Kopie dieses Snapshots ausführen.
 
 ## Konventionen
 
@@ -70,9 +70,10 @@ marathon/restore.py         Backup einspielen (nur Standardbibliothek; python -m
 marathon/modules/           Bausteine (je Ordner ein Modultyp; _job.py Ausführungsvertrag, _files.py Datei-Helfer)
 marathon/modules/_pattern.py  Muster-Helfer für Dateinamen, Pfade und Metadaten
 marathon/modules/set_metadata/ Metadaten setzen
+marathon/modules/analyse/    Analyse; plan.py, media.py, profiles/
 marathon/modules/transcode/   Transcode; plan.py und profiles/
 marathon/modules/collect/     Sammelpunkt in der Engine
-marathon/modules/delete_file/ Baustein Löschen
+marathon/modules/delete/ Baustein Löschen
 marathon/worker/            Worker-Laufzeit (python -m marathon.worker)
 marathon/worker/fs_listing.py Ordner und Laufwerke auf dem Worker auflisten
 marathon/client/            Worker-Client für Windows (Tray, Installation, Verfügbarkeit, Zusatzprogramme, Update)
@@ -106,6 +107,7 @@ marathon/server/db/worker_scan_requests.py Scan-Anfragen an Worker
   db/migrations/versions/0007_release_b.py Release B
   db/migrations/versions/0008_watch_scan_pages.py Seiten für Watchfolder-Scans
   db/migrations/versions/0009_worker_paths.py Plattformen, Pfadzuordnungen und Freigabestatus
+  db/migrations/versions/0010_module_names.py Modulkennungen umbenennen
   engine/                   Weiterleiten (flow), Jobs, Takt (tick), Worker-Protokoll
 marathon/server/engine/watch_scan.py Watchfolder-Scans als Nebenanfrage an Worker
 marathon/server/engine/share_reach.py Freigabezugriff je Worker für Jobs und Scans
@@ -135,13 +137,13 @@ docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (
 | Dev/Prod und Updates | `test_packaging.py`, `test_updater.py`, `test_api_update.py`, `test_update_waiter.py`, `test_dev_role.py`, `test_build_update_package.py`, `test_update_e2e.py`, `test_prod_client_settings.py` |
 | Prod-Installer | `test_prod_bundle.py`, `test_prod_linux.py`, `test_prod_setup.py`, `test_prod_tray.py`, `test_prod_windows.py`, `test_build_install.py`, `test_run_service.py` |
 | Konfiguration, Einstellungen, Mail, Proxy | `test_server_config.py`, `test_settings_validation.py`, `test_api_settings.py`, `test_api_smtp_settings.py`, `test_mail.py`, `test_proxy.py`, `test_app_proxy.py` |
-| Datenbank, Migrationen, Live-Kanal | `test_db_migrations.py`, `test_migration_0004.py`, `test_migration_0005.py`, `test_migration_0006.py`, `test_migration_0007.py`, `test_migration_0008.py`, `test_migration_0009.py`, `test_db_detail_progress.py`, `test_db_seed.py`, `test_db_dump.py`, `test_live.py`, `test_live_notify.py` |
+| Datenbank, Migrationen, Live-Kanal | `test_db_migrations.py`, `test_migration_0004.py`, `test_migration_0005.py`, `test_migration_0006.py`, `test_migration_0007.py`, `test_migration_0008.py`, `test_migration_0009.py`, `test_migration_0010.py`, `test_db_detail_progress.py`, `test_db_seed.py`, `test_db_dump.py`, `test_live.py`, `test_live_notify.py` |
 | Zugang, Nutzer | `test_api_auth.py`, `test_api_admin_code.py`, `test_auth_*.py`, `test_api_users.py` |
 | Freigaben, Besitz, Sperren | `test_share_checks.py`, `test_share_reach.py`, `test_object_access.py`, `test_api_object_access.py`, `test_api_access.py`, `test_api_workflow_access.py`, `test_edit_locks.py`, `test_read_access.py` |
 | Workflows, Assets, Reports | `test_api_workflows.py`, `test_api_activity_progress.py`, `test_api_workflow_progress.py`, `test_api_workflow_graph.py`, `test_api_workflow_schedule.py`, `test_api_read.py`, `test_api_detail.py`, `test_api_assets.py`, `test_api_events.py`, `test_api_report.py`, `test_api_presets.py`, `test_api_graph_presets.py`, `test_presets_schema.py`, `test_report_csv.py`, `test_workflow_issues.py`, `test_workflow_engine_control.py`, `test_workflow_pause.py`, `test_workflow_stop.py`, `test_api_workflow_stop.py`, `test_history_module_id.py` |
 | Papierkorb | `test_api_trash.py`, `test_trash_*.py` |
 | Engine, Zeitsteuerung | `test_engine_*.py`, `test_engine_result_metadata.py`, `test_engine_dynamic_outputs.py`, `test_engine_instant.py`, `test_engine_collect.py`, `test_app_engine_lifespan.py`, `test_schedule*.py`, `test_scheduler.py` |
-| Bausteine, Watchfolder, Release A | `test_module_*.py`, `test_module_pattern.py`, `test_module_set_metadata.py`, `test_module_transcode.py`, `test_module_transcode_plan.py`, `test_module_delete_file.py`, `test_watchfolder_*.py`, `test_watch_writes.py`, `test_release_a_e2e.py` |
+| Bausteine, Watchfolder, Release A | `test_module_*.py`, `test_module_pattern.py`, `test_module_set_metadata.py`, `test_module_transcode.py`, `test_module_transcode_plan.py`, `test_module_delete.py`, `test_watchfolder_*.py`, `test_watch_writes.py`, `test_release_a_e2e.py` |
 | Bausteine, Pfade | `test_path_ref.py`, `test_path_translation.py`, `test_worker_paths.py` |
 | Watchfolder-Scans | `test_common_folder_scan.py`, `test_local_watchfolder_e2e.py`, `test_engine_watch_scan.py`, `test_worker_scan_requests.py`, `test_worker_scan_store.py`, `test_api_worker_scan.py` |
 | Worker-Protokoll, Worker-Laufzeit, Worker-Seite | `test_api_worker_control_token.py`, `test_api_worker_path_mappings.py`, `test_api_worker.py`, `test_api_worker_polling.py`, `test_api_worker_results.py`, `test_worker_*.py`, `test_worker_metadata.py`, `test_api_workers.py`, `test_availability_rules.py` |

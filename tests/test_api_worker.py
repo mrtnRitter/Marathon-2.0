@@ -71,7 +71,7 @@ def test_register_new_worker(api_client, db_engine):
     _worker(db_engine, "new", status="stopped", name="Enrolled", skills=[])
     response = api_client.post("/api/v1/worker/register", headers=_headers("new"), json={
         "worker_id": "new", "name": "GPU", "client_version": "3.1",
-        "capabilities": ["move_file", "copy_file"], "protocol": 3,
+        "capabilities": ["move", "copy"], "protocol": 3,
     })
     assert response.status_code == 200
     assert response.json() == {
@@ -82,7 +82,7 @@ def test_register_new_worker(api_client, db_engine):
     worker = _row(db_engine, "workers", "id", "new")
     assert worker["status"] == "stopped"
     assert worker["skills"] == []
-    assert worker["capabilities"] == ["move_file", "copy_file"]
+    assert worker["capabilities"] == ["move", "copy"]
     assert worker["online"] is True
 
     server_worker = api_client.post("/api/v1/worker/register", headers=server_headers, json={
@@ -105,13 +105,13 @@ def test_register_rejects_protocol(api_client, db_engine):
 
 
 def test_register_known_worker_resets_jobs(api_client, db_engine):
-    original_skills = ["move_file", "copy_file"]
+    original_skills = ["move", "copy"]
     _worker(db_engine, "worker-1", status="stopped", name="Original", skills=original_skills,
             last_seen=now - timedelta(days=1))
     assigned, _, _ = _job(db_engine, "worker-1", status="assigned")
     running, _, _ = _job(db_engine, "worker-1", status="running")
     response = api_client.post("/api/v1/worker/register", headers=headers, json={
-        "worker_id": "worker-1", "name": "Changed", "client_version": "2.2", "capabilities": ["move_file"],
+        "worker_id": "worker-1", "name": "Changed", "client_version": "2.2", "capabilities": ["move"],
         "protocol": 3,
     })
     assert response.status_code == 200
@@ -121,7 +121,7 @@ def test_register_known_worker_resets_jobs(api_client, db_engine):
     assert worker["skills"] == original_skills
     assert worker["status"] == "stopped"
     assert worker["online"] is True
-    assert worker["capabilities"] == ["move_file"]
+    assert worker["capabilities"] == ["move"]
     assert worker["client_version"] == "2.2"
     assert worker["ip_address"] == "testclient"
     assert worker["last_seen"] > now

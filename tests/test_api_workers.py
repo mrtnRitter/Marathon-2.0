@@ -36,7 +36,7 @@ def _insert_worker(connection, worker_id="worker-test", status="stopped"):
         ).bindparams(bindparam("capabilities", type_=JSONB()), bindparam("skills", type_=JSONB())),
         {
             "id": worker_id, "name": "Test Worker", "status": status,
-            "capabilities": ["copy_file", "move_file"], "skills": ["copy_file"],
+            "capabilities": ["copy", "move"], "skills": ["copy"],
         },
     )
 
@@ -68,7 +68,7 @@ def test_list_workers_returns_release_record(api_client, db_engine):
     assert worker["availability_config"] == default_availability()
     assert worker["availability_revision"] == 0
     assert worker["online"] is True
-    assert worker["skills"] == ["copy_file"]
+    assert worker["skills"] == ["copy"]
     assert worker["running_jobs"] == 3
 
 
@@ -78,19 +78,19 @@ def test_update_worker_preserves_skill_order(api_client, db_engine):
 
     response = api_client.put(
         "/api/v1/workers/worker-test",
-        json={"name": " GPU 1 ", "skills": ["move_file", "copy_file"]},
+        json={"name": " GPU 1 ", "skills": ["move", "copy"]},
     )
 
     assert response.status_code == 200
     worker = response.json()
     assert worker["name"] == "GPU 1"
-    assert worker["skills"] == ["move_file", "copy_file"]
+    assert worker["skills"] == ["move", "copy"]
     with db_engine.connect() as connection:
         row = connection.execute(
             text("SELECT name, skills FROM workers WHERE id = 'worker-test'")
         ).mappings().one()
     assert row["name"] == "GPU 1"
-    assert row["skills"] == ["move_file", "copy_file"]
+    assert row["skills"] == ["move", "copy"]
 
 
 @pytest.mark.parametrize(
@@ -99,8 +99,8 @@ def test_update_worker_preserves_skill_order(api_client, db_engine):
         ({"name": " ", "skills": []}, "Name fehlt"),
         ({"name": "x" * 101, "skills": []}, "Name ist zu lang (max. 100 Zeichen)"),
         ({"name": "Worker", "skills": ["Copy-File"]}, "Ungültiger Modultyp: Copy-File"),
-        ({"name": "Worker", "skills": ["copy_file", "copy_file"]}, "Fähigkeit doppelt: copy_file"),
-        ({"name": "Worker", "skills": ["rename_file"]}, "Fähigkeit wird vom Rechner nicht gemeldet: rename_file"),
+        ({"name": "Worker", "skills": ["copy", "copy"]}, "Fähigkeit doppelt: copy"),
+        ({"name": "Worker", "skills": ["rename"]}, "Fähigkeit wird vom Rechner nicht gemeldet: rename"),
     ],
 )
 def test_update_worker_validation(api_client, db_engine, payload, detail):

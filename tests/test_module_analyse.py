@@ -1,4 +1,4 @@
-"""Tests for QC catalog integration, job setup, and result routing."""
+"""Tests for analysis catalog integration, job setup, and result routing."""
 
 # IMPORTS
 from pathlib import Path
@@ -11,11 +11,11 @@ from types import ModuleType
 
 import pytest
 
-import marathon.modules.qc as qc
+import marathon.modules.analyse as analyse
 from marathon.modules import load_catalog
 from marathon.modules._job import ModuleJob, RetryableError
-from marathon.modules.qc.plan import CheckResult
-from qc_media_fakes import FakeFFmpeg, FakeFFprobe
+from marathon.modules.analyse.plan import CheckResult
+from analyse_media_fakes import FakeFFmpeg, FakeFFprobe
 
 
 # FUNC
@@ -26,12 +26,12 @@ def _tools(tmp_path, monkeypatch):
 
 
 def _job(source, settings, tools_dir, *, progress=None):
-    prepared = settings if "_profiles" in settings else qc.prepare_job_settings(settings)
+    prepared = settings if "_profiles" in settings else analyse.prepare_job_settings(settings)
     return ModuleJob(str(source), prepared, threading.Event(), tool_path=lambda _: tools_dir, on_progress=progress)
 
 
 def _install_checker(monkeypatch, result=None, callback=None):
-    name = "tests.fake_qc_checker"
+    name = "tests.fake_analyse_checker"
     module = ModuleType(name)
 
     def check(probe, profile, media):
@@ -41,7 +41,7 @@ def _install_checker(monkeypatch, result=None, callback=None):
 
     module.check = check
     monkeypatch.setitem(sys.modules, name, module)
-    monkeypatch.setattr(qc, "_tool_modules", {tool: name for tool in ("stream_specs", "digital_silence")})
+    monkeypatch.setattr(analyse, "_tool_modules", {tool: name for tool in ("stream_specs", "digital_silence")})
     return module
 
 
@@ -49,16 +49,16 @@ def _settings(tool="stream_specs", profile="video_1080p_10mbit", must_fail="Nein
     return {"plan": [{"id": "r_one", "tool": tool, "profile": profile, "must_fail": must_fail}]}
 
 
-def test_qc_descriptor_is_catalogued_with_expected_fields():
-    descriptor = next(spec for spec in load_catalog() if spec["id"] == "qc")
+def test_analyse_descriptor_is_catalogued_with_expected_fields():
+    descriptor = next(spec for spec in load_catalog() if spec["id"] == "analyse")
     assert descriptor["execution"] == "worker"
     assert descriptor["sort_order"] == 75
     assert [output["id"] for output in descriptor["outputs"]] == ["passed", "failed", "error"]
     assert descriptor["settings"][0]["key"] == "plan"
 
 
-def test_importing_module_catalog_and_qc_does_not_import_numpy():
-    code = "import sys; import marathon.modules; import marathon.modules.qc; assert 'numpy' not in sys.modules"
+def test_importing_module_catalog_and_analyse_does_not_import_numpy():
+    code = "import sys; import marathon.modules; import marathon.modules.analyse; assert 'numpy' not in sys.modules"
     result = subprocess.run([sys.executable, "-c", code], text=True, capture_output=True, check=False)
     assert result.returncode == 0, result.stderr
 
@@ -69,9 +69,9 @@ def test_run_routes_success_and_reports_progress(tmp_path, monkeypatch):
     source.write_bytes(b"asset")
     _install_checker(monkeypatch, callback=lambda probe, profile, media: (media.report_progress(0.5), CheckResult())[1])
     updates = []
-    result = qc.run(_job(source, _settings(), tools_dir, progress=lambda done, rate, unit, eta: updates.append((done, unit))))
+    result = analyse.run(_job(source, _settings(), tools_dir, progress=lambda done, rate, unit, eta: updates.append((done, unit))))
     assert result.output == "passed"
-    assert result.log == ("QC bestanden: 1 Prüfungen",)
+    assert result.log == ("Analyse bestanden: 1 Prüfungen",)
     assert result.report["passed"] is True
     assert result.report["checks"][0]["status"] == "bestanden"
     assert (0.5, "x") in updates
@@ -84,7 +84,7 @@ def test_run_returns_error_when_profile_is_missing_from_job(tmp_path, monkeypatc
     _install_checker(monkeypatch)
     settings = _settings()
     settings["_profiles"] = {}
-    result = qc.run(_job(source, settings, tools_dir))
+    result = analyse.run(_job(source, settings, tools_dir))
     assert result.output == "error"
     assert result.log == ("Profil fehlt im Job: video_1080p_10mbit",)
 
@@ -93,8 +93,8 @@ def test_run_returns_error_when_check_tool_module_is_missing(tmp_path, monkeypat
     tools_dir, _, _ = _tools(tmp_path, monkeypatch)
     source = tmp_path / "asset.mp4"
     source.touch()
-    monkeypatch.setattr(qc, "_tool_modules", {"stream_specs": "marathon.modules.qc.not_installed"})
-    result = qc.run(_job(source, _settings(), tools_dir))
+    monkeypatch.setattr(analyse, "_tool_modules", {"stream_specs": "marathon.modules.analyse.not_installed"})
+    result = analyse.run(_job(source, _settings(), tools_dir))
     assert result.output == "error"
     assert result.log == ("Prüftool fehlt: stream_specs",)
 
@@ -111,7 +111,7 @@ def test_run_applies_must_fail_both_directions(tmp_path, monkeypatch, must_fail,
     source = tmp_path / "asset.mp4"
     source.touch()
     _install_checker(monkeypatch, tool_result)
-    result = qc.run(_job(source, _settings(must_fail=must_fail), tools_dir))
+    result = analyse.run(_job(source, _settings(must_fail=must_fail), tools_dir))
     assert result.output == output
     assert result.report["passed"] is (output == "passed")
 
@@ -122,7 +122,7 @@ def test_ffprobe_failure_returns_readable_report_without_running_check(tmp_path,
     source = tmp_path / "asset.mp4"
     source.touch()
     _install_checker(monkeypatch, callback=lambda *_: pytest.fail("check should not run"))
-    result = qc.run(_job(source, _settings(), tools_dir))
+    result = analyse.run(_job(source, _settings(), tools_dir))
     assert result.output == "failed"
     failure = result.report["checks"][0]["failures"][0]
     assert failure == {"criterion": "lesbar", "expected": "ja", "actual": "last probe line"}
@@ -135,7 +135,7 @@ def test_failed_checks_are_capped_to_twenty_log_lines(tmp_path, monkeypatch):
     source.touch()
     failures = tuple({"criterion": f"c{index}", "expected": "yes", "actual": "no"} for index in range(25))
     _install_checker(monkeypatch, CheckResult(failures=failures))
-    result = qc.run(_job(source, _settings(), tools_dir))
+    result = analyse.run(_job(source, _settings(), tools_dir))
     assert result.output == "failed"
     assert len(result.log) == 20
     assert result.log[-1] == "… und 6 weitere"
@@ -145,7 +145,7 @@ def test_missing_source_raises_specified_runtime_error(tmp_path):
     tools_dir = tmp_path / "tools"
     tools_dir.mkdir()
     with pytest.raises(RuntimeError, match="Datei nicht gefunden:"):
-        qc.run(_job(tmp_path / "missing.mp4", _settings(), tools_dir))
+        analyse.run(_job(tmp_path / "missing.mp4", _settings(), tools_dir))
 
 
 def test_ffmpeg_nonzero_exit_is_retryable_with_tool_and_profile_context(tmp_path, monkeypatch):
@@ -159,8 +159,8 @@ def test_ffmpeg_nonzero_exit_is_retryable_with_tool_and_profile_context(tmp_path
         return CheckResult()
 
     _install_checker(monkeypatch, callback=decode)
-    with pytest.raises(RetryableError, match=r"QC fehlgeschlagen: stream_specs\(video_1080p_10mbit\): last ffmpeg line"):
-        qc.run(_job(source, _settings(), tools_dir))
+    with pytest.raises(RetryableError, match=r"Analyse fehlgeschlagen: stream_specs\(video_1080p_10mbit\): last ffmpeg line"):
+        analyse.run(_job(source, _settings(), tools_dir))
 
 
 def test_run_uses_prepared_profiles_without_reading_profile_files(tmp_path, monkeypatch):
@@ -168,11 +168,11 @@ def test_run_uses_prepared_profiles_without_reading_profile_files(tmp_path, monk
     source = tmp_path / "asset.mp4"
     source.touch()
     _install_checker(monkeypatch)
-    settings = qc.prepare_job_settings(_settings())
+    settings = analyse.prepare_job_settings(_settings())
     job = _job(source, settings, tools_dir)
-    monkeypatch.setattr(qc, "load_profile", lambda _: pytest.fail("worker must not read profile files"))
+    monkeypatch.setattr(analyse, "load_profile", lambda _: pytest.fail("worker must not read profile files"))
 
-    assert qc.run(job).output == "passed"
+    assert analyse.run(job).output == "passed"
 
 
 def test_run_reports_progress_at_most_once_per_second(tmp_path, monkeypatch):
@@ -188,7 +188,7 @@ def test_run_reports_progress_at_most_once_per_second(tmp_path, monkeypatch):
 
     _install_checker(monkeypatch, callback=emit_many_updates)
     updates = []
-    result = qc.run(_job(source, _settings(), tools_dir, progress=lambda *values: updates.append(time.monotonic())))
+    result = analyse.run(_job(source, _settings(), tools_dir, progress=lambda *values: updates.append(time.monotonic())))
 
     assert result.output == "passed"
     assert all(later - earlier >= 1 for earlier, later in zip(updates, updates[1:]))

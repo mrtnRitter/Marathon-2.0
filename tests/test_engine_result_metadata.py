@@ -19,7 +19,7 @@ from marathon.server.engine.jobs import apply_job_result
 
 # FUNC
 
-def _workflow(db_engine, *, module_id="copy", type_id="copy_file", connections=None, modules=None):
+def _workflow(db_engine, *, module_id="copy", type_id="copy", connections=None, modules=None):
     with db_engine.begin() as connection:
         sync_module_types(connection, load_catalog())
         workflow_id = create_workflow(connection, f"Result metadata {uuid4().hex[:8]}", "")
@@ -54,7 +54,7 @@ def _worker(db_engine):
     with db_engine.begin() as connection:
         connection.execute(text(
             "INSERT INTO workers (id, name, status, capabilities) "
-            "VALUES ('worker-1', 'GPU', 'ready', '[\"copy_file\"]'::jsonb) "
+            "VALUES ('worker-1', 'GPU', 'ready', '[\"copy\"]'::jsonb) "
             "ON CONFLICT (id) DO NOTHING"
         ))
 
@@ -65,7 +65,7 @@ def _job(db_engine, workflow_id, asset_id="asset-source", job_id="job-result"):
         connection.execute(text(
             "INSERT INTO jobs (id, workflow_id, module_id, status, worker_id, attempt, type_id, version, "
             "settings, created_at) VALUES (:id, :workflow_id, 'copy', 'running', 'worker-1', 1, "
-            "'copy_file', 1, '{}'::jsonb, :now)"
+            "'copy', 1, '{}'::jsonb, :now)"
         ), {"id": job_id, "workflow_id": workflow_id, "now": NOW})
         connection.execute(text(
             "INSERT INTO job_assets (job_id, asset_id) VALUES (:job_id, :asset_id)"
@@ -163,7 +163,7 @@ def test_invalid_metadata_fails_without_applying_result(db_engine, target, metad
 def test_spawned_asset_inherits_metadata_and_records_origin(db_engine):
     workflow_id = _workflow(
         db_engine,
-        modules=[_module("copy", "copy_file", "Transcode"), _module("next", "move_file", "Move")],
+        modules=[_module("copy", "copy", "Transcode"), _module("next", "move", "Move")],
         connections=[{"source_module_id": "copy", "source_output_id": "success", "target_module_id": "next"}],
     )
     source_metadata = {"path": "/source.mov", "source_path": "/original.mov", "camera": "A", "old": "value"}
@@ -206,7 +206,7 @@ def test_retryable_errors_wait_at_same_module_until_attempt_limit(db_engine):
                 ))
                 connection.execute(text(
                     "INSERT INTO jobs (id, workflow_id, module_id, status, worker_id, attempt, type_id, version, settings, created_at) "
-                    "VALUES (:id, :workflow_id, 'copy', 'running', 'worker-1', :attempt, 'copy_file', 1, '{}'::jsonb, :now)"
+                    "VALUES (:id, :workflow_id, 'copy', 'running', 'worker-1', :attempt, 'copy', 1, '{}'::jsonb, :now)"
                 ), {"id": job_id, "workflow_id": workflow_id, "attempt": attempt, "now": NOW})
                 connection.execute(text(
                     "INSERT INTO job_assets (job_id, asset_id) VALUES (:job_id, 'asset-source')"
@@ -226,7 +226,7 @@ def test_retryable_errors_wait_at_same_module_until_attempt_limit(db_engine):
         connection.execute(text("UPDATE assets SET step_status = 'running' WHERE id = 'asset-source'"))
         connection.execute(text(
             "INSERT INTO jobs (id, workflow_id, module_id, status, worker_id, attempt, type_id, version, settings, created_at) "
-            "VALUES ('job-retry-3', :workflow_id, 'copy', 'running', 'worker-1', 3, 'copy_file', 1, '{}'::jsonb, :now)"
+            "VALUES ('job-retry-3', :workflow_id, 'copy', 'running', 'worker-1', 3, 'copy', 1, '{}'::jsonb, :now)"
         ), {"workflow_id": workflow_id, "now": NOW})
         connection.execute(text(
             "INSERT INTO job_assets (job_id, asset_id) VALUES ('job-retry-3', 'asset-source')"
@@ -254,14 +254,14 @@ def test_unconnected_fail_output_fails_asset_with_label(db_engine):
     workflow_id = _workflow(db_engine)
     with db_engine.begin() as connection:
         outputs = connection.execute(text(
-            "SELECT outputs FROM module_types WHERE id = 'copy_file'"
+            "SELECT outputs FROM module_types WHERE id = 'copy'"
         )).scalar_one()
         for output in outputs:
             if output.get("id") == "success":
                 output["label"] = "Proxy"
                 output["fail_unconnected"] = True
         connection.execute(
-            text("UPDATE module_types SET outputs = :outputs WHERE id = 'copy_file'")
+            text("UPDATE module_types SET outputs = :outputs WHERE id = 'copy'")
             .bindparams(bindparam("outputs", type_=JSONB)), {"outputs": outputs}
         )
     # Reload the graph after the output descriptor is marked as terminal-on-missing-route.
@@ -292,20 +292,20 @@ def test_unconnected_fail_output_is_scoped_to_its_module(db_engine):
     workflow_id = _workflow(
         db_engine,
         modules=[
-            _module("copy", "copy_file", "A"),
+            _module("copy", "copy", "A"),
             _module("regular", "test_regular_output", "B"),
         ],
     )
     with db_engine.begin() as connection:
         outputs = connection.execute(text(
-            "SELECT outputs FROM module_types WHERE id = 'copy_file'"
+            "SELECT outputs FROM module_types WHERE id = 'copy'"
         )).scalar_one()
         for output in outputs:
             if output.get("id") == "success":
                 output["label"] = "Proxy"
                 output["fail_unconnected"] = True
         connection.execute(
-            text("UPDATE module_types SET outputs = :outputs WHERE id = 'copy_file'")
+            text("UPDATE module_types SET outputs = :outputs WHERE id = 'copy'")
             .bindparams(bindparam("outputs", type_=JSONB)), {"outputs": outputs}
         )
         graph = load_graph(connection, workflow_id)

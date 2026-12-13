@@ -18,7 +18,7 @@ from marathon.server.engine.tick import assign_jobs
 
 # FUNC
 def _workflow(db_engine, settings: dict | None = None) -> str:
-    copy_module = _module("copy", "copy_file", "Kopieren")
+    copy_module = _module("copy", "copy", "Kopieren")
     copy_module["settings"] = settings or {}
     modules = [_module("watch", "watchfolder", "Watchfolder"), copy_module]
     connections = [_connection("watch", "success", "copy")]
@@ -70,7 +70,7 @@ def _worker(
     status: str = "ready",
     skills: list[str] | None = None,
 ) -> None:
-    skills = ["copy_file"] if skills is None else skills
+    skills = ["copy"] if skills is None else skills
     statement = text(
         "INSERT INTO workers (id, name, status, online, approved, client_available, skills, capabilities) "
         "VALUES (:id, :name, :status, true, true, true, :skills, :capabilities)"
@@ -83,7 +83,7 @@ def _worker(
                 "name": name or worker_id,
                 "status": status,
                 "skills": skills,
-                "capabilities": ["copy_file"],
+                "capabilities": ["copy"],
             },
         )
 
@@ -123,8 +123,8 @@ def _apply_result(db_engine, workflow_id: str, asset_id: str, result: dict) -> N
 def test_asset_locality_overrides_worker_rank(db_engine):
     workflow_id = _workflow(db_engine)
     _asset(db_engine, workflow_id, "asset-a", locality_worker_id="worker-a")
-    _worker(db_engine, "worker-a", name="Rechner A", skills=["other", "copy_file"])
-    _worker(db_engine, "worker-b", name="Rechner B", skills=["copy_file"])
+    _worker(db_engine, "worker-a", name="Rechner A", skills=["other", "copy"])
+    _worker(db_engine, "worker-b", name="Rechner B", skills=["copy"])
 
     assert _assign(db_engine) == 1
     jobs = _rows(db_engine, "SELECT worker_id FROM jobs WHERE workflow_id = :id", id=workflow_id)
@@ -169,8 +169,8 @@ def test_asset_and_module_workers_must_match(db_engine):
 def test_local_module_target_limits_unbound_asset_to_target_worker(db_engine):
     workflow_id = _workflow(db_engine, {"target": _path_ref("worker-b", "D:\\target")})
     _asset(db_engine, workflow_id, "asset-a")
-    _worker(db_engine, "worker-a", skills=["copy_file"])
-    _worker(db_engine, "worker-b", skills=["other", "copy_file"])
+    _worker(db_engine, "worker-a", skills=["copy"])
+    _worker(db_engine, "worker-b", skills=["other", "copy"])
 
     assert _assign(db_engine) == 1
     jobs = _rows(db_engine, "SELECT worker_id FROM jobs WHERE workflow_id = :id", id=workflow_id)
@@ -182,9 +182,9 @@ def test_parallel_batches_never_mix_locality_targets(db_engine):
     _asset(db_engine, workflow_id, "asset-a", locality_worker_id="worker-a", list_position=1)
     _asset(db_engine, workflow_id, "asset-b", locality_worker_id="worker-b", list_position=2)
     _asset(db_engine, workflow_id, "unbound", list_position=3)
-    _worker(db_engine, "worker-a", skills=["other", "other-2", "copy_file"])
-    _worker(db_engine, "worker-b", skills=["other", "copy_file"])
-    _worker(db_engine, "worker-c", skills=["copy_file"])
+    _worker(db_engine, "worker-a", skills=["other", "other-2", "copy"])
+    _worker(db_engine, "worker-b", skills=["other", "copy"])
+    _worker(db_engine, "worker-c", skills=["copy"])
 
     assert _assign(db_engine) == 3
     jobs = _rows(

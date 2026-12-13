@@ -6,10 +6,10 @@ from typing import Any
 
 import numpy as np
 
-from marathon.modules.qc._spectrum import analyse_stream, frame_seconds
-from marathon.modules.qc.digital_silence import _db_pattern, _parse, _percent_pattern, _seconds_pattern
-from marathon.modules.qc.media import MediaAccess
-from marathon.modules.qc.plan import CheckResult
+from marathon.modules.analyse._spectrum import analyse_stream, frame_seconds
+from marathon.modules.analyse.digital_silence import _db_pattern, _parse, _percent_pattern, _seconds_pattern
+from marathon.modules.analyse.media import MediaAccess
+from marathon.modules.analyse.plan import CheckResult
 
 
 # FUNC

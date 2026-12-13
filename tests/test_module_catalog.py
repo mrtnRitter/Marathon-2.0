@@ -35,13 +35,13 @@ def _spec(type_id: str, sort_order: int = 0) -> dict[str, Any]:
 def test_catalog_file_operations_include_pattern_settings():
     catalog = {spec["id"]: spec for spec in load_catalog()}
 
-    assert [setting["key"] for setting in catalog["copy_file"]["settings"]] == [
+    assert [setting["key"] for setting in catalog["copy"]["settings"]] == [
         "target", "name_pattern", "checksum", "numbered", "parallel",
     ]
-    assert [setting["key"] for setting in catalog["move_file"]["settings"]] == [
+    assert [setting["key"] for setting in catalog["move"]["settings"]] == [
         "target", "name_pattern", "parallel",
     ]
-    assert [setting["key"] for setting in catalog["rename_file"]["settings"]] == [
+    assert [setting["key"] for setting in catalog["rename"]["settings"]] == [
         "prefix", "suffix", "pattern", "numbered",
     ]
 
@@ -74,14 +74,14 @@ def test_catalog_execution_values():
     catalog = {spec["id"]: spec["execution"] for spec in load_catalog()}
 
     assert {module_id: catalog[module_id] for module_id in (
-        "watchfolder", "wait", "copy_file", "move_file", "rename_file", "priolist", "qc"
+        "watchfolder", "wait", "copy", "move", "rename", "priolist", "analyse"
     )} == {
         "watchfolder": "none",
-        "qc": "worker",
+        "analyse": "worker",
         "wait": "engine",
-        "copy_file": "worker",
-        "move_file": "worker",
-        "rename_file": "worker",
+        "copy": "worker",
+        "move": "worker",
+        "rename": "worker",
         "priolist": "none",
     }
     from marathon.modules import execution_values

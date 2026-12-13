@@ -17,7 +17,7 @@ _sources = ("Datei oder Ordner des Assets", "Pfad aus Metadatum")
 _metadata_key_pattern = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 MODULE = {
     "execution": "worker",
-    "id": "delete_file",
+    "id": "delete",
     "name": "Löschen",
     "category": "Dateien",
     "icon": "trash",

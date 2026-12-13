@@ -8,8 +8,8 @@ from typing import Any
 
 import numpy as np
 
-from marathon.modules.qc.media import MediaAccess
-from marathon.modules.qc.plan import CheckResult
+from marathon.modules.analyse.media import MediaAccess
+from marathon.modules.analyse.plan import CheckResult
 
 
 # CONFIG

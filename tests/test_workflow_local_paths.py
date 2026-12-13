@@ -66,7 +66,7 @@ def test_module_path_refs_reads_watchfolder_and_copy_paths():
     assert module_path_refs("watchfolder", {"path": "C:\\watch"}) == [
         ("path", PathRef("local", None, "C:\\watch")),
     ]
-    assert module_path_refs("copy_file", {"target": LOCAL_B}) == [
+    assert module_path_refs("copy", {"target": LOCAL_B}) == [
         ("target", PathRef("local", "wrk_b", "D:\\target")),
     ]
     assert module_path_refs("unknown", {}) == []
@@ -76,7 +76,7 @@ def test_graph_with_local_paths_on_different_workers_is_rejected(api_client, db_
     workflow, headers = _workflow_with_lock(api_client, "Rechnerkonflikt")
     response = _save_graph(api_client, workflow, headers, [
         _module("watch", "watchfolder", "Watch", {"path": LOCAL_A}),
-        _module("copy", "copy_file", "Copy", {"target": LOCAL_B}),
+        _module("copy", "copy", "Copy", {"target": LOCAL_B}),
     ])
 
     assert response.status_code == 422
@@ -96,8 +96,8 @@ def test_graph_with_same_worker_and_network_paths_is_saved(api_client):
     workflow, headers = _workflow_with_lock(api_client, "Gleicher Rechner")
     response = _save_graph(api_client, workflow, headers, [
         _module("watch", "watchfolder", "Watch", {"path": LOCAL_A}),
-        _module("copy", "copy_file", "Copy", {"target": {**LOCAL_A, "path": "D:\\target"}}),
-        _module("network", "copy_file", "Network", {"target": NETWORK}),
+        _module("copy", "copy", "Copy", {"target": {**LOCAL_A, "path": "D:\\target"}}),
+        _module("network", "copy", "Network", {"target": NETWORK}),
     ])
 
     assert response.status_code == 200, response.text
@@ -121,7 +121,7 @@ def test_start_and_duplicate_reject_persisted_worker_conflict(api_client, db_eng
     workflow, headers = _workflow_with_lock(api_client, "Gespeicherter Konflikt")
     saved = _save_graph(api_client, workflow, headers, [
         _module("watch", "watchfolder", "Watch", {"path": LOCAL_A}),
-        _module("copy", "copy_file", "Copy", {"target": {**LOCAL_A, "path": "D:\\target"}}),
+        _module("copy", "copy", "Copy", {"target": {**LOCAL_A, "path": "D:\\target"}}),
     ])
     assert saved.status_code == 200, saved.text
     with db_engine.begin() as connection:

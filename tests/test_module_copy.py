@@ -8,7 +8,7 @@ import pytest
 
 import marathon.modules._files as files
 from marathon.modules._job import JobStopped, ModuleJob
-from marathon.modules.copy_file import MODULE, run, validate_settings
+from marathon.modules.copy import MODULE, run, validate_settings
 
 
 # FUNC

@@ -18,7 +18,7 @@ from marathon.server.engine.tick import advance_assets
 # FUNC
 
 def _workflow(db_engine, *, error_connected=True, active=True):
-    next_module = _module("next", "copy_file", "Weiter")
+    next_module = _module("next", "copy", "Weiter")
     modules = [_module("metadata", "set_metadata", "Metadaten setzen"), next_module]
     modules[0]["settings"] = {"entries": [{"key": "collection", "value": "{name}"}]}
     connections = [

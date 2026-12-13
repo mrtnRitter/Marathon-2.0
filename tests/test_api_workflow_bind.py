@@ -183,7 +183,7 @@ def test_binding_saves_new_version_and_logs_intervention(bind_env, db_engine, mo
         _module("watch", "watchfolder", "path", {
             "location": "local", "worker_id": None, "path": r"D:\Ingest",
         }),
-        _module("copy", "copy_file", "target", {
+        _module("copy", "copy", "target", {
             "location": "network", "worker_id": None, "path": r"\\nas\share",
         }),
     ], owner_user_id=owner.id)
@@ -222,8 +222,8 @@ def test_path_checks_share_results_and_timeout_deadline(bind_env, db_engine, mon
     workflow_id = _workflow(db_engine, [
         _module("a-good", "watchfolder", "path", r"D:\Good"),
         _module("b-missing", "watchfolder", "path", r"D:\Missing"),
-        _module("c-same", "copy_file", "target", r"D:/Good/"),
-        _module("d-silent", "move_file", "target", r"D:\Silent"),
+        _module("c-same", "copy", "target", r"D:/Good/"),
+        _module("d-silent", "move", "target", r"D:\Silent"),
         _module("e-invalid", "watchfolder", "path", "C:"),
     ])
     monkeypatch.setattr(workflow_bind, "path_test_timeout_s", 0.15)

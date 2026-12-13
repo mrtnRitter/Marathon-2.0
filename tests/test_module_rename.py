@@ -7,7 +7,7 @@ import pytest
 
 from marathon.modules import load_catalog
 from marathon.modules._job import JobStopped, ModuleJob
-from marathon.modules.rename_file import MODULE, run, validate_settings
+from marathon.modules.rename import MODULE, run, validate_settings
 
 
 # FUNC
@@ -16,7 +16,7 @@ def _job(source, settings=None, stop=None, metadata=None):
 
 
 def test_catalog_entry():
-    spec = next(item for item in load_catalog() if item["id"] == "rename_file")
+    spec = next(item for item in load_catalog() if item["id"] == "rename")
 
     assert spec == {key: MODULE[key] for key in (
         "id", "name", "category", "icon", "description", "has_input",

@@ -1,4 +1,4 @@
-"""Tests for per-stream sound_quality QC checks."""
+"""Tests for per-stream sound_quality analysis checks."""
 
 # IMPORTS
 import math
@@ -6,7 +6,7 @@ import math
 import numpy as np
 import pytest
 
-from marathon.modules.qc.sound_quality import check
+from marathon.modules.analyse.sound_quality import check
 
 
 # FUNC

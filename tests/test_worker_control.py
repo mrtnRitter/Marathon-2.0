@@ -26,10 +26,10 @@ def _enroll(client, hostname="Control Worker"):
 def _set_worker_skills(db_engine, worker_id):
     with db_engine.begin() as connection:
         connection.execute(
-            text("INSERT INTO module_types (id, name, category, icon, has_input) VALUES ('copy_file', 'Datei kopieren', 'test', 'box', false)")
+            text("INSERT INTO module_types (id, name, category, icon, has_input) VALUES ('copy', 'Kopieren', 'test', 'box', false)")
         )
         connection.execute(
-            text("UPDATE workers SET capabilities = '[\"copy_file\", \"unknown_type\"]'::jsonb, skills = '[\"copy_file\", \"unknown_type\"]'::jsonb WHERE id = :worker_id"),
+            text("UPDATE workers SET capabilities = '[\"copy\", \"unknown_type\"]'::jsonb, skills = '[\"copy\", \"unknown_type\"]'::jsonb WHERE id = :worker_id"),
             {"worker_id": worker_id},
         )
 
@@ -106,8 +106,8 @@ def test_exchange_sets_secure_cookie_and_returns_skill_names(db_engine):
 
     assert exchange.status_code == 200
     assert exchange.json()["approved"] is False
-    assert exchange.json()["skills"] == ["copy_file", "unknown_type"]
-    assert exchange.json()["skill_names"] == ["Datei kopieren", "unknown_type"]
+    assert exchange.json()["skills"] == ["copy", "unknown_type"]
+    assert exchange.json()["skill_names"] == ["Kopieren", "unknown_type"]
     cookie = exchange.headers["set-cookie"].lower()
     assert "httponly" in cookie and "secure" in cookie and "samesite=lax" in cookie
     assert "marathon_worker_control=" in cookie
@@ -140,7 +140,7 @@ def test_control_self_requires_session_and_controls_only_its_worker(db_engine):
         exchange = _exchange(client, link.json()["url"])
         initial = client.get("/api/v1/worker-control/self")
         with db_engine.begin() as connection:
-            connection.execute(text("UPDATE workers SET capabilities = '[\"copy_file\"]'::jsonb WHERE id = :worker_id"), {"worker_id": first["worker_id"]})
+            connection.execute(text("UPDATE workers SET capabilities = '[\"copy\"]'::jsonb WHERE id = :worker_id"), {"worker_id": first["worker_id"]})
         valid_rules = {"blocked_processes": ["app.exe"]}
         saved = client.put("/api/v1/worker-control/self/availability", json=valid_rules)
         invalid = client.put("/api/v1/worker-control/self/availability", json={"invalid": True})

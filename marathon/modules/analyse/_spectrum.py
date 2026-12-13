@@ -1,4 +1,4 @@
-"""Windowed spectral analysis shared by dynamic-sound QC checks."""
+"""Windowed spectral analysis shared by dynamic-sound analysis checks."""
 
 # IMPORTS
 from collections.abc import Mapping
@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from marathon.modules.qc.media import MediaAccess
+from marathon.modules.analyse.media import MediaAccess
 
 
 # CONFIG

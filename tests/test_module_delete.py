@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from marathon.modules import delete_file
+from marathon.modules import delete
 from marathon.modules._job import JobStopped, ModuleJob
 
 
@@ -27,13 +27,13 @@ def _job(target, allowed_root, *, source="Datei oder Ordner des Assets", metadat
 
 
 # TESTS
-def test_delete_file_below_allowed_root(tmp_path):
+def test_delete_below_allowed_root(tmp_path):
     root = tmp_path / "allowed"
     root.mkdir()
     target = root / "master.mov"
     target.write_text("master", encoding="utf-8")
 
-    result = delete_file.run(_job(target, root))
+    result = delete.run(_job(target, root))
 
     assert result.output == "success"
     assert result.log == (f"Gelöscht: {target}",)
@@ -47,7 +47,7 @@ def test_delete_directory_recursively_logs_deleted_file_count(tmp_path):
     (target / "one.mov").write_text("1", encoding="utf-8")
     (target / "nested" / "two.mov").write_text("2", encoding="utf-8")
 
-    result = delete_file.run(_job(target, root))
+    result = delete.run(_job(target, root))
 
     assert result.output == "success"
     assert result.log == (f"Gelöscht: {target} (2 Dateien)",)
@@ -60,7 +60,7 @@ def test_delete_path_from_metadata(tmp_path):
     target = root / "master.mov"
     target.write_text("master", encoding="utf-8")
 
-    result = delete_file.run(_job(
+    result = delete.run(_job(
         root / "asset.mov", root, source="Pfad aus Metadatum", metadata_key="restore_master",
         metadata={"restore_master": str(target)},
     ))
@@ -75,7 +75,7 @@ def test_metadata_path_missing_or_empty_is_reported(tmp_path):
     root.mkdir()
     job = _job(root / "asset.mov", root, source="Pfad aus Metadatum", metadata_key="restore_master")
 
-    result = delete_file.run(job)
+    result = delete.run(job)
 
     assert result.output == "error"
     assert result.log == ("Metadatum fehlt: restore_master",)
@@ -85,7 +85,7 @@ def test_target_equal_to_allowed_root_is_rejected(tmp_path):
     root = tmp_path / "allowed"
     root.mkdir()
 
-    result = delete_file.run(_job(root, root))
+    result = delete.run(_job(root, root))
 
     assert result.output == "error"
     assert result.log == (f"Außerhalb des erlaubten Bereichs: {root}",)
@@ -100,7 +100,7 @@ def test_target_outside_allowed_root_is_rejected_even_with_parent_segments(tmp_p
     outside.write_text("keep", encoding="utf-8")
     target = tmp_path / relative_target
 
-    result = delete_file.run(_job(target, root))
+    result = delete.run(_job(target, root))
 
     assert result.output == "error"
     assert result.log[0].startswith("Außerhalb des erlaubten Bereichs: ")
@@ -111,7 +111,7 @@ def test_missing_allowed_root_is_reported(tmp_path):
     root = tmp_path / "missing-root"
     target = root / "target.mov"
 
-    result = delete_file.run(_job(target, root))
+    result = delete.run(_job(target, root))
 
     assert result.output == "error"
     assert result.log == (f"Erlaubter Bereich nicht gefunden: {root}",)
@@ -134,7 +134,7 @@ def test_symlink_in_target_path_is_rejected_without_touching_link_target(tmp_pat
         link.symlink_to(external, target_is_directory=True)
         target = link / "master.mov"
 
-    result = delete_file.run(_job(target, root))
+    result = delete.run(_job(target, root))
 
     assert result.output == "error"
     assert result.log == (f"Pfad enthält eine Verknüpfung: {link}",)
@@ -152,7 +152,7 @@ def test_symlink_inside_deleted_directory_is_removed_without_following_it(tmp_pa
     link.symlink_to(external)
     (target_dir / "inside.mov").write_text("delete", encoding="utf-8")
 
-    result = delete_file.run(_job(target_dir, root))
+    result = delete.run(_job(target_dir, root))
 
     assert result.output == "success"
     assert result.log == (f"Gelöscht: {target_dir} (1 Dateien)",)
@@ -165,7 +165,7 @@ def test_missing_target_is_reported(tmp_path):
     root.mkdir()
     target = root / "missing.mov"
 
-    result = delete_file.run(_job(target, root))
+    result = delete.run(_job(target, root))
 
     assert result.output == "error"
     assert result.log == (f"Nicht gefunden: {target}",)
@@ -185,10 +185,10 @@ def test_stop_before_directory_entry_raises_and_keeps_entry(tmp_path, monkeypatc
         if calls == 2:
             raise JobStopped
 
-    monkeypatch.setattr(delete_file, "check_stop", stop_on_entry)
+    monkeypatch.setattr(delete, "check_stop", stop_on_entry)
 
     with pytest.raises(JobStopped):
-        delete_file.run(_job(target_dir, root))
+        delete.run(_job(target_dir, root))
 
     assert entry.read_text(encoding="utf-8") == "keep"
     assert target_dir.is_dir()
@@ -197,7 +197,7 @@ def test_stop_before_directory_entry_raises_and_keeps_entry(tmp_path, monkeypatc
 def test_validate_settings_accepts_valid_values(tmp_path):
     root = tmp_path / "allowed"
 
-    assert delete_file.validate_settings({
+    assert delete.validate_settings({
         "allowed_root": _path_ref(root),
         "source": "Datei oder Ordner des Assets",
         "metadata_key": "",
@@ -211,7 +211,7 @@ def test_validate_settings_accepts_valid_values(tmp_path):
     ({"allowed_root": "/tmp/root", "source": "Pfad aus Metadatum", "metadata_key": "Bad-Key"}, "metadata_key", "Schlüssel fehlt oder ist ungültig"),
 ])
 def test_validate_settings_reports_invalid_fields(settings, expected_key, expected_error):
-    errors = delete_file.validate_settings(settings)
+    errors = delete.validate_settings(settings)
 
     assert expected_key in errors
     if expected_error is not None:
@@ -219,22 +219,22 @@ def test_validate_settings_reports_invalid_fields(settings, expected_key, expect
 
 
 def test_module_descriptor_matches_collect_delete_contract():
-    assert delete_file.MODULE["id"] == "delete_file"
-    assert delete_file.MODULE["name"] == "Löschen"
-    assert delete_file.MODULE["category"] == "Dateien"
-    assert delete_file.MODULE["icon"] == "trash"
-    assert delete_file.MODULE["execution"] == "worker"
-    assert delete_file.MODULE["has_input"] is True
-    assert delete_file.MODULE["sort_order"] == 55
-    assert delete_file.MODULE["description"] == (
+    assert delete.MODULE["id"] == "delete"
+    assert delete.MODULE["name"] == "Löschen"
+    assert delete.MODULE["category"] == "Dateien"
+    assert delete.MODULE["icon"] == "trash"
+    assert delete.MODULE["execution"] == "worker"
+    assert delete.MODULE["has_input"] is True
+    assert delete.MODULE["sort_order"] == 55
+    assert delete.MODULE["description"] == (
         "Löscht die Datei oder den Ordner des Assets oder einen Pfad aus einem Metadatum – "
         "nur unterhalb des erlaubten Bereichs."
     )
-    assert delete_file.MODULE["outputs"] == [
+    assert delete.MODULE["outputs"] == [
         {"id": "success", "label": "Erfolg", "description": "Gelöscht"},
         {"id": "error", "label": "Fehler", "description": "Nicht gelöscht"},
     ]
-    assert [setting["key"] for setting in delete_file.MODULE["settings"]] == [
+    assert [setting["key"] for setting in delete.MODULE["settings"]] == [
         "allowed_root", "source", "metadata_key",
     ]
 
@@ -243,7 +243,7 @@ def test_non_absolute_target_is_rejected(tmp_path):
     root = tmp_path / "allowed"
     root.mkdir()
 
-    result = delete_file.run(_job("relative.mov", root))
+    result = delete.run(_job("relative.mov", root))
 
     assert result.output == "error"
     assert result.log == ("Pfad ist nicht absolut: relative.mov",)
@@ -258,7 +258,7 @@ def test_allowed_root_symlink_is_rejected(tmp_path):
     real_target.write_text("keep", encoding="utf-8")
     target = root_link / "master.mov"
 
-    result = delete_file.run(_job(target, root_link))
+    result = delete.run(_job(target, root_link))
 
     assert result.output == "error"
     assert result.log == (f"Erlaubter Bereich nicht gefunden: {root_link}",)
