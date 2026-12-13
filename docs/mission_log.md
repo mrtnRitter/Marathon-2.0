@@ -13,7 +13,7 @@ Laufendes Protokoll: Hier planen wir die Releases.
 
 ## Fahrplan
 
-1. **UI-Überarbeitung**
+1. **UI-Überarbeitung** in drei Teilen, je ein Chat, nacheinander: System & Worker-Client, Rahmen & Seiten, Editor & Teilen (Martin)
 2. **Profile & Presets**
 3. **Module:** Modul für Modul in der Reihenfolge unter „Geplant“
 
@@ -25,9 +25,28 @@ Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht 
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt. Entscheidungen: F = Martin, E = CodeZilla.
 
-### Release UI-Überarbeitung
+### Release UI-Überarbeitung 1: System & Worker-Client
 
-Einheitliche Bedienung auf allen Seiten. Fast nur Oberfläche; dazu die Download-Seite und das Symbol des Worker-Clients.
+Zuerst, weil Prod als Nächstes eingerichtet wird; so müssen die Clients später nicht neu installiert werden. Vorab prüft ein Leseauftrag die Machbarkeit der Serverdaten beim Download.
+
+- [ ] Steuerung umbenennen, mit Icons, die den Bezug zu Jobs zeigen; gilt für Worker-Seite, Worker-Einstellungen und Tray (Martin)
+  - Pause = laufende Jobs zu Ende bringen, keine neuen Jobs annehmen; Stopp = laufende Jobs sofort abbrechen
+  - Entschieden (Martin): „Keine neuen Jobs“ (bisher „Pause“) und „Jobs abbrechen“ (bisher „Stopp“); „Starten“ bleibt
+  - **E46** Der Status `draining` heißt „Keine neuen Jobs“ (bisher „Wird pausiert“), die Meldungen „Worker nimmt keine neuen Jobs an“ bzw. „{n} Worker nehmen keine neuen Jobs an“ und „Jobs werden abgebrochen“; übrige Status bleiben
+  - **E41** Die Workflow-Steuerung behält „Pause“ und „Stopp“ (bestätigt, Martin): Bei „Pause“ laufen laufende Jobs und Wartezeiten zu Ende, ihre Assets gehen ins nächste Modul und warten dort; alle übrigen Assets bleiben in ihren Modulen stehen, der Watchfolder scannt nicht. „Stopp“ bricht die Verarbeitung ab: Alle offenen Assets werden „Abgebrochen“, laufende Jobs werden abgebrochen
+- [ ] Worker-Client: Installer und Tray zeigen immer noch nicht das Marathon-M (Martin)
+- [ ] README: Hinweis auf die vorhandene Download-Seite des Worker-Clients `https://<Marathon-Adresse>/download`; die Seite selbst bleibt unverändert (Martin)
+- [ ] Jeder Server versorgt seine Worker-Clients mit den eigenen Daten (Adresse, Stammzertifikat), in Dev und Prod und auch in einer reinen Prod-Umgebung, die ein öffentliches Update einspielt; ersetzt den Abschnitt „Prod-Client“ und `[prod_client]` (Martin)
+  - Entschieden (Martin): Das Update-Paket enthält einen allgemeinen Client ohne Serverdaten; der Server schreibt beim Download seine Adresse und sein Stammzertifikat in die Datei (Kennzeichnung wie bei signierten Browser-Installern, Signatur bleibt gültig). Vorteil: kein Bauen und keine Build-Werkzeuge auf dem Server; ein Linux-Server kann den Windows-Client nicht selbst bauen. Bestehende Clients behalten beim Update ihre gespeicherten Serverdaten. Die Machbarkeit mit dem gebauten Client prüft vorab ein Leseauftrag
+- [ ] Backup-Passwort (Martin)
+  - Grund heute: Das Backup enthält die ganze Datenbank mit Nutzern, Sitzungen und Worker-Anmeldungen, dazu SMTP-Passwort, Schlüssel und Zertifikate des Proxys, in Dev den Signierschlüssel für Update-Pakete, später die Zugangsdaten unter „Anbindungen“ (E24)
+  - Entschieden (Martin): Das Passwort ist optional, mit Hinweistext, dass das Backup Passwörter und Schlüssel enthält und ein Backup-Passwort sehr empfohlen wird
+  - **E47** Hinweis: „Das Backup enthält Passwörter und Schlüssel. Ein Backup-Passwort wird dringend empfohlen.“ Ohne Passwort ist die Datei ein unverschlüsseltes Archiv mit demselben Inhalt und der Endung `.mbak`; „Backup einspielen“ erkennt das am Dateikopf und fragt dann kein Passwort ab. Auto-Backup braucht nur Ordner und Zeitplan; ein gesetztes Passwort lässt sich entfernen
+- [ ] Der Abschnitt „Prod-Client“ entfällt in den Einstellungen; Ersatz siehe oben (Martin)
+
+### Release UI-Überarbeitung 2: Rahmen & Seiten
+
+Einheitliche Bedienelemente auf allen Seiten; Grundlage für Teil 3.
 
 #### Rahmen und Bedienelemente
 
@@ -42,10 +61,33 @@ Einheitliche Bedienung auf allen Seiten. Fast nur Oberfläche; dazu die Download
   - **E32** Beispiele sind neutral (`fileserver`, `192.168.1.10`, `https://marathon.example`); das gilt auch für Fehlermeldungen mit Beispiel
 - [ ] Die Bezeichnung „Notfallzugang“ entfällt überall; unter „Nutzer“ heißt das Konto „Server“ (Martin)
 
-#### Workflows
+#### Workflow-Liste, Papierkorb und Nutzer
 
 - [ ] Liste: Filterleiste im Stil von Assets mit „Alle“, „aktiv“, „nicht aktiv“, „geplant“ (Martin)
   - **E33** „aktiv“ = aktiv oder wird pausiert; „nicht aktiv“ = pausiert oder gestoppt; „geplant“ = mit Zeitplan; zusätzlich „mit Fehlern“ (mindestens ein fehlgeschlagenes Asset) und „geteilt“ (mit Freigaben) – weitere Einträge, falls sinnvoll (Martin)
+- [ ] Papierkorb: Hauptmenüleiste mit „Wiederherstellen“ und „Endgültig löschen“ (rot) für die Auswahl; Haupttabelle mit Mehrfachauswahl wie bei Workflows und Worker; je Eintrag ebenfalls „Endgültig löschen“ in Rot (Martin)
+- [ ] Nutzer: Die Spalte „Sitzungen“ zeigt die Zahl und das Wort „Details“; beides ist eine gemeinsame, unsichtbare Klickfläche (Martin)
+
+#### Einstellungen
+
+- [ ] Einstellung und Vorgang trennen: Die Seite zeigt nur Einstellungen (z. B. den Backup-Plan). Vorgänge stehen in der Hauptmenüleiste: „Backup einspielen“, „Update einspielen“, „Server neu starten“ (rot); je Vorgang ein Pop-up, das sich jederzeit abbrechen lässt. Die bisherigen Abschnitte „Server neu starten“ und „Update“ entfallen auf der Seite (Martin)
+  - Statt der Rückfrage des Browsers beim Neustart ein Pop-up mit zweiter Bestätigung und Hinweis auf die Auswirkung (Martin)
+  - **E48** Das gilt für alle Vorgänge: keine Rückfragen des Browsers mehr, auch nicht bei „Backup einspielen“; Neustart: „Server jetzt neu starten? Laufende Jobs werden unterbrochen und neu verteilt.“ mit „Abbrechen“ und „Neu starten“ (rot)
+  - **E43** Abbrechen geht bis zum Neustart; ein wartendes Update lässt sich wie bisher abbrechen; während des Neustarts erscheint das Verbindungs-Overlay
+- [ ] „Speichern“ steht nur in der Hauptmenüleiste; das eigene Speichern im Abschnitt „Backup“ entfällt (Martin)
+- [ ] Backup: Zwischenüberschrift „Status“, darunter einzeilig „Auto-Backup an“ bzw. „Auto-Backup aus“ – Letztes Backup – Nächstes Backup (Martin)
+- [ ] „Backup einspielen“ zeigt im Datei-Dialog nur Backup-Dateien (`.mbak`) (Martin)
+  - **E44** Andere Dateien sind ausgeblendet statt nur ausgegraut; Ordner bleiben sichtbar
+- [ ] Datei-Dialog: Die Überschrift „Worker“ erscheint nur mit Einträgen (Martin)
+  - Bedeutung: Admins öffnen dort die Laufwerke anderer Rechner mit laufendem Worker-Client. In Dev ist die Liste leer, weil Dev keine Worker-Clients annimmt und der Server-Worker nie erscheint
+  - **E45** Ohne Einträge entfällt die Überschrift
+
+### Release UI-Überarbeitung 3: Editor & Teilen
+
+Nutzt Hauptmenüleiste, Filterleiste und Haupttabelle aus Teil 2.
+
+#### Workflow-Editor
+
 - [ ] Editor: eine Hauptmenüleiste mit „Überwachen“, „Bearbeiten“, „Module“, „Assets“, „Verwerfen“, „Speichern“ statt drei Leisten, damit weniger Höhe verloren geht (Martin)
 - [ ] Ein Klick auf einen Baustein in der linken Seitenleiste fügt ihn der Editorfläche hinzu; Drag & Drop bleibt (Martin)
   - **E34** Der Baustein erscheint in der Mitte des sichtbaren Bereichs, bei Überdeckung versetzt
@@ -70,42 +112,6 @@ Einheitliche Bedienung auf allen Seiten. Fast nur Oberfläche; dazu die Download
   - Darunter ein Freitextfeld für Name oder E-Mail weiterer Nutzer: Beim Tippen erscheint eine Vorschlagsliste, Tab wechselt reihum durch die Einträge, Enter fügt hinzu
   - **E39** Module (Presets) bieten nur die Stufe „Verwendung“, wie bisher
   - **E40** Die Besitzerwahl für Admins bleibt als Zeile über der Filterleiste; „Verlauf“ (Protokoll von Besitzerwechseln, Freigabeänderungen und Admin-Eingriffen, sichtbar für Besitzer) wird ein eigener Eintrag der Filterleiste
-
-#### Papierkorb und Nutzer
-
-- [ ] Papierkorb: Hauptmenüleiste mit „Wiederherstellen“ und „Endgültig löschen“ (rot) für die Auswahl; Haupttabelle mit Mehrfachauswahl wie bei Workflows und Worker; je Eintrag ebenfalls „Endgültig löschen“ in Rot (Martin)
-- [ ] Nutzer: Die Spalte „Sitzungen“ zeigt die Zahl und das Wort „Details“; beides ist eine gemeinsame, unsichtbare Klickfläche (Martin)
-
-#### Worker und Worker-Client
-
-- [ ] Steuerung umbenennen, mit Icons, die den Bezug zu Jobs zeigen; gilt für Worker-Seite, Worker-Einstellungen und Tray (Martin)
-  - Pause = laufende Jobs zu Ende bringen, keine neuen Jobs annehmen; Stopp = laufende Jobs sofort abbrechen
-  - Entschieden (Martin): „Keine neuen Jobs“ (bisher „Pause“) und „Jobs abbrechen“ (bisher „Stopp“); „Starten“ bleibt
-  - **E46** Der Status `draining` heißt „Keine neuen Jobs“ (bisher „Wird pausiert“), die Meldungen „Worker nimmt keine neuen Jobs an“ bzw. „{n} Worker nehmen keine neuen Jobs an“ und „Jobs werden abgebrochen“; übrige Status bleiben
-  - **E41** Die Workflow-Steuerung behält „Pause“ und „Stopp“ (bestätigt, Martin): Bei „Pause“ laufen laufende Jobs und Wartezeiten zu Ende, ihre Assets gehen ins nächste Modul und warten dort; alle übrigen Assets bleiben in ihren Modulen stehen, der Watchfolder scannt nicht. „Stopp“ bricht die Verarbeitung ab: Alle offenen Assets werden „Abgebrochen“, laufende Jobs werden abgebrochen
-- [ ] Worker-Client: Installer und Tray zeigen immer noch nicht das Marathon-M (Martin)
-- [ ] README: Hinweis auf die vorhandene Download-Seite des Worker-Clients `https://<Marathon-Adresse>/download`; die Seite selbst bleibt unverändert (Martin)
-- [ ] Jeder Server versorgt seine Worker-Clients mit den eigenen Daten (Adresse, Stammzertifikat), in Dev und Prod und auch in einer reinen Prod-Umgebung, die ein öffentliches Update einspielt; ersetzt den Abschnitt „Prod-Client“ und `[prod_client]` (Martin)
-  - Entschieden (Martin): Das Update-Paket enthält einen allgemeinen Client ohne Serverdaten; der Server schreibt beim Download seine Adresse und sein Stammzertifikat in die Datei (Kennzeichnung wie bei signierten Browser-Installern, Signatur bleibt gültig). Vorteil: kein Bauen und keine Build-Werkzeuge auf dem Server; ein Linux-Server kann den Windows-Client nicht selbst bauen. Bestehende Clients behalten beim Update ihre gespeicherten Serverdaten. Die Machbarkeit mit dem gebauten Client prüft vorab ein Leseauftrag
-
-#### Einstellungen
-
-- [ ] Einstellung und Vorgang trennen: Die Seite zeigt nur Einstellungen (z. B. den Backup-Plan). Vorgänge stehen in der Hauptmenüleiste: „Backup einspielen“, „Update einspielen“, „Server neu starten“ (rot); je Vorgang ein Pop-up, das sich jederzeit abbrechen lässt. Die bisherigen Abschnitte „Server neu starten“ und „Update“ entfallen auf der Seite (Martin)
-  - Statt der Rückfrage des Browsers beim Neustart ein Pop-up mit zweiter Bestätigung und Hinweis auf die Auswirkung (Martin)
-  - **E48** Das gilt für alle Vorgänge: keine Rückfragen des Browsers mehr, auch nicht bei „Backup einspielen“; Neustart: „Server jetzt neu starten? Laufende Jobs werden unterbrochen und neu verteilt.“ mit „Abbrechen“ und „Neu starten“ (rot)
-  - **E43** Abbrechen geht bis zum Neustart; ein wartendes Update lässt sich wie bisher abbrechen; während des Neustarts erscheint das Verbindungs-Overlay
-- [ ] „Speichern“ steht nur in der Hauptmenüleiste; das eigene Speichern im Abschnitt „Backup“ entfällt (Martin)
-- [ ] Backup: Zwischenüberschrift „Status“, darunter einzeilig „Auto-Backup an“ bzw. „Auto-Backup aus“ – Letztes Backup – Nächstes Backup (Martin)
-- [ ] „Backup einspielen“ zeigt im Datei-Dialog nur Backup-Dateien (`.mbak`) (Martin)
-  - **E44** Andere Dateien sind ausgeblendet statt nur ausgegraut; Ordner bleiben sichtbar
-- [ ] Backup-Passwort (Martin)
-  - Grund heute: Das Backup enthält die ganze Datenbank mit Nutzern, Sitzungen und Worker-Anmeldungen, dazu SMTP-Passwort, Schlüssel und Zertifikate des Proxys, in Dev den Signierschlüssel für Update-Pakete, später die Zugangsdaten unter „Anbindungen“ (E24)
-  - Entschieden (Martin): Das Passwort ist optional, mit Hinweistext, dass das Backup Passwörter und Schlüssel enthält und ein Backup-Passwort sehr empfohlen wird
-  - **E47** Hinweis: „Das Backup enthält Passwörter und Schlüssel. Ein Backup-Passwort wird dringend empfohlen.“ Ohne Passwort ist die Datei ein unverschlüsseltes Archiv mit demselben Inhalt und der Endung `.mbak`; „Backup einspielen“ erkennt das am Dateikopf und fragt dann kein Passwort ab. Auto-Backup braucht nur Ordner und Zeitplan; ein gesetztes Passwort lässt sich entfernen
-- [ ] Der Abschnitt „Prod-Client“ entfällt in den Einstellungen; Ersatz siehe „Worker und Worker-Client“ (Martin)
-- [ ] Datei-Dialog: Die Überschrift „Worker“ erscheint nur mit Einträgen (Martin)
-  - Bedeutung: Admins öffnen dort die Laufwerke anderer Rechner mit laufendem Worker-Client. In Dev ist die Liste leer, weil Dev keine Worker-Clients annimmt und der Server-Worker nie erscheint
-  - **E45** Ohne Einträge entfällt die Überschrift
 
 ### Release Profile & Presets
 
