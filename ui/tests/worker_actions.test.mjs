@@ -70,8 +70,8 @@ test('worker_toggle_action switches ready workers to pause and all others to sta
 test('worker_action_message uses singular and plural worker wording', () => {
   assert.equal(worker_action_message('start', 1), 'Worker gestartet')
   assert.equal(worker_action_message('start', 2), '2 Worker gestartet')
-  assert.equal(worker_action_message('pause', 1), 'Worker wird pausiert')
-  assert.equal(worker_action_message('pause', 3), '3 Worker werden pausiert')
-  assert.equal(worker_action_message('stop', 1), 'Worker wird gestoppt')
-  assert.equal(worker_action_message('stop', 4), '4 Worker werden gestoppt')
+  assert.equal(worker_action_message('pause', 1), 'Worker nimmt keine neuen Jobs an')
+  assert.equal(worker_action_message('pause', 3), '3 Worker nehmen keine neuen Jobs an')
+  assert.equal(worker_action_message('stop', 1), 'Jobs werden abgebrochen')
+  assert.equal(worker_action_message('stop', 4), 'Jobs werden abgebrochen')
 })

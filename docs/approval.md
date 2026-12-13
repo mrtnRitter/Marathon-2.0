@@ -2,6 +2,19 @@ Prüfplan Martin
 
 Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. Hier steht nur, was kein Test zeigen kann: Bedienung, Darstellung, Verständlichkeit und Verhalten auf echten Windows-Rechnern. Es gibt keine Klickfolgen. Sieh Dir den Bereich an, wie Du ihn im Alltag nutzen würdest; was anders ist als erwartet, kommt unter „Änderungen Martin“.
 
+- [ ] **Release UI-Überarbeitung 1: System & Worker-Client**
+  - Unter Windows `python build.py --client` ausführen; die Exe zeigt im Explorer das Marathon-M.
+  - Über `https://<Marathon-Adresse>/download` herunterladen und installieren; die Verbindung zur eigenen Serveradresse prüfen. In `client.log` steht die Startzeile mit Version `0.1.0`.
+  - Im Tray das Marathon-M und die Texte prüfen; „Keine neuen Jobs“ bringt laufende Jobs zu Ende, „Jobs abbrechen“ stoppt sie sofort.
+  - Auf der Worker-Seite und in den Worker-Einstellungen die Knöpfe und Symbole prüfen; in Workflows bleiben „Pause“ und „Stopp“ unverändert.
+  - Das Update-Paket aus Windows-Dev enthält den allgemeinen Client ohne Serverdaten. Ein bereits installierter Client behält beim Update seine gespeicherten Serverdaten.
+  - Auf Linux-Prod über die Download-Seite einen Client laden und prüfen, dass er mit Adresse und gegebenenfalls Stammzertifikat dieses Servers arbeitet.
+  - Ein Backup ohne Passwort erstellen. Der Hinweis „Das Backup enthält Passwörter und Schlüssel. Ein Backup-Passwort wird dringend empfohlen.“ erscheint nur ohne gesetztes Passwort; der Hilfetext entspricht `docs/spec/backup.md`.
+  - Ohne Backup-Ordner ist „Jetzt sichern“ gesperrt; mit eingetragenem Ordner lässt sich auch ohne Passwort sichern. Das unverschlüsselte Backup nach Auswahl und beim Verlassen des Dateifelds prüfen; „Einspielen“ bleibt bis zur erfolgreichen Prüfung gesperrt, Passwortfelder bleiben ausgeblendet und „Unverschlüsseltes Backup – kein Passwort nötig“ erscheint.
+  - Ein verschlüsseltes Backup einspielen und prüfen, dass Passwortfelder angezeigt werden. Passwort setzen und über „Passwort entfernen“ mit der Rückfrage „Backup-Passwort entfernen? Künftige Backups werden unverschlüsselt gespeichert.“ wieder entfernen.
+  - Deinstallieren: `%LOCALAPPDATA%\MarathonWorker` wird vollständig entfernt, einschließlich Autostart und Eintrag unter „Apps“; danach neu installieren.
+  - Falls `sign_command` gesetzt ist: Signatur nach dem Download prüfen (Eigenschaften → Digitale Signaturen oder `signtool verify /pa`).
+
 - [ ] **P1 Echtbetrieb auf Windows** – *Muss vor dem Prod-Betrieb, passt zur Abnahme von Dev & Prod*
   - Server und mindestens ein Worker-Client auf getrennten Rechnern, ein langer Kopierjob. Den Worker-Client im Task-Manager beenden, später den Server neu starten.
   - Erwartet: Es geht nichts verloren. Das Asset läuft weiter oder steht nach drei Abbrüchen am selben Modul mit Log auf *Fehlgeschlagen*. Der Server läuft weiter.
@@ -9,10 +22,9 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
   - Ablauf siehe README, „Prod einrichten“ → „Ablauf“.
 - [ ] **P4 Dev & Prod und Update** – *Muss vor dem Prod-Betrieb, zusammen mit P1*
   - Prod mit dem Prod-Installer einrichten (P5); den Schlüssel aus `python build.py --package-key` (Dev) gibst Du bei der Einrichtung an.
-  - Erwartet: Nur Dev zeigt den roten Banner. Ein Prod-Client, der per hosts-Eintrag auf Dev zeigt, arbeitet nicht und nach Rücknahme wieder für Prod.
-  - In Dev einmalig unter Einstellungen → „Prod-Client“ die Adresse von Prod eintragen. Nutzt Prod den mitgelieferten Proxy, den Schalter einschalten und das Stammzertifikat aus `sudo marathon root-ca` bzw. `marathon.cmd root-ca` als Datei im Projektordner angeben.
-  - In Dev `app_version` erhöhen, committen, `python build.py --update-package`; in Prod unter Einstellungen → „Update“ einspielen, während ein Worker-Client einen langen Kopierjob bearbeitet. Erwartet: Der Job läuft durch, Prod startet neu, die Clients aktualisieren sich nach dem Ende ihrer Jobs.
-  - Worauf achten: Ist der Abschnitt „Prod-Client“ ohne Erklärung verständlich?
+  - In Dev `app_version` erhöhen, committen, `python build.py --update-package`; in Prod unter Einstellungen → „Update“ einspielen, während ein Worker-Client einen langen Kopierjob bearbeitet. Erwartet: Der Job läuft durch, Prod startet neu, der Client nutzt danach weiterhin seine gespeicherten Serverdaten.
+  - In Linux-Prod nach dem Update über die Download-Seite einen Worker-Client laden und prüfen, dass er für diesen Server arbeitet.
+  - Worauf achten: Sind Download und Update verständlich? Bleiben laufende Jobs und gespeicherte Serverdaten erhalten?
 - [ ] **P5 Prod-Installer** – *Muss vor dem Prod-Betrieb, zusammen mit P4*
   - In Dev committen und `python build.py --prod-installer` ausführen; Ergebnis unter `.data/packages/out/`.
   - Windows: `MarathonServer-Setup-<version>.exe` auf einem Rechner ohne Internet ausführen. Nach einer Neuanmeldung startet der Tray; ausprobieren: „Admin-Code anzeigen“, „Neu starten“, „Log öffnen“, „Beenden“ und `marathon.cmd admin-code`. Die Firewall-Abfrage für Caddy braucht einmal Admin-Rechte.
@@ -28,7 +40,7 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
   - Erwartet: Mit Client erscheinen die Laufwerke dieses Rechners, beim nächsten Öffnen ohne Klick erkannt. Ohne Client der Hinweis mit „Client herunterladen“. Nach Ablehnung der Hinweis zur Browser-Einstellung; nach dem Tray-Link geht es trotzdem. Als Admin stehen unter „Worker“ die übrigen Rechner.
   - Worauf achten: Sind Browser-Abfrage und Hinweise verständlich? Wie lange dauert das Öffnen eines Ordners?
 - [ ] **P12 Pause, Stopp und Ausgang „Original“** – *Kann, jederzeit*
-  - Einen Workflow mit Watchfolder, Warten und Kopieren laufen lassen; einmal „Pause“, später „Starten“; dann „Stopp“ mit offenen Assets. Bei einem Worker „Pause“ und „Stopp“ ausprobieren, auch im Tray.
+  - Einen Workflow mit Watchfolder, Warten und Kopieren laufen lassen; einmal „Pause“, später „Starten“; dann „Stopp“ mit offenen Assets. Bei einem Worker „Keine neuen Jobs“ und „Jobs abbrechen“ ausprobieren, auch im Tray.
   - Erwartet: Bei Pause laufen Jobs und Wartezeiten zu Ende, danach „pausiert“; „Starten“ setzt fort. Stopp fragt mit der Zahl der Assets nach, danach sind sie *Abgebrochen*, die Zähler stehen auf 0, die Dateien im Watchfolder kommen beim nächsten Start neu.
   - Worauf achten: Sind Knöpfe, Rückfrage (rotes „Stoppen“) und Status in Workflow-Liste, Workflow-Ansicht, Dashboard und Worker-Seite verständlich? Sitzt das Stopp-Symbol mittig?
 - [ ] **P13 Lokale Watchfolder und Rechnerwechsel** – *Kann, in Prod mit zwei Windows-Rechnern mit Worker-Client*

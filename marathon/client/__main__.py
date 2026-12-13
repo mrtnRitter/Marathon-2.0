@@ -8,8 +8,9 @@ from pathlib import Path
 
 from marathon.client.app import is_client_running, run_client
 from marathon.client.installer import install, is_installed_copy, uninstall, windows_ops
-from marathon.client.local_state import bootstrap_file, client_dir, read_bootstrap
+from marathon.client.local_state import Bootstrap, bootstrap_from_values, client_dir, load_server_data, read_bootstrap
 from marathon.client.starter import run_starter
+from marathon.common.client_tag import read_tag
 from marathon.common.version import app_version as package_version
 
 
@@ -44,15 +45,13 @@ class _ArgumentParser(argparse.ArgumentParser):
         raise ValueError(message)
 
 
-def _bootstrap_path(args: argparse.Namespace, frozen: bool) -> Path:
-    if frozen:
-        bundle_dir = getattr(sys, "_MEIPASS", None)
-        if bundle_dir is None:
-            raise ValueError("Client-Paket unvollständig: Bootstrap-Verzeichnis fehlt")
-        return Path(bundle_dir) / bootstrap_file
-    if args.bootstrap is None:
-        raise ValueError("Bitte für den Entwicklungsstart --bootstrap PATH angeben")
-    return Path(args.bootstrap)
+def _tagged_bootstrap(executable: Path) -> Bootstrap | None:
+    try:
+        values = read_tag(executable)
+        return None if values is None else bootstrap_from_values(values)
+    except (OSError, ValueError) as error:
+        main_log.warning("Serverdaten in der Client-Kennzeichnung konnten nicht gelesen werden: %s", error)
+        return None
 
 
 def _spawn(args: list[str]) -> subprocess.Popen:
@@ -64,6 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     """Run the client entry point and return its process exit code."""
     base = client_dir()
     _configure_logging(base)
+    main_log.info("Marathon-Worker %s startet: %s", app_version, sys.executable)
     frozen = bool(getattr(sys, "frozen", False))
     parser = _ArgumentParser(prog=app_name)
     actions = parser.add_mutually_exclusive_group()
@@ -76,11 +76,10 @@ def main(argv: list[str] | None = None) -> int:
         main_log.error("Ungültige Startoption: %s", error)
         return 2
 
+    executable = Path(sys.executable)
     if args.uninstall:
-        try:
-            root_ca_pem = read_bootstrap(_bootstrap_path(args, frozen)).root_ca_pem
-        except (OSError, ValueError):
-            root_ca_pem = ""
+        bootstrap = load_server_data(base) or _tagged_bootstrap(executable)
+        root_ca_pem = bootstrap.root_ca_pem if bootstrap is not None else ""
         return uninstall(base, windows_ops(), is_client_running, root_ca_pem)
     if not frozen and not args.run:
         parser.print_help()
@@ -88,18 +87,32 @@ def main(argv: list[str] | None = None) -> int:
     if frozen and args.bootstrap is not None:
         main_log.warning("--bootstrap wird in der eingefrorenen Anwendung ignoriert")
 
-    try:
-        bootstrap = read_bootstrap(_bootstrap_path(args, frozen))
-    except (OSError, ValueError) as error:
-        main_log.exception("Client-Bootstrap konnte nicht geladen werden")
-        if frozen:
-            windows_ops().message(app_name, str(error), error=True)
-        return 2
+    installed_copy = frozen and is_installed_copy(executable, base)
+    if frozen:
+        bootstrap = load_server_data(base) if installed_copy else None
+        if bootstrap is None:
+            bootstrap = _tagged_bootstrap(executable)
+        if bootstrap is None:
+            error = (
+                "Dieser Worker-Client enthält keine Serverdaten. Bitte über "
+                "https://<Marathon-Adresse>/download herunterladen."
+            )
+            main_log.error(error)
+            windows_ops().message(app_name, error, error=True)
+            return 2
+    else:
+        try:
+            if args.bootstrap is None:
+                raise ValueError("Bitte für den Entwicklungsstart --bootstrap PATH angeben")
+            bootstrap = read_bootstrap(Path(args.bootstrap))
+        except (OSError, ValueError) as error:
+            main_log.exception("Client-Bootstrap konnte nicht geladen werden")
+            return 2
 
     if args.run:
         return run_client(base, bootstrap)
-    if not is_installed_copy(Path(sys.executable), base):
-        return install(Path(sys.executable), bootstrap, base, windows_ops(), is_client_running)
+    if not installed_copy:
+        return install(executable, bootstrap, base, windows_ops(), is_client_running)
     return run_starter(base, _spawn)
 
 

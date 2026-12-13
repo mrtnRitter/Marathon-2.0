@@ -16,6 +16,7 @@ from sqlalchemy import text
 _EXCEPTIONS = {
     ("GET", "/api/v1/client"),
     ("GET", "/api/v1/client/download"),
+    ("GET", "/api/v1/client/package"),
     ("POST", "/api/v1/worker/control-link"),
     ("POST", "/api/v1/worker-control/exchange"),
     ("POST", "/api/v1/local-worker/exchange"),
@@ -85,6 +86,7 @@ def test_public_exceptions_do_not_require_a_session(db_engine):
     app = create_app(engine=db_engine)
     with TestClient(app) as client:
         assert client.get("/api/v1/health").status_code != 401
+        assert client.get("/api/v1/client/package").status_code != 401
         assert client.post("/api/v1/auth/request-code", json={"email": "test@example.com"}).status_code != 401
         assert client.post("/api/v1/auth/confirm", json={"email": "test@example.com", "code": "000000"}).status_code != 401
         assert client.post("/api/v1/auth/admin-code", json={"code": "000000"}).status_code != 401

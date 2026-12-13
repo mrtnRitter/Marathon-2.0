@@ -66,7 +66,7 @@ def _local_worker_error(worker: dict[str, Any] | None) -> str | None:
     if worker["status"] == "stopped":
         return f"{name} ist gestoppt"
     if worker["status"] == "draining":
-        return f"{name} wird pausiert"
+        return f"{name} nimmt keine neuen Jobs an"
     if worker["status"] == "stopping":
         return f"{name} wird gestoppt"
     if not worker["client_available"]:

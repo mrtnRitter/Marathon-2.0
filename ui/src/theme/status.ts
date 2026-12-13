@@ -26,7 +26,7 @@ export const step_status_meta: Record<StepStatus, StatusMeta> = {
 
 export const worker_status_meta: Record<WorkerStatus, StatusMeta> = {
   ready: { label: 'bereit', color: color('done') },
-  draining: { label: 'Wird pausiert', color: color('on-hold') },
+  draining: { label: 'Keine neuen Jobs', color: color('on-hold') },
   stopping: { label: 'Wird gestoppt', color: color('failed') },
   stopped: { label: 'gestoppt', color: color('failed') },
 }
@@ -38,7 +38,7 @@ export const worker_display_meta: Record<WorkerDisplayStatus, StatusMeta> = {
   offline: { label: 'Offline', color: color('offline') },
   stopped: { label: 'gestoppt', color: color('failed') },
   stopping: { label: 'Wird gestoppt', color: color('failed') },
-  draining: { label: 'Wird pausiert', color: color('on-hold') },
+  draining: { label: 'Keine neuen Jobs', color: color('on-hold') },
   unavailable: { label: 'nicht verfügbar', color: color('on-hold') },
   ready: { label: 'bereit', color: color('done') },
 }

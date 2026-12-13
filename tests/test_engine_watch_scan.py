@@ -133,6 +133,16 @@ def _running_request(db_engine, request, now):
 
 
 
+def test_draining_worker_log_says_it_accepts_no_new_jobs(db_engine):
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    with db_engine.begin() as connection:
+        workflow_id = _workflow(connection)
+        _worker(connection, "worker-a", name="Render One", status="draining")
+
+    assert _scan(db_engine, now) == 1
+    assert "Render One nimmt keine neuen Jobs an" in _log_texts(db_engine, workflow_id)
+
+
 def test_engine_tick_dispatches_due_watchfolder_scan(db_engine):
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
     with db_engine.begin() as connection:

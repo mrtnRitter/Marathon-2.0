@@ -6,11 +6,11 @@ Fällt der Rechner von Marathon aus, wird ein neuer Rechner mit dem Installer ei
 
 ## Inhalt
 
-Eine Datei je Backup im Backup-Ordner: `marathon-backup-<rolle>-<YYYYMMDDTHHMMSSZ>-<auto|manual>.mbak` (Rolle `dev` oder `prod`, Zeit UTC). Entschlüsselt ist sie ein ZIP:
+Eine Datei je Backup im Backup-Ordner: `marathon-backup-<rolle>-<YYYYMMDDTHHMMSSZ>-<auto|manual>.mbak` (Rolle `dev` oder `prod`, Zeit UTC). Das Archiv ist ein ZIP. Mit gesetztem Passwort wird es als Ganzes verschlüsselt; ohne Passwort bleibt es unverschlüsselt:
 
 | Eintrag | Inhalt | Teil |
 |---|---|---|
-| `manifest.json` | `format = 1`, `kind = "marathon-backup"`, `version` (`app_version`), `schema` (Alembic-Revision der Datenbank), `role`, `created_at` (UTC, `YYYY-MM-DDTHH:MM:SSZ`), `trigger` (`auto` oder `manual`), `prod_root_ca` (relativer POSIX-Pfad der Datei hinter `files/prod-root.crt` im Projektordner oder `null`), `files` (nach `path` sortiert: `path`, `size`, `sha256` aller übrigen Einträge) | – |
+| `manifest.json` | `format = 1`, `kind = "marathon-backup"`, `version` (`app_version`), `schema` (Alembic-Revision der Datenbank), `role`, `created_at` (UTC, `YYYY-MM-DDTHH:MM:SSZ`), `trigger` (`auto` oder `manual`), `prod_root_ca` (immer `null`; frühere Prod-Stammzertifikatseinträge älterer Backups werden beim Einspielen ignoriert), `files` (nach `path` sortiert: `path`, `size`, `sha256` aller übrigen Einträge) | – |
 | `db.dump` | Export der ganzen Datenbank ([database.md](database.md), „Export und Import“) | Daten |
 | `settings.json` | alle Zeilen der Tabelle `settings` als Objekt `{key: value}` | Einstellungen |
 | `files/local.toml` | `config/marathon.local.toml` | Einstellungen |
@@ -18,13 +18,14 @@ Eine Datei je Backup im Backup-Ordner: `marathon-backup-<rolle>-<YYYYMMDDTHHMMSS
 | `files/cert/caddy/…` | `.cert/caddy/` (Stammzertifikat, Schlüssel, Zertifikate des mitgelieferten Proxys) | Einstellungen |
 | `files/client/…` | `.data/client/` (`MarathonWorker.exe`, `client.json`) | Einstellungen |
 | `files/signing/package_ed25519.pem` | nur Dev: `.data/signing/package_ed25519.pem` | Einstellungen |
-| `files/prod-root.crt` | nur Dev: Datei aus `[prod_client] root_ca_file`, wenn gesetzt und innerhalb des Projektordners | Einstellungen |
 
 Fehlende Quelldateien werden ausgelassen. Nicht im Backup: Programmstand (inkl. `config/marathon.toml`), `.venv`, `.tools`, das Backup-Passwort, Logdateien, `.data/update/`, Mediendateien auf den Freigaben. Nutzer, Sitzungen und Worker-Anmeldungen gehören zu den Daten, weil Besitz und Freigaben auf sie verweisen.
 
 ## Verschlüsselung
 
-Die ganze Datei ist mit dem Backup-Passwort verschlüsselt (`marathon/backup_archive.py`, Paket `cryptography`):
+Ohne gesetztes Backup-Passwort ist die Datei ein normales ZIP mit denselben Einträgen und derselben `.mbak`-Endung. Es wird am Dateikopf `PK\x03\x04` erkannt; Rolle und Version stammen aus `manifest.json`.
+
+Mit gesetztem Backup-Passwort ist die ganze Datei verschlüsselt (`marathon/backup_archive.py`, Paket `cryptography`):
 
 - Zeile 1: `MARATHON-BACKUP 1\n`
 - Zeile 2: Kopf als JSON in einer Zeile, `\n` am Ende: `format` (1), `version`, `role`, `created_at`, `trigger`, `kdf` (`{"name": "scrypt", "n": 32768, "r": 8, "p": 1, "salt": <Base64, 16 Byte>}`), `chunk_size` (1048576), `nonce_prefix` (Base64, 7 Byte). Der Kopf ist lesbar und enthält nichts Geheimes.
@@ -38,9 +39,9 @@ Einstellung `backup` in der Tabelle `settings`: `{"path": "", "every": null, "un
 - `path`: leer oder ein absoluter Pfad, getrimmt. Beim Speichern legt der Server dort eine Testdatei `.marathon-write-test-<zufall>` an und löscht sie wieder (Zeitlimit 10 s). Fehler: „Backup-Ordner: nur absoluter Pfad, z. B. \\server\backup\marathon“, „Backup-Ordner: kein Schreibzugriff auf {path}“, „Backup-Ordner antwortet nicht: {path}“.
 - `every`, `unit`, `start`: alle gesetzt oder alle `null`; Prüfung und Normalisierung wie die Zeitsteuerung der Workflows (`marathon/server/schedule.py`, gleiche Fehlertexte); `start` mit Zeitzone. Berechnung der Termine mit `next_occurrence` und der lokalen Zeitzone des Servers.
 - `keep`: Ganzzahl 1–365, sonst „Aufbewahren: 1 bis 365 Backups“.
-- Passwort: 12–1024 Zeichen, ohne Zeilenumbruch. Fehler: „Backup-Passwort: mindestens 12 Zeichen“, „Backup-Passwort ist zu lang (max. 1024 Zeichen)“, „Backup-Passwort darf keinen Zeilenumbruch enthalten“. Ein neues Passwort gilt für alle künftigen Backups; ältere Backups behalten ihr Passwort.
+- Passwort (optional): Wenn gesetzt, 12–1024 Zeichen ohne Zeilenumbruch. Fehler: „Backup-Passwort: mindestens 12 Zeichen“, „Backup-Passwort ist zu lang (max. 1024 Zeichen)“, „Backup-Passwort darf keinen Zeilenumbruch enthalten“. Ein neues Passwort gilt für künftige Backups; ältere Backups behalten ihr Passwort.
 
-Auto-Backup ist aktiv, wenn Ordner, Passwort und Zeitplan gesetzt sind. Sonst gilt der erste fehlende Grund: „kein Backup-Ordner eingetragen“, „kein Backup-Passwort gesetzt“, „kein Zeitplan eingetragen“.
+Das Backup-Passwort ist optional. Auto-Backup ist aktiv, wenn Ordner und Zeitplan gesetzt sind. Sonst gilt der erste fehlende Grund: „kein Backup-Ordner eingetragen“ oder „kein Zeitplan eingetragen“.
 
 Der Zustand der Läufe liegt in `.data/backup/state.json` (`last_result`), nicht in der Datenbank und nicht im Backup.
 
@@ -50,7 +51,7 @@ Der Zustand der Läufe liegt in `.data/backup/state.json` (`last_result`), nicht
 
 1. Eigene `.part`-Dateien der Rolle im Backup-Ordner entfernen.
 2. Datenbank-Export (`export_database`) nach `.data/backup/work/db.dump` (Zeitlimit 1800 s; der Arbeitsordner wird vorher geleert, danach entfernt).
-3. ZIP mit allen Einträgen schreiben und dabei verschlüsseln, direkt nach `<path>/<name>.mbak.part`; danach umbenennen in `<name>.mbak`.
+3. ZIP mit allen Einträgen schreiben; mit gesetztem Passwort verschlüsseln, sonst unverschlüsselt lassen. Direkt nach `<path>/<name>.mbak.part` schreiben und danach in `<name>.mbak` umbenennen.
 4. Aufbewahren: automatische Backups der eigenen Rolle (`marathon-backup-<rolle>-*-auto.mbak`) nach Namen sortieren und alle bis auf die neuesten `keep` löschen. Manuelle Backups werden nie gelöscht.
 5. Ergebnis speichern: Erfolg „Backup erstellt: {datei} ({größe})“; scheitert nur Schritt 4, zusätzlich „ – alte Backups nicht gelöscht: {fehler}“; sonst „Backup fehlgeschlagen: {fehler}“ und `.part` entfernen. `last_result`: `trigger`, `ok`, `message`, `file` (oder `null`), `size` (Byte oder `null`), `started_at`, `finished_at`.
 
@@ -63,8 +64,10 @@ Alle Endpunkte nur für Admins.
 - `GET /api/v1/backup`: `{ "settings": {path, every, unit, start, keep}, "password_set": bool, "auto": {"active": bool, "reason": str | null}, "next_run_at": str | null, "running": null | {"trigger", "started_at"}, "last_result": null | {…}, "restore": null | {"state": "preparing" | "restarting", "requested_at"}, "last_restore": null | {"ok", "message", "finished_at"} }`
 - `PUT /api/v1/backup/settings` mit `{path, every, unit, start, keep}`: prüft alle Werte vor dem Speichern, Fehler `422` ohne Änderung; Antwort wie `GET`.
 - `PUT /api/v1/backup/password` mit `{password}`: Fehler `422`; Antwort wie `GET`.
-- `POST /api/v1/backup/run`: startet ein manuelles Backup; `409` „Kein Backup-Ordner eingetragen“, „Kein Backup-Passwort gesetzt“, „Ein Backup läuft bereits“, „Ein Backup wird gerade eingespielt“; sonst `202` wie `GET`.
-- `POST /api/v1/backup/restore` mit `{path, password, restore_settings, restore_data, use_password}` (siehe „Einspielen“).
+- `DELETE /api/v1/backup/password`: entfernt das gespeicherte Passwort; künftige Backups werden unverschlüsselt gespeichert.
+- `POST /api/v1/backup/run`: startet ein manuelles Backup; `409` „Kein Backup-Ordner eingetragen“, „Ein Backup läuft bereits“, „Ein Backup wird gerade eingespielt“; sonst `202` wie `GET`.
+- `POST /api/v1/backup/restore/check` mit `{path}`: prüft die Datei und liefert `{encrypted, role, version, created_at}`.
+- `POST /api/v1/backup/restore` mit `{path, password, restore_settings, restore_data, use_password}` (siehe „Einspielen“); `use_password` gilt nur für verschlüsselte Backups.
 
 ## Einspielen
 
@@ -75,12 +78,12 @@ Prüfungen von `POST /api/v1/backup/restore` in dieser Reihenfolge, ohne Änderu
 3. Datei: `422` „Backup-Datei nicht lesbar: {path}“ (Zeitlimit 10 s) oder Fehler des Kopfes.
 4. Rolle: `422` „Backup stammt von einem {Rolle}-Server, dieser Server ist {Rolle}“ (`Dev`, `Prod`).
 5. Version: neuer als die installierte `app_version` → `422` „Backup stammt aus Version {version} – zuerst ein Update auf {version} oder neuer einspielen“.
-6. Passwort über den ersten Block: `422` „Passwort falsch oder Backup beschädigt“.
+6. Nur bei verschlüsselten Backups: Passwort über den ersten Block prüfen; bei Fehler `422` „Passwort falsch oder Backup beschädigt“. Für ein unverschlüsseltes Backup ist kein Passwort nötig.
 
-Danach Antwort `202` wie `GET` mit `restore.state = "preparing"`. Im Hintergrund entschlüsselt der Server die ganze Datei nach `.data/restore/staged.part/` (ZIP-Inhalt entpackt), prüft `manifest.json` (Rolle, Version, Größen und SHA-256 aller Einträge) und benennt den Ordner in `staged/` um. Er legt dort ab:
+Danach Antwort `202` wie `GET` mit `restore.state = "preparing"`. Im Hintergrund liest und entschlüsselt der Server die Datei (falls verschlüsselt) nach `.data/restore/staged.part/` und entpackt den ZIP-Inhalt, prüft `manifest.json` (Rolle, Version, Größen und SHA-256 aller Einträge) und benennt den Ordner in `staged/` um. Er legt dort ab:
 
 - `apply_settings.json`: bei nur „Daten“ die aktuellen Zeilen der Tabelle `settings`; bei nur „Einstellungen“ `settings.json` aus dem Backup; bei beiden nichts (der Export enthält sie).
-- `backup.pass` mit dem eingegebenen Passwort, wenn `use_password`.
+- `backup.pass` mit dem eingegebenen Passwort, wenn das Backup verschlüsselt ist und `use_password` gesetzt wurde.
 
 Dann schreibt er `.data/restore/state.json` (`state = "restarting"`, `restore_settings`, `restore_data`, `backup_file`, `backup_version`, `backup_created_at`, `requested_by`, `requested_at`) und endet mit Exit-Code `77`. Scheitert die Vorbereitung, wird `staged.part/` entfernt und `last_restore` lautet „Einspielen fehlgeschlagen: {fehler}“. Ein Stopp bricht die Vorbereitung ab. Laufende Jobs des Server-Workers werden durch das Ende des Servers abgebrochen.
 
@@ -114,9 +117,9 @@ Einstellungen → Abschnitt „Backup“ (nur Admins, nach „Update“). Die Se
 - Zeitplan wie bei den Workflows (`ScheduleFields`), Schalter „Automatisch sichern“.
 - „Aufbewahren“: Zahl, Hilfe „Automatische Backups; ältere werden gelöscht, manuelle bleiben“.
 - Schaltfläche „Backup-Einstellungen speichern“, danach „Gespeichert“.
-- „Backup-Passwort“: „gesetzt“ oder „nicht gesetzt“, „Passwort ändern“ mit „Neues Passwort“ und „Passwort wiederholen“ („Passwörter stimmen nicht überein“). Hinweis: „Bewahre das Passwort außerhalb von Marathon auf, z. B. in einem Tresor. Ohne Passwort lässt sich kein Backup einspielen. Ein neues Passwort gilt für künftige Backups; ältere behalten ihr Passwort.“
-- „Jetzt sichern“: ohne Ordner oder Passwort gesperrt, Tooltip mit dem Grund.
-- „Backup einspielen“: „Backup-Datei“ (Textfeld und „Durchsuchen …“, Datei-Modus, `.mbak`, Start im Backup-Ordner), Schalter „Einstellungen“ und „Daten“ (beide an), „Backup-Passwort“, Schalter „Dieses Passwort für künftige Backups verwenden“ (an, wenn noch kein Passwort gesetzt ist, sonst aus), Schaltfläche „Einspielen“. Vorher fragt der Browser: „Backup einspielen? Die gewählten Teile werden ersetzt, Marathon startet danach neu. Laufende Jobs des Server-Workers werden abgebrochen.“ Danach „Backup wird vorbereitet …“ bzw. „Backup wird eingespielt – Marathon startet neu“ und darunter „Letztes Einspielen: {message} ({zeit})“.
+- „Backup-Passwort“: „gesetzt“ oder „nicht gesetzt“, „Passwort ändern“ mit „Neues Passwort“ und „Passwort wiederholen“ („Passwörter stimmen nicht überein“). Solange kein Passwort gesetzt ist, steht hier der Hinweis „Das Backup enthält Passwörter und Schlüssel. Ein Backup-Passwort wird dringend empfohlen.“ Hilfetext: „Bewahre das Passwort außerhalb von Marathon auf, z. B. in einem Tresor. Ohne Passwort lässt sich ein verschlüsseltes Backup nicht einspielen. Ein neues Passwort gilt für künftige Backups; ältere behalten ihr Passwort.“ Bei gesetztem Passwort gibt es „Passwort entfernen“ mit der Rückfrage „Backup-Passwort entfernen? Künftige Backups werden unverschlüsselt gespeichert.“
+- „Jetzt sichern“: ohne Ordner gesperrt, Tooltip mit dem Grund. Ein fehlendes Passwort sperrt die Schaltfläche nicht.
+- „Backup einspielen“: „Backup-Datei“ (Textfeld und „Durchsuchen …“, Datei-Modus, `.mbak`, Start im Backup-Ordner), Schalter „Einstellungen“ und „Daten“ (beide an), Schaltfläche „Einspielen“. Die Oberfläche prüft die Datei nach der Auswahl und wenn das Dateipfadfeld verlassen wird, über `POST /api/v1/backup/restore/check`. Bei unverschlüsselten Backups zeigt sie „Unverschlüsseltes Backup – kein Passwort nötig“ und blendet Passwortfelder aus. Bei verschlüsselten Backups erscheinen „Backup-Passwort“ und der Schalter „Dieses Passwort für künftige Backups verwenden“ (an, wenn noch kein Passwort gesetzt ist, sonst aus); `use_password` wird nur für verschlüsselte Backups verwendet. Vorher fragt der Browser: „Backup einspielen? Die gewählten Teile werden ersetzt, Marathon startet danach neu. Laufende Jobs des Server-Workers werden abgebrochen.“ Danach „Backup wird vorbereitet …“ bzw. „Backup wird eingespielt – Marathon startet neu“ und darunter „Letztes Einspielen: {message} ({zeit})“.
 
 ## Grenzen
 

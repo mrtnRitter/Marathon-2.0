@@ -143,30 +143,50 @@ def test_put_password_validates_and_reports_password_state(backup_app, monkeypat
         assert notified == [True]
 
 
-def test_post_run_returns_ordered_conflicts_then_running_status(backup_app, tmp_path):
+def test_delete_password_is_idempotent_and_reports_password_state(backup_app, monkeypatch):
+    app, runner, password_file = backup_app
+    notified = []
+    monkeypatch.setattr(runner, "notify_settings_changed", lambda: notified.append(True))
+
+    with TestClient(app) as client:
+        stored = client.put(
+            "/api/v1/backup/password", json={"password": "correct horse battery staple"}
+        )
+        assert stored.status_code == 200, stored.text
+        assert password_file.is_file()
+
+        response = client.delete("/api/v1/backup/password")
+        assert response.status_code == 200, response.text
+        assert response.json() == _get(client)
+        assert response.json()["password_set"] is False
+        assert not password_file.exists()
+
+        response = client.delete("/api/v1/backup/password")
+        assert response.status_code == 200, response.text
+        assert response.json()["password_set"] is False
+        assert notified == [True, True, True]
+
+
+def test_post_run_without_password_returns_accepted_and_preserves_other_conflicts(backup_app, tmp_path):
     app, runner, _ = backup_app
     backup_dir = tmp_path / "backups"
     backup_dir.mkdir()
 
     with TestClient(app) as client:
-        for detail in (
-            "Kein Backup-Ordner eingetragen",
-            "Kein Backup-Passwort gesetzt",
-        ):
-            response = client.post("/api/v1/backup/run")
-            assert response.status_code == 409
-            assert response.json() == {"detail": detail}
-            if detail == "Kein Backup-Ordner eingetragen":
-                settings_response = client.put(
-                    "/api/v1/backup/settings", json=_settings(str(backup_dir))
-                )
-                assert settings_response.status_code == 200, settings_response.text
-            else:
-                password_response = client.put(
-                    "/api/v1/backup/password", json={"password": "correct horse battery staple"}
-                )
-                assert password_response.status_code == 200, password_response.text
+        response = client.post("/api/v1/backup/run")
+        assert response.status_code == 409
+        assert response.json() == {"detail": "Kein Backup-Ordner eingetragen"}
+        settings_response = client.put(
+            "/api/v1/backup/settings", json=_settings(str(backup_dir))
+        )
+        assert settings_response.status_code == 200, settings_response.text
 
+        response = client.post("/api/v1/backup/run")
+        assert response.status_code == 202, response.text
+        assert response.json()["running"]["trigger"] == "manual"
+        runner._manual_pending = False
+        runner._manual_settings = None
+        runner._manual_password = ""
         runner._running = {"trigger": "manual", "started_at": "2026-01-01T00:00:00Z"}
         response = client.post("/api/v1/backup/run")
         assert response.status_code == 409
@@ -229,6 +249,8 @@ def test_backup_api_requires_admin(backup_app):
         response = client.get("/api/v1/backup")
         assert response.status_code == 403
         assert response.json() == {"detail": "Nur für Admins"}
+        response = client.delete("/api/v1/backup/password")
+        assert response.status_code == 403
 
         app.dependency_overrides.clear()
         response = client.get("/api/v1/backup")

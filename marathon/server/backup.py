@@ -99,7 +99,7 @@ def _iter_source_files(root: Path, relative_directory: str, archive_prefix: str)
             yield f"{archive_prefix}/{relative}", path
 
 
-def _source_entries(root: Path, role: str, prod_root_ca_file: str) -> tuple[list[tuple[str, Path]], str | None]:
+def _source_entries(root: Path, role: str) -> tuple[list[tuple[str, Path]], None]:
     entries: list[tuple[str, Path]] = []
     files = (
         ("config/marathon.local.toml", "files/local.toml"),
@@ -120,23 +120,7 @@ def _source_entries(root: Path, role: str, prod_root_ca_file: str) -> tuple[list
     if _regular_file(signing_key, root):
         entries.append(("files/signing/package_ed25519.pem", signing_key))
 
-    prod_root_ca: str | None = None
-    if prod_root_ca_file:
-        candidate = Path(prod_root_ca_file)
-        if not candidate.is_absolute():
-            candidate = root / candidate
-        if not _has_symlink_component(root, candidate) and _regular_file(candidate, root):
-            try:
-                resolved_root = root.resolve()
-                resolved_file = candidate.resolve(strict=True)
-                relative = resolved_file.relative_to(resolved_root)
-            except (OSError, ValueError):
-                pass
-            else:
-                entries.append(("files/prod-root.crt", candidate))
-                prod_root_ca = relative.as_posix()
-
-    return sorted(entries, key=lambda item: item[0]), prod_root_ca
+    return sorted(entries, key=lambda item: item[0]), None
 
 
 def _settings_bytes(engine: Engine) -> bytes:
@@ -216,17 +200,16 @@ def run_backup(
     engine: Engine,
     *,
     settings: Mapping[str, Any],
-    password: str,
+    password: str | None,
     role: str,
     trigger: str,
     now: datetime,
     should_stop: Callable[[], bool],
     root: Path,
     directory: Path,
-    prod_root_ca_file: str = "",
     export_timeout_s: float = 1800.0,
 ) -> dict[str, Any]:
-    """Export, encrypt, retain, and persist one backup run result."""
+    """Export, archive, retain, and persist one backup run result."""
     root = Path(root).resolve()
     directory = Path(directory)
     configured_path = settings.get("path")
@@ -274,7 +257,7 @@ def run_backup(
             raise BackupStopped("Backup processing stopped")
 
         entries: list[tuple[str, Path | bytes]] = [("db.dump", dump_path), ("settings.json", _settings_bytes(engine))]
-        file_entries, prod_root_ca = _source_entries(root, role, prod_root_ca_file)
+        file_entries, prod_root_ca = _source_entries(root, role)
         entries.extend(file_entries)
         entries.sort(key=lambda item: item[0])
         manifest = {
@@ -366,7 +349,6 @@ class BackupRunner:
         root: Path = root_dir,
         directory: Path | None = None,
         password_file: Path | None = None,
-        prod_root_ca_file: str = "",
         clock: Callable[[], datetime] = _utc_now,
         tz: tzinfo | None = None,
         run: Callable[..., dict[str, Any]] = run_backup,
@@ -377,7 +359,6 @@ class BackupRunner:
         self._root = Path(root)
         self._directory = Path(directory) if directory is not None else self._root / ".data" / "backup"
         self._password_file = Path(password_file) if password_file is not None else self._root / ".data" / "backup.pass"
-        self._prod_root_ca_file = prod_root_ca_file
         self._clock = clock
         self._tz = tz
         self._run_function = run
@@ -470,8 +451,6 @@ class BackupRunner:
         with self._condition:
             if not isinstance(settings.get("path"), str) or not settings.get("path", "").strip():
                 raise BackupConflict("Kein Backup-Ordner eingetragen")
-            if not password:
-                raise BackupConflict("Kein Backup-Passwort gesetzt")
             if self._running is not None:
                 raise BackupConflict("Ein Backup läuft bereits")
             if self._restore_reserved:
@@ -602,7 +581,6 @@ class BackupRunner:
                 should_stop=self._stop_event.is_set,
                 root=self._root,
                 directory=self._directory,
-                prod_root_ca_file=self._prod_root_ca_file,
             )
             if not isinstance(result, dict):
                 raise TypeError("Backup-Lauf lieferte kein Ergebnis")

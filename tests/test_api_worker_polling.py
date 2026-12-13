@@ -501,7 +501,7 @@ def test_poll_offers_new_client_version(api_client, db_engine, monkeypatch, tmp_
     assert response.status_code == 200
     assert response.json()["client_update"] == {
         "version": info["version"],
-        "url": "/api/v1/client/download",
+        "url": "/api/v1/client/package",
         "sha256": info["sha256"],
     }
 
@@ -550,12 +550,12 @@ def test_poll_does_not_offer_client_update_without_package(api_client, db_engine
     assert "client_update" not in response.json()
 
 
-def test_poll_does_not_offer_client_for_different_public_address(
+def test_poll_offers_client_for_different_public_address(
     api_client, db_engine, monkeypatch, tmp_path
 ):
     _worker(db_engine)
     _set_worker_client_version(db_engine, "worker-1", "2.0.0")
-    _client_package(monkeypatch, tmp_path, server_url="https://built.example")
+    info = _client_package(monkeypatch, tmp_path, server_url="https://built.example")
     api_client.app.state.proxy_settings = proxy_settings("https://public.example", False, [])
 
     response = api_client.post(
@@ -564,7 +564,11 @@ def test_poll_does_not_offer_client_for_different_public_address(
     )
 
     assert response.status_code == 200
-    assert "client_update" not in response.json()
+    assert response.json()["client_update"] == {
+        "version": info["version"],
+        "url": "/api/v1/client/package",
+        "sha256": info["sha256"],
+    }
 
 
 def test_poll_returns_configured_scan_page_and_heartbeat_limits(api_client, db_engine):

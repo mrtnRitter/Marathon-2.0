@@ -6,6 +6,7 @@ import threading
 import time
 from types import SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
 
 from auth_helpers import sign_in
@@ -38,13 +39,15 @@ _MANIFEST = {
 
 
 # TEST HELPERS
-def _write_backup(path):
+def _write_backup(path, *, password=_PASSWORD, role="prod"):
+    header = {**_HEADER, "role": role}
+    manifest = {**_MANIFEST, "role": role}
     with path.open("wb") as target:
         write_backup(
             target,
-            _PASSWORD,
-            _HEADER,
-            _MANIFEST,
+            password,
+            header,
+            manifest,
             [("db.dump", b"database dump"), ("settings.json", b"{}")],
             chunk_size=1024,
         )
@@ -76,10 +79,56 @@ def _payload(path, **overrides):
 
 
 # TESTS
-def test_post_restore_prepares_in_background_and_requests_exit(db_engine, tmp_path, monkeypatch):
+def test_restore_check_reports_backup_metadata_and_rejects_other_roles(db_engine, tmp_path, monkeypatch):
+    password_file = tmp_path / ".data" / "backup.pass"
+    monkeypatch.setattr(backup_settings, "backup_password_file", password_file)
+    runner = BackupRunner(
+        lambda: db_engine, "prod", root=tmp_path,
+        directory=tmp_path / ".data" / "backup", password_file=password_file,
+    )
+    preparer = RestorePreparer(
+        lambda: db_engine, "prod", runner, lambda: None,
+        directory=tmp_path / ".data" / "restore", update_dir=tmp_path / ".data" / "update",
+    )
+    encrypted = _write_backup(tmp_path / "encrypted.mbak")
+    plain = _write_backup(tmp_path / "plain.mbak", password=None)
+    other_role = _write_backup(tmp_path / "other-role.mbak", role="dev")
+    app = create_app(engine=db_engine, backup_runner=runner, restore_preparer=preparer)
+    sign_in(app)
+    expected = {
+        "encrypted": True, "role": "prod", "version": app_version,
+        "created_at": _HEADER["created_at"],
+    }
+
+    with TestClient(app) as client:
+        for path, encrypted_value in ((encrypted, True), (plain, False)):
+            response = client.post("/api/v1/backup/restore/check", json={"path": str(path)})
+            assert response.status_code == 200, response.text
+            assert response.json() == {**expected, "encrypted": encrypted_value}
+
+        response = client.post("/api/v1/backup/restore/check", json={"path": str(other_role)})
+        assert response.status_code == 422
+        assert response.json()["detail"]
+        assert client.post("/api/v1/backup/restore/check", json={}).status_code == 422
+
+
+def test_restore_check_requires_admin(db_engine, tmp_path):
+    app = create_app(engine=db_engine)
+    sign_in(app, AuthUser("test-user", "user@test.local", "Test User", "user", "session"))
+
+    with TestClient(app) as client:
+        response = client.post("/api/v1/backup/restore/check", json={"path": str(tmp_path / "backup.mbak")})
+        assert response.status_code == 403
+        assert response.json() == {"detail": "Nur für Admins"}
+
+
+@pytest.mark.parametrize(("archive_password", "request_password"), [(_PASSWORD, _PASSWORD), (None, "")])
+def test_post_restore_prepares_in_background_and_requests_exit(
+    db_engine, tmp_path, monkeypatch, archive_password, request_password
+):
     restore_dir = tmp_path / ".data" / "restore"
     update_dir = tmp_path / ".data" / "update"
-    backup_path = _write_backup(tmp_path / "backup.mbak")
+    backup_path = _write_backup(tmp_path / "backup.mbak", password=archive_password)
     exit_calls = []
     password_file = tmp_path / ".data" / "backup.pass"
     monkeypatch.setattr(backup_settings, "backup_password_file", password_file)
@@ -112,7 +161,9 @@ def test_post_restore_prepares_in_background_and_requests_exit(db_engine, tmp_pa
     sign_in(app)
 
     with TestClient(app) as client:
-        response = client.post("/api/v1/backup/restore", json=_payload(backup_path))
+        response = client.post(
+            "/api/v1/backup/restore", json=_payload(backup_path, password=request_password)
+        )
         assert response.status_code == 202, response.text
         assert response.json()["restore"]["state"] == "preparing"
         assert extract_started.wait(5)
@@ -207,6 +258,10 @@ def test_restore_api_requires_admin(db_engine, tmp_path):
         response = client.post("/api/v1/backup/restore", json=_payload(tmp_path / "backup.mbak"))
         assert response.status_code == 403
         assert response.json() == {"detail": "Nur für Admins"}
+        response = client.post(
+            "/api/v1/backup/restore/check", json={"path": str(tmp_path / "backup.mbak")}
+        )
+        assert response.status_code == 403
 
 
 def test_lifespan_recovers_restore_before_proxy_and_stops_preparer(db_engine, monkeypatch):

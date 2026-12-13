@@ -12,7 +12,7 @@ import marathon.restore as restore
 
 
 # FUNC
-def _write_manifest(staged: Path, paths: list[str], prod_root_ca: str | None = None) -> None:
+def _write_manifest(staged: Path, paths: list[str]) -> None:
     records = []
     for relative in paths:
         path = staged / relative
@@ -22,8 +22,6 @@ def _write_manifest(staged: Path, paths: list[str], prod_root_ca: str | None = N
         data = path.read_bytes()
         records.append({"path": relative, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
     manifest = {"files": records}
-    if prod_root_ca is not None:
-        manifest["prod_root_ca"] = prod_root_ca
     (staged / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
@@ -42,7 +40,7 @@ def _setup_restore(tmp_path: Path, *, settings: bool, data: bool) -> tuple[Path,
         ])
         (staged / "apply_settings.json").write_text('{"values": []}', encoding="utf-8")
     (staged / "backup.pass").write_text("safe-test-secret", encoding="utf-8")
-    _write_manifest(staged, paths, "config/custom-root.crt" if settings else None)
+    _write_manifest(staged, paths)
     (restore_dir / "state.json").write_text(json.dumps({
         "restore_settings": settings, "restore_data": data, "backup_created_at": "2026-01-02T03:04:05Z",
     }), encoding="utf-8")
@@ -84,7 +82,8 @@ def test_apply_restore_settings_replaces_directories_and_leaves_missing_targets(
     assert not (root / ".data/client/old.txt").exists()
     assert (root / ".data/client/client.json").is_file()
     assert (root / ".data/smtp.pass").read_text(encoding="utf-8") == "unchanged"
-    assert (root / "config/custom-root.crt").is_file()
+    assert not (root / "config/custom-root.crt").exists()
+    assert not (root / "files/prod-root.crt").exists()
     assert (root / ".data/restore/apply_settings.json").is_file()
 
 
@@ -183,8 +182,8 @@ def test_settings_failure_rolls_back_files_and_cleans_staging(tmp_path, monkeypa
     assert not (root / ".data/restore/state.json").exists()
 
 
-@pytest.mark.parametrize("prod_root_ca", ["../outside.crt", "/tmp/outside.crt"])
-def test_prod_root_ca_traversal_fails_before_database_call(tmp_path, prod_root_ca):
+@pytest.mark.parametrize("prod_root_ca", ["../outside.crt", "config/custom-root.crt"])
+def test_legacy_prod_root_ca_metadata_is_ignored(tmp_path, prod_root_ca):
     root, commands = _setup_restore(tmp_path, settings=True, data=False)
     manifest_path = root / ".data/restore/staged/manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -193,9 +192,11 @@ def test_prod_root_ca_traversal_fails_before_database_call(tmp_path, prod_root_c
 
     result = restore.apply_restore(root, runner=lambda command, **kwargs: _run_success(command, kwargs, commands))
 
-    assert result["ok"] is False
-    assert result["message"] == "Einspielen fehlgeschlagen: Backup-Ablage beschädigt: prod_root_ca"
-    assert commands == []
+    assert result["ok"] is True
+    assert result["message"].endswith(": Einstellungen")
+    assert [command[3] for command in commands] == ["export"]
+    assert not (root.parent / "outside.crt").exists()
+    assert not (root / "config/custom-root.crt").exists()
     assert not (root / ".data/restore/staged").exists()
     assert not (root / ".data/restore/state.json").exists()
 

@@ -218,6 +218,21 @@ class RestorePreparer:
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
 
+    def check_file(self, path: str) -> dict[str, Any]:
+        """Read a backup header and validate its role and version without changing state."""
+        backup_path = Path(path)
+        try:
+            header = _run_bounded(
+                lambda: _archive_call(backup_path, read_header), self._read_timeout_s
+            )
+        except (_ReadTimeout, OSError):
+            raise RestoreInputError(f"Backup-Datei nicht lesbar: {path}") from None
+        except BackupArchiveError as error:
+            raise RestoreInputError(str(error)) from error
+        _check_role(header["role"], self._role)
+        _check_version(header["version"], self._installed_version)
+        return {name: header[name] for name in ("encrypted", "role", "version", "created_at")}
+
     def start(
         self,
         *,
@@ -259,15 +274,16 @@ class RestorePreparer:
 
                 _check_role(header["role"], self._role)
                 _check_version(header["version"], self._installed_version)
-                try:
-                    _run_bounded(
-                        lambda: _archive_call(backup_path, check_password, password),
-                        max(0.0, read_deadline - time.monotonic()),
-                    )
-                except (_ReadTimeout, OSError):
-                    raise RestoreInputError(f"Backup-Datei nicht lesbar: {path}") from None
-                except BackupArchiveError as error:
-                    raise RestoreInputError("Passwort falsch oder Backup beschädigt") from error
+                if header.get("encrypted", True):
+                    try:
+                        _run_bounded(
+                            lambda: _archive_call(backup_path, check_password, password),
+                            max(0.0, read_deadline - time.monotonic()),
+                        )
+                    except (_ReadTimeout, OSError):
+                        raise RestoreInputError(f"Backup-Datei nicht lesbar: {path}") from None
+                    except BackupArchiveError as error:
+                        raise RestoreInputError("Passwort falsch oder Backup beschädigt") from error
 
                 requested_at = _utc_text(self._clock())
                 with self._lock:
@@ -329,7 +345,7 @@ class RestorePreparer:
             elif restore_settings and not restore_data:
                 shutil.copyfile(staged / "settings.json", apply_settings_path)
 
-            if use_password:
+            if use_password and header.get("encrypted", True):
                 _write_password(staged / "backup.pass", password)
 
             state = {

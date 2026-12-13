@@ -217,8 +217,8 @@ export function WorkersPage() {
         const toggle_action = worker_toggle_action(row)
         const pause = toggle_action === 'pause'
         return <div className="toolbar">
-          <button type="button" className="button" title={pause ? 'Pause' : 'Starten'} aria-label={pause ? 'Pause' : 'Starten'} disabled={!(pause ? can_stop_drain(row) : can_start(row)) || busy_ids.includes(row.id)} onClick={event => { event.stopPropagation(); void run_worker_action(row, pause ? 'stop_drain' : 'start') }} onDoubleClick={event => event.stopPropagation()}><Icon name={pause ? 'pause' : 'play'} size={14} /></button>
-          <button type="button" className="button" title="Stopp" aria-label="Stopp" disabled={!can_stop_now(row) || busy_ids.includes(row.id)} onClick={event => { event.stopPropagation(); void run_worker_action(row, 'stop_now') }} onDoubleClick={event => event.stopPropagation()}><Icon name="stop-red" size={14} /></button>
+          <button type="button" className="button" title={pause ? 'Keine neuen Jobs' : 'Starten'} aria-label={pause ? 'Keine neuen Jobs' : 'Starten'} disabled={!(pause ? can_stop_drain(row) : can_start(row)) || busy_ids.includes(row.id)} onClick={event => { event.stopPropagation(); void run_worker_action(row, pause ? 'stop_drain' : 'start') }} onDoubleClick={event => event.stopPropagation()}><Icon name={pause ? 'jobs-drain' : 'play'} size={14} /></button>
+          <button type="button" className="button" title="Jobs abbrechen" aria-label="Jobs abbrechen" disabled={!can_stop_now(row) || busy_ids.includes(row.id)} onClick={event => { event.stopPropagation(); void run_worker_action(row, 'stop_now') }} onDoubleClick={event => event.stopPropagation()}><Icon name="jobs-cancel-red" size={14} /></button>
         </div>
       },
     }] : []),
@@ -242,8 +242,8 @@ export function WorkersPage() {
   return (
     <>
       <PageHeader title="Worker" actions={is_admin ? [
-        { label: selected_toggle_action === 'start' ? 'Starten' : 'Pause', icon: selected_toggle_action === 'start' ? 'play' : 'pause', disabled: acting || !selected_workers.some(action_allowed[selected_toggle_action]), on_click: () => { void run_selected_action(selected_toggle_action) } },
-        { label: 'Stopp', icon: 'stop-red', disabled: acting || !selected_workers.some(can_stop_now), on_click: () => { void run_selected_action('stop_now') } },
+        { label: selected_toggle_action === 'start' ? 'Starten' : 'Keine neuen Jobs', icon: selected_toggle_action === 'start' ? 'play' : 'jobs-drain', disabled: acting || !selected_workers.some(action_allowed[selected_toggle_action]), on_click: () => { void run_selected_action(selected_toggle_action) } },
+        { label: 'Jobs abbrechen', icon: 'jobs-cancel-red', disabled: acting || !selected_workers.some(can_stop_now), on_click: () => { void run_selected_action('stop_now') } },
         { label: 'Zulassen', icon: 'check', disabled: acting || !selected_workers.some(worker => !worker.approved), on_click: () => { void run_selected_action('approve') } },
         { label: 'Entfernen', icon: 'trash', disabled: !selected_workers.some(can_delete), on_click: open_removal },
         { label: 'Bearbeiten', icon: 'pencil', disabled: selected_workers.length !== 1 || !workers, on_click: () => { const worker = selected_workers[0]; if (worker) edit(worker) } },

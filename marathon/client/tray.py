@@ -1,5 +1,6 @@
 # IMPORTS
 import logging
+import sys
 import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -8,7 +9,10 @@ from typing import Any
 
 # CONFIG
 _APP_NAME = "Marathon-Worker"
-_icon_path = Path(__file__).resolve().parents[1] / "common" / "marathon.ico"
+def _get_icon_path() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys._MEIPASS) / "marathon" / "common" / "marathon.ico"
+    return Path(__file__).resolve().parents[1] / "common" / "marathon.ico"
 
 
 # INIT
@@ -33,7 +37,7 @@ def status_text(state: Mapping[str, Any]) -> str:
     if status == "stopping":
         return "Wird gestoppt"
     if status == "draining":
-        return "Wird pausiert"
+        return "Keine neuen Jobs"
     if status == "ready" and not state.get("available"):
         reason = str(state.get("reason") or state.get("availability_reason") or "").strip()
         return f"Nicht verfügbar · {reason}" if reason else "Nicht verfügbar"
@@ -106,12 +110,13 @@ class TrayController:
     def _make_image(self, image_module: Any, draw_module: Any) -> Any:
         if not self._image_load_attempted:
             self._image_load_attempted = True
+            icon_path = _get_icon_path()
             try:
-                with image_module.open(_icon_path) as source:
+                with image_module.open(icon_path) as source:
                     self._base_image = source.convert("RGBA").resize((64, 64))
             except (OSError, ValueError) as error:
                 main_log.warning(
-                    "Unable to load worker tray icon %s; using status circle: %s", _icon_path, error,
+                    "Unable to load worker tray icon %s; using status circle: %s", icon_path, error,
                 )
 
         if self._base_image is not None:
@@ -178,7 +183,7 @@ class TrayController:
             status = self._status.get("status")
             if action == "start":
                 return self._status.get("approved") is True and status in ("stopped", "draining")
-            if action == "pause":
+            if action == "stop-drain":
                 return status == "ready"
             if action == "stop-now":
                 return status in ("ready", "draining")
@@ -192,8 +197,7 @@ class TrayController:
 
         def invoke() -> None:
             try:
-                control_action = "stop-drain" if action == "pause" else action
-                self._on_control(control_action)
+                self._on_control(action)
             except Exception:
                 main_log.exception("Worker-Aktion fehlgeschlagen: %s", action)
             finally:
@@ -267,11 +271,11 @@ class TrayController:
                         enabled=lambda _item: self._control_enabled("start"),
                     ),
                     pystray.MenuItem(
-                        "Pause", lambda icon, item: self._control_action("pause", icon, item),
-                        enabled=lambda _item: self._control_enabled("pause"),
+                        "Keine neuen Jobs", lambda icon, item: self._control_action("stop-drain", icon, item),
+                        enabled=lambda _item: self._control_enabled("stop-drain"),
                     ),
                     pystray.MenuItem(
-                        "Stopp", lambda icon, item: self._control_action("stop-now", icon, item),
+                        "Jobs abbrechen", lambda icon, item: self._control_action("stop-now", icon, item),
                         enabled=lambda _item: self._control_enabled("stop-now"),
                     ),
                 ])

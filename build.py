@@ -8,7 +8,6 @@ import os
 import platform
 import secrets
 import shutil
-import ssl
 import subprocess
 import sys
 import tarfile
@@ -24,7 +23,6 @@ from marathon.server.config import (
     ConfigError,
     caddy_dir,
     caddy_exe,
-    caddy_root_cert,
     client_package_dir,
     data_dir,
     load_server_config,
@@ -86,7 +84,6 @@ ui_lock_file = ui_dir / "package-lock.json"
 ui_modules_dir = ui_dir / "node_modules"
 client_venv_dir = build_dir / "client-venv"
 client_build_dir = build_dir / "client"
-prod_client_build_dir = build_dir / "prod-client"
 client_runtime_build_dir = build_dir / "client-tools" / "marathon-runtime"
 runtime_publish_dir = data_dir / "client-tools" / "marathon-runtime"
 runtime_embed_dir = tools_dir / "python-embed"
@@ -667,7 +664,7 @@ def client_requirements_hash() -> str:
     return digest.hexdigest()
 
 
-def client_build_hash(server_url: str, root_ca_pem: str, sign_command: list[str]) -> str:
+def client_build_hash(sign_command: list[str]) -> str:
     digest = hashlib.sha256()
     source_dirs = tuple(root_dir / "marathon" / name for name in ("client", "worker", "common", "modules"))
     source_files = sorted(
@@ -684,7 +681,7 @@ def client_build_hash(server_url: str, root_ca_pem: str, sign_command: list[str]
         digest.update(b"\0")
         digest.update(path.read_bytes())
         digest.update(b"\0")
-    for value in (client_requirements_hash(), server_url, root_ca_pem, json.dumps(sign_command)):
+    for value in (client_requirements_hash(), "generic-client-1", json.dumps(sign_command)):
         digest.update(value.encode("utf-8"))
         digest.update(b"\0")
     return digest.hexdigest()
@@ -704,26 +701,6 @@ def setup_client_venv() -> None:
         "-r", str(client_requirements_file), "-r", str(client_build_requirements_file),
     ])
     write_stamp("client-requirements", requirements_hash)
-
-
-def client_proxy_settings(config) -> tuple[str, bool]:
-    try:
-        result = run([str(venv_python()), "-m", "marathon.server.db", "proxy-info"], capture_output=True)
-        values = json.loads(result.stdout)
-        public_url = values["public_url"]
-        builtin = values["builtin"]
-        if not isinstance(public_url, str) or type(builtin) is not bool:
-            raise ValueError("Ungültige Proxy-Einstellungen")
-        return public_url, builtin
-    except (BuildError, AttributeError, KeyError, TypeError, ValueError) as error:
-        print("  Server-Adresse aus config/marathon.toml (Datenbank nicht erreichbar)")
-        return config.proxy.public_url, config.proxy.builtin
-
-
-def root_ca_sha256(root_ca_pem: str) -> str:
-    if not root_ca_pem:
-        return ""
-    return hashlib.sha256(ssl.PEM_cert_to_DER_cert(root_ca_pem)).hexdigest()
 
 
 def write_client_version_info(path: Path) -> None:
@@ -747,23 +724,8 @@ def write_client_version_info(path: Path) -> None:
     path.write_text(content, encoding="utf-8", newline="\n")
 
 
-def write_client_bootstrap(path: Path, server_url: str, root_ca_pem: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="\n") as output:
-        json.dump(
-            {"server_url": server_url, "root_ca_pem": root_ca_pem, "client_version": release_version},
-            output, ensure_ascii=False, indent=2,
-        )
-        output.write("\n")
-
-
-def client_manifest(exe_path: Path, server_url: str, root_ca_pem: str) -> dict[str, str]:
-    return {
-        "version": release_version,
-        "sha256": file_hash(exe_path),
-        "server_url": server_url,
-        "root_ca_sha256": root_ca_sha256(root_ca_pem),
-    }
+def client_manifest(exe_path: Path) -> dict[str, str]:
+    return {"version": release_version, "sha256": file_hash(exe_path)}
 
 
 def _publish_client_files(exe_path: Path, manifest: dict[str, str]) -> None:
@@ -783,19 +745,15 @@ def _publish_client_files(exe_path: Path, manifest: dict[str, str]) -> None:
         temporary_manifest.unlink(missing_ok=True)
 
 
-def publish_client(exe_path: Path, server_url: str, root_ca_pem: str) -> None:
-    _publish_client_files(exe_path, client_manifest(exe_path, server_url, root_ca_pem))
+def publish_client(exe_path: Path) -> None:
+    _publish_client_files(exe_path, client_manifest(exe_path))
 
 
-def _build_client_exe(
-    server_url: str, root_ca_pem: str, sign_command: Sequence[str], work_dir: Path,
-) -> Path:
+def _build_client_exe(sign_command: Sequence[str], work_dir: Path) -> Path:
     setup_client_venv()
     work_dir.mkdir(parents=True, exist_ok=True)
-    bootstrap_path = work_dir / "client_bootstrap.json"
     version_info_path = work_dir / "version_info.txt"
     icon_path = root_dir / "marathon" / "common" / "marathon.ico"
-    write_client_bootstrap(bootstrap_path, server_url, root_ca_pem)
     write_client_version_info(version_info_path)
 
     command = [
@@ -803,8 +761,7 @@ def _build_client_exe(
         "--name", "MarathonWorker", "--distpath", str(work_dir / "dist"),
         "--workpath", str(work_dir / "work"), "--specpath", str(work_dir),
         "--icon", str(icon_path), "--add-data", f"{icon_path}{os.pathsep}marathon/common",
-        "--add-data", f"{bootstrap_path}{os.pathsep}.", "--paths", str(root_dir),
-        "--hidden-import", "pystray._win32",
+        "--paths", str(root_dir), "--hidden-import", "pystray._win32",
         "--version-file", str(version_info_path), str(root_dir / "marathon" / "client" / "__main__.py"),
     ]
     run(command)
@@ -823,49 +780,6 @@ def _build_client_exe(
     return exe_path
 
 
-def prod_client_root_ca(config) -> str | None:
-    prod_client = getattr(config, "prod_client", None)
-    if prod_client is None or not prod_client.public_url:
-        return None
-    public_url = prod_client.public_url
-    if not is_windows:
-        raise BuildError(
-            "Worker-Client für Prod lässt sich nur unter Windows bauen – "
-            "[prod_client] public_url leeren oder unter Windows bauen"
-        )
-    root_ca_file = prod_client.root_ca_file
-    if not root_ca_file:
-        return ""
-    path = Path(root_ca_file)
-    if not path.is_absolute():
-        path = root_dir / path
-    if not path.is_file():
-        raise BuildError(f"Stammzertifikat für Prod fehlt: {path} – in Prod mit marathon root-ca ausgeben")
-    root_ca_pem = path.read_text(encoding="utf-8")
-    if not root_ca_pem.strip():
-        raise BuildError(f"Stammzertifikat für Prod ist ungültig: {path}")
-    try:
-        root_ca_sha256(root_ca_pem)
-    except ValueError as error:
-        raise BuildError(f"Stammzertifikat für Prod ist ungültig: {path}") from error
-    return root_ca_pem
-
-
-def build_prod_client(config, root_ca_pem: str, target_dir: Path) -> None:
-    server_url = config.prod_client.public_url
-    exe_path = _build_client_exe(
-        server_url, root_ca_pem, config.client_build.sign_command, prod_client_build_dir,
-    )
-    target_dir.mkdir(parents=True, exist_ok=True)
-    target_exe = target_dir / "MarathonWorker.exe"
-    shutil.copyfile(exe_path, target_exe)
-    manifest = client_manifest(target_exe, server_url, root_ca_pem)
-    with (target_dir / "client.json").open("w", encoding="utf-8", newline="\n") as output:
-        json.dump(manifest, output, ensure_ascii=False, indent=2)
-        output.write("\n")
-    print(f"  Worker-Client für {server_url} im Paket")
-
-
 def build_client(*, strict: bool = False, include_runtime: bool = True) -> None:
     if not is_windows:
         if strict:
@@ -882,19 +796,8 @@ def build_client(*, strict: bool = False, include_runtime: bool = True) -> None:
     except ConfigError as error:
         raise BuildError(str(error)) from error
 
-    server_url, builtin = client_proxy_settings(config)
-    if builtin:
-        if not caddy_root_cert.is_file():
-            message = f"Stammzertifikat fehlt ({caddy_root_cert}). Zuerst python run.py einmal starten."
-            if strict:
-                raise BuildError(message)
-            print(message)
-            return
-        root_ca_pem = caddy_root_cert.read_text(encoding="utf-8")
-    else:
-        root_ca_pem = ""
-
-    value = client_build_hash(server_url, root_ca_pem, config.client_build.sign_command)
+    sign_command = config.client_build.sign_command
+    value = client_build_hash(sign_command)
     if (
         not strict
         and stamp_matches("client", value)
@@ -907,11 +810,11 @@ def build_client(*, strict: bool = False, include_runtime: bool = True) -> None:
             publish_runtime(client_runtime_build_dir)
         return
 
-    exe_path = _build_client_exe(server_url, root_ca_pem, config.client_build.sign_command, client_build_dir)
+    exe_path = _build_client_exe(sign_command, client_build_dir)
     if include_runtime:
         build_runtime(client_runtime_build_dir)
         publish_runtime(client_runtime_build_dir)
-    publish_client(exe_path, server_url, root_ca_pem)
+    publish_client(exe_path)
     write_stamp("client", value)
     print("  Worker-Client bereit: .data/client/MarathonWorker.exe")
 
@@ -979,7 +882,9 @@ def update_package(*, no_runtime: bool = False) -> None:
     if status.strip():
         raise BuildError("Nicht committete Änderungen – zuerst committen")
     commit = run(["git", "rev-parse", "HEAD"], capture_output=True).stdout.strip()
-    root_ca_pem = prod_client_root_ca(config)
+    has_client = is_windows
+    if not has_client:
+        print("  Hinweis: Kein Worker-Client im Paket (nur unter Windows baubar)")
 
     setup_venv()
     build_ui()
@@ -997,12 +902,18 @@ def update_package(*, no_runtime: bool = False) -> None:
         "--files", str(files_file), "--wheels", str(wheels_dir),
         "--key", str(signing_key_file), "--out", str(package_out_dir),
     ]
-    if root_ca_pem is None:
-        print("  Hinweis: Kein Worker-Client im Paket ([prod_client] public_url leer)")
-    else:
+    if has_client:
         client_dir = update_build_dir / "client"
-        build_prod_client(config, root_ca_pem, client_dir)
+        exe_path = _build_client_exe(config.client_build.sign_command, build_dir / "update-client")
+        client_dir.mkdir(parents=True, exist_ok=True)
+        target_exe = client_dir / "MarathonWorker.exe"
+        shutil.copyfile(exe_path, target_exe)
+        manifest = client_manifest(target_exe)
+        with (client_dir / "client.json").open("w", encoding="utf-8", newline="\n") as output:
+            json.dump(manifest, output, ensure_ascii=False, indent=2)
+            output.write("\n")
         package_command.extend(["--client", str(client_dir)])
+        print(f"  Worker-Client {manifest['version']} im Paket")
         if not no_runtime:
             client_tools_dir = update_build_dir / "client-tools"
             build_runtime(client_tools_dir / "marathon-runtime")
@@ -1078,39 +989,25 @@ def prod_installer() -> None:
         print(f"  {output.relative_to(root_dir).as_posix()}")
 
 
-def install_packaged_client(client_dir: Path, config) -> bool:
-    """Install a packaged worker client when its server settings match this server."""
+def install_packaged_client(client_dir: Path) -> bool:
+    """Install a packaged worker client after validating its manifest and checksum."""
     manifest_path = client_dir / "client.json"
     exe_path = client_dir / "MarathonWorker.exe"
-    fields = ("version", "sha256", "server_url", "root_ca_sha256")
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if not isinstance(manifest, dict) or any(not isinstance(manifest.get(field), str) for field in fields):
+        if (
+            not isinstance(manifest, dict)
+            or not isinstance(manifest.get("version"), str)
+            or not isinstance(manifest.get("sha256"), str)
+        ):
             raise BuildError("Worker-Client im Update-Paket ist beschädigt")
         if not exe_path.is_file() or file_hash(exe_path).casefold() != manifest["sha256"].casefold():
             raise BuildError("Worker-Client im Update-Paket ist beschädigt")
     except (OSError, UnicodeError, ValueError) as error:
         raise BuildError("Worker-Client im Update-Paket ist beschädigt") from error
 
-    public_url, builtin = client_proxy_settings(config)
-    server_url = manifest["server_url"]
-    if server_url.rstrip("/").casefold() != public_url.rstrip("/").casefold():
-        print(f"  Hinweis: Worker-Client im Paket ist für {server_url}, dieser Server ist {public_url} – nicht übernommen")
-        return False
-
-    if builtin:
-        if not caddy_root_cert.is_file():
-            print("  Hinweis: Stammzertifikat dieses Servers fehlt – Worker-Client nicht übernommen")
-            return False
-        try:
-            server_root_ca_sha256 = root_ca_sha256(caddy_root_cert.read_text(encoding="utf-8"))
-        except ValueError:
-            server_root_ca_sha256 = None
-        if server_root_ca_sha256 != manifest["root_ca_sha256"]:
-            print("  Hinweis: Worker-Client im Paket hat ein anderes Stammzertifikat als dieser Server – nicht übernommen")
-            return False
-
-    _publish_client_files(exe_path, {field: manifest[field] for field in fields})
+    client_data = {field: manifest[field] for field in ("version", "sha256")}
+    _publish_client_files(exe_path, client_data)
     print(f"  Worker-Client {manifest['version']} aus dem Update-Paket übernommen")
     return True
 
@@ -1146,15 +1043,11 @@ def update_finish(wheels_dir: Path) -> None:
     os.environ["PIP_FIND_LINKS"] = str(wheels_dir)
     setup_venv()
     run([str(venv_python()), "-m", "marathon.server.db", "upgrade"])
-    try:
-        config = load_server_config()
-    except ConfigError as error:
-        raise BuildError(str(error)) from error
     client_dir = wheels_dir.parent / "client"
     has_client = client_dir.is_dir()
     if has_client and not has_runtime:
         print("  Hinweis: Keine Laufzeit im Paket; Worker-Clients erhalten sie mit dem nächsten Update")
-    installed = has_client and install_packaged_client(client_dir, config)
+    installed = has_client and install_packaged_client(client_dir)
     if has_runtime:
         publish_runtime(runtime_dir)
     if installed:
@@ -1165,7 +1058,7 @@ def update_finish(wheels_dir: Path) -> None:
         else:
             build_client(strict=True)
     else:
-        print("  Kein passender Worker-Client im Update-Paket, vorhandener bleibt")
+        print("  Kein Worker-Client im Update-Paket, vorhandener bleibt")
 
 
 def install_tray_libraries() -> None:

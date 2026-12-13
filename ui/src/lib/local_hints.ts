@@ -73,7 +73,7 @@ export function path_hint(
   if (!bound_worker.online) text = `${bound_worker.name} ist offline`
   else if (!bound_worker.approved) text = `${bound_worker.name} wartet auf Freigabe durch einen Administrator`
   else if (bound_worker.status === 'stopped') text = `${bound_worker.name} ist gestoppt`
-  else if (bound_worker.status === 'draining') text = `${bound_worker.name} wird pausiert`
+  else if (bound_worker.status === 'draining') text = `${bound_worker.name} nimmt keine neuen Jobs an`
   else if (bound_worker.status === 'stopping') text = `${bound_worker.name} wird gestoppt`
   else if (!bound_worker.available) text = `${bound_worker.name} ist nicht verfügbar`
   if (text === null) return null

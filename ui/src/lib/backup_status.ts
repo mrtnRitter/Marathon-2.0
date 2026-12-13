@@ -32,9 +32,27 @@ export function poll_interval_ms(status: BackupStatus): number {
 
 /** Explains why a manual backup cannot start from the saved settings. */
 export function run_disabled_reason(status: BackupStatus): string | null {
-  if (!status.settings.path.trim()) return 'Kein Backup-Ordner eingetragen'
-  if (!status.password_set) return 'Kein Backup-Passwort gesetzt'
-  return null
+  return status.settings.path.trim() ? null : 'Kein Backup-Ordner eingetragen'
+}
+
+export type RestoreCheckState =
+  | { state: 'idle' | 'checking' }
+  | { state: 'failed'; error: string }
+  | { state: 'ready'; encrypted: boolean }
+
+/** Returns whether a restore check still belongs to the selected file and active request. */
+export function restore_check_is_current(check_id: number, current_id: number, signal: AbortSignal): boolean {
+  return check_id === current_id && !signal.aborted
+}
+
+/** Shows password controls unless a successful check confirms the backup is unencrypted. */
+export function restore_password_fields_visible(check: RestoreCheckState): boolean {
+  return check.state !== 'ready' || check.encrypted
+}
+
+/** Restore is available only after the selected backup has passed its check. */
+export function restore_disabled(check: RestoreCheckState): boolean {
+  return check.state !== 'ready'
 }
 
 /** Reports whether the password confirmation differs from the new password. */

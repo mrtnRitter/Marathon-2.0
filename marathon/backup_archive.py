@@ -81,9 +81,9 @@ def _decode_base64(value: Any, expected_size: int) -> bytes:
     return decoded
 
 
-def _read_header_parts(source: BinaryIO) -> tuple[dict[str, Any], bytes]:
+def _read_header_parts(source: BinaryIO, prefix: bytes = b"") -> tuple[dict[str, Any], bytes]:
     try:
-        first_line = _read_up_to(source, len(magic_line))
+        first_line = prefix + _read_up_to(source, len(magic_line) - len(prefix))
         if first_line != magic_line:
             raise ValueError("Invalid magic line")
         header_line = source.readline(_MAX_HEADER_SIZE + 1)
@@ -118,6 +118,7 @@ def _read_header_parts(source: BinaryIO) -> tuple[dict[str, Any], bytes]:
         ):
             raise ValueError("Invalid chunk size")
         _decode_base64(header.get("nonce_prefix"), _NONCE_PREFIX_SIZE)
+        header["encrypted"] = True
         return header, magic_line + header_line
     except Exception as exc:
         raise BackupArchiveError("Keine Marathon-Backup-Datei") from exc
@@ -270,7 +271,7 @@ def _copy_entry(
 
 def write_backup(
     target: BinaryIO,
-    password: str,
+    password: str | None,
     header: dict[str, str],
     manifest: dict[str, Any],
     entries: Iterable[tuple[str, Path | bytes]],
@@ -278,48 +279,55 @@ def write_backup(
     should_stop: Callable[[], bool] = lambda: False,
     chunk_size: int = 1048576,
 ) -> dict[str, Any]:
-    """Write an encrypted, non-seekable Marathon backup stream."""
+    """Write an encrypted or plain, non-seekable Marathon backup stream."""
     if isinstance(chunk_size, bool) or not isinstance(chunk_size, int) or chunk_size < 1:
         raise ValueError("chunk_size must be a positive integer")
     if chunk_size > 0xFFFFFFFF - _TAG_SIZE:
         raise ValueError("chunk_size is too large")
 
-    salt = secrets.token_bytes(_SALT_SIZE)
-    nonce_prefix = secrets.token_bytes(_NONCE_PREFIX_SIZE)
-    complete_header: dict[str, Any] = {
-        name: header[name] for name in ("version", "role", "created_at", "trigger")
-    }
-    complete_header.update(
-        {
-            "format": 1,
-            "kdf": {
-                "name": "scrypt",
-                "n": _KDF_N,
-                "r": _KDF_R,
-                "p": _KDF_P,
-                "salt": base64.b64encode(salt).decode("ascii"),
-            },
-            "chunk_size": chunk_size,
-            "nonce_prefix": base64.b64encode(nonce_prefix).decode("ascii"),
+    encrypted = password is not None and password != ""
+    archive_target = target
+    encrypted_writer: _EncryptedWriter | None = None
+    if encrypted:
+        salt = secrets.token_bytes(_SALT_SIZE)
+        nonce_prefix = secrets.token_bytes(_NONCE_PREFIX_SIZE)
+        complete_header: dict[str, Any] = {
+            name: header[name] for name in ("version", "role", "created_at", "trigger")
         }
-    )
-    header_line = json.dumps(
-        complete_header, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
-    ).encode("utf-8") + b"\n"
-    aad = magic_line + header_line
-    aes = AESGCM(_derive_key(password, salt))
-    _write_all(target, aad)
-    encrypted = _EncryptedWriter(target, aes, aad, nonce_prefix, chunk_size, should_stop)
+        complete_header.update(
+            {
+                "format": 1,
+                "kdf": {
+                    "name": "scrypt",
+                    "n": _KDF_N,
+                    "r": _KDF_R,
+                    "p": _KDF_P,
+                    "salt": base64.b64encode(salt).decode("ascii"),
+                },
+                "chunk_size": chunk_size,
+                "nonce_prefix": base64.b64encode(nonce_prefix).decode("ascii"),
+            }
+        )
+        header_line = json.dumps(
+            complete_header, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode("utf-8") + b"\n"
+        aad = magic_line + header_line
+        aes = AESGCM(_derive_key(password, salt))
+        _write_all(target, aad)
+        encrypted_writer = _EncryptedWriter(target, aes, aad, nonce_prefix, chunk_size, should_stop)
+        archive_target = encrypted_writer
 
     file_records: list[dict[str, Any]] = []
     seen: set[str] = set()
-    with zipfile.ZipFile(encrypted, mode="w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
+    with zipfile.ZipFile(archive_target, mode="w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
         for name, source in entries:
             _validate_entry_name(name)
             if name == "manifest.json" or name in seen:
                 raise ValueError(f"Doppelter Backup-Pfad: {name}")
             seen.add(name)
             file_records.append(_copy_entry(archive, name, source, chunk_size, should_stop))
+        if encrypted_writer is None:
+            _check_stop(should_stop)
         complete_manifest: dict[str, Any] = {
             name: manifest[name]
             for name in ("version", "schema", "role", "created_at", "trigger", "prod_root_ca")
@@ -329,18 +337,65 @@ def write_backup(
             complete_manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
         ).encode("utf-8")
         archive.writestr("manifest.json", manifest_bytes, compress_type=zipfile.ZIP_DEFLATED)
-    encrypted.finish()
+    if encrypted_writer is not None:
+        encrypted_writer.finish()
     return complete_manifest
+
+
+def _read_plain_header(source: BinaryIO) -> dict[str, Any]:
+    try:
+        position = source.tell()
+        try:
+            with zipfile.ZipFile(source, "r") as archive:
+                manifest = json.loads(archive.read("manifest.json").decode("utf-8"), object_pairs_hook=_unique_object)
+        finally:
+            source.seek(position)
+        if (
+            not isinstance(manifest, dict)
+            or type(manifest.get("format")) is not int
+            or manifest["format"] != 1
+            or manifest.get("kind") != "marathon-backup"
+        ):
+            raise ValueError("Invalid backup manifest")
+        header = {name: manifest.get(name) for name in ("version", "role", "created_at", "trigger")}
+        if any(not isinstance(value, str) for value in header.values()):
+            raise ValueError("Invalid backup header field")
+        header.update({"format": manifest["format"], "encrypted": False})
+        return header
+    except Exception as exc:
+        raise BackupArchiveError("Keine Marathon-Backup-Datei") from exc
+
+
+def _read_prefix(source: BinaryIO, size: int) -> tuple[bytes, int | None]:
+    try:
+        position: int | None = source.tell()
+    except (AttributeError, OSError):
+        position = None
+    return _read_up_to(source, size), position
+
+
+def _restore_position(source: BinaryIO, position: int | None) -> None:
+    if position is None:
+        raise BackupArchiveError("Keine Marathon-Backup-Datei")
+    source.seek(position)
 
 
 def read_header(source: BinaryIO) -> dict[str, Any]:
     """Read and validate the public backup header."""
-    return _read_header_parts(source)[0]
+    prefix, position = _read_prefix(source, 4)
+    if prefix == b"PK\x03\x04":
+        _restore_position(source, position)
+        return _read_plain_header(source)
+    return _read_header_parts(source, prefix)[0]
 
 
 def check_password(source: BinaryIO, password: str) -> dict[str, Any]:
-    """Authenticate the first encrypted block without reading the rest."""
-    header, aad = _read_header_parts(source)
+    """Authenticate the first encrypted block, or return a plain backup header."""
+    prefix, position = _read_prefix(source, 4)
+    if prefix == b"PK\x03\x04":
+        _restore_position(source, position)
+        return _read_plain_header(source)
+    header, aad = _read_header_parts(source, prefix)
     _decrypt_first_block(source, header, aad, password)
     return header
 
@@ -526,17 +581,33 @@ def _extract_verified(
 
 def extract_backup(
     source: BinaryIO,
-    password: str,
+    password: str | None,
     target_dir: Path,
     *,
     should_stop: Callable[[], bool] = lambda: False,
 ) -> dict[str, Any]:
-    """Decrypt, verify, and extract a backup into the target directory."""
+    """Verify and extract an encrypted or plain backup into the target directory."""
     target_dir = Path(target_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
+    prefix, position = _read_prefix(source, 4)
+    if prefix == b"PK\x03\x04":
+        _restore_position(source, position)
+        header = _read_plain_header(source)
+        try:
+            with zipfile.ZipFile(source, "r") as archive:
+                manifest, infos = _validate_manifest(archive, header, should_stop)
+                _extract_verified(archive, infos, target_dir, should_stop)
+                return manifest
+        except BackupArchiveError:
+            raise
+        except BackupStopped:
+            raise
+        except Exception as exc:
+            raise BackupArchiveError("Backup ist beschädigt") from exc
+
+    header, aad = _read_header_parts(source, prefix)
     temporary_path: Path | None = None
     try:
-        header, aad = _read_header_parts(source)
         with tempfile.NamedTemporaryFile(
             mode="w+b", prefix=".marathon-backup-", suffix=".zip", dir=target_dir, delete=False
         ) as temporary_file:

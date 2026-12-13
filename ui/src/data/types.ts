@@ -20,11 +20,6 @@ export interface Health {
   instance_role: 'dev' | 'prod'
 }
 
-export interface ProdClientSettings {
-  public_url: string
-  root_ca_file: string
-}
-
 export interface UpdateStatus {
   installed_version: string
   pending: { version: string; state: 'waiting' | 'installing'; requested_at: string } | null
@@ -58,6 +53,13 @@ export interface BackupStatus {
   last_result: BackupResult | null
   restore: { state: 'preparing' | 'restarting'; requested_at: string } | null
   last_restore: { ok: boolean; message: string; finished_at: string } | null
+}
+
+export interface BackupRestoreCheck {
+  encrypted: boolean
+  role: string
+  version: string
+  created_at: string
 }
 
 export interface BackupRestoreInput {

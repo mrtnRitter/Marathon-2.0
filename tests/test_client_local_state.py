@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from marathon.client import local_state
+from marathon.common.version import app_version
 from marathon.client.local_state import (
     Bootstrap,
     LocalStateError,
@@ -15,9 +16,11 @@ from marathon.client.local_state import (
     client_dir,
     delete_credentials,
     load_credentials,
+    load_server_data,
     load_version_state,
     read_bootstrap,
     save_credentials,
+    save_server_data,
     save_version_state,
     version_exe,
 )
@@ -125,10 +128,53 @@ def test_bootstrap_read_and_missing_file(tmp_path: Path) -> None:
         json.dumps({"server_url": "https://server.example/", "root_ca_pem": "", "client_version": "1.2.3"}),
         encoding="utf-8",
     )
-    assert read_bootstrap(path) == Bootstrap("https://server.example", "", "1.2.3")
+    assert read_bootstrap(path) == Bootstrap("https://server.example", "", app_version)
     path.unlink()
     with pytest.raises(LocalStateError, match="Client-Paket unvollständig: client_bootstrap.json fehlt"):
         read_bootstrap(path)
+
+
+def test_bootstrap_without_or_with_client_version_uses_current_app_version(tmp_path: Path) -> None:
+    from marathon.common.version import app_version
+
+    path = tmp_path / "client_bootstrap.json"
+    values = {"server_url": "https://server.example", "root_ca_pem": "ca"}
+    path.write_text(json.dumps(values), encoding="utf-8")
+    assert read_bootstrap(path) == Bootstrap("https://server.example", "ca", app_version)
+    values["client_version"] = "ignored"
+    path.write_text(json.dumps(values), encoding="utf-8")
+    assert read_bootstrap(path) == Bootstrap("https://server.example", "ca", app_version)
+
+
+def test_server_data_round_trip_is_atomic_utf8_lf_and_replaces_old_values(tmp_path: Path) -> None:
+    bootstrap = Bootstrap("https://server.example/", "Stammzertifikat ä", "1.2.3")
+    save_server_data(tmp_path, bootstrap)
+    path = tmp_path / "server.json"
+    content = path.read_bytes()
+    assert b"\r" not in content and content.endswith(b"\n")
+    assert json.loads(content) == {"server_url": "https://server.example", "root_ca_pem": "Stammzertifikat ä"}
+    assert load_server_data(tmp_path) == Bootstrap("https://server.example", "Stammzertifikat ä", app_version)
+    save_server_data(tmp_path, Bootstrap("https://other.example", "new ca", "2.0.0"))
+    assert load_server_data(tmp_path).server_url == "https://other.example"
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_unreadable_server_data_is_treated_as_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    original_read_text = Path.read_text
+
+    def fail_server_read(path: Path, *args: object, **kwargs: object) -> str:
+        if path.name == "server.json":
+            raise OSError("unavailable")
+        return original_read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", fail_server_read)
+    assert load_server_data(tmp_path) is None
+
+
+def test_invalid_server_data_returns_none_and_logs_warning(tmp_path: Path, caplog) -> None:
+    (tmp_path / "server.json").write_text("{}", encoding="utf-8")
+    assert load_server_data(tmp_path) is None
+    assert any("server.json" in record.getMessage() for record in caplog.records)
 
 
 def test_bootstrap_invalid_fields_raise_local_state_error(tmp_path: Path) -> None:
@@ -140,8 +186,8 @@ def test_bootstrap_invalid_fields_raise_local_state_error(tmp_path: Path) -> Non
     with pytest.raises(LocalStateError, match="Server-Adresse muss mit https:// beginnen"):
         read_bootstrap(path)
     path.write_text(
-        json.dumps({"server_url": "https://server.example", "root_ca_pem": "", "client_version": "../1"}),
+        json.dumps({"server_url": "https://server.example", "root_ca_pem": 1}),
         encoding="utf-8",
     )
-    with pytest.raises(LocalStateError, match=r"Ungültige Version: \.\./1"):
+    with pytest.raises(LocalStateError, match="root_ca_pem muss Text sein"):
         read_bootstrap(path)

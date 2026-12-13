@@ -36,10 +36,11 @@ Jeder Befehl läuft unter 170 s.
 
 ## Basisstand für Diffs
 
-Basis für Diffs ist HEAD `31c57f592c5b534f2d436717be0237da87334ccc` auf `main` (siehe `SNAPSHOT.md`). Der Repo-Snapshot enthält kein `.git`. Für einen `BASELINE`-Lauf den neuen Test gegen eine unveränderte Kopie dieses Snapshots ausführen.
+Basis ist der HEAD laut `SNAPSHOT.md` des angehängten Repo-Snapshots.
 
 ## Konventionen
 
+- `app_version` beginnt bei `0.1.0`; jede Iteration erhöht die letzte Stelle.
 - Python-Dateien in Abschnitten `IMPORTS`, `CONFIG`, `FUNC`, `MAIN`, `EXEC` (nur die nötigen; `EXCEPTIONS` und `STATIC` bei Bedarf).
 - `snake_case` für Variablen, Funktionen und Methoden, auch in TypeScript; Bezeichner englisch.
 - Texte für Nutzer deutsch, mit „Du“, und wörtlich wie in `docs/spec/`.
@@ -51,11 +52,12 @@ Basis für Diffs ist HEAD `31c57f592c5b534f2d436717be0237da87334ccc` auf `main` 
 ## Ordnerkarte
 
 ```
-build.py                    Einrichten/Bauen; `--install` richtet Prod offline ein, `--prod-installer` baut den Prod-Installer, `--update-package` legt den Worker-Client für Prod bei, wenn `[prod_client] public_url` gesetzt ist
+build.py                    Einrichten/Bauen; `--install` richtet Prod offline ein, `--prod-installer` baut den Prod-Installer, `--update-package` legt unter Windows den allgemeinen Worker-Client bei (sonst Hinweis ohne Client)
 run.py                       Starten (Konsole: stop, restart, help; Einzelbefehle: admin-code, test-dummy-code, root-ca, mail-test); `--tray` startet den Tray unter Windows; Exit-Code 77 startet das Einspielen eines Backups
 config/marathon.toml        Konfiguration
 requirements/               server.txt, client.txt, client-build.txt, test.txt
 marathon/common/            Version (app_name, app_version)
+marathon/common/client_tag.py Worker-Client beim Download mit Serverdaten kennzeichnen
 marathon/common/path_ref.py Pfadobjekt `{location, worker_id, path}`
 marathon/common/marathon.ico Symbol für Prod-Installer und Tray
 marathon/common/local_bridge.py Port und Origin-Vergleich
@@ -80,9 +82,7 @@ marathon/client/            Worker-Client für Windows (Tray, Installation, Verf
 marathon/client/bridge.py Loopback-Bridge 127.0.0.1:47125
 marathon/server/            Server: app.py, config.py, live.py, scheduler.py, worker_supervisor.py, updates.py
 marathon/server/local_worker.py Presence-Token, Tray-Link und Browser-Sitzung als Nachweis des lokalen Rechners
-marathon/server/prod_client_settings.py Prod-Client-Konfiguration (nur Dev)
 marathon/server/api/local_worker.py /local-worker, /local-worker/exchange, /worker/presence-token, /worker/local-link
-marathon/server/api/prod_client.py /prod-client (nur Dev)
   api/workers.py Worker-Verwaltung, Plattform, Freigabeprüfung und Pfadzuordnungen
   api/worker.py Worker-Protokoll, Job-Ergebnisse und seitenweise Watchfolder-Scans
 marathon/server/api/local_fs.py /local-worker/entries
@@ -119,12 +119,11 @@ ui/src/lib/path_ref.ts       Pfadobjekt in der Oberfläche
 ui/src/lib/module_outputs.ts Dynamische Ausgänge aus Moduleinstellungen
 ui/src/lib/local_hints.ts    Rechner-Hinweise und Startwahl
 ui/src/lib/worker_path_mappings.ts Pfadzuordnungen von Netzwerkfreigaben bearbeiten
-ui/src/lib/prod_client_settings.ts Prod-Client-Einstellungen
 ui/src/pages/WorkerPresencePage.tsx /worker-presence
 ui/src/pages/ModulesPage.tsx Adminseite für bausteinbezogene Presets
                             lib/ (reine Logik; Tests unter ui/tests), pages/, features/, theme/
 ui/src/features/workflow-editor/SavePresetPanel.tsx Preset im Workflow-Modul speichern
-ui/src/features/settings/   Abschnitte der Einstellungen, einschließlich ProdClientSection.tsx
+ui/src/features/settings/   Abschnitte der Einstellungen
 tests/                      pytest; conftest.py, auth_helpers.py, records.py
 docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (Fahrplan), approval.md (Prüfpläne für Martin; alle neuen Prüfpläne kommen dorthin)
 ```
@@ -134,7 +133,7 @@ docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (
 | Bereich | Testdateien |
 |---|---|
 | Einrichten, Bauen, Starten | `test_build_*.py`, `test_run*.py` |
-| Dev/Prod und Updates | `test_packaging.py`, `test_updater.py`, `test_api_update.py`, `test_update_waiter.py`, `test_dev_role.py`, `test_build_update_package.py`, `test_update_e2e.py`, `test_prod_client_settings.py` |
+| Dev/Prod und Updates | `test_packaging.py`, `test_updater.py`, `test_api_update.py`, `test_update_waiter.py`, `test_dev_role.py`, `test_build_update_package.py`, `test_update_e2e.py` |
 | Prod-Installer | `test_prod_bundle.py`, `test_prod_linux.py`, `test_prod_setup.py`, `test_prod_tray.py`, `test_prod_windows.py`, `test_build_install.py`, `test_run_service.py` |
 | Konfiguration, Einstellungen, Mail, Proxy | `test_server_config.py`, `test_settings_validation.py`, `test_api_settings.py`, `test_api_smtp_settings.py`, `test_mail.py`, `test_proxy.py`, `test_app_proxy.py` |
 | Datenbank, Migrationen, Live-Kanal | `test_db_migrations.py`, `test_migration_0004.py`, `test_migration_0005.py`, `test_migration_0006.py`, `test_migration_0007.py`, `test_migration_0008.py`, `test_migration_0009.py`, `test_migration_0010.py`, `test_db_detail_progress.py`, `test_db_seed.py`, `test_db_dump.py`, `test_live.py`, `test_live_notify.py` |
@@ -147,11 +146,11 @@ docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (
 | Bausteine, Pfade | `test_path_ref.py`, `test_path_translation.py`, `test_worker_paths.py` |
 | Watchfolder-Scans | `test_common_folder_scan.py`, `test_local_watchfolder_e2e.py`, `test_engine_watch_scan.py`, `test_worker_scan_requests.py`, `test_worker_scan_store.py`, `test_api_worker_scan.py` |
 | Worker-Protokoll, Worker-Laufzeit, Worker-Seite | `test_api_worker_control_token.py`, `test_api_worker_path_mappings.py`, `test_api_worker.py`, `test_api_worker_polling.py`, `test_api_worker_results.py`, `test_worker_*.py`, `test_worker_metadata.py`, `test_api_workers.py`, `test_availability_rules.py` |
-| Worker-Client | `test_client_*.py`, `test_api_client.py`, `test_client_bridge.py`, `test_client_presence.py` |
+| Worker-Client | `test_client_*.py` (einschließlich `test_client_tag.py`), `test_api_client.py`, `test_client_bridge.py`, `test_client_presence.py` |
 | Backup, Einspielen | `test_backup_archive.py`, `test_backup_settings.py`, `test_backup_service.py`, `test_backup_e2e.py`, `test_api_backup.py`, `test_restore_prepare.py`, `test_api_restore.py`, `test_restore.py`, `test_run_restore.py` |
 | Datei-Dialog und lokaler Rechner | `test_api_fs.py`, `test_api_local_fs.py`, `test_api_local_worker.py`, `test_api_worker_fs.py`, `test_worker_fs_requests.py`, `test_local_worker_e2e.py`, `test_api_restart.py` |
 | Lokaler Rechner | `test_api_workflow_bind.py`, `test_workflow_local_paths.py`, `test_engine_locality.py` |
-| Oberfläche | `ui/tests/*.test.mjs`, `ui/tests/prod_client_settings.test.mjs`, `ui/tests/worker_path_mappings.test.mjs`, `ui/tests/module_outputs.test.mjs`, `ui/tests/path_ref.test.mjs`, `ui/tests/local_hints.test.mjs`, `ui/tests/local_worker.test.mjs`, `ui/tests/workflow_control.test.mjs` (Logik aus `ui/src/lib` und `ui/src/features`) |
+| Oberfläche | `ui/tests/*.test.mjs`, `ui/tests/worker_path_mappings.test.mjs`, `ui/tests/module_outputs.test.mjs`, `ui/tests/path_ref.test.mjs`, `ui/tests/local_hints.test.mjs`, `ui/tests/local_worker.test.mjs`, `ui/tests/workflow_control.test.mjs` (Logik aus `ui/src/lib` und `ui/src/features`) |
 
 ## Grenzen
 

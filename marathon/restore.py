@@ -142,16 +142,10 @@ def _validate_manifest(staged: Path) -> tuple[dict, list[str]]:
         paths.append(relative)
         seen.add(relative)
 
-    prod_root_ca = manifest.get("prod_root_ca")
-    if prod_root_ca is not None:
-        try:
-            _manifest_path(prod_root_ca)
-        except ValueError as error:
-            raise ValueError("Backup-Ablage beschädigt: prod_root_ca") from error
     return manifest, paths
 
 
-def _settings_targets(root: Path, staged: Path, manifest: dict, paths: list[str]) -> list[tuple[str, Path, Path, bool]]:
+def _settings_targets(root: Path, staged: Path, paths: list[str]) -> list[tuple[str, Path, Path, bool]]:
     records = set(paths)
     targets: list[tuple[str, Path, Path, bool]] = []
     file_map = {
@@ -172,12 +166,6 @@ def _settings_targets(root: Path, staged: Path, manifest: dict, paths: list[str]
             backup_entry = backup_prefix.rstrip("/")
             targets.append((backup_entry, staged / backup_entry, root / target_path, True))
 
-    if "files/prod-root.crt" in records:
-        prod_root_ca = manifest.get("prod_root_ca")
-        if prod_root_ca is None:
-            raise ValueError("Backup-Ablage beschädigt: prod_root_ca")
-        _target, relative = _manifest_path(prod_root_ca)
-        targets.append(("files/prod-root.crt", staged / "files/prod-root.crt", root.joinpath(*relative.parts), False))
     return targets
 
 
@@ -251,7 +239,7 @@ def apply_restore(
         ):
             raise ValueError("state.json ist ungültig")
         manifest, paths = _validate_manifest(staged)
-        targets = _settings_targets(root, staged, manifest, paths) if state["restore_settings"] else []
+        targets = _settings_targets(root, staged, paths) if state["restore_settings"] else []
 
         before_dir = restore_dir / "before"
         _remove_path(before_dir)

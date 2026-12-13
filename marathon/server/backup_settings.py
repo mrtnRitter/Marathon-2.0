@@ -233,8 +233,6 @@ def auto_status(settings: Mapping[str, Any], password_set: bool) -> dict[str, An
     path = settings.get("path")
     if not isinstance(path, str) or not path.strip():
         return {"active": False, "reason": "kein Backup-Ordner eingetragen"}
-    if not password_set:
-        return {"active": False, "reason": "kein Backup-Passwort gesetzt"}
     if settings.get("every") is None:
         return {"active": False, "reason": "kein Zeitplan eingetragen"}
     return {"active": True, "reason": None}

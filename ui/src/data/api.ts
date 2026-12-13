@@ -1,7 +1,7 @@
 import { get_local_presence_headers } from './local_worker'
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
-import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, PathMapping, Preset, PresetRevision, FieldValue, ProdClientSettings, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, ActivityWindow, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, WorkerPathMappings, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
+import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreCheck, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, PathMapping, Preset, PresetRevision, FieldValue, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, ActivityWindow, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, WorkerPathMappings, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
 
 export type LocalPathCheck = { module_id: string; key: string; path: string; status: 'ok' | 'missing' | 'error'; message: string | null }
 export type BindLocalWorkerResult = { graph: WorkflowGraph; checks: LocalPathCheck[] }
@@ -65,12 +65,6 @@ async function request<T>(path: string, options: { method?: 'GET' | 'POST' | 'PU
 export async function get_health(): Promise<Health | null> {
   return request<Health>('/health', { quiet: true })
 }
-
-export const get_prod_client = (): Promise<ProdClientSettings> =>
-  request<ProdClientSettings>('/prod-client').then(data => data!)
-
-export const save_prod_client = (input: ProdClientSettings): Promise<ProdClientSettings> =>
-  request<ProdClientSettings>('/prod-client', { method: 'PUT', body: input }).then(data => data!)
 
 export const request_auth_code = (email: string): Promise<{ detail: string }> =>
   request<{ detail: string }>('/auth/request-code', { method: 'POST', body: { email }, quiet: true }).then(data => data!)
@@ -168,6 +162,12 @@ export const save_backup_settings = (input: BackupSettings): Promise<BackupStatu
 
 export const set_backup_password = (password: string): Promise<BackupStatus> =>
   request<BackupStatus>('/backup/password', { method: 'PUT', body: { password } }).then(data => data!)
+
+export const remove_backup_password = (): Promise<BackupStatus> =>
+  request<BackupStatus>('/backup/password', { method: 'DELETE' }).then(data => data!)
+
+export const check_restore_backup = (path: string, signal?: AbortSignal): Promise<BackupRestoreCheck> =>
+  request<BackupRestoreCheck>('/backup/restore/check', { method: 'POST', body: { path }, quiet: true, signal }).then(data => data!)
 
 export const run_backup = (): Promise<BackupStatus> =>
   request<BackupStatus>('/backup/run', { method: 'POST' }).then(data => data!)

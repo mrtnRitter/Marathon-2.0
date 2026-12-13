@@ -102,7 +102,6 @@ def main() -> int:
         listen=(config.host, config.port),
         run_backup=True,
         recover_restore=True,
-        prod_root_ca_file=getattr(getattr(config, "prod_client", None), "root_ca_file", ""),
     )
     app.state.restart_requested = False
     app.state.update_requested = False

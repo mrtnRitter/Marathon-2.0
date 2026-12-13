@@ -109,6 +109,18 @@ def put_backup_password(
     return backup_status(request, engine)
 
 
+@router.delete("/password")
+def delete_backup_password(
+    request: Request,
+    _admin: AuthUser = Depends(require_admin),
+    engine: Engine = Depends(get_engine),
+) -> dict[str, Any]:
+    """Remove the saved backup password and refresh runner configuration."""
+    backup_settings.backup_password_file.unlink(missing_ok=True)
+    request.app.state.backup_runner.notify_settings_changed()
+    return backup_status(request, engine)
+
+
 @router.post("/run", status_code=status.HTTP_202_ACCEPTED)
 def post_backup_run(
     request: Request,
@@ -121,6 +133,25 @@ def post_backup_run(
     except BackupConflict as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return backup_status(request, engine)
+
+
+class RestoreCheckInput(BaseModel):
+    """A backup file path to validate before restoring."""
+
+    path: str
+
+
+@router.post("/restore/check")
+def post_backup_restore_check(
+    payload: RestoreCheckInput,
+    request: Request,
+    _admin: AuthUser = Depends(require_admin),
+) -> dict[str, Any]:
+    """Read backup metadata and verify its role and version."""
+    try:
+        return request.app.state.restore_preparer.check_file(payload.path)
+    except RestoreInputError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 @router.post("/restore", status_code=status.HTTP_202_ACCEPTED)

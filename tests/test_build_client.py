@@ -1,36 +1,15 @@
 import hashlib
 import json
-import ssl
 import sys
-from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.x509.oid import NameOID
 from sqlalchemy import text
 
+import pytest
 import build
 from marathon.server.db.__main__ import main as db_main
 
-
-def _test_certificate_pem():
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Marathon test root")])
-    certificate = (
-        x509.CertificateBuilder()
-        .subject_name(name)
-        .issuer_name(name)
-        .public_key(key.public_key())
-        .serial_number(1)
-        .not_valid_before(datetime(2025, 1, 1))
-        .not_valid_after(datetime(2035, 1, 1))
-        .sign(key, hashes.SHA256())
-    )
-    return certificate.public_bytes(serialization.Encoding.PEM).decode("ascii")
 
 
 def _patch_paths(tmp_path, monkeypatch):
@@ -48,7 +27,6 @@ def _patch_paths(tmp_path, monkeypatch):
     client_requirements_file.write_text("pystray==0.19.5\n", encoding="utf-8")
     client_build_requirements_file.write_text("pyinstaller==6.22.3\n", encoding="utf-8")
     runtime_requirements_file.write_text("numpy==2.3.5\n", encoding="utf-8")
-    cert_file = root / ".cert" / "root.crt"
     for name, value in {
         "root_dir": root,
         "build_dir": build_dir,
@@ -61,7 +39,6 @@ def _patch_paths(tmp_path, monkeypatch):
         "client_package_dir": client_package_dir,
         "client_requirements_file": client_requirements_file,
         "client_build_requirements_file": client_build_requirements_file,
-        "caddy_root_cert": cert_file,
         "required_files": (),
     }.items():
         monkeypatch.setattr(build, name, value)
@@ -76,18 +53,14 @@ def _patch_paths(tmp_path, monkeypatch):
         client_package_dir=client_package_dir,
         client_requirements_file=client_requirements_file,
         client_build_requirements_file=client_build_requirements_file,
-        cert_file=cert_file,
     )
 
 
-def _config(*, public_url="https://workers.example.test", builtin=False, sign_command=()):
-    return SimpleNamespace(
-        proxy=SimpleNamespace(public_url=public_url, builtin=builtin),
-        client_build=SimpleNamespace(sign_command=sign_command),
-    )
+def _config(*, sign_command=()):
+    return SimpleNamespace(client_build=SimpleNamespace(sign_command=sign_command))
 
 
-def _fake_client_run(paths, monkeypatch, *, proxy_info=None, sign_error=None, runtime_calls=None, publish_calls=None):
+def _fake_client_run(paths, monkeypatch, *, sign_error=None, runtime_calls=None, publish_calls=None):
     commands = []
     runtime_calls = [] if runtime_calls is None else runtime_calls
     publish_calls = [] if publish_calls is None else publish_calls
@@ -101,10 +74,6 @@ def _fake_client_run(paths, monkeypatch, *, proxy_info=None, sign_error=None, ru
             python.parent.mkdir(parents=True, exist_ok=True)
             python.touch()
             return None
-        if command[-1:] == ["proxy-info"]:
-            if isinstance(proxy_info, Exception):
-                raise proxy_info
-            return SimpleNamespace(stdout=json.dumps(proxy_info or {"public_url": "https://db.example.test", "builtin": False}))
         if "PyInstaller" in command:
             dist = Path(command[command.index("--distpath") + 1])
             dist.mkdir(parents=True, exist_ok=True)
@@ -161,48 +130,14 @@ def test_client_only_fails_off_windows(tmp_path, monkeypatch, capsys):
     assert "Fehler: Der Worker-Client lässt sich nur unter Windows bauen." in capsys.readouterr().err
 
 
-def test_missing_builtin_certificate_skips_or_fails_by_mode(tmp_path, monkeypatch, capsys):
-    paths = _patch_paths(tmp_path, monkeypatch)
-    monkeypatch.setattr(build, "load_server_config", lambda: _config(builtin=True))
-    message = f"Stammzertifikat fehlt ({paths.cert_file}). Zuerst python run.py einmal starten."
-    monkeypatch.setattr(build, "run", lambda *args, **kwargs: (_ for _ in ()).throw(build.BuildError("DB unavailable")))
-
-    build.build_client()
-    assert message in capsys.readouterr().out
-    with pytest.raises(build.BuildError, match="Stammzertifikat fehlt"):
-        build.build_client(strict=True)
-
-
-def test_proxy_info_failure_uses_config_fallback(tmp_path, monkeypatch, capsys):
-    paths = _patch_paths(tmp_path, monkeypatch)
-    paths.cert_file.parent.mkdir(parents=True)
-    root_ca_pem = _test_certificate_pem()
-    paths.cert_file.write_text(root_ca_pem, encoding="utf-8")
-    monkeypatch.setattr(build, "load_server_config", lambda: _config(builtin=True))
-    _fake_client_run(paths, monkeypatch, proxy_info=build.BuildError("database unavailable"))
-
-    build.build_client()
-
-    bootstrap = json.loads((paths.client_build_dir / "client_bootstrap.json").read_text(encoding="utf-8"))
-    assert bootstrap == {
-        "server_url": "https://workers.example.test",
-        "root_ca_pem": root_ca_pem,
-        "client_version": build.release_version,
-    }
-    assert "Server-Adresse aus config/marathon.toml (Datenbank nicht erreichbar)" in capsys.readouterr().out
-
 
 def test_pyinstaller_command_excludes_module_submodules(tmp_path, monkeypatch, capsys):
     paths = _patch_paths(tmp_path, monkeypatch)
-    paths.cert_file.parent.mkdir(parents=True)
-    root_ca_pem = _test_certificate_pem()
-    paths.cert_file.write_text(root_ca_pem, encoding="utf-8")
-    monkeypatch.setattr(build, "load_server_config", lambda: _config(builtin=True, sign_command=("sign-tool", "--input", "{file}")))
+    monkeypatch.setattr(build, "load_server_config", lambda: _config(sign_command=("sign-tool", "--input", "{file}")))
     runtime_calls = []
     publish_calls = []
     commands = _fake_client_run(
-        paths, monkeypatch, proxy_info={"public_url": "https://db.example.test", "builtin": True},
-        runtime_calls=runtime_calls, publish_calls=publish_calls,
+        paths, monkeypatch, runtime_calls=runtime_calls, publish_calls=publish_calls,
     )
 
     build.build_client()
@@ -214,7 +149,6 @@ def test_pyinstaller_command_excludes_module_submodules(tmp_path, monkeypatch, c
         "--workpath", str(paths.client_build_dir / "work"), "--specpath", str(paths.client_build_dir),
         "--icon", str(paths.root / "marathon" / "common" / "marathon.ico"),
         "--add-data", f"{paths.root / 'marathon' / 'common' / 'marathon.ico'}{build.os.pathsep}marathon/common",
-        "--add-data", f"{paths.client_build_dir / 'client_bootstrap.json'}{build.os.pathsep}.",
         "--paths", str(paths.root), "--hidden-import", "pystray._win32",
         "--version-file", str(paths.client_build_dir / "version_info.txt"),
         str(paths.root / "marathon" / "client" / "__main__.py"),
@@ -237,8 +171,6 @@ def test_pyinstaller_command_excludes_module_submodules(tmp_path, monkeypatch, c
     assert manifest == {
         "version": build.release_version,
         "sha256": hashlib.sha256(exe.read_bytes()).hexdigest(),
-        "server_url": "https://db.example.test",
-        "root_ca_sha256": build.root_ca_sha256(root_ca_pem),
     }
 
 
@@ -259,6 +191,7 @@ def test_unsigned_client_prints_warning(tmp_path, monkeypatch, capsys):
     build.build_client()
 
     assert "Hinweis: Worker-Client ist nicht signiert ([client_build] sign_command leer); Windows zeigt beim Start eine Warnung." in capsys.readouterr().out
+
 
 
 def test_proxy_info_reads_persisted_settings_without_migration_or_seed(tmp_path, db_engine, db_config, capsys):
@@ -364,7 +297,7 @@ def test_client_stamp_is_not_written_when_publication_fails(tmp_path, monkeypatc
         raise build.BuildError("publication failed")
 
     monkeypatch.setattr(build, "publish_client", fail_publish)
-    expected_hash = build.client_build_hash("https://db.example.test", "", [])
+    expected_hash = build.client_build_hash([])
 
     with pytest.raises(build.BuildError, match="publication failed"):
         build.build_client()
@@ -388,41 +321,50 @@ def test_client_hash_ignores_source_enumeration_order(tmp_path, monkeypatch):
         return iter(files)
 
     monkeypatch.setattr(Path, "rglob", reverse_source_files)
-    reversed_hash = build.client_build_hash("https://workers.example.test", "", [])
+    reversed_hash = build.client_build_hash([])
     monkeypatch.setattr(Path, "rglob", original_rglob)
-    natural_hash = build.client_build_hash("https://workers.example.test", "", [])
+    natural_hash = build.client_build_hash([])
 
     assert reversed_hash == natural_hash
 
 
-def test_root_ca_sha256_normalizes_line_endings_and_rejects_invalid_pem():
-    pem = _test_certificate_pem()
 
-    assert build.root_ca_sha256(pem) == build.root_ca_sha256(pem.replace("\n", "\r\n"))
-    assert build.root_ca_sha256("") == ""
-    with pytest.raises(ValueError):
-        build.root_ca_sha256("not a certificate")
+def test_client_hash_is_independent_of_server_settings(tmp_path, monkeypatch):
+    paths = _patch_paths(tmp_path, monkeypatch)
+    _prepare_client_sources(paths)
+    monkeypatch.setattr(
+        build, "load_server_config",
+        lambda: SimpleNamespace(proxy=SimpleNamespace(public_url="https://one.example.test", builtin=True)),
+    )
+    first_hash = build.client_build_hash([])
+    monkeypatch.setattr(
+        build, "load_server_config",
+        lambda: SimpleNamespace(proxy=SimpleNamespace(public_url="https://two.example.test", builtin=False)),
+    )
+
+    assert build.client_build_hash([]) == first_hash
+    assert build.client_build_hash(["sign-tool"]) != first_hash
 
 
-def test_release_version_is_used_for_bootstrap_version_info_and_manifest(tmp_path, monkeypatch):
+def test_release_version_is_used_for_version_info_and_minimal_manifest(tmp_path, monkeypatch):
     version = "9.8.7"
     monkeypatch.setattr(build, "release_version", version)
-    bootstrap_path = tmp_path / "client_bootstrap.json"
     version_path = tmp_path / "version_info.txt"
     exe_path = tmp_path / "MarathonWorker.exe"
     exe_path.write_bytes(b"exe")
 
-    build.write_client_bootstrap(bootstrap_path, "https://prod.example.test", "")
     build.write_client_version_info(version_path)
-    manifest = build.client_manifest(exe_path, "https://prod.example.test", "")
+    manifest = build.client_manifest(exe_path)
     package_dir = tmp_path / "package"
     monkeypatch.setattr(build, "client_package_dir", package_dir)
-    build.publish_client(exe_path, "https://prod.example.test", "")
+    build.publish_client(exe_path)
 
-    assert json.loads(bootstrap_path.read_text(encoding="utf-8"))["client_version"] == version
     version_info = version_path.read_text(encoding="utf-8")
     assert "filevers=(9, 8, 7, 0)" in version_info
     assert f"StringStruct('FileVersion', '{version}')" in version_info
     assert f"StringStruct('ProductVersion', '{version}')" in version_info
-    assert manifest["version"] == version
-    assert json.loads((package_dir / "client.json").read_text(encoding="utf-8"))["version"] == version
+    assert manifest == {
+        "version": version,
+        "sha256": hashlib.sha256(exe_path.read_bytes()).hexdigest(),
+    }
+    assert json.loads((package_dir / "client.json").read_text(encoding="utf-8")) == manifest

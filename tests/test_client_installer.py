@@ -1,18 +1,23 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import importlib
 import ssl
 import sys
+import types
 from pathlib import Path
 from typing import Mapping
 
 import pytest
 
+from marathon.common.version import app_version
 from marathon.client.local_state import (
     Bootstrap,
     VersionState,
+    load_server_data,
     load_version_state,
+    save_server_data,
     save_version_state,
     save_credentials,
     WorkerCredentials,
@@ -95,6 +100,7 @@ def test_install_creates_files_state_entries_imports_certificate_and_launches(tm
     versioned = version_exe(base, "1.2.3")
     assert starter.read_bytes() == versioned.read_bytes() == b"client-exe"
     assert load_version_state(base) == VersionState("1.2.3")
+    assert load_server_data(base) == Bootstrap("https://server.example", pem, app_version)
     thumbprint = hashlib.sha1(b"marathon-test").hexdigest()
     assert ops.confirmations == [
         (
@@ -120,6 +126,25 @@ def test_install_creates_files_state_entries_imports_certificate_and_launches(tm
     })]
     assert len(ops.imported_paths) == 1
     assert not ops.imported_paths[0].exists()
+    assert ops.launches == [[str(starter)]]
+
+
+def test_install_overwrites_existing_starter_and_version_files(tmp_path: Path) -> None:
+    from marathon.client.installer import install
+
+    source = tmp_path / "source.exe"
+    source.write_bytes(b"new-client")
+    base = tmp_path / "base"
+    starter = base / exe_name
+    versioned = version_exe(base, "1.0.0")
+    starter.parent.mkdir(parents=True)
+    versioned.parent.mkdir(parents=True)
+    starter.write_bytes(b"old-starter")
+    versioned.write_bytes(b"old-version")
+    ops = FakeInstallerOps()
+
+    assert install(source, Bootstrap("https://server.example", "", "1.0.0"), base, ops, lambda: False) == 0
+    assert starter.read_bytes() == versioned.read_bytes() == b"new-client"
     assert ops.launches == [[str(starter)]]
 
 
@@ -208,11 +233,38 @@ def test_reinstall_records_old_current_as_previous_and_preserves_failed(tmp_path
     assert load_version_state(base) == VersionState("2.0.0", "1.0.0", False, ["0.8.0"])
 
 
+def test_install_saves_and_replaces_server_data_before_copying_exe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from marathon.client import installer
+
+    source = tmp_path / "source.exe"
+    source.write_bytes(b"exe")
+    base = tmp_path / "base"
+    save_server_data(base, Bootstrap("https://old.example", "old ca", "1.0.0"))
+    bootstrap = Bootstrap("https://new.example", "new ca", "2.0.0")
+    original_copy = installer.shutil.copy2
+    copies = []
+
+    def check_server_data_first(src: str | Path, dst: str | Path) -> str:
+        assert load_server_data(base) == Bootstrap("https://new.example", "new ca", app_version)
+        copies.append(dst)
+        return original_copy(src, dst)
+
+    monkeypatch.setattr(installer.shutil, "copy2", check_server_data_first)
+    assert installer.install(source, bootstrap, base, FakeInstallerOps(), lambda: False) == 0
+    assert len(copies) == 2
+
+
 def test_install_copy_error_reports_failure_and_returns_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from marathon.client import installer
 
     source = tmp_path / "source.exe"
     source.write_bytes(b"exe")
+    base = tmp_path / "base"
+    base.mkdir()
+    (base / exe_name).write_bytes(b"old-starter")
+    versioned_exe = version_exe(base, "1.0.0")
+    versioned_exe.parent.mkdir(parents=True)
+    versioned_exe.write_bytes(b"old-version")
     ops = FakeInstallerOps()
     original_copy = installer.shutil.copy2
     calls = 0
@@ -225,9 +277,12 @@ def test_install_copy_error_reports_failure_and_returns_one(tmp_path: Path, monk
         return original_copy(src, dst)
 
     monkeypatch.setattr(installer.shutil, "copy2", fail_second_copy)
-    assert installer.install(source, Bootstrap("https://server.example", "", "1.0.0"), tmp_path / "base", ops, lambda: False) == 1
+    assert installer.install(source, Bootstrap("https://server.example", "", "1.0.0"), base, ops, lambda: False) == 1
     assert ops.messages[-1][1] == "Installation fehlgeschlagen: disk full"
     assert ops.messages[-1][2] is True
+    assert (base / exe_name).read_bytes() == b"exe"
+    assert versioned_exe.read_bytes() == b"old-version"
+    assert ops.launches == []
 
 
 def test_is_installed_copy_accepts_starter_or_version_only(tmp_path: Path) -> None:
@@ -275,6 +330,107 @@ def test_install_certificate_file_errors_do_not_abort_install(
     assert installer.install(source, bootstrap, base, ops, lambda: False) == 0
     assert ops.run_entries
     assert ops.launches == [[str(base / exe_name)]]
+
+
+def test_install_process_check_excludes_self_and_matching_pyinstaller_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from marathon.client import installer
+
+    class AccessDenied(Exception):
+        pass
+
+    class NoSuchProcess(Exception):
+        pass
+
+    base = tmp_path / "MarathonWorker"
+    current_exe = str(base / exe_name)
+    fake_psutil = types.ModuleType("psutil")
+    fake_psutil.AccessDenied = AccessDenied
+    fake_psutil.NoSuchProcess = NoSuchProcess
+    class RaisingProcess:
+        def __init__(self, error: Exception) -> None:
+            self.error = error
+
+        @property
+        def info(self) -> dict[str, object]:
+            raise self.error
+
+    fake_psutil.process_iter = lambda attrs: iter([
+        types.SimpleNamespace(info={"pid": 100, "exe": current_exe}),
+        types.SimpleNamespace(info={"pid": 101, "exe": current_exe}),
+        RaisingProcess(AccessDenied()),
+        RaisingProcess(NoSuchProcess()),
+    ])
+    monkeypatch.setitem(sys.modules, "psutil", fake_psutil)
+    monkeypatch.setattr(installer.os, "name", "nt")
+    monkeypatch.setattr(installer.os, "getpid", lambda: 100)
+    monkeypatch.setattr(installer.os, "getppid", lambda: 101)
+    monkeypatch.setattr(installer.sys, "executable", current_exe)
+
+    assert installer.is_installation_process_running(base) is False
+
+
+@pytest.mark.parametrize("operation", ["install", "uninstall"])
+@pytest.mark.parametrize("relative_exe", ["MarathonWorker.exe", "versions/1.2.3/MarathonWorker.exe"])
+def test_install_and_uninstall_reject_processes_from_install_dir(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+    relative_exe: str,
+) -> None:
+    from marathon.client import installer
+
+    class AccessDenied(Exception):
+        pass
+
+    class NoSuchProcess(Exception):
+        pass
+
+    class FakeProcess:
+        def __init__(self, info: dict[str, object] | None = None, error: Exception | None = None) -> None:
+            self._info = info
+            self._error = error
+
+        @property
+        def info(self) -> dict[str, object]:
+            if self._error is not None:
+                raise self._error
+            assert self._info is not None
+            return self._info
+
+    fake_psutil = types.ModuleType("psutil")
+    fake_psutil.AccessDenied = AccessDenied
+    fake_psutil.NoSuchProcess = NoSuchProcess
+    base = tmp_path / "MarathonWorker"
+    process_exe = base / relative_exe
+    fake_psutil.process_iter = lambda attrs: iter([
+        FakeProcess(error=AccessDenied()),
+        FakeProcess(error=NoSuchProcess()),
+        FakeProcess({"pid": 981237, "exe": str(process_exe)}),
+    ])
+    monkeypatch.setitem(sys.modules, "psutil", fake_psutil)
+    monkeypatch.setattr(installer.os, "name", "nt")
+    ops = FakeInstallerOps()
+
+    if operation == "install":
+        source = tmp_path / "source.exe"
+        source.write_bytes(b"new-client")
+        result = installer.install(
+            source,
+            Bootstrap("https://server.example", "", "1.2.3"),
+            base,
+            ops,
+            lambda: False,
+        )
+    else:
+        result = installer.uninstall(base, ops, lambda: False)
+
+    assert result == 1
+    assert ops.messages == [("Marathon-Worker", "Marathon-Worker läuft bereits. Bitte im Tray-Menü „Beenden“ wählen und den Vorgang erneut starten.", False)]
+    assert ops.confirmations == []
+    assert ops.scheduled_deletions == []
+    assert ops.launches == []
 
 
 def test_uninstall_removes_entries_credentials_and_saved_root_cert(tmp_path: Path) -> None:
@@ -431,8 +587,6 @@ def test_windows_schedule_delete_uses_validated_environment_path(
     fake_subprocess.CREATE_NO_WINDOW = 0x08000000
     fake_subprocess.DETACHED_PROCESS = 0x00000008
     fake_subprocess.CREATE_NEW_PROCESS_GROUP = 0x00000200
-    fake_subprocess.TimeoutExpired = type("TimeoutExpired", (Exception,), {})
-    fake_subprocess.list2cmdline = lambda args: '"' + args[0] + '"'
     fake_subprocess.Popen = lambda args, **kwargs: calls.append((args, kwargs))
 
     fake_winreg = types.ModuleType("winreg")
@@ -448,20 +602,38 @@ def test_windows_schedule_delete_uses_validated_environment_path(
     monkeypatch.setitem(sys.modules, "ctypes", fake_ctypes)
 
     monkeypatch.setenv("MARATHON_TEST_KEEP", "preserved")
+    monkeypatch.setattr(installer.os, "getpid", lambda: 4321)
+    monkeypatch.setattr(installer.os, "getppid", lambda: 8765)
     ops = installer.windows_ops()
     install_dir = tmp_path / "profile&%name" / "MarathonWorker"
     install_dir.mkdir(parents=True)
     ops.schedule_delete(install_dir)
 
-    args, kwargs = calls[-1]
-    assert args == [
-        "cmd",
-        "/d",
-        "/c",
-        'ping -n 3 127.0.0.1 >nul & rmdir /s /q "%MARATHON_DELETE_PATH%"',
+    assert len(calls) == 1
+    args, kwargs = calls[0]
+    assert args[:6] == [
+        "powershell.exe",
+        "-NoProfile",
+        "-NonInteractive",
+        "-WindowStyle",
+        "Hidden",
+        "-EncodedCommand",
     ]
-    assert str(install_dir) not in args[-1]
+    assert len(args) == 7
+    assert all('"' not in argument for argument in args)
+    assert "cmd" not in args
+    script = base64.b64decode(args[6]).decode("utf-16le")
+    assert "$env:MARATHON_DELETE_PATH" in script
+    assert "$env:MARATHON_DELETE_PID" in script
+    assert "$env:MARATHON_DELETE_PARENT_PID" in script
+    assert script.count("$attempt -lt 60") == 2
+    assert script.count("Start-Sleep -Seconds 1") == 2
+    assert "Remove-Item -LiteralPath $env:MARATHON_DELETE_PATH -Recurse -Force -ErrorAction SilentlyContinue" in script
+    assert "Test-Path -LiteralPath $env:MARATHON_DELETE_PATH" in script
+    assert str(install_dir) not in script
     assert kwargs["env"]["MARATHON_DELETE_PATH"] == str(install_dir)
+    assert kwargs["env"]["MARATHON_DELETE_PID"] == "4321"
+    assert kwargs["env"]["MARATHON_DELETE_PARENT_PID"] == "8765"
     assert kwargs["env"]["MARATHON_TEST_KEEP"] == "preserved"
     assert kwargs["close_fds"] is True
     assert kwargs["creationflags"] == (
@@ -474,4 +646,8 @@ def test_windows_schedule_delete_uses_validated_environment_path(
         ops.schedule_delete(tmp_path / "NotMarathonWorker")
     with pytest.raises(ValueError):
         ops.schedule_delete(Path("MarathonWorker"))
+    monkeypatch.setattr(installer.os, "getpid", lambda: "4321")
+    with pytest.raises(ValueError):
+        ops.schedule_delete(install_dir)
     assert len(calls) == 1
+

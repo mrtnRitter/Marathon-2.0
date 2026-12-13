@@ -34,6 +34,9 @@ class _NonSeekableBuffer:
         self.data.extend(data)
         return len(data)
 
+    def flush(self):
+        return None
+
     def getvalue(self):
         return bytes(self.data)
 
@@ -205,3 +208,65 @@ def test_data_after_single_final_block_is_damaged(tmp_path):
     assert len(_block_ranges(data)[2]) == 1
     with pytest.raises(BackupArchiveError, match="^Backup ist beschädigt$"):
         extract_backup(io.BytesIO(data + b"x"), PASSWORD, tmp_path / "restore")
+
+
+# Unencrypted archive contract tests
+def test_unencrypted_backup_is_a_zip_with_manifest_header_and_verified_entries(tmp_path):
+    output = _NonSeekableBuffer()
+    originals = {
+        "db.dump": b"database contents",
+        "settings.json": b'{"enabled":true}',
+        "files/cert/root.crt": b"certificate data",
+    }
+    manifest = write_backup(output, None, HEADER, MANIFEST, list(originals.items()), chunk_size=5)
+    data = output.getvalue()
+    assert data.startswith(b"PK\x03\x04")
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        assert set(archive.namelist()) == {*originals, "manifest.json"}
+        assert json.loads(archive.read("manifest.json")) == manifest
+        assert {name: archive.read(name) for name in originals} == originals
+
+    header = read_header(io.BytesIO(data))
+    assert header == {
+        "encrypted": False, "format": 1, "version": HEADER["version"],
+        "role": HEADER["role"], "created_at": HEADER["created_at"],
+        "trigger": HEADER["trigger"],
+    }
+    assert check_password(io.BytesIO(data), "any ignored password") == header
+
+    target = tmp_path / "restored"
+    assert extract_backup(io.BytesIO(data), "also ignored", target) == manifest
+    for name, content in originals.items():
+        assert hashlib.sha256((target / name).read_bytes()).digest() == hashlib.sha256(content).digest()
+
+
+def test_unencrypted_zip_without_valid_backup_manifest_is_rejected(tmp_path):
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr("manifest.json", b'{"format":1,"kind":"not-marathon"}')
+    with pytest.raises(BackupArchiveError, match="^Keine Marathon-Backup-Datei$"):
+        read_header(io.BytesIO(data.getvalue()))
+
+
+def test_unencrypted_archive_detects_changed_entry_digest(tmp_path):
+    output = _NonSeekableBuffer()
+    manifest = write_backup(output, "", HEADER, MANIFEST, [("db.dump", b"original")])
+    changed = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(output.getvalue())) as source, zipfile.ZipFile(changed, "w") as target:
+        for name in source.namelist():
+            target.writestr(name, b"changed" if name == "db.dump" else source.read(name))
+    with pytest.raises(BackupArchiveError, match="^Backup ist beschädigt: db.dump$"):
+        extract_backup(io.BytesIO(changed.getvalue()), "ignored", tmp_path / "restored")
+
+
+def test_unencrypted_writer_can_be_stopped_between_blocks():
+    calls = 0
+
+    def should_stop():
+        nonlocal calls
+        calls += 1
+        return calls > 1
+
+    with pytest.raises(BackupStopped):
+        write_backup(_NonSeekableBuffer(), None, HEADER, MANIFEST, [("db.dump", b"x" * 100)],
+                     should_stop=should_stop, chunk_size=10)

@@ -1,5 +1,7 @@
+import sys
 import threading
 import types
+from pathlib import Path
 
 import pytest
 from PIL import Image, ImageDraw
@@ -18,7 +20,7 @@ from marathon.client.tray import TrayController, icon_active, status_text
         ({"status": "idle", "approved": False}, "Wartet auf Freigabe"),
         ({"status": "stopped", "approved": True}, "Gestoppt"),
         ({"status": "stopping", "approved": True}, "Wird gestoppt"),
-        ({"status": "draining", "approved": True}, "Wird pausiert"),
+        ({"status": "draining", "approved": True}, "Keine neuen Jobs"),
         ({"status": "ready", "approved": True, "available": True}, "Bereit"),
         ({"status": "ready", "approved": True, "available": True, "running": 1}, "Bereit · 1 Job läuft"),
         ({"status": "ready", "approved": True, "available": True, "running": 3}, "Bereit · 3 Jobs laufen"),
@@ -46,6 +48,20 @@ def test_icon_active_rules(state, expected):
     assert icon_active(state) is expected
 
 
+def test_icon_path_uses_meipass_when_frozen(monkeypatch, tmp_path):
+    monkeypatch.setattr(tray.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(tray.sys, "_MEIPASS", str(tmp_path), raising=False)
+
+    assert tray._get_icon_path() == tmp_path / "marathon" / "common" / "marathon.ico"
+
+
+def test_icon_path_is_module_relative_when_not_frozen(monkeypatch, tmp_path):
+    monkeypatch.setattr(tray.sys, "frozen", False, raising=False)
+    monkeypatch.setattr(tray.sys, "_MEIPASS", str(tmp_path), raising=False)
+
+    assert tray._get_icon_path() == Path(tray.__file__).resolve().parents[1] / "common" / "marathon.ico"
+
+
 def test_make_image_active_uses_scaled_marathon_icon():
     controller = TrayController(lambda: None, lambda: None)
     controller.set_status({
@@ -53,7 +69,7 @@ def test_make_image_active_uses_scaled_marathon_icon():
     })
 
     actual = controller._make_image(Image, ImageDraw)
-    with Image.open(tray._icon_path) as source:
+    with Image.open(tray._get_icon_path()) as source:
         expected = source.convert("RGBA").resize((64, 64))
 
     assert actual.size == (64, 64)
@@ -65,7 +81,7 @@ def test_make_image_inactive_is_grayscale_with_reduced_alpha():
     controller.set_status({"connected": True, "approved": True, "status": "ready", "available": False})
 
     actual = controller._make_image(Image, ImageDraw)
-    with Image.open(tray._icon_path) as source:
+    with Image.open(tray._get_icon_path()) as source:
         original = source.convert("RGBA").resize((64, 64))
 
     original_pixels = original.tobytes()
@@ -77,7 +93,7 @@ def test_make_image_inactive_is_grayscale_with_reduced_alpha():
 
 
 def test_missing_marathon_icon_falls_back_to_status_circle(monkeypatch, tmp_path, caplog):
-    monkeypatch.setattr(tray, "_icon_path", tmp_path / "missing.ico", raising=False)
+    monkeypatch.setattr(tray, "_get_icon_path", lambda: tmp_path / "missing.ico")
     controller = TrayController(lambda: None, lambda: None)
     controller.set_status({"connected": False})
 
@@ -135,7 +151,7 @@ class FakeIcon:
 
 
 def test_tray_menu_status_tooltip_and_quit(monkeypatch, tmp_path):
-    monkeypatch.setattr(tray, "_icon_path", tmp_path / "missing.ico", raising=False)
+    monkeypatch.setattr(tray, "_get_icon_path", lambda: tmp_path / "missing.ico")
     import sys
     monkeypatch.setitem(sys.modules, "pystray", FakePystray)
     opened, quit_called = [], []
@@ -168,7 +184,7 @@ def test_tray_menu_status_tooltip_and_quit(monkeypatch, tmp_path):
     assert icon.menu.items[0].text == "Worker-Einstellungen öffnen"
     assert icon.menu.items[0].kwargs["default"] is True
     assert icon.menu.items[1] is FakeMenu.SEPARATOR
-    assert [item.text for item in icon.menu.items[2:5]] == ["Starten", "Pause", "Stopp"]
+    assert [item.text for item in icon.menu.items[2:5]] == ["Starten", "Keine neuen Jobs", "Jobs abbrechen"]
     assert icon.menu.items[5].text(icon.menu.items[5]) == "Status: Bereit"
     assert icon.menu.items[5].kwargs["enabled"] is False
     assert icon.menu.items[6] is FakeMenu.SEPARATOR
@@ -279,7 +295,7 @@ def test_quit_action_returns_while_shutdown_callback_is_waiting():
 )
 def test_control_menu_enabled_rules(monkeypatch, tmp_path, state, expected):
     import sys
-    monkeypatch.setattr(tray, "_icon_path", tmp_path / "missing.ico", raising=False)
+    monkeypatch.setattr(tray, "_get_icon_path", lambda: tmp_path / "missing.ico")
     monkeypatch.setitem(sys.modules, "pystray", FakePystray)
     icons = []
     created = threading.Event()
@@ -301,7 +317,7 @@ def test_control_menu_enabled_rules(monkeypatch, tmp_path, state, expected):
         item.text: item for item in icon.menu.items
         if item is not FakeMenu.SEPARATOR and isinstance(item.text, str)
     }
-    actual = tuple(items[label].kwargs["enabled"](items[label]) for label in ("Starten", "Pause", "Stopp"))
+    actual = tuple(items[label].kwargs["enabled"](items[label]) for label in ("Starten", "Keine neuen Jobs", "Jobs abbrechen"))
     assert actual == expected
     controller.stop()
     run_thread.join(1)
@@ -310,7 +326,7 @@ def test_control_menu_enabled_rules(monkeypatch, tmp_path, state, expected):
 
 @pytest.mark.parametrize(
     ("label", "action", "status"),
-    [("Starten", "start", "stopped"), ("Pause", "stop-drain", "ready"), ("Stopp", "stop-now", "draining")],
+    [("Starten", "start", "stopped"), ("Keine neuen Jobs", "stop-drain", "ready"), ("Jobs abbrechen", "stop-now", "draining")],
 )
 def test_control_action_runs_in_one_daemon_thread_and_ignores_duplicate_click(
     monkeypatch, label, action, status

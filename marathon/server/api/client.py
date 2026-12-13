@@ -3,11 +3,13 @@
 # IMPORTS
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
+from starlette.types import Receive, Scope, Send
 
+from marathon.common.client_tag import ClientTagError, build_tag, tagged_client
 from marathon.server import client_tools, config
 from marathon.server.worker_auth import require_worker
 
@@ -19,15 +21,31 @@ tools_router = APIRouter(
 )
 _client_file_name = "MarathonWorker-Setup.exe"
 _client_executable = "MarathonWorker.exe"
-_client_build_message = "Worker-Client fehlt. Er kommt mit dem nächsten Update-Paket aus Dev (dort [prod_client] einrichten)."
-_client_address_message = "Worker-Client passt nicht zur Server-Adresse. In Dev [prod_client] public_url anpassen und ein neues Update-Paket einspielen."
+_client_build_message = "Worker-Client fehlt. Er kommt mit dem nächsten Update-Paket."
+_client_root_ca_message = "Stammzertifikat des Servers fehlt – Marathon neu starten"
 _tool_missing_message = "Zusatzprogramm nicht gefunden"
 _client_media_type = "application/vnd.microsoft.portable-executable"
 
 
+class _ClosingClientResponse(StreamingResponse):
+    """Close the source iterator when a client interrupts its download."""
+
+    def __init__(self, content: Iterator[bytes], **kwargs: Any) -> None:
+        self._source_iterator = content
+        super().__init__(content, **kwargs)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            close = getattr(self._source_iterator, "close", None)
+            if callable(close):
+                close()
+
+
 # FUNC
 def read_client_info(directory: Path) -> dict[str, str] | None:
-    """Read client metadata when both the installer and metadata are available."""
+    """Read client metadata when both the executable and metadata are available."""
     if not (directory / _client_executable).is_file():
         return None
 
@@ -38,34 +56,45 @@ def read_client_info(directory: Path) -> dict[str, str] | None:
     if not isinstance(payload, dict):
         return None
 
-    fields = ("version", "sha256", "server_url")
+    fields = ("version", "sha256")
     if any(not isinstance(payload.get(field), str) for field in fields):
         return None
     return {field: payload[field] for field in fields}
 
 
-def _server_address_matches(request: Request, info: dict[str, str]) -> bool:
-    proxy_settings = getattr(request.app.state, "proxy_settings", None)
-    if proxy_settings is None:
-        return True
-    return info["server_url"].rstrip("/").casefold() == proxy_settings.public_url.rstrip("/").casefold()
-
-
 def client_update_offer(request: Request) -> dict[str, str] | None:
-    """Return update metadata when a client package matches this server's address."""
+    """Return update metadata for the available worker package."""
     info = read_client_info(config.client_package_dir)
-    if info is None or not _server_address_matches(request, info):
+    if info is None:
         return None
     return {
         "version": info["version"],
-        "url": "/api/v1/client/download",
+        "url": "/api/v1/client/package",
         "sha256": info["sha256"],
     }
 
 
+def _root_certificate_available(request: Request) -> bool:
+    return not request.app.state.proxy_builtin or config.caddy_root_cert.is_file()
+
+
+def _server_data(request: Request) -> tuple[str, str]:
+    proxy_settings = request.app.state.proxy_settings
+    server_url = (
+        proxy_settings.public_url if proxy_settings is not None else str(request.base_url).rstrip("/")
+    )
+    if not request.app.state.proxy_builtin:
+        return server_url, ""
+    try:
+        root_ca_pem = config.caddy_root_cert.read_text(encoding="utf-8")
+    except OSError as error:
+        raise HTTPException(status_code=503, detail=_client_root_ca_message) from error
+    return server_url, root_ca_pem
+
+
 @client_router.get("")
 def get_client_info(request: Request) -> dict[str, bool | str | None]:
-    """Report whether a client installer matching this server is available."""
+    """Report whether a worker installer and required server certificate are available."""
     info = read_client_info(config.client_package_dir)
     if info is None:
         return {
@@ -74,12 +103,12 @@ def get_client_info(request: Request) -> dict[str, bool | str | None]:
             "file_name": _client_file_name,
             "detail": _client_build_message,
         }
-    if not _server_address_matches(request, info):
+    if not _root_certificate_available(request):
         return {
             "available": False,
             "version": info["version"],
             "file_name": _client_file_name,
-            "detail": _client_address_message,
+            "detail": _client_root_ca_message,
         }
     return {
         "available": True,
@@ -90,17 +119,47 @@ def get_client_info(request: Request) -> dict[str, bool | str | None]:
 
 
 @client_router.get("/download")
-def download_client(request: Request) -> FileResponse:
-    """Return the installer if it matches the configured public server address."""
+def download_client(request: Request) -> StreamingResponse:
+    """Return a streamed installer tagged with this server's connection data."""
     directory = config.client_package_dir
     info = read_client_info(directory)
     if info is None:
         raise HTTPException(status_code=404, detail=_client_build_message)
-    if not _server_address_matches(request, info):
-        raise HTTPException(status_code=409, detail=_client_address_message)
+    if not _root_certificate_available(request):
+        raise HTTPException(status_code=503, detail=_client_root_ca_message)
+
+    server_url, root_ca_pem = _server_data(request)
+    try:
+        tag = build_tag(server_url, root_ca_pem)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Worker-Client lässt sich nicht kennzeichnen: {error}",
+        ) from error
+    try:
+        total_size, chunks = tagged_client(directory / _client_executable, tag)
+    except ClientTagError as error:
+        raise HTTPException(status_code=500, detail=str(error)) from error
+
+    return _ClosingClientResponse(
+        chunks,
+        media_type=_client_media_type,
+        headers={
+            "Content-Length": str(total_size),
+            "Content-Disposition": f'attachment; filename="{_client_file_name}"',
+        },
+    )
+
+
+@client_router.get("/package")
+def download_client_package() -> FileResponse:
+    """Return the untagged worker executable used for updates."""
+    directory = config.client_package_dir
+    if read_client_info(directory) is None:
+        raise HTTPException(status_code=404, detail=_client_build_message)
     return FileResponse(
         directory / _client_executable,
-        filename=_client_file_name,
+        filename=_client_executable,
         media_type=_client_media_type,
     )
 

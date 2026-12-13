@@ -35,7 +35,7 @@ Assets treten nur in aktiven Workflows in Module ein; nur dort startet die Engin
 
 ### Worker und Workflow
 
-Workerstatus: `ready`, `draining`, `stopping` oder `stopped`; `online` zeigt unabhängig davon die Verbindung an. Beim Drain werden keine neuen Jobs angenommen; nicht gestartete Zuteilungen gehen zurück, laufende Jobs enden regulär. Beim sofortigen Stopp werden laufende Jobs abgebrochen. Ein `stopping`-Worker ohne aktiven Job wird `stopped`. In der Oberfläche heißt Drain „Pause“ (`draining` „Wird pausiert“), der sofortige Stopp „Stopp“ (`stopping` „Wird gestoppt“).
+Workerstatus: `ready`, `draining`, `stopping` oder `stopped`; `online` zeigt unabhängig davon die Verbindung an. Beim Drain werden keine neuen Jobs angenommen; nicht gestartete Zuteilungen gehen zurück, laufende Jobs enden regulär. Beim sofortigen Stopp werden laufende Jobs abgebrochen. Ein `stopping`-Worker ohne aktiven Job wird `stopped`. In der Oberfläche heißt Drain „Keine neuen Jobs“ (`draining` „Keine neuen Jobs“), der sofortige Stopp „Jobs abbrechen“ (`stopping` „Wird gestoppt“).
 
 Ein Workflow hat vier Zustände:
 

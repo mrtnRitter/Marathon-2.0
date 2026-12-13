@@ -65,7 +65,7 @@ def _run_backup(db_engine, root: Path, directory: Path, *, trigger: str = "manua
     return backup.run_backup(
         db_engine,
         settings=kwargs.pop("settings", {"path": str(directory), "keep": 14}),
-        password=PASSWORD,
+        password=kwargs.pop("password", PASSWORD),
         role=kwargs.pop("role", "dev"),
         trigger=trigger,
         now=kwargs.pop("now", NOW),
@@ -134,8 +134,6 @@ def test_run_backup_writes_full_archive_and_dev_sources(db_engine, tmp_path: Pat
     (root / ".data" / "client" / "MarathonWorker.exe").write_bytes(b"client")
     (root / ".data" / "client" / "client.json").write_text("{}", encoding="utf-8")
     (root / ".cert" / "caddy" / "pki" / "root.crt").write_bytes(b"root-cert")
-    outside = tmp_path / "outside-root.crt"
-    outside.write_bytes(b"outside-cert")
     try:
         (root / ".data" / "client" / "linked.json").symlink_to(root / ".data" / "client" / "client.json")
     except (OSError, NotImplementedError):
@@ -147,7 +145,7 @@ def test_run_backup_writes_full_archive_and_dev_sources(db_engine, tmp_path: Pat
         )
         revision = connection.execute(text("SELECT version_num FROM public.alembic_version")).scalar_one()
 
-    result = _run_backup(db_engine, root, directory, prod_root_ca_file=str(outside))
+    result = _run_backup(db_engine, root, directory)
     archive_path = directory / result["file"]
     restored = tmp_path / "restored"
     with archive_path.open("rb") as source:
@@ -175,7 +173,7 @@ def test_run_backup_writes_full_archive_and_dev_sources(db_engine, tmp_path: Pat
     assert expected_paths <= set(entries)
     assert "files/prod-root.crt" not in entries
     assert "files/client/linked.json" not in entries
-    prod_entries, prod_root_ca = backup._source_entries(root.resolve(), "prod", str(outside))
+    prod_entries, prod_root_ca = backup._source_entries(root.resolve(), "prod")
     assert "files/signing/package_ed25519.pem" not in {name for name, _source in prod_entries}
     assert "files/prod-root.crt" not in {name for name, _source in prod_entries}
     assert prod_root_ca is None
@@ -183,6 +181,20 @@ def test_run_backup_writes_full_archive_and_dev_sources(db_engine, tmp_path: Pat
     assert json.loads(entries["settings.json"])["backup-test"] == {"text": "Grüße", "enabled": True}
     assert [item["path"] for item in manifest["files"]] == sorted(item["path"] for item in manifest["files"])
     assert not (directory / "work").exists()
+
+
+def test_run_backup_without_password_writes_plain_restorable_archive(db_engine, tmp_path: Path):
+    root, directory = tmp_path / "root", tmp_path / "backups"
+    result = _run_backup(db_engine, root, directory, password=None)
+    archive_path = directory / result["file"]
+    archive_bytes = archive_path.read_bytes()
+    restored = tmp_path / "restored"
+
+    assert result["ok"] is True
+    assert archive_bytes.startswith(b"PK\x03\x04")
+    manifest = extract_backup(io.BytesIO(archive_bytes), "", restored)
+    assert manifest["role"] == "dev"
+    assert (restored / "db.dump").is_file()
 
 
 def test_source_collection_skips_symlinked_directory_roots(tmp_path: Path):
@@ -196,7 +208,7 @@ def test_source_collection_skips_symlinked_directory_roots(tmp_path: Path):
     except (OSError, NotImplementedError):
         pytest.skip("Directory symlinks are unavailable")
 
-    entries, prod_root_ca = backup._source_entries(root.resolve(), "dev", "")
+    entries, prod_root_ca = backup._source_entries(root.resolve(), "dev")
 
     assert entries == []
     assert prod_root_ca is None
@@ -314,9 +326,6 @@ def test_runner_conflicts_are_checked_in_order(db_engine, tmp_path: Path):
         runner.request_run()
     _set_settings(db_engine, _configured_settings(directory))
     password_file.unlink()
-    with pytest.raises(backup.BackupConflict, match="^Kein Backup-Passwort gesetzt$"):
-        runner.request_run()
-    password_file.write_text(PASSWORD, encoding="utf-8")
     with pytest.raises(backup.BackupConflict, match="^Ein Backup läuft bereits$"):
         runner.request_run()
     with runner._lock:
@@ -358,7 +367,7 @@ def test_runner_sets_running_immediately_and_rejects_second_run(db_engine, tmp_p
     assert runner.stop(timeout_s=2)
 
 
-def test_runner_next_time_uses_clock_and_notify_recalculates(db_engine, tmp_path: Path):
+def test_runner_schedules_automatic_backup_without_password(db_engine, tmp_path: Path):
     clock_value = [NOW]
     directory = tmp_path / "backup"
     settings = _configured_settings(
@@ -366,7 +375,6 @@ def test_runner_next_time_uses_clock_and_notify_recalculates(db_engine, tmp_path
     )
     _set_settings(db_engine, settings)
     password_file = tmp_path / "backup.pass"
-    password_file.write_text(PASSWORD, encoding="utf-8")
     runner = backup.BackupRunner(
         lambda: db_engine, "dev", root=tmp_path, directory=directory, password_file=password_file,
         clock=lambda: clock_value[0], tz=timezone.utc, run=lambda *args, **kwargs: {},

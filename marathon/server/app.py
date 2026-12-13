@@ -15,7 +15,6 @@ from sqlalchemy.exc import OperationalError, TimeoutError as SQLAlchemyTimeoutEr
 
 from marathon.common.version import app_name, app_version
 from marathon.server.api import api_prefix, api_routers
-from marathon.server.api.prod_client import router as prod_client_router
 from marathon.server import backup_settings, updates
 from marathon.server.restore_prepare import RestorePreparer, recover_on_start, restore_dir
 from marathon.server.api.deps import app_engine, current_user
@@ -48,9 +47,6 @@ from marathon.server.ui import create_ui_router, default_static_dir
 from marathon.server.mail import MailSender
 from marathon.server.worker_auth import load_or_create_token
 from marathon.server.worker_supervisor import WorkerSupervisor, server_worker_command
-
-api_routers = (*api_routers, prod_client_router)
-
 
 _logger = logging.getLogger("marathon.server")
 
@@ -257,7 +253,6 @@ def create_app(
     update_dir: Path | None = None,
     run_backup: bool = False,
     backup_runner: BackupRunner | None = None,
-    prod_root_ca_file: str = "",
     recover_restore: bool = False,
     restore_preparer: RestorePreparer | None = None,
 ) -> FastAPI:
@@ -286,7 +281,6 @@ def create_app(
         lambda: app_engine(app),
         instance_role,
         password_file=backup_settings.backup_password_file,
-        prod_root_ca_file=prod_root_ca_file,
     )
     app.state.restore_preparer = restore_preparer if restore_preparer is not None else RestorePreparer(
         lambda: app_engine(app),

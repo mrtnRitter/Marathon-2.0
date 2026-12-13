@@ -22,7 +22,7 @@ Node.js und `ui/node_modules` sind nicht enthalten. Windows-Installer und Tray v
 
 ## Update-Pakete
 
-`--update-package` lädt die Wheels für beide Zielsysteme (CPython 3.13; Windows `server.txt`, `client.txt`, `client-build.txt`; Linux `server.txt`) in denselben Ordner `payload/wheels/`. Das Manifest nennt deshalb `python = "3.13"` und `platforms = ["linux_x86_64", "win_amd64"]`; ein Paket passt so zu beiden Prod-Arten, gleich mit welchem Python Dev läuft. Den Worker-Client für Prod bringt das Paket mit ([dev-prod.md](dev-prod.md), „Worker-Client für Prod“).
+`--update-package` lädt die Wheels für beide Zielsysteme (CPython 3.13; Windows `server.txt`, `client.txt`, `client-build.txt`; Linux `server.txt`) in denselben Ordner `payload/wheels/`. Das Manifest nennt deshalb `python = "3.13"` und `platforms = ["linux_x86_64", "win_amd64"]`; ein Paket passt so zu beiden Prod-Arten, gleich mit welchem Python Dev läuft. Ein unter Windows gebautes Update-Paket enthält den allgemeinen Worker-Client ([dev-prod.md](dev-prod.md), „Worker-Client im Update-Paket“).
 
 ## Offline-Einrichtung `build.py --install`
 
@@ -124,7 +124,7 @@ Befehle (mit sudo):
   logs                 Laufende Ausgabe des Dienstes anzeigen
   admin-code           Einmal-Code für die Admin-Anmeldung ausgeben (15 Minuten gültig)
   test-dummy-code      Einmal-Code für den Test-Dummy ausgeben (15 Minuten gültig)
-  root-ca              Stammzertifikat des mitgelieferten Proxys ausgeben (für [prod_client] in Dev)
+  root-ca              Stammzertifikat des mitgelieferten Proxys ausgeben
   mail-test <adresse>  Testmail senden
   help                 Diese Übersicht anzeigen
 ```
@@ -136,7 +136,7 @@ Befehle (mit sudo):
 1. Entpackt in den Installationsordner und Python nach `.tools/python`.
 2. Führt `build.py --install` aus.
 3. Erststart für das Stammzertifikat: `python -m marathon.prod.windows --first-start` mit dem installierten Python startet `run.serve()` im eigenen Prozess, bis `.cert/caddy/pki/authorities/local/root.crt` existiert (höchstens 120 s), und beendet es dann über das Stopp-Ereignis (höchstens 120 s). Endet der Server vorher oder wird ein Zeitlimit überschritten, gilt die Installation als gescheitert; der äußere Aufruf hat ein Zeitlimit von 300 s. Windows fragt dabei nach dem Firewall-Zugriff für Caddy; die Freigabe braucht Admin-Rechte.
-4. Baut den Worker-Client (`build.py --client`).
+4. Baut den allgemeinen Worker-Client ohne Serverdaten (`build.py --client`); der Server ergänzt seine Daten beim Download.
 5. Autostart: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, Wert `MarathonServer` = `"<ordner>\.tools\python\pythonw.exe" "<ordner>\run.py" --tray`. Startet den Tray sofort.
 6. Wartet wie unter Linux bis zu 120 s auf die Health-Antwort. Erfolg: „Marathon läuft: {public_url}“ und „Admin-Code: {ordner}\marathon.cmd admin-code“; sonst „Tray gestartet, Server noch nicht erreichbar – Log: {ordner}\.data\run.log“, ohne Rückbau. Vor dem Schließen wartet der Installer auf Enter („Enter zum Schließen“), auch nach einem Fehler oder Abbruch.
 
@@ -165,15 +165,15 @@ Getrackte Datei im Programmstand mit genau einer Zeile: `@"%~dp0.tools\python\py
 
 ## Stammzertifikat ausgeben `run.py root-ca`
 
-`python run.py root-ca` schreibt den Inhalt von `.cert/caddy/pki/authorities/local/root.crt` unverändert auf die Standardausgabe (Exit 0), ohne die Datenbank zu starten; so lässt er sich in eine Datei umleiten, z. B. `sudo marathon root-ca > prod-root.crt`. Fehlt die Datei: „Fehler: Stammzertifikat fehlt ({pfad}). Zuerst Marathon einmal starten.“ auf der Fehlerausgabe, Exit 1. Mit Adresse: Aufruffehler „root-ca erwartet keine Adresse“.
+`python run.py root-ca` schreibt den Inhalt von `.cert/caddy/pki/authorities/local/root.crt` unverändert auf die Standardausgabe (Exit 0), ohne die Datenbank zu starten; so lässt er sich in eine Datei umleiten, z. B. `sudo marathon root-ca > root.crt`. Fehlt die Datei: „Fehler: Stammzertifikat fehlt ({pfad}). Zuerst Marathon einmal starten.“ auf der Fehlerausgabe, Exit 1. Mit Adresse: Aufruffehler „root-ca erwartet keine Adresse“.
 
 ## Grenzen
 
 - Keine Pfadzuordnung je Worker, kein Deinstallieren, keine unbeaufsichtigte Installation, keine Änderung an Firewalls.
-- Der Worker-Client für Prod kommt aus Dev mit dem Update-Paket ([dev-prod.md](dev-prod.md)). Ein Linux-Prod erhält seinen ersten Client mit dem ersten Update-Paket nach der Einrichtung (höhere `app_version` nötig).
+- Der allgemeine Worker-Client kommt mit dem unter Windows in Dev gebauten Update-Paket ([dev-prod.md](dev-prod.md)). Ein Linux-Prod erhält den Client mit dem ersten Update-Paket aus Windows-Dev nach der Einrichtung (höhere `app_version` nötig); der Server schreibt seine Daten beim Download hinein.
 
 ## Abnahme
 
 - Windows: Der Installer richtet auf einem Rechner ohne Internet Prod ein; nach einer Neuanmeldung startet der Tray von selbst, und „Admin-Code anzeigen“ ermöglicht die Anmeldung.
 - Linux: Der Installer richtet Prod in einer x86_64-VM ohne Internet ein. Nach einem Neustart der VM läuft der Dienst; `sudo marathon admin-code` ermöglicht die Anmeldung, `sudo marathon restart` startet nur den Server neu.
-- Ein Update-Paket aus Dev lässt sich in beiden Prod-Installationen einspielen. Mit eingerichtetem `[prod_client]` bietet danach auch Linux-Prod „Client herunterladen“ an, und der Client arbeitet für Prod.
+- Ein Update-Paket aus Windows-Dev lässt sich in beiden Prod-Installationen einspielen. Linux-Prod erhält damit seinen ersten Worker-Client; beim Download schreibt der Server seine Adresse und – falls vorhanden – sein Stammzertifikat hinein. Der heruntergeladene Client arbeitet für Prod.

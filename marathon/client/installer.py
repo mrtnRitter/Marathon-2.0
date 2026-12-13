@@ -1,9 +1,11 @@
 # IMPORTS
+import base64
 import hashlib
 import logging
 import os
 import shutil
 import ssl
+import sys
 import tempfile
 from pathlib import Path
 from typing import Callable, Mapping, Protocol
@@ -14,6 +16,7 @@ from marathon.client.local_state import (
     delete_credentials,
     exe_name,
     load_version_state,
+    save_server_data,
     save_version_state,
     version_exe,
 )
@@ -49,6 +52,65 @@ class InstallerOps(Protocol):
     def schedule_delete(self, path: Path) -> None: ...
 
 
+def _normalized_path(path: str | Path) -> str | None:
+    try:
+        return os.path.normcase(os.path.realpath(os.fspath(path)))
+    except (OSError, TypeError, ValueError):
+        return None
+
+
+def is_installation_process_running(base: Path) -> bool:
+    """Return whether another Windows process is running from the installation directory."""
+    if os.name != "nt":
+        return False
+
+    import psutil
+
+    base_path = _normalized_path(base)
+    current_exe = _normalized_path(sys.executable)
+    if base_path is None:
+        return True
+
+    own_pid = os.getpid()
+    parent_pid = os.getppid()
+    for process in psutil.process_iter(["pid", "exe"]):
+        try:
+            process_info = process.info
+            process_pid = process_info.get("pid")
+            executable = process_info.get("exe")
+        except (psutil.AccessDenied, psutil.NoSuchProcess):
+            continue
+        executable_path = _normalized_path(executable) if executable else None
+        if executable_path is None or process_pid == own_pid:
+            continue
+        if process_pid == parent_pid and executable_path == current_exe:
+            continue
+        try:
+            if os.path.commonpath((base_path, executable_path)) == base_path:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def _checked_pid(pid: int) -> str:
+    if type(pid) is not int or pid <= 0:
+        raise ValueError("Prozess-ID muss eine positive Ganzzahl sein")
+    return str(pid)
+
+
+def _close_installation_log(base: Path) -> None:
+    log_path = _normalized_path(base / "logs" / "client.log")
+    if log_path is None:
+        return
+    root_logger = logging.getLogger()
+    for handler in tuple(root_logger.handlers):
+        handler_path = getattr(handler, "baseFilename", None)
+        if handler_path is not None and _normalized_path(handler_path) == log_path:
+            root_logger.removeHandler(handler)
+            handler.close()
+
+
 def root_ca_thumbprint(root_ca_pem: str) -> str:
     """Return the lowercase SHA-1 fingerprint of a PEM-encoded root certificate."""
     return hashlib.sha1(ssl.PEM_cert_to_DER_cert(root_ca_pem)).hexdigest()
@@ -80,7 +142,7 @@ def install(
     is_running: Callable[[], bool],
 ) -> int:
     """Install the client for the current user and start its installed copy."""
-    if is_running():
+    if is_running() or is_installation_process_running(base):
         ops.message(display_name, _running_message)
         return 1
     if not ops.confirm(
@@ -93,6 +155,7 @@ def install(
     try:
         versioned_exe = version_exe(base, bootstrap.client_version)
         base.mkdir(parents=True, exist_ok=True)
+        save_server_data(base, bootstrap)
         versioned_exe.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(exe_path, starter)
         shutil.copy2(exe_path, versioned_exe)
@@ -160,7 +223,7 @@ def uninstall(
     root_ca_pem: str = "",
 ) -> int:
     """Remove the current user's client registration and schedule its files for deletion."""
-    if is_running():
+    if is_running() or is_installation_process_running(base):
         ops.message(display_name, _running_message)
         return 1
     if not ops.confirm("Marathon-Worker entfernen", "Marathon-Worker von diesem Rechner entfernen?"):
@@ -189,8 +252,9 @@ def uninstall(
     ops.set_run_entry(app_key, None)
     ops.set_uninstall_entry(app_key, None)
     delete_credentials(base)
-    ops.schedule_delete(base)
+    _close_installation_log(base)
     ops.message(display_name, "Marathon-Worker wurde entfernt.")
+    ops.schedule_delete(base)
     return 0
 
 
@@ -269,11 +333,45 @@ def windows_ops() -> InstallerOps:
         def schedule_delete(self, path: Path) -> None:
             if not path.is_absolute() or path.name != app_key:
                 raise ValueError("Löschpfad muss absolut sein und auf einen MarathonWorker-Ordner zeigen")
-            command = 'ping -n 3 127.0.0.1 >nul & rmdir /s /q "%MARATHON_DELETE_PATH%"'
+            process_id = _checked_pid(os.getpid())
+            parent_process_id = _checked_pid(os.getppid())
+            script = "\n".join((
+                "$process_ids = @([int]$env:MARATHON_DELETE_PID, [int]$env:MARATHON_DELETE_PARENT_PID)",
+                "for ($attempt = 0; $attempt -lt 60; $attempt++) {",
+                "    $process_running = $false",
+                "    foreach ($process_id in $process_ids) {",
+                "        if (Get-Process -Id $process_id -ErrorAction SilentlyContinue) {",
+                "            $process_running = $true",
+                "            break",
+                "        }",
+                "    }",
+                "    if (-not $process_running) { break }",
+                "    Start-Sleep -Seconds 1",
+                "}",
+                "for ($attempt = 0; $attempt -lt 60; $attempt++) {",
+                "    if (-not (Test-Path -LiteralPath $env:MARATHON_DELETE_PATH)) { exit 0 }",
+                "    Remove-Item -LiteralPath $env:MARATHON_DELETE_PATH -Recurse -Force -ErrorAction SilentlyContinue",
+                "    if (-not (Test-Path -LiteralPath $env:MARATHON_DELETE_PATH)) { exit 0 }",
+                "    Start-Sleep -Seconds 1",
+                "}",
+                "exit 1",
+                "",
+            ))
+            encoded_script = base64.b64encode(script.encode("utf-16le")).decode("ascii")
             environment = os.environ.copy()
             environment["MARATHON_DELETE_PATH"] = str(path)
+            environment["MARATHON_DELETE_PID"] = process_id
+            environment["MARATHON_DELETE_PARENT_PID"] = parent_process_id
             subprocess.Popen(
-                ["cmd", "/d", "/c", command],
+                [
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-WindowStyle",
+                    "Hidden",
+                    "-EncodedCommand",
+                    encoded_script,
+                ],
                 env=environment,
                 close_fds=True,
                 creationflags=(

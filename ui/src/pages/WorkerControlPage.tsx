@@ -194,8 +194,8 @@ export function WorkerControlPage() {
           </div>
           {!worker.approved && <p className="worker-control-pending">Dieser Worker wartet auf Freigabe durch einen Administrator</p>}
           <div className="worker-control-actions">
-            <button type="button" className="button" title={pause ? 'Pause' : 'Starten'} aria-label={pause ? 'Pause' : 'Starten'} disabled={Boolean(busy) || !(pause ? can_stop_drain(worker) : can_start(worker))} onClick={() => { void run_action(pause ? 'stop_drain' : 'start') }}><Icon name={pause ? 'pause' : 'play'} size={14} /><span>{pause ? 'Pause' : 'Starten'}</span></button>
-            <button type="button" className="button" title="Stopp" aria-label="Stopp" disabled={Boolean(busy) || !can_stop_now(worker)} onClick={() => { void run_action('stop_now') }}><Icon name="stop-red" size={14} /><span>Stopp</span></button>
+            <button type="button" className="button" title={pause ? 'Keine neuen Jobs' : 'Starten'} aria-label={pause ? 'Keine neuen Jobs' : 'Starten'} disabled={Boolean(busy) || !(pause ? can_stop_drain(worker) : can_start(worker))} onClick={() => { void run_action(pause ? 'stop_drain' : 'start') }}><Icon name={pause ? 'jobs-drain' : 'play'} size={14} /><span>{pause ? 'Keine neuen Jobs' : 'Starten'}</span></button>
+            <button type="button" className="button" title="Jobs abbrechen" aria-label="Jobs abbrechen" disabled={Boolean(busy) || !can_stop_now(worker)} onClick={() => { void run_action('stop_now') }}><Icon name="jobs-cancel-red" size={14} /><span>Jobs abbrechen</span></button>
           </div>
         </section>
 

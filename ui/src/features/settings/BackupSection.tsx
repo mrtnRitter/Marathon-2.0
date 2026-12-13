@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { FormSection } from '../../components/FormField'
 import { FileBrowserDialog } from '../../components/FileBrowserDialog'
 import { notify } from '../../components/Toast'
-import { get_backup, restore_backup, run_backup, save_backup_settings, set_backup_password } from '../../data/api'
+import { check_restore_backup, get_backup, remove_backup_password, restore_backup, run_backup, save_backup_settings, set_backup_password } from '../../data/api'
 import type { BackupSettings, BackupStatus, ScheduleInput, ScheduleUnit } from '../../data/types'
-import { auto_text, create_backup_poller, default_use_password, keep_help_text, last_backup_text, last_restore_text, next_backup_text, password_mismatch, restore_confirm_text, restore_text, run_disabled_reason, running_text } from '../../lib/backup_status'
-import type { BackupPoller } from '../../lib/backup_status'
+import { auto_text, create_backup_poller, default_use_password, keep_help_text, last_backup_text, last_restore_text, next_backup_text, password_mismatch, restore_check_is_current, restore_confirm_text, restore_disabled, restore_password_fields_visible, restore_text, run_disabled_reason, running_text } from '../../lib/backup_status'
+import type { BackupPoller, RestoreCheckState } from '../../lib/backup_status'
 import { default_schedule, from_local_input, normalize_interval, schedule_error, schedule_unit_meta, to_local_input } from '../../lib/schedule'
 
 function BackupScheduleFields({ value, on_change, disabled }: { value: ScheduleInput | null; on_change: (value: ScheduleInput | null) => void; disabled: boolean }) {
@@ -91,6 +91,9 @@ export function BackupSection() {
   const [password_confirmation, set_password_confirmation] = useState('')
   const [password_changing, set_password_changing] = useState(false)
   const [restore_path, set_restore_path] = useState('')
+  const [restore_check, set_restore_check] = useState<RestoreCheckState>({ state: 'idle' })
+  const restore_check_id = useRef(0)
+  const restore_check_controller = useRef<AbortController | null>(null)
   const [folder_dialog_open, set_folder_dialog_open] = useState(false)
   const [file_dialog_open, set_file_dialog_open] = useState(false)
   const [restore_password, set_restore_password] = useState('')
@@ -141,6 +144,43 @@ export function BackupSection() {
     poller_ref.current?.schedule(next_status)
   }
 
+  useEffect(() => () => {
+    restore_check_id.current += 1
+    restore_check_controller.current?.abort()
+  }, [])
+
+  const update_restore_path = (next_path: string) => {
+    set_restore_path(next_path)
+    set_restore_password('')
+    restore_check_id.current += 1
+    restore_check_controller.current?.abort()
+    restore_check_controller.current = null
+    set_restore_check({ state: 'idle' })
+  }
+
+  const check_restore_file = async (candidate: string) => {
+    const check_id = ++restore_check_id.current
+    restore_check_controller.current?.abort()
+    restore_check_controller.current = null
+    if (!candidate.trim()) {
+      set_restore_check({ state: 'idle' })
+      return
+    }
+    const controller = new AbortController()
+    restore_check_controller.current = controller
+    set_restore_check({ state: 'checking' })
+    try {
+      const result = await check_restore_backup(candidate, controller.signal)
+      if (!restore_check_is_current(check_id, restore_check_id.current, controller.signal)) return
+      set_restore_check({ state: 'ready', encrypted: result.encrypted })
+    } catch (error) {
+      if (!restore_check_is_current(check_id, restore_check_id.current, controller.signal)) return
+      set_restore_check({ state: 'failed', error: error_message(error) })
+    } finally {
+      if (restore_check_controller.current === controller) restore_check_controller.current = null
+    }
+  }
+
   const save_settings = async () => {
     if (!status) return
     set_settings_saving(true)
@@ -187,6 +227,22 @@ export function BackupSection() {
     }
   }
 
+  const remove_password = async () => {
+    if (!window.confirm('Backup-Passwort entfernen? Künftige Backups werden unverschlüsselt gespeichert.')) return
+    set_password_saving(true)
+    set_action_error('')
+    try {
+      apply_status(await remove_backup_password())
+      set_password('')
+      set_password_confirmation('')
+      set_password_changing(false)
+    } catch (error) {
+      set_action_error(error_message(error))
+    } finally {
+      set_password_saving(false)
+    }
+  }
+
   const start_backup = async () => {
     set_backup_running(true)
     set_action_error('')
@@ -200,11 +256,18 @@ export function BackupSection() {
   }
 
   const start_restore = async () => {
-    if (!window.confirm(restore_confirm_text)) return
+    if (restore_check.state !== 'ready' || !window.confirm(restore_confirm_text)) return
+    const encrypted = restore_check.encrypted
     set_restore_sending(true)
     set_action_error('')
     try {
-      apply_status(await restore_backup({ path: restore_path, password: restore_password, restore_settings, restore_data, use_password }))
+      apply_status(await restore_backup({
+        path: restore_path,
+        password: encrypted ? restore_password : '',
+        restore_settings,
+        restore_data,
+        use_password: encrypted && use_password,
+      }))
     } catch (error) {
       set_action_error(error_message(error))
     } finally {
@@ -251,8 +314,10 @@ export function BackupSection() {
 
       <h4>Backup-Passwort</h4>
       <p>{status ? (status.password_set ? 'gesetzt' : 'nicht gesetzt') : '…'}</p>
-      <div className="form-field-help">Bewahre das Passwort außerhalb von Marathon auf, z. B. in einem Tresor. Ohne Passwort lässt sich kein Backup einspielen. Ein neues Passwort gilt für künftige Backups; ältere behalten ihr Passwort.</div>
+      {status && !status.password_set && <p className="form-field-help" style={{ color: 'var(--status-on-hold)' }}>Das Backup enthält Passwörter und Schlüssel. Ein Backup-Passwort wird dringend empfohlen.</p>}
+      <div className="form-field-help">Bewahre das Passwort außerhalb von Marathon auf, z. B. in einem Tresor. Ohne Passwort lässt sich ein verschlüsseltes Backup nicht einspielen. Ein neues Passwort gilt für künftige Backups; ältere behalten ihr Passwort.</div>
       <button type="button" className="button" disabled={!status || disabled} onClick={() => { set_password_changing(!password_changing); set_action_error('') }}>Passwort ändern</button>
+      {status?.password_set && <button type="button" className="button" disabled={disabled} onClick={() => { void remove_password() }}>Passwort entfernen</button>}
       {password_changing && <>
         <div className="form-field">
           <label htmlFor="backup-new-password" className="form-field-label">Neues Passwort</label>
@@ -275,10 +340,20 @@ export function BackupSection() {
         <label htmlFor="backup-restore-path" className="form-field-label">Backup-Datei</label>
         <div className="form-field-control">
           <div className="form-field-row">
-            <input id="backup-restore-path" className="input" type="text" value={restore_path} disabled={!status || disabled} onChange={event => set_restore_path(event.target.value)} />
+            <input
+              id="backup-restore-path"
+              className={`input${restore_check.state === 'failed' ? ' input-error' : ''}`}
+              type="text"
+              value={restore_path}
+              disabled={!status || disabled}
+              aria-describedby={restore_check.state === 'failed' ? 'backup-restore-error' : undefined}
+              onChange={event => update_restore_path(event.target.value)}
+              onBlur={() => { void check_restore_file(restore_path) }}
+            />
             <button type="button" className="button" disabled={!status || disabled} onClick={() => set_file_dialog_open(true)}>Durchsuchen …</button>
           </div>
-          <FileBrowserDialog open={file_dialog_open} mode="file" accept_extensions={['.mbak']} initial_path={path} on_select={set_restore_path} on_close={() => set_file_dialog_open(false)} />
+          {restore_check.state === 'failed' && <p id="backup-restore-error" className="form-field-error" role="alert">{restore_check.error}</p>}
+          <FileBrowserDialog open={file_dialog_open} mode="file" accept_extensions={['.mbak']} initial_path={path} on_select={selected_path => { update_restore_path(selected_path); void check_restore_file(selected_path) }} on_close={() => set_file_dialog_open(false)} />
         </div>
       </div>
       <div className="form-field">
@@ -288,22 +363,24 @@ export function BackupSection() {
           <label style={{ marginLeft: 'var(--space-3)' }}><input type="checkbox" checked={restore_data} disabled={disabled} onChange={event => set_restore_data(event.target.checked)} /> Daten</label>
         </div>
       </div>
-      <div className="form-field">
-        <label htmlFor="backup-restore-password" className="form-field-label">Backup-Passwort</label>
-        <div className="form-field-control">
-          <input id="backup-restore-password" className="input" type="password" autoComplete="current-password" value={restore_password} disabled={!status || disabled} onChange={event => set_restore_password(event.target.value)} />
+      {restore_password_fields_visible(restore_check) ? <>
+        <div className="form-field">
+          <label htmlFor="backup-restore-password" className="form-field-label">Backup-Passwort</label>
+          <div className="form-field-control">
+            <input id="backup-restore-password" className="input" type="password" autoComplete="current-password" value={restore_password} disabled={!status || disabled} onChange={event => set_restore_password(event.target.value)} />
+          </div>
         </div>
-      </div>
-      <div className="form-field">
-        <label htmlFor="backup-use-password" className="form-field-label">Dieses Passwort für künftige Backups verwenden</label>
-        <div className="form-field-control">
-          <label className="form-switch">
-            <input id="backup-use-password" type="checkbox" checked={use_password} disabled={!status || disabled} onChange={event => set_use_password(event.target.checked)} />
-            <span className="form-switch-track" />
-          </label>
+        <div className="form-field">
+          <label htmlFor="backup-use-password" className="form-field-label">Dieses Passwort für künftige Backups verwenden</label>
+          <div className="form-field-control">
+            <label className="form-switch">
+              <input id="backup-use-password" type="checkbox" checked={use_password} disabled={!status || disabled} onChange={event => set_use_password(event.target.checked)} />
+              <span className="form-switch-track" />
+            </label>
+          </div>
         </div>
-      </div>
-      <button type="button" className="button button-primary" disabled={!status || disabled} onClick={() => { void start_restore() }}>Einspielen</button>
+      </> : <p className="form-field-help">Unverschlüsseltes Backup – kein Passwort nötig</p>}
+      <button type="button" className="button button-primary" disabled={!status || disabled || restore_disabled(restore_check)} onClick={() => { void start_restore() }}>Einspielen</button>
     </FormSection>
   )
 }

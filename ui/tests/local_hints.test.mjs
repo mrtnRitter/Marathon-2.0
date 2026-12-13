@@ -75,7 +75,7 @@ test('path_hint reports worker states in priority order and links to the appropr
     [{ online: false, approved: false, status: 'stopped', available: false }, 'Render-PC ist offline'],
     [{ approved: false, status: 'stopped', available: false }, 'Render-PC wartet auf Freigabe durch einen Administrator'],
     [{ status: 'stopped', available: false }, 'Render-PC ist gestoppt'],
-    [{ status: 'draining', available: false }, 'Render-PC wird pausiert'],
+    [{ status: 'draining', available: false }, 'Render-PC nimmt keine neuen Jobs an'],
     [{ status: 'stopping', available: false }, 'Render-PC wird gestoppt'],
     [{ available: false }, 'Render-PC ist nicht verfügbar'],
   ]

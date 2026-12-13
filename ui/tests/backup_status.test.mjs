@@ -12,6 +12,9 @@ import {
   password_mismatch,
   poll_interval_ms,
   restore_confirm_text,
+  restore_check_is_current,
+  restore_disabled,
+  restore_password_fields_visible,
   restore_text,
   run_disabled_reason,
   running_text,
@@ -55,10 +58,30 @@ test('poll_interval_ms is short during backup or restore and long otherwise', ()
   assert.equal(poll_interval_ms({ ...empty_status, restore: { state: 'preparing', requested_at: '2026-12-03T10:00:00Z' } }), 2000)
 })
 
-test('run_disabled_reason checks folder before password', () => {
+test('run_disabled_reason requires only a backup folder', () => {
   assert.equal(run_disabled_reason(empty_status), 'Kein Backup-Ordner eingetragen')
-  assert.equal(run_disabled_reason({ ...empty_status, settings: { ...empty_status.settings, path: '/backups' } }), 'Kein Backup-Passwort gesetzt')
-  assert.equal(run_disabled_reason({ ...empty_status, settings: { ...empty_status.settings, path: '/backups' }, password_set: true }), null)
+  assert.equal(run_disabled_reason({ ...empty_status, settings: { ...empty_status.settings, path: '  ' } }), 'Kein Backup-Ordner eingetragen')
+  assert.equal(run_disabled_reason({ ...empty_status, settings: { ...empty_status.settings, path: '/backups' } }), null)
+})
+
+test('restore checks ignore responses after the selected file changes or is cancelled', () => {
+  const controller = new AbortController()
+  assert.equal(restore_check_is_current(4, 5, controller.signal), false)
+  assert.equal(restore_check_is_current(5, 5, controller.signal), true)
+  controller.abort()
+  assert.equal(restore_check_is_current(5, 5, controller.signal), false)
+})
+
+test('restore controls follow the backup check state', () => {
+  for (const state of ['idle', 'checking', 'failed']) {
+    const check = state === 'failed' ? { state, error: 'Prüfung fehlgeschlagen' } : { state }
+    assert.equal(restore_disabled(check), true)
+    assert.equal(restore_password_fields_visible(check), true)
+  }
+  assert.equal(restore_disabled({ state: 'ready', encrypted: true }), false)
+  assert.equal(restore_password_fields_visible({ state: 'ready', encrypted: true }), true)
+  assert.equal(restore_disabled({ state: 'ready', encrypted: false }), false)
+  assert.equal(restore_password_fields_visible({ state: 'ready', encrypted: false }), false)
 })
 
 test('password_mismatch only reports unequal passwords', () => {

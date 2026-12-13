@@ -33,6 +33,6 @@ export const worker_toggle_action = (worker: Worker): 'pause' | 'start' =>
 
 export const worker_action_message = (action: 'start' | 'pause' | 'stop', count: number): string => {
   if (action === 'start') return count === 1 ? 'Worker gestartet' : `${count} Worker gestartet`
-  if (action === 'pause') return count === 1 ? 'Worker wird pausiert' : `${count} Worker werden pausiert`
-  return count === 1 ? 'Worker wird gestoppt' : `${count} Worker werden gestoppt`
+  if (action === 'pause') return count === 1 ? 'Worker nimmt keine neuen Jobs an' : `${count} Worker nehmen keine neuen Jobs an`
+  return 'Jobs werden abgebrochen'
 }

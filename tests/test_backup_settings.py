@@ -174,10 +174,8 @@ def test_auto_status_reports_first_missing_requirement():
     assert backup_settings.auto_status({**base, "path": ""}, True) == {
         "active": False, "reason": "kein Backup-Ordner eingetragen"
     }
-    assert backup_settings.auto_status(base, False) == {
-        "active": False, "reason": "kein Backup-Passwort gesetzt"
-    }
-    assert backup_settings.auto_status({"path": "/backups", "every": None}, True) == {
+    assert backup_settings.auto_status(base, False) == {"active": True, "reason": None}
+    assert backup_settings.auto_status({"path": "/backups", "every": None}, False) == {
         "active": False, "reason": "kein Zeitplan eingetragen"
     }
     assert backup_settings.auto_status(base, True) == {"active": True, "reason": None}

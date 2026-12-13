@@ -18,7 +18,7 @@ from marathon.server.restore_prepare import RestoreConflict, RestoreInputError, 
 # STATIC
 password = "correct horse battery staple"
 header = {
-    "version": "2.0.0",
+    "version": "0.1.0",
     "role": "prod",
     "created_at": "2026-12-06T12:00:00Z",
     "trigger": "manual",
@@ -44,7 +44,7 @@ class BackupRunnerFake:
         return {"running": None}
 
 
-def backup_file(path: Path, *, version: str = "2.0.0", role: str = "prod", entries=None) -> Path:
+def backup_file(path: Path, *, version: str = "0.1.0", role: str = "prod", entries=None) -> Path:
     backup_manifest = {**manifest, "version": version, "role": role}
     backup_header = {**header, "version": version, "role": role}
     if entries is None:
@@ -261,7 +261,7 @@ def test_successful_preparation_for_each_selection(tmp_path, db_engine):
         state = json.loads((preparer._directory / "state.json").read_text(encoding="utf-8"))
         assert state == {
             "state": "restarting", "restore_settings": restore_settings, "restore_data": restore_data,
-            "backup_file": str(source), "backup_version": "2.0.0",
+            "backup_file": str(source), "backup_version": "0.1.0",
             "backup_created_at": "2026-12-06T12:00:00Z", "requested_by": "admin@example.test",
             "requested_at": state["requested_at"],
         }

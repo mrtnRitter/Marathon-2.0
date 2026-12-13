@@ -1,10 +1,13 @@
 # IMPORTS
 import json
+import logging
 import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Mapping
+from typing import Any, Mapping
+
+from marathon.common.version import app_version
 
 
 # CONFIG
@@ -12,7 +15,8 @@ client_dir_name = "MarathonWorker"
 exe_name = "MarathonWorker.exe"
 credentials_file = "worker.json"
 state_file = "state.json"
-bootstrap_file = "client_bootstrap.json"
+server_file = "server.json"
+main_log = logging.getLogger(__name__)
 _worker_id_pattern = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _version_pattern = re.compile(r"^\d+\.\d+\.\d+$")
 _missing = object()
@@ -107,17 +111,46 @@ def _load_error(path: Path, error: ValueError) -> LocalStateError:
     return LocalStateError(f"{path.name} ist beschädigt: {error}")
 
 
+def bootstrap_from_values(values: Mapping[str, Any]) -> Bootstrap:
+    """Validate server data and add the version of this client package."""
+    server_url = _normalize_server_url(values.get("server_url"))
+    root_ca_pem = values.get("root_ca_pem")
+    if not isinstance(root_ca_pem, str):
+        raise ValueError("root_ca_pem muss Text sein")
+    return Bootstrap(server_url, root_ca_pem, app_version)
+
+
+def load_server_data(base: Path) -> Bootstrap | None:
+    """Load server data saved beside the installed client, if valid."""
+    path = base / server_file
+    try:
+        content = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    except UnicodeError as error:
+        main_log.warning("%s ist beschädigt: %s", path.name, error)
+        return None
+    try:
+        data = json.loads(content)
+        values = _require_object(data, {"server_url", "root_ca_pem"})
+        return bootstrap_from_values(values)
+    except (ValueError, UnicodeError) as error:
+        main_log.warning("%s ist beschädigt: %s", path.name, error)
+        return None
+
+
+def save_server_data(base: Path, bootstrap: Bootstrap) -> None:
+    """Atomically save the server address and root certificate for future updates."""
+    values = bootstrap_from_values({"server_url": bootstrap.server_url, "root_ca_pem": bootstrap.root_ca_pem})
+    _write_json(base, server_file, {"server_url": values.server_url, "root_ca_pem": values.root_ca_pem})
+
+
 def read_bootstrap(path: Path) -> Bootstrap:
-    """Read and validate the bootstrap JSON file at ``path``."""
+    """Read development bootstrap JSON; an embedded client version is ignored."""
     data = _read_json(path, missing_message=f"Client-Paket unvollständig: {path.name} fehlt")
     try:
-        values = _require_object(data, {"server_url", "root_ca_pem", "client_version"})
-        server_url = _normalize_server_url(values["server_url"])
-        root_ca_pem = values["root_ca_pem"]
-        if not isinstance(root_ca_pem, str):
-            raise ValueError("root_ca_pem muss Text sein")
-        client_version = _validate_version(values["client_version"])
-        return Bootstrap(server_url, root_ca_pem, client_version)
+        values = _require_object(data, {"server_url", "root_ca_pem"}, {"client_version"})
+        return bootstrap_from_values(values)
     except ValueError as error:
         raise _load_error(path, error) from error
 

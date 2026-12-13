@@ -1,8 +1,8 @@
 # Marathon 2.0
 
-Workflow-Engine als Webanwendung (interner Name „m2“, im Code `marathon`, Version 2.0.0).
+Workflow-Engine als Webanwendung (interner Name „m2“, im Code `marathon`, Version 0.1.0).
 
-**Aktueller Stand:** Die Oberfläche liest und speichert alle Inhalte in einer lokalen PostgreSQL-Datenbank. Workflows lassen sich anlegen, ändern, duplizieren, im Node-Editor bearbeiten, speichern und in den Papierkorb verschieben (siehe [Papierkorb](#papierkorb)). Workflows mit fehlerhaften Einstellungen lassen sich speichern, aber nicht starten (siehe [Workflows mit fehlerhaften Einstellungen](#workflows-mit-fehlerhaften-einstellungen)). Workflows lassen sich in der Workflow-Übersicht, auf dem Dashboard und auf ihrer Detailseite starten, pausieren und stoppen sowie zeitgesteuert laufen lassen (alle X Minuten, Stunden, Tage, Wochen oder Monate); ein zeitgesteuerter Workflow bleibt zwischen den Läufen aktiv und wartet auf den nächsten Termin. Nach einer Pause läuft ein angefangener Lauf weiter. Assets lassen sich erneut verarbeiten, auch in einem anderen Workflow. Reports lassen sich als CSV herunterladen. Über den Katzenkopf unten links lässt sich ein Bug-Report erfassen; er wird noch nicht versendet. Auf der Seite „Module“ verwalten Admins die Presets je Baustein. Im Workflow-Editor sehen Nutzer die Varianten, die sie verwenden dürfen; wer einen Workflow bearbeiten darf, kann sie einfügen, verbinden, einstellen und entfernen, soweit Einstellungen nicht gesperrt oder ausgeblendet sind. Die Palette umfasst Watchfolder, Warten, Kopieren, Verschieben, Umbenennen, Metadaten setzen, Transcode, Analyse, Sammelpunkt, Löschen und Prioliste (siehe [Module](#module)). Einen bestehenden Workflow kannst Du duplizieren und ändern. Gestartete Workflows verarbeiten ihre Assets: Die Engine teilt Jobs an Worker zu; der Server bringt dafür einen eigenen Server-Worker mit (siehe [Engine und Worker](#engine-und-worker)). Alle Ansichten aktualisieren sich über einen Live-Kanal in Echtzeit; ist der Server nicht erreichbar, sperrt der Hinweis „Keine Verbindung zum Marathon-Server“ die Oberfläche, bis die Verbindung zurück ist. Im Modus „Überwachen“ zeigt der Modul-Kopf den Fortschritt und per Klick Tempo, Restzeit oder Prozent. Worker lassen sich starten, pausieren (laufende Jobs laufen zu Ende) und mit „Stopp“ sofort stoppen; ihre Fähigkeiten stehen in einer Rangliste. Windows-Rechner arbeiten über den Worker-Client als weitere Worker mit; er wird auf der Worker-Seite heruntergeladen, installiert sich selbst und wird ohne Marathon-Anmeldung über das Tray-Symbol eingestellt (siehe [Worker-Client](#worker-client)). Die Einstellungsseite speichert in die Datenbank (siehe [Einstellungen](#einstellungen)). Schaltflächen ohne echte Funktion zeigen den Hinweis „Noch nicht verfügbar“.
+**Aktueller Stand:** Die Oberfläche liest und speichert alle Inhalte in einer lokalen PostgreSQL-Datenbank. Workflows lassen sich anlegen, ändern, duplizieren, im Node-Editor bearbeiten, speichern und in den Papierkorb verschieben (siehe [Papierkorb](#papierkorb)). Workflows mit fehlerhaften Einstellungen lassen sich speichern, aber nicht starten (siehe [Workflows mit fehlerhaften Einstellungen](#workflows-mit-fehlerhaften-einstellungen)). Workflows lassen sich in der Workflow-Übersicht, auf dem Dashboard und auf ihrer Detailseite starten, pausieren und stoppen sowie zeitgesteuert laufen lassen (alle X Minuten, Stunden, Tage, Wochen oder Monate); ein zeitgesteuerter Workflow bleibt zwischen den Läufen aktiv und wartet auf den nächsten Termin. Nach einer Pause läuft ein angefangener Lauf weiter. Assets lassen sich erneut verarbeiten, auch in einem anderen Workflow. Reports lassen sich als CSV herunterladen. Über den Katzenkopf unten links lässt sich ein Bug-Report erfassen; er wird noch nicht versendet. Auf der Seite „Module“ verwalten Admins die Presets je Baustein. Im Workflow-Editor sehen Nutzer die Varianten, die sie verwenden dürfen; wer einen Workflow bearbeiten darf, kann sie einfügen, verbinden, einstellen und entfernen, soweit Einstellungen nicht gesperrt oder ausgeblendet sind. Die Palette umfasst Watchfolder, Warten, Kopieren, Verschieben, Umbenennen, Metadaten setzen, Transcode, Analyse, Sammelpunkt, Löschen und Prioliste (siehe [Module](#module)). Einen bestehenden Workflow kannst Du duplizieren und ändern. Gestartete Workflows verarbeiten ihre Assets: Die Engine teilt Jobs an Worker zu; der Server bringt dafür einen eigenen Server-Worker mit (siehe [Engine und Worker](#engine-und-worker)). Alle Ansichten aktualisieren sich über einen Live-Kanal in Echtzeit; ist der Server nicht erreichbar, sperrt der Hinweis „Keine Verbindung zum Marathon-Server“ die Oberfläche, bis die Verbindung zurück ist. Im Modus „Überwachen“ zeigt der Modul-Kopf den Fortschritt und per Klick Tempo, Restzeit oder Prozent. Worker lassen sich starten, auf „Keine neuen Jobs“ setzen (laufende Jobs laufen zu Ende) und mit „Jobs abbrechen“ sofort stoppen; ihre Fähigkeiten stehen in einer Rangliste. Windows-Rechner arbeiten über den Worker-Client als weitere Worker mit; er wird auf der Worker-Seite heruntergeladen, installiert sich selbst und wird ohne Marathon-Anmeldung über das Tray-Symbol eingestellt (siehe [Worker-Client](#worker-client)). Die Einstellungsseite speichert in die Datenbank (siehe [Einstellungen](#einstellungen)). Schaltflächen ohne echte Funktion zeigen den Hinweis „Noch nicht verfügbar“.
 
 ## Voraussetzungen
 
@@ -158,31 +158,7 @@ Nur Dev zeigt den Banner **Dev-Server**. Dev weist Worker-Clients ab; dort arbei
 
 #### Update-Paket bauen (Dev)
 
-Erzeuge den Signierschlüssel bei Bedarf mit `python build.py --package-key` und trage den ausgegebenen öffentlichen Schlüssel in Prod unter `[packages] trusted_keys` ein. Vor dem Paketbau müssen die Änderungen committet und `app_version` in `marathon/common/version.py` erhöht sein. Baue das signierte Paket mit `python build.py --update-package`; wenn es den Worker-Client für Prod enthält, liegt auch `marathon-runtime` bei. Für den ersten Übergang von einem älteren Prod-Server ohne Unterstützung des Laufzeitpfads verwende einmal `python build.py --update-package --no-runtime`. Das Paket liegt danach unter `.data/packages/out/marathon-<version>.mpkg`.
-
-#### Worker-Client für Prod
-
-Richte den Worker-Client für Prod einmalig in Dev ein:
-
-1. Wenn Prod den mitgelieferten Proxy nutzt, gib in Prod das Stammzertifikat in eine Datei aus und kopiere sie nach Dev, zum Beispiel nach `.data/prod-root.crt`: Linux: `sudo marathon root-ca > prod-root.crt`; Windows: `marathon.cmd root-ca > prod-root.crt`.
-2. Trage in Dev in `config/marathon.local.toml` die Adresse und den Pfad zum Zertifikat ein:
-
-   ```toml
-   [prod_client]
-   public_url = "https://marathon.firma.de"
-   root_ca_file = ".data/prod-root.crt"
-   ```
-
-   Nutzt Prod einen eigenen Proxy, setze `root_ca_file = ""`.
-3. Ist `public_url` gesetzt, baue das Update-Paket in Dev unter Windows mit `python build.py --update-package`. Die Ausgabe lautet „  Worker-Client für {public_url} im Paket“. Spiele das Paket in Prod ein und wähle danach auf der Worker-Seite „Client herunterladen“.
-
-Beim Einspielen gelten diese Hinweise:
-
-- Ein beschädigter Worker-Client führt zu „Worker-Client im Update-Paket ist beschädigt“; das Update schlägt fehl und wird zurückgerollt.
-- Passt die Adresse nicht, wird der Client nicht übernommen: „  Hinweis: Worker-Client im Paket ist für {server_url}, dieser Server ist {public_url} – nicht übernommen“.
-- Nur mit mitgeliefertem Proxy muss das Stammzertifikat dieses Servers vorhanden sein und passen: „  Hinweis: Stammzertifikat dieses Servers fehlt – Worker-Client nicht übernommen“ bzw. „  Hinweis: Worker-Client im Paket hat ein anderes Stammzertifikat als dieser Server – nicht übernommen“.
-- Wird kein passender Worker-Client übernommen, baut Windows-Prod ihn wie bisher selbst; Linux-Prod behält den vorhandenen: „  Kein passender Worker-Client im Update-Paket, vorhandener bleibt“.
-- Ein Linux-Prod erhält seinen ersten Client mit dem ersten Update-Paket nach der Einrichtung (höhere `app_version` nötig). Windows-Prod baut ihn bei der Ersteinrichtung und als Rückfall selbst.
+Erzeuge den Signierschlüssel bei Bedarf mit `python build.py --package-key` und trage den ausgegebenen öffentlichen Schlüssel in Prod unter `[packages] trusted_keys` ein. `app_version` beginnt bei `0.1.0`; jede Iteration erhöht die letzte Stelle (`0.1.1`, `0.1.2`, …). Vor dem Paketbau müssen die Änderungen committet sein. Baue das signierte Paket mit `python build.py --update-package`; unter Windows enthält es den allgemeinen Worker-Client und die Laufzeit `marathon-runtime`. Auf anderen Systemen erscheint „  Hinweis: Kein Worker-Client im Paket (nur unter Windows baubar)“. Für den ersten Übergang von einem älteren Prod-Server ohne Unterstützung des Laufzeitpfads verwende einmal `python build.py --update-package --no-runtime`. Das Paket liegt danach unter `.data/packages/out/marathon-<version>.mpkg`.
 
 ### Prod einrichten
 
@@ -190,10 +166,8 @@ Beim Einspielen gelten diese Hinweise:
 
 1. Baue den Prod-Installer in Dev neu (siehe „Installer in Dev bauen“). Ein Prod aus einem älteren Installer nimmt aktuelle Update-Pakete nicht an.
 2. Richte Prod ein (siehe „Windows“ bzw. „Linux“). Gib als öffentliche Adresse den festen Dienstnamen an (z. B. `https://marathon.filma.de`), nie den Rechnernamen: Nur so finden die Worker-Clients Prod nach einem Rechnerwechsel wieder.
-3. Gib in Prod das Stammzertifikat aus und kopiere die Datei nach Dev, z. B. als `.data/prod-root.crt`: Linux: `sudo marathon root-ca > prod-root.crt`; Windows: `marathon.cmd root-ca > prod-root.crt`.
-4. Trage in Dev in `config/marathon.local.toml` unter `[prod_client]` die `public_url` von Prod und `root_ca_file = ".data/prod-root.crt"` ein (siehe „Worker-Client für Prod“).
-5. Erhöhe in Dev `app_version`, committe und baue das Paket mit `python build.py --update-package`.
-6. Spiele das Paket in Prod unter **Einstellungen → „Update“** ein. Danach bietet auch Linux-Prod „Client herunterladen“ an.
+3. Erhöhe in Dev `app_version` nach der Zählregel oben, committe und baue das Paket mit `python build.py --update-package`.
+4. Spiele das Paket in Prod unter **Einstellungen → „Update“** ein. Ein unter Windows gebautes Paket enthält den allgemeinen Worker-Client; Linux-Prod stellt ihn nach dem Einspielen mit der eigenen Serveradresse zum Download bereit.
 
 #### Installer in Dev bauen
 
@@ -244,7 +218,7 @@ Befehle (mit sudo):
   logs                 Laufende Ausgabe des Dienstes anzeigen
   admin-code           Einmal-Code für die Admin-Anmeldung ausgeben (15 Minuten gültig)
   test-dummy-code      Einmal-Code für den Test-Dummy ausgeben (15 Minuten gültig)
-  root-ca              Stammzertifikat des mitgelieferten Proxys ausgeben (für [prod_client] in Dev)
+  root-ca              Stammzertifikat des mitgelieferten Proxys ausgeben
   mail-test <adresse>  Testmail senden
   help                 Diese Übersicht anzeigen
 ```
@@ -261,9 +235,9 @@ Aktualisiere Server und Worker-Client immer gemeinsam. Spiele Server-Updates üb
 |---|---|
 | `python build.py` | Alles installieren, Datenbank-Ordner anlegen, die Oberfläche und (unter Windows) den Worker-Client bauen |
 | `python build.py --test` | Nur die Testumgebung einrichten und die Testbefehle ausgeben |
-| `python build.py --client` | Nur den Worker-Client bauen (nur Windows); am besten bei laufendem Server, damit die aktuelle öffentliche Adresse eingebettet wird |
+| `python build.py --client` | Den allgemeinen Worker-Client bauen (nur Windows); Serverdaten werden erst beim Download ergänzt |
 | `python build.py --package-key` | Signierschlüssel für Update-Pakete anlegen oder anzeigen; den öffentlichen Schlüssel in Prod vertrauen |
-| `python build.py --update-package` | Signiertes Update-Paket aus dem committeten Dev-Stand bauen; mit gesetztem `[prod_client] public_url` den Worker-Client für Prod beilegen (nur Windows) |
+| `python build.py --update-package` | Signiertes Update-Paket aus dem committeten Dev-Stand bauen; unter Windows mit Worker-Client und Laufzeit, sonst ohne Worker-Client |
 | `python build.py --update-package --no-runtime` | Update-Paket ohne Worker-Laufzeit bauen; `--no-runtime` nur zusammen mit `--update-package` verwenden |
 | `python build.py --update-finish --wheels <PFAD>` | Update offline abschließen; wird vom Updater aufgerufen |
 | `python run.py` | Datenbank und Server starten |
@@ -277,7 +251,7 @@ Aktualisiere Server und Worker-Client immer gemeinsam. Spiele Server-Updates üb
 | `help` + Enter (während `python run.py` läuft) | Konsolenbefehle anzeigen |
 | `python run.py test-dummy-code` | Test-Dummy-Code ausgeben; startet die Datenbank bei Bedarf und stoppt sie danach wieder, wenn dieser Befehl sie gestartet hat |
 | `python run.py mail-test <adresse>` | Testmail senden; startet die Datenbank bei Bedarf und stoppt sie danach wieder, wenn dieser Befehl sie gestartet hat |
-| `python run.py root-ca` | Stammzertifikat des mitgelieferten Proxys für `[prod_client]` in Dev ausgeben; startet die Datenbank nicht |
+| `python run.py root-ca` | Stammzertifikat des mitgelieferten Proxys ausgeben; startet die Datenbank nicht |
 | `python build.py --help` / `python run.py --help` | Hilfe anzeigen |
 
 ### Datenbank zurücksetzen
@@ -286,7 +260,7 @@ Löscht alle Daten: Server beenden, Ordner `.data` löschen, `python build.py` a
 
 ## Konfiguration
 
-Datei `config/marathon.toml`; `[prod_client]` gilt nur in Dev und wird in `config/marathon.local.toml` gesetzt:
+Datei `config/marathon.toml`; lokale Abweichungen kommen nach `config/marathon.local.toml`:
 
 | Eintrag | Bedeutung | Standard |
 |---|---|---|
@@ -308,8 +282,6 @@ Datei `config/marathon.toml`; `[prod_client]` gilt nur in Dev und wird in `confi
 | `[proxy] trusted_proxies` | IP-Adressen externer Reverse-Proxys; bei `builtin = true` gilt `127.0.0.1` automatisch | `[]` |
 | `[worker_client] require_admin_approval` | `true` = einen neu angemeldeten Worker-Client muss ein Admin einmal mit „Zulassen“ freigeben; `false` = sofort zugelassen | `true` |
 | `[worker_client] control_session_hours` | So lange gilt die Worker-Einstellungsseite nach „Worker-Einstellungen öffnen“ (1–168 Stunden) | `12` |
-| `[prod_client] public_url` | Öffentliche Adresse von Prod für den Worker-Client im Update-Paket; leer = kein Client im Paket (nur Dev in `config/marathon.local.toml`) | `""` |
-| `[prod_client] root_ca_file` | Pfad zum Stammzertifikat des mitgelieferten Proxys von Prod; leer = Prod nutzt einen eigenen Proxy (nur Dev in `config/marathon.local.toml`) | `""` |
 | `[edit_lock] ttl_s` | Bearbeitungssperre verfällt nach so vielen Sekunden ohne Lebenszeichen (30–3600) | `120` |
 | `[client_build] sign_command` | Befehl zum Signieren der Worker-Client-Exe als Liste, `{file}` = Pfad der Exe; leer = nicht signieren | `[]` |
 
@@ -338,10 +310,10 @@ Marathon selbst spricht nur HTTP auf `host`/`port` und liegt immer hinter einem 
 - **Server-Worker:** startet mit `python run.py` als eigener Prozess und meldet sich wie jeder Worker beim Server an (Worker-ID `server-worker`, Name „Server-Worker“; der Name gilt bei der ersten Anmeldung, danach auf der Worker-Seite änderbar). Er ist ab Werk gestartet und wird wie jeder Worker auf der Worker-Seite eingestellt. Stürzt er ab, startet der Server ihn neu. Ausgaben: `.data/server-worker.log`.
 - **Zugang:** Jeder Worker-Client erhält bei seiner ersten Anmeldung ein eigenes Worker-Token; er ist an keinen Marathon-Nutzer gebunden. Der Server-Worker meldet sich mit dem Token aus `.data/worker.token` an; der Server legt die Datei beim ersten Bedarf an. Worker sprechen Worker-Protokoll 3; ältere Worker werden mit „Protokollversion nicht unterstützt“ abgelehnt.
 - **Zuteilung:** Ein Worker macht höchstens einen Job gleichzeitig. Ein Job geht an den gestarteten, zugelassenen, erreichbaren und verfügbaren Worker ohne Job, bei dem der Modultyp in seiner Fähigkeiten-Liste am weitesten oben steht; bei gleichem Rang entscheidet der Name. Beispiel: Worker A [Kopieren, Verschieben], Worker B [Verschieben, Kopieren] → Kopieren vorrangig an A, Verschieben an B; ist A belegt, kopiert B. Laufende Workflows kommen reihum dran, im Workflow das oberste Asset zuerst. Ein Job bündelt bis zu so viele Assets desselben Moduls, wie dessen „Parallele Verarbeitung“ erlaubt; der Worker bearbeitet sie gleichzeitig und meldet das Ergebnis je Asset. Worker holen ihre Jobs über eine offen gehaltene Anfrage ab.
-- **Worker-Seite:** „Starten“, „Pause“ und „Stopp“ in der Kopfleiste (für die Auswahl) oder direkt in der Zeile; Admins zusätzlich „Zulassen“, „Entfernen“ und „Bearbeiten“. Status „bereit“, „Wird pausiert“, „Wird gestoppt“ oder „gestoppt“; daneben „Online“ / „Offline“, die Spalte „Verfügbar“ zeigt die Verfügbarkeit samt Grund, die Spalte „Jobs“ die laufenden Jobs. Ein neuer Worker meldet sich „gestoppt“ an und bekommt erst nach „Starten“ Jobs. Bearbeiten: Name, Fähigkeiten als sortierbare Liste – weiter oben = höhere Priorität, nicht in der Liste = übernimmt diesen Modultyp nicht; wählbar sind nur Modultypen, die der Rechner meldet – und Verfügbarkeit (siehe [Verfügbarkeitsregeln](#verfügbarkeitsregeln)). Neue Worker-Clients starten mit leerer Fähigkeiten-Liste und bekommen erst Jobs, wenn ein Admin Fähigkeiten einträgt. Normale Nutzer sehen die Worker nur lesend; „Client herunterladen“ steht allen angemeldeten Nutzern zur Verfügung.
+- **Worker-Seite:** „Starten“, „Keine neuen Jobs“ und „Jobs abbrechen“ in der Kopfleiste (für die Auswahl) oder direkt in der Zeile; Admins zusätzlich „Zulassen“, „Entfernen“ und „Bearbeiten“. Status „bereit“, „Keine neuen Jobs“, „Wird gestoppt“ oder „gestoppt“; daneben „Online“ / „Offline“, die Spalte „Verfügbar“ zeigt die Verfügbarkeit samt Grund, die Spalte „Jobs“ die laufenden Jobs. Ein neuer Worker meldet sich „gestoppt“ an und bekommt erst nach „Starten“ Jobs. Bearbeiten: Name, Fähigkeiten als sortierbare Liste – weiter oben = höhere Priorität, nicht in der Liste = übernimmt diesen Modultyp nicht; wählbar sind nur Modultypen, die der Rechner meldet – und Verfügbarkeit (siehe [Verfügbarkeitsregeln](#verfügbarkeitsregeln)). Neue Worker-Clients starten mit leerer Fähigkeiten-Liste und bekommen erst Jobs, wenn ein Admin Fähigkeiten einträgt. Normale Nutzer sehen die Worker nur lesend; „Client herunterladen“ steht allen angemeldeten Nutzern zur Verfügung.
 - **Freigaben (Pfadzuordnung):** Windows-Worker erreichen Freigaben direkt. Linux-Worker – auch der Server-Worker unter Linux – benötigen eine Zuordnung. Auf der Worker-Seite **Worker bearbeiten → Pfadzuordnung** zum Beispiel `\\server\freigabe` → `/mnt/freigabe` eintragen. Ein Worker erhält nur Jobs und Scans für Freigaben, die er erreicht. Die Prüfung dauert bis zu 10 s; ihr Ergebnis gilt 5 Minuten. Eine Zuordnung lässt sich nur ändern, solange der Worker keine Jobs oder Scans hat.
-- **Pause:** Der Worker bekommt keine neuen Jobs, laufende Jobs laufen sauber zu Ende; zugeteilte, noch nicht gestartete Jobs gehen sofort zurück. Status „Wird pausiert“, ohne laufende Jobs „gestoppt“. „Starten“ während „Wird pausiert“ setzt den Worker sofort wieder auf „bereit“, laufende Jobs bleiben.
-- **Stopp:** bricht alle laufenden Jobs des Workers ab; unfertige Ergebnisse werden verworfen, das Asset geht zurück an den Ausgang des letzten fertigen Moduls und wird neu verteilt. Der Abbruch zählt nicht als Versuch. Bis alle Jobs abgebrochen sind, zeigt der Worker „Wird gestoppt“ und lässt sich nicht starten.
+- **Keine neuen Jobs:** Der Worker nimmt keine neuen Jobs an; laufende Jobs laufen sauber zu Ende, zugeteilte, noch nicht gestartete Jobs gehen sofort zurück. Status „Keine neuen Jobs“, ohne laufende Jobs „gestoppt“. „Starten“ während „Keine neuen Jobs“ setzt den Worker sofort wieder auf „bereit“, laufende Jobs bleiben.
+- **Jobs abbrechen:** bricht alle laufenden Jobs des Workers sofort ab; unfertige Ergebnisse werden verworfen, das Asset geht zurück an den Ausgang des letzten fertigen Moduls und wird neu verteilt. Der Abbruch zählt nicht als Versuch. Bis alle Jobs abgebrochen sind, zeigt der Worker „Wird gestoppt“ und lässt sich nicht starten.
 - **Zulassen und Entfernen:** Mit `[worker_client] require_admin_approval = true` (Standard) bekommt ein neuer Worker-Client erst nach „Zulassen“ Jobs. „Entfernen“ (mit Bestätigung im Seitenpanel) geht nur ohne aktive Jobs; der Server-Worker lässt sich nicht entfernen. Ein entfernter Client verwirft seine Anmeldung, zeigt das im Tray und meldet sich beim nächsten Start als neuer Worker an.
 - **Workflow pausieren:** „Pause“ setzt den Workflow auf „Wird pausiert“, bis laufende Worker-Jobs und Engine-Jobs des Warten-Moduls beendet sind; dann steht er auf „pausiert“. Mit „Starten“ wird ein pausierender oder pausierter Workflow fortgesetzt. Zugewiesene, noch nicht gestartete Jobs gehen ohne Versuch zurück. Laufende Jobs laufen zu Ende; ihre Assets gehen nach den Flussregeln weiter und warten, falls vorhanden, am nächsten Modul. Ausstehende und wartende Assets bleiben stehen, der Watchfolder scannt nicht.
 - **Workflow stoppen:** „Stopp“ beendet den Workflow sofort. Bei betroffenen Assets erscheint „Workflow stoppen?“ (bei mehreren „Workflows stoppen?“) mit „{n} Assets werden sofort abgebrochen und müssen dem Workflow neu zugeführt werden.“ (bei einem: „1 Asset wird sofort abgebrochen und muss dem Workflow neu zugeführt werden.“) sowie „Abbrechen“ und „Stoppen“; ohne betroffene Assets wird sofort gestoppt. Laufende Jobs werden abgebrochen. Betroffene Assets erhalten den Status „Abgebrochen“; der Versuchszähler wird auf 0 zurückgesetzt und die Modulzähler beginnen nach dem Stopp bei 0. Erledigte und fehlgeschlagene Assets bleiben in der Asset-Liste. Watchfolder erkennen Dateien zu abgebrochenen Assets beim nächsten Start neu; andernfalls nutze „Erneut verarbeiten“. Status: „aktiv“, „Wird pausiert“, „pausiert“ oder „gestoppt“.
@@ -379,24 +351,22 @@ Die Seite „Einstellungen“ speichert in die Datenbank („Speichern“).
 Admins richten das Backup unter **Einstellungen → Backup** ein.
 
 - **Backup-Ordner:** absoluten Pfad angeben, zum Beispiel `\\server\backup\marathon`; unter Linux den absoluten Pfad des eingehängten Ordners. Den Pfad direkt eingeben oder mit „Durchsuchen …“ auswählen.
-- **Zeitplan und Aufbewahren:** Zeitplan festlegen und die Zahl der aufzubewahrenden automatischen Backups wählen. Ältere automatische Backups werden gelöscht; manuelle Backups bleiben erhalten.
-- **Backup-Passwort:** außerhalb von Marathon in einem Tresor aufbewahren. Jede Backup-Datei ist damit verschlüsselt; das Passwort selbst ist nicht enthalten.
+- **Zeitplan und Aufbewahren:** Zeitplan festlegen und die Zahl der aufzubewahrenden automatischen Backups wählen. Für Auto-Backups genügen Backup-Ordner und Zeitplan; ein Passwort ist optional. Ältere automatische Backups werden gelöscht; manuelle Backups bleiben erhalten.
+- **Backup-Passwort:** optional. Das Backup enthält Passwörter und Schlüssel. Ein Backup-Passwort wird dringend empfohlen. Mit gesetztem Passwort wird jede Backup-Datei verschlüsselt; ohne Passwort bleibt sie unverschlüsselt. Ein gesetztes Passwort lässt sich über „Passwort entfernen“ entfernen.
 - **Jetzt sichern:** erstellt ein manuelles Backup im eingestellten Ordner.
 
-Die Dateien heißen `marathon-backup-<dev|prod>-<YYYYMMDDTHHMMSSZ>-<auto|manual>.mbak`. Sie enthalten die Datenbank mit Workflows, Assets, Zuständen, Nutzern, Sitzungen und Einstellungen sowie – sofern vorhanden – die lokale Konfiguration `config/marathon.local.toml`, das SMTP-Passwort, Proxy-Zertifikate und den Worker-Client. Bei Dev kommen vorhandene Update-Signierschlüssel und das konfigurierte Prod-Stammzertifikat hinzu. Nicht enthalten sind der Programmstand, `config/marathon.toml`, `.venv`, `.tools`, das Backup-Passwort, Logdateien, `.data/update/` und Mediendateien auf Freigaben.
+Die Dateien heißen `marathon-backup-<dev|prod>-<YYYYMMDDTHHMMSSZ>-<auto|manual>.mbak`. Sie enthalten die Datenbank mit Workflows, Assets, Zuständen, Nutzern, Sitzungen und Einstellungen sowie – sofern vorhanden – die lokale Konfiguration `config/marathon.local.toml`, das SMTP-Passwort, Proxy-Zertifikate und den Worker-Client. Bei Dev kommen vorhandene Update-Signierschlüssel hinzu. Nicht enthalten sind der Programmstand, `config/marathon.toml`, `.venv`, `.tools`, das Backup-Passwort, Logdateien, `.data/update/` und Mediendateien auf Freigaben.
 
-Zum Einspielen unter **Backup-Datei** „Durchsuchen …“ wählen. Die Auswahl zeigt `.mbak`-Dateien und startet im Backup-Ordner, sofern dieser auf einem eingetragenen Dateiserver liegt; andernfalls wähle links einen Dateiserver. Wähle anschließend **Einstellungen** und/oder **Daten** und gib das zugehörige Passwort ein. Nach der Bestätigung startet Marathon neu. Vorher sichert Marathon den aktuellen Datenbankstand und die betroffenen Einstellungsdateien unter `.data/restore/before/`; eine dortige frühere Sicherung wird ersetzt. Das Protokoll steht in `.data/restore/restore.log`. Für einen Rechnerwechsel muss der feste Dienstname in `public_url` erhalten bleiben und auf den neuen Rechner zeigen.
+Zum Einspielen unter **Backup-Datei** „Durchsuchen …“ wählen. Die Auswahl zeigt `.mbak`-Dateien und startet im Backup-Ordner, sofern dieser auf einem eingetragenen Dateiserver liegt; andernfalls wähle links einen Dateiserver. Wähle anschließend **Einstellungen** und/oder **Daten**. Für ein verschlüsseltes Backup gib das zugehörige Passwort ein; bei einem unverschlüsselten Backup ist kein Passwort nötig und das Passwortfeld erscheint nicht. Nach der Bestätigung startet Marathon neu. Vorher sichert Marathon den aktuellen Datenbankstand und die betroffenen Einstellungsdateien unter `.data/restore/before/`; eine dortige frühere Sicherung wird ersetzt. Das Protokoll steht in `.data/restore/restore.log`. Für einen Rechnerwechsel muss der feste Dienstname in `public_url` erhalten bleiben und auf den neuen Rechner zeigen.
 
 ## Worker-Client
 
-Der Worker-Client macht einen Windows-Rechner zum Worker. Er ist eine einzelne Exe, läuft im Benutzerkontext mit Tray-Symbol und baut nur ausgehende Verbindungen zum Server auf. Er braucht weder einen Marathon-Nutzer noch Adminrechte.
+Der Worker-Client macht einen Windows-Rechner zum Worker. Er ist eine einzelne Exe, läuft im Benutzerkontext mit Tray-Symbol und baut nur ausgehende Verbindungen zum Server auf. Er braucht weder einen Marathon-Nutzer noch Adminrechte. Der Download erfolgt über `https://<Marathon-Adresse>/download`; der Server schreibt beim Download seine Adresse und sein Stammzertifikat in die Datei.
 
 ### Worker-Client bauen und signieren
 
-- `python build.py --client` (nur unter Windows) baut `.data/client/MarathonWorker.exe`. Server-Adresse und Stammzertifikat des mitgelieferten Proxys werden in die Exe eingebettet. Läuft der Server, gilt die öffentliche Adresse aus der Datenbank, sonst der Startwert `[proxy] public_url` aus `config/marathon.toml`.
-- Der Worker-Client für Prod kommt aus Dev mit dem Update-Paket; Windows-Prod baut ihn bei der Ersteinrichtung und als Rückfall selbst.
-- Nach einer Änderung der öffentlichen Server-Adresse muss ein passender Worker-Client gebaut werden; ein Client für eine andere Adresse wird nicht zum Download angeboten.
-- Ändert sich die öffentliche Adresse von Prod, passe in Dev `[prod_client] public_url` an und baue ein neues Update-Paket mit `python build.py --update-package`.
+- `python build.py --client` (nur unter Windows) baut den allgemeinen Worker-Client ohne Serverdaten nach `.data/client/MarathonWorker.exe`.
+- Ein unter Windows in Dev gebautes Update-Paket enthält den allgemeinen Worker-Client; auf anderen Plattformen erscheint der Hinweis, dass das Paket keinen Worker-Client enthält. Serverdaten werden beim Download ergänzt; bestehende Clients behalten beim Update ihre gespeicherten Serverdaten.
 - Signieren: In `config/marathon.toml` unter `[client_build] sign_command` den Signierbefehl als Liste eintragen, `{file}` steht für die Exe. Beispiel mit Azure Artifact Signing:
 
   ```toml
@@ -409,14 +379,14 @@ Der Worker-Client macht einen Windows-Rechner zum Worker. Er ist eine einzelne E
 
 ### Herunterladen und installieren
 
-1. Auf der Worker-Seite „Client herunterladen“ wählen; die Datei heißt `MarathonWorker-Setup.exe`. Der Download unter `/api/v1/client/download` braucht keine Anmeldung.
+1. Die Download-Seite unter `https://<Marathon-Adresse>/download` öffnen und „Client herunterladen“ wählen; die Datei heißt `MarathonWorker-Setup.exe`.
 2. Die Datei auf dem Worker-Rechner starten und die Frage „Marathon-Worker auf diesem Rechner installieren?“ bestätigen.
-3. Der Client installiert sich nach `%LOCALAPPDATA%\MarathonWorker`, trägt sich in den Windows-Autostart ein, erscheint unter „Apps“ als „Marathon-Worker“, importiert das Stammzertifikat des mitgelieferten Proxys in den Zertifikatsspeicher des Benutzers und startet.
+3. Der Client installiert sich nach `%LOCALAPPDATA%\MarathonWorker`, trägt sich in den Windows-Autostart ein, erscheint unter „Apps“ als „Marathon-Worker“, fragt bei mitgeliefertem Stammzertifikat nach dessen Import in den Zertifikatsspeicher des Benutzers und startet.
 4. Beim ersten Start meldet er sich beim Server an und erscheint auf der Worker-Seite als „gestoppt“. Ein Admin wählt „Zulassen“, trägt Fähigkeiten ein und wählt „Starten“.
 
 Der Client läuft je Benutzer nur einmal. Ein bereits laufender Client muss vor einer erneuten Installation oder Deinstallation über „Beenden“ im Tray-Menü geschlossen werden.
 
-**Deinstallieren:** unter Windows „Apps“ → „Marathon-Worker“ → „Deinstallieren“. Das entfernt Programm, Autostart-Eintrag und lokale Anmeldung; das Stammzertifikat bleibt im Zertifikatsspeicher. Auf der Worker-Seite entfernt ein Admin den Worker anschließend mit „Entfernen“.
+**Deinstallieren:** unter Windows „Apps“ → „Marathon-Worker“ → „Deinstallieren“. Das entfernt `%LOCALAPPDATA%\MarathonWorker` vollständig, einschließlich Programm, lokaler Anmeldung, Autostart-Eintrag und Eintrag unter „Apps“. Beim Deinstallieren kannst Du auch das importierte Stammzertifikat entfernen. Auf der Worker-Seite entfernt ein Admin den Worker anschließend mit „Entfernen“. Eine Neuinstallation ersetzt den vorherigen Client-Stand vollständig.
 
 ### Tray-Symbol
 
@@ -432,7 +402,7 @@ Der Client läuft je Benutzer nur einmal. Ein bereits laufender Client muss vor 
 
 „Worker-Einstellungen öffnen“ holt vom Server einen Einmal-Link (60 s gültig) und öffnet die Seite „Worker-Einstellungen“ für genau diesen Worker, ohne Marathon-Anmeldung. Die Seite gilt danach `[worker_client] control_session_hours` lang (Standard 12 Stunden) in diesem Browser.
 
-- „Starten“, „Pause“ und „Stopp“ wie auf der Worker-Seite.
+- „Starten“, „Keine neuen Jobs“ und „Jobs abbrechen“ wie auf der Worker-Seite.
 - Verfügbarkeit einstellen und „Speichern“.
 - Fähigkeiten nur lesen; sie legt ein Admin fest.
 - Solange der Worker nicht zugelassen ist, steht dort „Dieser Worker wartet auf Freigabe durch einen Administrator“.
@@ -456,7 +426,7 @@ Wird ein Worker unverfügbar, laufen seine Jobs sauber zu Ende; zugeteilte, noch
 Fachprogramme wie ffmpeg bezieht der Client vom Server, damit die Exe schlank bleibt. Die Worker-Client-Exe ist die Brücke und enthält keinen Baustein-Code. Die Laufzeit `marathon-runtime` wird als Zusatzprogramm über die Client-Tools verteilt und enthält das eingebettete Python sowie den Marathon-Code.
 
 - `python build.py --client` baut unter Windows den Worker-Client und veröffentlicht die Laufzeit unter `.data/client-tools/marathon-runtime/`.
-- Ein Update-Paket enthält die Laufzeit, wenn es den Worker-Client für Prod enthält; im Paket liegt sie unter `client-tools/marathon-runtime/`.
+- Ein Update-Paket enthält die Laufzeit, wenn es den Worker-Client enthält; im Paket liegt sie unter `client-tools/marathon-runtime/`.
 
 - Auf dem Server je Programm einen Ordner `.data/client-tools/<name>/` anlegen und die Dateien hineinlegen, z. B. `.data/client-tools/ffmpeg/bin/ffmpeg.exe`. Erlaubt sind Namen aus Kleinbuchstaben, Ziffern, `-` und `_` (bis 64 Zeichen); Dateien mit der Endung `.part` und Verknüpfungen werden ignoriert. Die Version ergibt sich aus dem Inhalt; eine geänderte Datei ist eine neue Version.
 - Der Client gleicht beim Start und alle 10 Minuten ab, lädt neue oder geänderte Programme nach `%LOCALAPPDATA%\MarathonWorker\tools\<name>\<version>\` und prüft jede Datei per SHA-256.
@@ -464,7 +434,7 @@ Fachprogramme wie ffmpeg bezieht der Client vom Server, damit die Exe schlank bl
 
 ### Updates
 
-Aktualisiere Server und Worker-Client immer gemeinsam. Nach einem eingespielten Update kann der Server eine passende, neuere Worker-Client-Version anbieten. Der Client prüft die Prüfsumme, lässt eigene Jobs auslaufen, startet neu und fällt bei fehlgeschlagenem Start auf die vorherige Version zurück. Den Ablauf für Dev und Prod findest Du unter [Dev und Prod](#dev-und-prod). Der manuelle Knopf „Version ausrollen“ ist noch nicht verfügbar.
+Aktualisiere Server und Worker-Client immer gemeinsam. Vor diesem Release installierte Worker-Clients musst Du einmal neu installieren; für sie gibt es keine Migration. Nach einem eingespielten Update kann der Server eine passende, neuere Worker-Client-Version anbieten. Der Client prüft die Prüfsumme, lässt eigene Jobs auslaufen, startet neu und fällt bei fehlgeschlagenem Start auf die vorherige Version zurück. Den Ablauf für Dev und Prod findest Du unter [Dev und Prod](#dev-und-prod). Der manuelle Knopf „Version ausrollen“ ist noch nicht verfügbar.
 
 ## Workflows mit fehlerhaften Einstellungen
 

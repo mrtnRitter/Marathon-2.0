@@ -1,12 +1,12 @@
 import {
   Activity, ArrowLeft, ArrowUpToLine, Blocks, ChartColumn, TriangleAlert, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleHelp, CircleX, Clock, Copy, Cpu, Download, EllipsisVertical, Eye, Files,
   Film, Folder, FolderInput, FolderOpen, GitBranch, LayoutDashboard, Lock, LockOpen, LogIn, Pause, Pencil, Play, Plus, RotateCcw, Rocket, Save, Search, Square,
-  ListOrdered, LogOut, MoveRight, Send, Server, Settings, Tag, GitMerge, SlidersHorizontal, TextCursorInput, Timer, Trash2, Undo2, Upload, Users, Workflow, X, type LucideIcon,
+  ListEnd, ListOrdered, ListX, LogOut, MoveRight, Send, Server, Settings, Tag, GitMerge, SlidersHorizontal, TextCursorInput, Timer, Trash2, Undo2, Upload, Users, Workflow, X, type LucideIcon,
 } from 'lucide-react'
 
 const icons: Record<string, LucideIcon> = {
   activity: Activity, alert: TriangleAlert, 'arrow-left': ArrowLeft, 'arrow-up': ArrowUpToLine, check: Check, timer: Timer, move: MoveRight,
-  rename: TextCursorInput, 'list-ordered': ListOrdered, more: EllipsisVertical, 'chevron-up': ChevronUp, 'chevron-down': ChevronDown, 'chevron-left': ChevronLeft,
+  rename: TextCursorInput, 'list-ordered': ListOrdered, 'jobs-drain': ListEnd, more: EllipsisVertical, 'chevron-up': ChevronUp, 'chevron-down': ChevronDown, 'chevron-left': ChevronLeft,
   'chevron-right': ChevronRight, help: CircleHelp, cancel: CircleX, clock: Clock, copy: Copy, cpu: Cpu, eye: Eye, files: Files,
   film: Film, tag: Tag, merge: GitMerge, module: Blocks, folder: Folder, 'folder-open': FolderOpen, 'folder-input': FolderInput, 'git-branch': GitBranch, dashboard: LayoutDashboard, blocks: Blocks, report: ChartColumn, download: Download, lock: Lock, 'lock-open': LockOpen, 'log-in': LogIn,
   pause: Pause, pencil: Pencil, play: Play, stop: Square, plus: Plus, reprocess: RotateCcw, rocket: Rocket, save: Save, search: Search,
@@ -33,6 +33,7 @@ function CatWhiskers({ size }: { size: number }) {
 export function Icon({ name, size = 15 }: { name: string; size?: number }) {
   if (name === 'cat') return <CatWhiskers size={size} />
   if (name === 'stop-red') return <Square className="text-error" size={size} strokeWidth={1.75} aria-hidden />
+  if (name === 'jobs-cancel-red') return <ListX className="text-error" size={size} strokeWidth={1.75} aria-hidden />
   const Component = icons[name] ?? CircleHelp
   return <Component size={size} strokeWidth={1.75} aria-hidden />
 }
