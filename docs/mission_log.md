@@ -204,4 +204,66 @@ Niedrige Priorität, ganz hinten (F1).
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
+- download-seite für worker client - wie ist die URL
+- client immernoch kein Marathon M im installer und tray
+- Wenn Server offline ist, gibt es unten rechts ein rotes X - das soll komplett entfernt werden
+- Reihenfolge Seitenmenü -> System: Nutzer, Worker, Papierkorb, Einstellungen
+- Textfeld "Notfallzugang" überall entfernen - bei Nutzer nennen wir den Account: Server
+- Worker-Steuerung Naming: Pause = laufende Jobs beenden, kein neuen Jobs annehmen -- Stopp = laufende Jobs sofort abbrechen
+  - wir brauchen andere Namen dafür, besonders für Pause - Vorschlag: "Jobs beenden" und "Jobs abbrechen" - dazu andere Icons, die den Aspekt Jobs besser beschreiben
+- Papierkorb mit Funktion "Endgültig löschen" bei Aktionen - "Endgültig löschen" in rot
+- obere Menüleiste in allen Ansichten:
+  - funktion: diese Leiste stellt hauptaktionen bereit und stabelverarbeitung (mehrer Workflows starten, teilen, etc)
+  - Papierkorb: hier fehlt die Leiste komplett und die Liste mit Einträgen soll mehrfachaufwahl erlauben (gleiche liste wie bei Workflows und worker - funktionen in hauptleiste oben: wiederherstellen und endgültig löschen
+- tabelle (vorlage workflows, assets):
+  - diese tabelle soll bei allen seiten verwendet werden, die tabellarische ansicht haben (papierkorb, nutzer)
+- ansicht workflows: obere filterliste im stil von Assets: aktiv, nicht aktive, geplant und so weiter
+- reports wird deaktiviert und ausgegraut - man kann aber noch auf "Reports" klicken und ausgegraut die Seite sehen - ich weiß jetzt noch nicht, wie die Repors funktionieren sollen, es soll später aber auf jeden Fall reports geben
+- sämtliche Tooltips überall sollen keine internas preisgeben (zb. 10,0,77,11 -> nein! , zb. looksfilm -> nein!)
+- einstellungen: obere menüleiste ergänzen mit : server neu starten (rot), update einspielen (version steht unter marathon m links) - beide punkte entfallen damit aus der liste de einstellungen
+- funktion prod-client verstehe ich nicht - bitte erklären
+- backup: zwischenüberschrift "Status", einzeilig darunter: auto-backup an/aus -- letztes Backup -- nächstes Backup
+- nicht UI, aber bedarf ergänzung: credentials für netzwerkshares: wo sind diese jetzt gespeichert? Müssen in den Settings hinterlegt und gelöscht, aktualisiert werden können
+- ordner-dialog: abschnitt "Worker" - was beteutet das? ist im dev leer
+- ui hauptelemente, die immer wieder verwendet werden: links: hauptnavigation, auf allen Seiten oben: hauptmenüleiste mit globalen optionen, auf der seite: filterleiste (zb. bei assets), um darunterstehende Tabelle zu filtern, haupttabelle mit allen einträngen und optionen pro eintrag
+  - es gibt nie 3-Punkte Menüs
+- einstellungen: backup-einstellungen speichern ist doppelt zu speichern in hauptmenüleiste - entfällt 
+- was war der Grund für ein backup-passwort?  Können wir backups auch unsicher ohne PW erstellen?
+- backup einspielen soll nach backup-datei-typ vorfiltern - welcher dateityp ist unser backup?
+- trennung zwischen einstellung und vorgang: backup-plan ist eine einstellung, backup einspielen ist ein vorgang (genauso wie update und server neustart) -> kommt in die Hauptmenüleiste mit Pop-Up und option, jederzeit abzubrechen
+ - Nutzer: Spalte Sitzungen mit Zahl der Sitzungen und dazu das Wort "Details" - beides zum draufklicken (als eine unsichtbare Klickbox)
+ - Workflow: wenn ich auf Modul in linker seitenleiste klicke, soll es der editorfläche hinzugefügt werden - drag'n'drop geht weiterhin
+ - modul prioliste bekommt eingang und ist als filter zu verstehen (gesamtmenge geht hinein, wird anhand der prio neu stortiert und geht in anderer reihenfolge raus) - zu modulüberarbeitung prioliste im Log setzen
+ - wenn sich verbindungslinen im workflow kreuzen, soll die darüberliegende linie einen bogen über der darunterliegenden machen, dieses bogen muss sich allzeit dynamisch aktualisieren und mit den linien mit wandern
+ - ansicht workflows: verlegen in hauptmenüleiste: überwachen - bearbeiten - module - assets - verwerfen - speichern - wir haben jetzt 3 leisten und verschenken viel vertikalen platz
+ - muss "React Flow" unten rechts genannt werden?
+ - mindest zoomstufe 3 schritte rauszoomen
+ - workflow Überwachen: rechte seitenleiste ist zu breit - platz soll sich an hauptpunkten (Jobs ... Einstellungen) orientieren
+ - workflow überwachen: wieder hauptfilterliste verwenden für "seit start", "letzte x" (tag, stunde, minute) für jobs, assets, worker, logs auf jeweiligen tabs - einstellungen gelten pro tab und können pro tab verschieden sein (logs seit start, assets letzte Minute).
+ - workflow asstes: hinzufügen und import entfernen - sind ohnehin ohne funktion und ich will es lieber über ein modul lösen oder in workflow-ansicht
+ - teilen menü (workflow und module)
+   - checkbox "teilen" entfällt - ob geteilt ist oder nicht ergibt sich aus den verteilten Berechtigungen
+   - hauptfilterleiste mit berechtigungsoptionen
+   - darunter tabelle mit usern und berechtigungsoptionen als icons - pro user mit klick auf icon berechtigung anpassbar, mit x user löschen (alle berechtigungen werden entfernt)
+   - fixer eintrag oben: alle mit berechtigungen und löschen (= alle user vom workflow berechtigungen entfernen)
+   - darunter freitextfeld für namen oder mail von weiteren user - bei eingabe kommt dropdown liste, mit tab durch listeneinträge kreisen, enter = hinzufügen
+   - analog teilen-menü für module
+   - welche bedeutung hat verlauf?
 
+ - Module und Presets.
+   - der Name des Moduls gehört zum Presets (im Preset Feld "Name" = anzeigename von Modul), genauso beschreibung
+   - standardpresets: hier fehlt die Sperre der Einstellungen
+   - preset-auswahl ist teil der Einstellungen und kann gesperrt werden - steht als erstes im Moduleinstellungen, ausgegraut wenn unveränderbar
+   - 2 Tabelle Profile für die Module, die Profile verwenden + option "Neues Profil"
+     - Ergänzen für Transcode und Analyse im log zur Überarbeitung modul:
+       - profildialog
+        - transcode hat nicht den besprochenen Seitenarm "Original", machen wir aber jetz  eh nochmal anders:
+        - ausgänge nach unten in mehreren Schichten:
+          - Abgelehnt + Fehler immer als letzte schicht ganz unten
+          - Original + Renditions als zweiteilung links und rechts mit andockpunkten links und rechts
+            - reihenfolge wird durch renditions in modulsettings bestimmt
+            - original als rendition hinzufügbar
+            - umbenennung "Rendition" in "Profile"
+            - live-update vom Modul, so wie man dort Profile verändert
+            - pfeile und kurze aufleuchten zum verschieben der Profile hoch und runter, liveupdate im Editor (auch die verbindungslinen!)
+        - analog übernehmen über alles, was rendition, kopie und original hat
