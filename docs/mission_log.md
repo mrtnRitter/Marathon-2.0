@@ -13,8 +13,9 @@ Laufendes Protokoll: Hier planen wir die Releases.
 
 ## Fahrplan
 
-1. **Oberfläche aufräumen & Profile**
-2. **Module:** Modul für Modul in der Reihenfolge unter „Geplant“
+1. **UI-Überarbeitung**
+2. **Profile & Presets**
+3. **Module:** Modul für Modul in der Reihenfolge unter „Geplant“
 
 Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht sich jedes Modul an, Detailänderungen folgen später (Martin).
 
@@ -24,12 +25,95 @@ Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht 
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt. Entscheidungen: F = Martin, E = CodeZilla.
 
-### Release Oberfläche aufräumen & Profile
+### Release UI-Überarbeitung
+
+Einheitliche Bedienung auf allen Seiten. Fast nur Oberfläche; dazu die Download-Seite und das Symbol des Worker-Clients.
+
+#### Rahmen und Bedienelemente
+
+- [ ] Vier wiederkehrende Hauptelemente auf allen Seiten: links die Hauptnavigation, oben die Hauptmenüleiste mit den Hauptaktionen und der Stapelverarbeitung für die Auswahl (z. B. mehrere Workflows starten, teilen), darunter bei Bedarf eine Filterleiste (Vorbild Assets), dann die Haupttabelle mit allen Einträgen und den Aktionen je Eintrag (Martin)
+  - Es gibt nie Drei-Punkte-Menüs (Martin)
+  - Die Haupttabelle nach dem Vorbild von Workflows und Assets gilt für alle Seiten mit Tabellen, auch für Papierkorb und Nutzer (Martin)
+- [ ] Hauptnavigation, Gruppe „System“: Nutzer, Worker, Papierkorb, Einstellungen (Martin)
+- [ ] Reports sind deaktiviert: Der Eintrag ist ausgegraut, lässt sich aber anklicken, und die Seite erscheint ausgegraut ohne Funktion. Reports kommen später auf jeden Fall (Martin)
+- [ ] Unter dem Marathon-M links steht die Version (Martin)
+- [ ] Das rote X unten rechts, wenn der Server offline ist, entfällt ganz (Martin)
+- [ ] Tooltips, Platzhalter, Hilfetexte und Beispiele zeigen keine Interna, z. B. weder `10.0.77.11` noch `looksfilm` (Martin)
+  - **E32** Beispiele sind neutral (`fileserver`, `192.168.1.10`, `https://marathon.example`); das gilt auch für Fehlermeldungen mit Beispiel
+- [ ] Die Bezeichnung „Notfallzugang“ entfällt überall; unter „Nutzer“ heißt das Konto „Server“ (Martin)
+
+#### Workflows
+
+- [ ] Liste: Filterleiste im Stil von Assets mit „Alle“, „aktiv“, „nicht aktiv“, „geplant“ (Martin)
+  - **E33** „aktiv“ = aktiv oder wird pausiert; „nicht aktiv“ = pausiert oder gestoppt; „geplant“ = mit Zeitplan
+- [ ] Editor: eine Hauptmenüleiste mit „Überwachen“, „Bearbeiten“, „Module“, „Assets“, „Verwerfen“, „Speichern“ statt drei Leisten, damit weniger Höhe verloren geht (Martin)
+- [ ] Ein Klick auf einen Baustein in der linken Seitenleiste fügt ihn der Editorfläche hinzu; Drag & Drop bleibt (Martin)
+  - **E34** Der Baustein erscheint in der Mitte des sichtbaren Bereichs, bei Überdeckung versetzt
+- [ ] Kreuzen sich Verbindungslinien, macht die obere einen Bogen über die untere; der Bogen wird laufend neu berechnet und wandert mit den Linien mit (Martin)
+  - **E35** Oben liegt die später angelegte Verbindung
+- [ ] Der Hinweis „React Flow“ unten rechts entfällt (Martin)
+  - **E36** Die MIT-Lizenz erlaubt das (`proOptions.hideAttribution`); der Lizenztext bleibt in der ausgelieferten Oberfläche
+- [ ] Mindest-Zoomstufe: drei Zoomschritte weiter heraus als heute (Martin)
+  - **E37** Ein Schritt = Faktor 1,2 wie die Zoom-Schaltflächen
+- [ ] Überwachen: Die rechte Seitenleiste ist nur so breit, wie die Reiter (Jobs … Einstellungen) es brauchen (Martin)
+- [ ] Überwachen: Je Reiter (Jobs, Assets, Worker, Logs) eine Filterleiste mit „Seit Start“ und „Letzter Tag“, „Letzte Stunde“, „Letzte Minute“; die Wahl gilt je Reiter und kann je Reiter verschieden sein, z. B. Logs „Seit Start“, Assets „Letzte Minute“ (Martin)
+  - **E38** Die Wahl wird je Reiter im Browser gespeichert, Standard „Seit Start“; ersetzt die Auswahl im Reiter „Worker“ (Release B, B3)
+- [ ] Assets des Workflows: „Hinzufügen“ und „Import“ entfallen, beide sind ohne Funktion; Assets kommen künftig über ein Modul oder die Workflow-Ansicht (Martin)
+
+#### Teilen (Workflows und Module)
+
+- [ ] Neuer Teilen-Dialog, gleich für Workflows und Module (Martin):
+  - Der Schalter „Teilen“ entfällt; ob geteilt ist, ergibt sich aus den vergebenen Berechtigungen
+  - Filterleiste mit den Berechtigungsstufen
+  - Darunter eine Tabelle der Nutzer mit den Stufen als Icons: Ein Klick auf ein Icon ändert die Stufe des Nutzers, „×“ entfernt alle seine Berechtigungen
+  - Fester Eintrag oben: „Alle“ mit den Stufen und „×“; „×“ entfernt die Berechtigungen aller Nutzer am Workflow
+  - Darunter ein Freitextfeld für Name oder E-Mail weiterer Nutzer: Beim Tippen erscheint eine Vorschlagsliste, Tab wechselt reihum durch die Einträge, Enter fügt hinzu
+  - **E39** Module (Presets) bieten nur die Stufe „Verwendung“, wie bisher
+  - **E40** Die Besitzerwahl für Admins bleibt als Zeile über der Filterleiste; „Verlauf“ (Protokoll von Besitzerwechseln, Freigabeänderungen und Admin-Eingriffen, sichtbar für Besitzer) wird ein eigener Eintrag der Filterleiste
+
+#### Papierkorb und Nutzer
+
+- [ ] Papierkorb: Hauptmenüleiste mit „Wiederherstellen“ und „Endgültig löschen“ (rot) für die Auswahl; Haupttabelle mit Mehrfachauswahl wie bei Workflows und Worker; je Eintrag ebenfalls „Endgültig löschen“ in Rot (Martin)
+- [ ] Nutzer: Die Spalte „Sitzungen“ zeigt die Zahl und das Wort „Details“; beides ist eine gemeinsame, unsichtbare Klickfläche (Martin)
+
+#### Worker und Worker-Client
+
+- [ ] Workereinstellungen: Oberfläche überarbeiten und Rangfolge der Bedingungen klären (Martin)
+- [ ] Steuerung umbenennen, mit Icons, die den Bezug zu Jobs zeigen; gilt für Worker-Seite, Worker-Einstellungen und Tray (Martin)
+  - Pause = laufende Jobs zu Ende bringen, keine neuen Jobs annehmen; Stopp = laufende Jobs sofort abbrechen
+  - Vorschlag (Martin): „Jobs beenden“ und „Jobs abbrechen“
+  - Offen: endgültige Namen
+  - **E41** Die Workflow-Steuerung behält „Pause“ und „Stopp“; dort betreffen sie auch Wartezeiten und Watchfolder, nicht nur Jobs
+- [ ] Worker-Client: Installer und Tray zeigen immer noch nicht das Marathon-M (Martin)
+- [ ] Download-Seite für den Worker-Client unter `https://<Marathon-Adresse>/download`, in der README beschrieben (Martin)
+  - **E42** Öffentliche Seite ohne Anmeldung mit „Worker-Client herunterladen“ (bestehender Download `/api/v1/client/download`) und kurzer Installationsanleitung
+
+#### Einstellungen
+
+- [ ] Einstellung und Vorgang trennen: Die Seite zeigt nur Einstellungen (z. B. den Backup-Plan). Vorgänge stehen in der Hauptmenüleiste: „Backup einspielen“, „Update einspielen“, „Server neu starten“ (rot); je Vorgang ein Pop-up, das sich jederzeit abbrechen lässt. Die bisherigen Abschnitte „Server neu starten“ und „Update“ entfallen auf der Seite (Martin)
+  - **E43** Abbrechen geht bis zum Neustart; ein wartendes Update lässt sich wie bisher abbrechen; während des Neustarts erscheint das Verbindungs-Overlay
+- [ ] „Speichern“ steht nur in der Hauptmenüleiste; das eigene Speichern im Abschnitt „Backup“ entfällt (Martin)
+- [ ] Backup: Zwischenüberschrift „Status“, darunter einzeilig „Auto-Backup an/aus – Letztes Backup – Nächstes Backup“ (Martin)
+- [ ] „Backup einspielen“ zeigt im Datei-Dialog nur Backup-Dateien (`.mbak`) (Martin)
+  - **E44** Andere Dateien sind ausgeblendet statt nur ausgegraut; Ordner bleiben sichtbar
+- [ ] Backup-Passwort (Martin)
+  - Grund heute: Das Backup enthält die ganze Datenbank mit Nutzern, Sitzungen und Worker-Anmeldungen, dazu SMTP-Passwort, Schlüssel und Zertifikate des Proxys, in Dev den Signierschlüssel für Update-Pakete, später die Zugangsdaten unter „Anbindungen“ (E24)
+  - Offen: Passwort Pflicht oder Backup auch ohne Passwort
+- [ ] Abschnitt „Prod-Client“ (nur Dev) (Martin)
+  - Zweck heute: Dev baut die Update-Pakete für Prod. Jedes Paket enthält einen Worker-Client, in den die Adresse von Prod und bei Bedarf das Stammzertifikat des Prod-Proxys fest eingebaut sind; nur so bietet Prod „Client herunterladen“ an und aktualisiert seine Clients. Die Werte gelten für das nächste Update-Paket
+  - Offen: Wie geht es mit dem Abschnitt weiter?
+- [ ] Datei-Dialog: Die Überschrift „Worker“ erscheint nur mit Einträgen (Martin)
+  - Bedeutung: Admins öffnen dort die Laufwerke anderer Rechner mit laufendem Worker-Client. In Dev ist die Liste leer, weil Dev keine Worker-Clients annimmt und der Server-Worker nie erscheint
+  - **E45** Ohne Einträge entfällt die Überschrift
+
+### Release Profile & Presets
 
 - [ ] Profile (Transcode, Analyse) im UI anlegen: Maske je Profilart; die TOML-Profile entfallen ohne Übernahme als Startwerte (Martin)
   - Profile liegen wie Presets auf der Seite „Module“ beim Baustein; Nutzer legen Profile an, teilen erlaubt nur die Verwendung, kein Weiterteilen (Martin)
-- [ ] Workereinstellungen: Oberfläche überarbeiten und Rangfolge der Bedingungen klären (Martin)
-- [ ] Allgemeines Aufräumen der Oberfläche (siehe Backlog „UI cleanup“) (Martin)
+  - Für Bausteine mit Profilen eine zweite Tabelle „Profile“ mit „Neues Profil“ (Martin)
+- [ ] Name und Beschreibung des Moduls gehören zum Preset: Das Preset-Feld „Name“ ist der Anzeigename des Moduls, ebenso die Beschreibung (Martin)
+- [ ] Standard-Presets: Die Sperre der Einstellungen fehlt (Martin)
+- [ ] Die Preset-Auswahl ist Teil der Moduleinstellungen: Sie steht an erster Stelle, lässt sich sperren und ist dann ausgegraut (Martin)
 
 ### Module – übergreifende Entscheidungen
 
@@ -73,6 +157,8 @@ Erweiterung der bestehenden Prioliste.
 
 - [ ] Reihenfolge je Modul nach Metadatum (z. B. Kollektion; Vorlage `res/priority.txt`), Metadaten je Eintrag bearbeiten
   - **E11** Einträge sind Werte eines gewählten Metadatums (z. B. `collection`); nicht aufgeführte Werte folgen nach Eingangszeit; je Modul eine Prioliste über den bestehenden Datenausgang
+- [ ] Das Modul Prioliste bekommt einen Eingang und wirkt als Filter: Alle Assets gehen hinein, werden nach der Prio neu sortiert und gehen in neuer Reihenfolge hinaus (Martin)
+  - Offen: Verhältnis zu E11 (Prioliste je Modul über den Datenausgang), geklärt bei der Überarbeitung des Moduls
 
 ### Release Transcode
 
@@ -89,6 +175,16 @@ Erweiterung des bestehenden Transcode. Vorlage: `PROGRESS-MAM/Transcoder`; Ergeb
 - [ ] Vorprüfung: Transcode arbeitet auch ohne vorgeschaltetes Prüfmodul und erkennt den Input deshalb intern selbst; ein vorgeschaltetes Modul (Analyse) ist möglich, aber nicht nötig (Martin)
   - Stand: `run` lehnt nach ffprobe ab (Ausgang „Abgelehnt“: Datei nicht lesbar, kein Videobild, Bildgröße oder Dauer unbekannt; `plan.analyse`, `Rejected`); Ton-, Rand- und Interlace-Analyse, FFE-Tafel und erwartete Stille aus Marathon 1 fehlen noch
   - Offen: Umfang der internen Prüfung, Verhalten bei reinem Audio und Aufgabenteilung mit einem vorgeschalteten Modul – genauer definiert bei der Überarbeitung des Moduls (Martin)
+- [ ] Profildialog überarbeiten (Martin)
+- [ ] Ausgänge in Schichten unter dem Modul; ersetzt Block „Original“ und Ausgangs-Knoten (Release B, B2) (Martin)
+  - Stand: Transcode zeigt den Seitenarm „Original“ nicht (Martin)
+  - Unterste Schicht immer „Abgelehnt“ und „Fehler“
+  - Darüber „Original“ und die Profile, aufgeteilt nach links und rechts, mit Anschlüssen links und rechts
+  - Reihenfolge nach der Liste der Profile in den Moduleinstellungen; „Original“ lässt sich dort wie ein Profil hinzufügen
+  - „Rendition“ heißt künftig „Profil“
+  - Änderungen an den Profilen in den Moduleinstellungen erscheinen sofort am Modul im Editor, samt Verbindungslinien
+  - Pfeile zum Verschieben der Profile nach oben und unten; das verschobene Profil leuchtet kurz auf; Editor und Verbindungslinien folgen sofort
+  - Gilt sinngemäß für alle Module mit Renditions, Kopie oder Original, z. B. Kopieren
 
 ### Release Analyse
 
@@ -97,6 +193,7 @@ Erweiterung der bestehenden Analyse. Vorlage: `PROGRESS-MAM/AQC`.
 - [ ] Mit `ffe_tafel` prüft die Analyse gegen das Referenzbild der FFE-Tafel aus dem Preset-Ordner
 - [ ] Prüfplan „Ton“, z. B. für die Prüfung vor dem FTP: beide Kanäle, keine Stille, kein Rauschen
   - **E18** Prüfplan-Preset wie AQC `qc_plan`; `ffe_tafel` schaltet die FFE-Tools zu, Referenzbild aus dem Preset-Ordner; im Prüfplan „Ton“ gilt die Ausnahme „Stille erwartet“ nicht (wie AQC)
+- [ ] Profildialog überarbeiten (Martin)
 
 ### Release Modul „API“
 
@@ -160,6 +257,7 @@ Niedrige Priorität, ganz hinten (F1).
 ### Assets und Daten
 
 - [ ] Assets hinzufügen: manuell und einfacher Listenimport
+  - Über ein Modul oder die Workflow-Ansicht, nicht über die Asset-Liste des Workflows (Martin)
 - [ ] Asset-Aktionen im Workflow und in der Asset-Ansicht: Nach oben, Abbrechen, Anhalten/Freigeben, Entfernen
 - [ ] Aufbewahrung und Aufräumregel der Daten (blockweises Entfernen alter Historien/Logs)
   - Offen: Daten pro Workflow oder global aufheben?
@@ -185,70 +283,11 @@ Niedrige Priorität, ganz hinten (F1).
   - Offen: Übernimmt den Zugang von außen ein übergeordneter Server / Reverse-Proxy?
 - [ ] Papierkorb auch für Nutzer, aber nur mit deren Elementen; der Papierkorb des Admins zeigt alles (Martin)
   - Stand: Seite und Schnittstelle des Papierkorbs sind nur für Admins freigegeben
+- [ ] Zugangsdaten für Netzwerkfreigaben in den Einstellungen hinterlegen, ändern und löschen (Martin)
+  - Stand: Marathon speichert keine Zugangsdaten für Freigaben. Server und Worker-Clients greifen mit dem Windows-Konto zu, unter dem sie laufen; Linux über eingehängte Freigaben (Pfadzuordnung)
+  - Vorschlag: wie E24 im Abschnitt „Anbindungen“, nur für Admins, nur in der Datenbank; der Worker erhält sie nur mit dem Job
+  - Offen: je Dateiserver oder je Freigabe; Verhalten unter Linux
 
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
-- download-seite für worker client in readme (https://marathon-URL/download)
-- client immernoch kein Marathon M im installer und tray
-- Wenn Server offline ist, gibt es unten rechts ein rotes X - das soll komplett entfernt werden
-- Reihenfolge Seitenmenü -> System: Nutzer, Worker, Papierkorb, Einstellungen
-- Textfeld "Notfallzugang" überall entfernen - bei Nutzer nennen wir den Account: Server
-- Worker-Steuerung Naming: Pause = laufende Jobs beenden, kein neuen Jobs annehmen -- Stopp = laufende Jobs sofort abbrechen
-  - wir brauchen andere Namen dafür, besonders für Pause - Vorschlag: "Jobs beenden" und "Jobs abbrechen" - dazu andere Icons, die den Aspekt Jobs besser beschreiben
-- Papierkorb mit Funktion "Endgültig löschen" bei Aktionen - "Endgültig löschen" in rot
-- obere Menüleiste in allen Ansichten:
-  - funktion: diese Leiste stellt hauptaktionen bereit und stabelverarbeitung (mehrer Workflows starten, teilen, etc)
-  - Papierkorb: hier fehlt die Leiste komplett und die Liste mit Einträgen soll mehrfachaufwahl erlauben (gleiche liste wie bei Workflows und worker - funktionen in hauptleiste oben: wiederherstellen und endgültig löschen
-- tabelle (vorlage workflows, assets):
-  - diese tabelle soll bei allen seiten verwendet werden, die tabellarische ansicht haben (papierkorb, nutzer)
-- ansicht workflows: obere filterliste im stil von Assets: aktiv, nicht aktive, geplant und so weiter
-- reports wird deaktiviert und ausgegraut - man kann aber noch auf "Reports" klicken und ausgegraut die Seite sehen - ich weiß jetzt noch nicht, wie die Repors funktionieren sollen, es soll später aber auf jeden Fall reports geben
-- sämtliche Tooltips überall sollen keine internas preisgeben (zb. 10,0,77,11 -> nein! , zb. looksfilm -> nein!)
-- einstellungen: obere menüleiste ergänzen mit : server neu starten (rot), update einspielen (version steht unter marathon m links) - beide punkte entfallen damit aus der liste de einstellungen
-- funktion prod-client verstehe ich nicht - bitte erklären
-- backup: zwischenüberschrift "Status", einzeilig darunter: auto-backup an/aus -- letztes Backup -- nächstes Backup
-- nicht UI, aber bedarf ergänzung: credentials für netzwerkshares: wo sind diese jetzt gespeichert? Müssen in den Settings hinterlegt und gelöscht, aktualisiert werden können
-- ordner-dialog: abschnitt "Worker" - was beteutet das? ist im dev leer
-- ui hauptelemente, die immer wieder verwendet werden: links: hauptnavigation, auf allen Seiten oben: hauptmenüleiste mit globalen optionen, auf der seite: filterleiste (zb. bei assets), um darunterstehende Tabelle zu filtern, haupttabelle mit allen einträngen und optionen pro eintrag
-  - es gibt nie 3-Punkte Menüs
-- einstellungen: backup-einstellungen speichern ist doppelt zu speichern in hauptmenüleiste - entfällt 
-- was war der Grund für ein backup-passwort?  Können wir backups auch unsicher ohne PW erstellen?
-- backup einspielen soll nach backup-datei-typ vorfiltern (mbak)
-- trennung zwischen einstellung und vorgang: backup-plan ist eine einstellung, backup einspielen ist ein vorgang (genauso wie update und server neustart) -> kommt in die Hauptmenüleiste mit Pop-Up und option, jederzeit abzubrechen
- - Nutzer: Spalte Sitzungen mit Zahl der Sitzungen und dazu das Wort "Details" - beides zum draufklicken (als eine unsichtbare Klickbox)
- - Workflow: wenn ich auf Modul in linker seitenleiste klicke, soll es der editorfläche hinzugefügt werden - drag'n'drop geht weiterhin
- - modul prioliste bekommt eingang und ist als filter zu verstehen (gesamtmenge geht hinein, wird anhand der prio neu stortiert und geht in anderer reihenfolge raus) - zu modulüberarbeitung prioliste im Log setzen
- - wenn sich verbindungslinen im workflow kreuzen, soll die darüberliegende linie einen bogen über der darunterliegenden machen, dieses bogen muss sich allzeit dynamisch aktualisieren und mit den linien mit wandern
- - ansicht workflows: verlegen in hauptmenüleiste: überwachen - bearbeiten - module - assets - verwerfen - speichern - wir haben jetzt 3 leisten und verschenken viel vertikalen platz
- - muss "React Flow" unten rechts genannt werden?
- - mindest zoomstufe 3 schritte rauszoomen
- - workflow Überwachen: rechte seitenleiste ist zu breit - platz soll sich an hauptpunkten (Jobs ... Einstellungen) orientieren
- - workflow überwachen: wieder hauptfilterliste verwenden für "seit start", "letzte x" (tag, stunde, minute) für jobs, assets, worker, logs auf jeweiligen tabs - einstellungen gelten pro tab und können pro tab verschieden sein (logs seit start, assets letzte Minute).
- - workflow asstes: hinzufügen und import entfernen - sind ohnehin ohne funktion und ich will es lieber über ein modul lösen oder in workflow-ansicht
- - teilen menü (workflow und module)
-   - checkbox "teilen" entfällt - ob geteilt ist oder nicht ergibt sich aus den verteilten Berechtigungen
-   - hauptfilterleiste mit berechtigungsoptionen
-   - darunter tabelle mit usern und berechtigungsoptionen als icons - pro user mit klick auf icon berechtigung anpassbar, mit x user löschen (alle berechtigungen werden entfernt)
-   - fixer eintrag oben: alle mit berechtigungen und löschen (= alle user vom workflow berechtigungen entfernen)
-   - darunter freitextfeld für namen oder mail von weiteren user - bei eingabe kommt dropdown liste, mit tab durch listeneinträge kreisen, enter = hinzufügen
-   - analog teilen-menü für module
-   - welche bedeutung hat verlauf?
-
- - Module und Presets.
-   - der Name des Moduls gehört zum Presets (im Preset Feld "Name" = anzeigename von Modul), genauso beschreibung
-   - standardpresets: hier fehlt die Sperre der Einstellungen
-   - preset-auswahl ist teil der Einstellungen und kann gesperrt werden - steht als erstes im Moduleinstellungen, ausgegraut wenn unveränderbar
-   - 2 Tabelle Profile für die Module, die Profile verwenden + option "Neues Profil"
-     - Ergänzen für Transcode und Analyse im log zur Überarbeitung modul:
-       - profildialog
-        - transcode hat nicht den besprochenen Seitenarm "Original", machen wir aber jetz  eh nochmal anders:
-        - ausgänge nach unten in mehreren Schichten:
-          - Abgelehnt + Fehler immer als letzte schicht ganz unten
-          - Original + Renditions als zweiteilung links und rechts mit andockpunkten links und rechts
-            - reihenfolge wird durch renditions in modulsettings bestimmt
-            - original als rendition hinzufügbar
-            - umbenennung "Rendition" in "Profile"
-            - live-update vom Modul, so wie man dort Profile verändert
-            - pfeile und kurze aufleuchten zum verschieben der Profile hoch und runter, liveupdate im Editor (auch die verbindungslinen!)
-        - analog übernehmen über alles, was rendition, kopie und original hat
