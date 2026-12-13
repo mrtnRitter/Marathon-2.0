@@ -78,9 +78,6 @@ Einheitliche Bedienung auf allen Seiten. Fast nur Oberfläche; dazu die Download
 
 #### Worker und Worker-Client
 
-- [ ] Workereinstellungen: Oberfläche überarbeiten und Rangfolge der Bedingungen klären (Martin)
-  - Stand: Reihenfolge Zeitplan, dann Programme, dann Leerlauf; der Leerlauf zählt nur, wenn der Zeitplan es erlaubt und kein gesperrtes Programm läuft
-  - Offen: was an der Oberfläche geändert wird und ob die Rangfolge so bleibt (Martin)
 - [ ] Steuerung umbenennen, mit Icons, die den Bezug zu Jobs zeigen; gilt für Worker-Seite, Worker-Einstellungen und Tray (Martin)
   - Pause = laufende Jobs zu Ende bringen, keine neuen Jobs annehmen; Stopp = laufende Jobs sofort abbrechen
   - Entschieden (Martin): „Keine neuen Jobs“ (bisher „Pause“) und „Jobs abbrechen“ (bisher „Stopp“); „Starten“ bleibt
@@ -89,9 +86,7 @@ Einheitliche Bedienung auf allen Seiten. Fast nur Oberfläche; dazu die Download
 - [ ] Worker-Client: Installer und Tray zeigen immer noch nicht das Marathon-M (Martin)
 - [ ] README: Hinweis auf die vorhandene Download-Seite des Worker-Clients `https://<Marathon-Adresse>/download`; die Seite selbst bleibt unverändert (Martin)
 - [ ] Jeder Server versorgt seine Worker-Clients mit den eigenen Daten (Adresse, Stammzertifikat), in Dev und Prod und auch in einer reinen Prod-Umgebung, die ein öffentliches Update einspielt; ersetzt den Abschnitt „Prod-Client“ und `[prod_client]` (Martin)
-  - Vorschlag Martin: Jeder Server baut seinen Client selbst mit seinen Daten
-  - Vorschlag CodeZilla: Das Update-Paket enthält einen allgemeinen Client ohne Serverdaten; der Server schreibt beim Download seine Adresse und sein Stammzertifikat in die Datei (Kennzeichnung wie bei signierten Browser-Installern, Signatur bleibt gültig). Vorteil: kein Bauen und keine Build-Werkzeuge auf dem Server; ein Linux-Server kann den Windows-Client nicht selbst bauen. Bestehende Clients behalten beim Update ihre gespeicherten Serverdaten. Die Machbarkeit mit dem gebauten Client prüft vorab ein Leseauftrag
-  - Offen: Wahl des Wegs (Martin)
+  - Entschieden (Martin): Das Update-Paket enthält einen allgemeinen Client ohne Serverdaten; der Server schreibt beim Download seine Adresse und sein Stammzertifikat in die Datei (Kennzeichnung wie bei signierten Browser-Installern, Signatur bleibt gültig). Vorteil: kein Bauen und keine Build-Werkzeuge auf dem Server; ein Linux-Server kann den Windows-Client nicht selbst bauen. Bestehende Clients behalten beim Update ihre gespeicherten Serverdaten. Die Machbarkeit mit dem gebauten Client prüft vorab ein Leseauftrag
 
 #### Einstellungen
 
@@ -273,6 +268,13 @@ Niedrige Priorität, ganz hinten (F1).
 ### Reports
 
 - [ ] Reports ausbauen: weitere Filter und Kennzahlen
+
+### Worker
+
+- [ ] Workereinstellungen: Oberfläche überarbeiten und Rangfolge der Bedingungen klären (Martin)
+  - Erst nach Inbetriebnahme von Prod: Dev nimmt keine Worker-Clients an, die Einstellungen lassen sich erst dort wieder ansehen (Martin)
+  - Stand: Reihenfolge Zeitplan, dann Programme, dann Leerlauf; der Leerlauf zählt nur, wenn der Zeitplan es erlaubt und kein gesperrtes Programm läuft
+  - Offen: was an der Oberfläche geändert wird und ob die Rangfolge so bleibt (Martin)
 
 ### Mailversand
 
