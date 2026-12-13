@@ -204,7 +204,7 @@ Niedrige Priorität, ganz hinten (F1).
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
-- download-seite für worker client - wie ist die URL
+- download-seite für worker client in readme (https://marathon-URL/download)
 - client immernoch kein Marathon M im installer und tray
 - Wenn Server offline ist, gibt es unten rechts ein rotes X - das soll komplett entfernt werden
 - Reihenfolge Seitenmenü -> System: Nutzer, Worker, Papierkorb, Einstellungen
@@ -229,7 +229,7 @@ Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
   - es gibt nie 3-Punkte Menüs
 - einstellungen: backup-einstellungen speichern ist doppelt zu speichern in hauptmenüleiste - entfällt 
 - was war der Grund für ein backup-passwort?  Können wir backups auch unsicher ohne PW erstellen?
-- backup einspielen soll nach backup-datei-typ vorfiltern - welcher dateityp ist unser backup?
+- backup einspielen soll nach backup-datei-typ vorfiltern (mbak)
 - trennung zwischen einstellung und vorgang: backup-plan ist eine einstellung, backup einspielen ist ein vorgang (genauso wie update und server neustart) -> kommt in die Hauptmenüleiste mit Pop-Up und option, jederzeit abzubrechen
  - Nutzer: Spalte Sitzungen mit Zahl der Sitzungen und dazu das Wort "Details" - beides zum draufklicken (als eine unsichtbare Klickbox)
  - Workflow: wenn ich auf Modul in linker seitenleiste klicke, soll es der editorfläche hinzugefügt werden - drag'n'drop geht weiterhin
