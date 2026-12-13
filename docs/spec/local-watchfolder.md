@@ -144,7 +144,7 @@ Eine Datei gilt als ersetzt, wenn ihr Pfad in `watch_files` schon ein Asset hat 
 
 ### Sticky Locality
 
-Jedes Asset aus einem lokalen Watchfolder erhält `assets.locality_worker_id = watchfolder.worker_id`. Solange diese Bindung besteht, kommen für Folgejobs ausschließlich Jobs auf diesem Worker infrage. Schreibt ein Modul wie `copy_file` oder `move_file` die resultierende Datei auf einen Netzwerkpfad (`\\…`), wird `locality_worker_id = NULL`; schreibt es auf einen lokalen Pfad, wird das Asset an den ausführenden Worker gebunden. Ohne Bindung gilt die normale Verteilung nach Fähigkeiten-Rang.
+Jedes Asset aus einem lokalen Watchfolder erhält `assets.locality_worker_id = watchfolder.worker_id`. Solange diese Bindung besteht, kommen für Folgejobs ausschließlich Jobs auf diesem Worker infrage. Schreibt ein Modul wie `copy` oder `move` die resultierende Datei auf einen Netzwerkpfad (`\\…`), wird `locality_worker_id = NULL`; schreibt es auf einen lokalen Pfad, wird das Asset an den ausführenden Worker gebunden. Ohne Bindung gilt die normale Verteilung nach Fähigkeiten-Rang.
 
 - Passt die Bindung nicht zum Rechner eines lokalen Moduls (etwa nach „Erneut verarbeiten“ in einen anderen Workflow), endet das Asset als *Fehlgeschlagen* mit „Asset liegt auf {Rechner}, Modul arbeitet auf {Rechner}“. Das gilt auch, wenn der gebundene Worker zugleich gelöscht ist.
 - Ist der gebundene Worker gelöscht, endet das Asset als *Fehlgeschlagen* mit „Worker oder Pfad existiert nicht mehr“.

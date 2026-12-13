@@ -1,16 +1,16 @@
-# QC
+# Analyse
 
-Release B, Teil B5 (R6). Vorlage: `PROGRESS-MAM/AQC` (Prüftools, Prüfplanlogik); Marathon baut die Prüfungen selbst nach, Ergebnisse dürfen von AQC abweichen ([index.md](index.md), 1.1). FFE-Tafel (`reference_frame`) und erwartete Stille folgen im Release QC des Marathon-Nachbaus.
+Release B, Teil B5 (R6). Vorlage: `PROGRESS-MAM/AQC` (Prüftools, Prüfplanlogik); Marathon baut die Prüfungen selbst nach, Ergebnisse dürfen von AQC abweichen ([index.md](index.md), 1.1). FFE-Tafel (`reference_frame`) und erwartete Stille folgen im Release Analyse des Marathon-Nachbaus.
 
 ## Baustein
 
-- `id = "qc"`, Name „QC“, Kategorie „Medien“, Icon `shield-check`, `execution = "worker"`, `has_input = True`, `sort_order = 75`. Dateien unter `marathon/modules/qc/`: `__init__.py` (Deskriptor, Prüfung, `prepare_job_settings`, `run`), `plan.py` (Profile, Prüfplan, Bewertung; reine Funktionen), `media.py` (ffprobe, Dekodieren über ffmpeg-Pipe), je Prüftool eine Datei, `profiles/*.toml`. numpy ist erlaubt (Laufzeit und `.venv`).
+- `id = "analyse"`, Name „Analyse“, Kategorie „Medien“, Icon `shield-check`, `execution = "worker"`, `has_input = True`, `sort_order = 75`. Dateien unter `marathon/modules/analyse/`: `__init__.py` (Deskriptor, Prüfung, `prepare_job_settings`, `run`), `plan.py` (Profile, Prüfplan, Bewertung; reine Funktionen), `media.py` (ffprobe, Dekodieren über ffmpeg-Pipe), je Prüftool eine Datei, `profiles/*.toml`. numpy ist erlaubt (Laufzeit und `.venv`).
 - Beschreibung: „Prüft die Datei des Assets nach dem Prüfplan des Presets.“
 - Ausgänge: `passed` „Bestanden“ („Alle Prüfungen bestanden“), `failed` „Nicht bestanden“ („Mindestens eine Prüfung nicht bestanden“, `fail_unconnected: true`), `error` „Fehler“ („Prüfung nach allen Versuchen nicht möglich“).
 
 | Schlüssel | Label | Typ | Standard | Hilfe |
 |---|---|---|---|---|
-| `plan` | Prüfplan | `rows`, `row_id: true`, `add_label` „Prüfung hinzufügen“, Spalten `tool` „Prüftool“ (Auswahl `stream_specs`, `digital_silence`, `audible_sound`, `sound_quality`), `profile` „Profil“ (Auswahl der QC-Profile), `must_fail` „Muss scheitern“ (Auswahl `Nein`, `Ja`) | `[{"id": "r_video", "tool": "stream_specs", "profile": "video_1080p_10mbit", "must_fail": "Nein"}, {"id": "r_audio", "tool": "stream_specs", "profile": "audio_aac_stereo", "must_fail": "Nein"}, {"id": "r_silence", "tool": "digital_silence", "profile": "keine_stille", "must_fail": "Nein"}]` | „Alle Prüfungen laufen nacheinander; das Asset besteht, wenn jede Prüfung besteht“ |
+| `plan` | Prüfplan | `rows`, `row_id: true`, `add_label` „Prüfung hinzufügen“, Spalten `tool` „Prüftool“ (Auswahl `stream_specs`, `digital_silence`, `audible_sound`, `sound_quality`), `profile` „Profil“ (Auswahl der Analyse-Profile), `must_fail` „Muss scheitern“ (Auswahl `Nein`, `Ja`) | `[{"id": "r_video", "tool": "stream_specs", "profile": "video_1080p_10mbit", "must_fail": "Nein"}, {"id": "r_audio", "tool": "stream_specs", "profile": "audio_aac_stereo", "must_fail": "Nein"}, {"id": "r_silence", "tool": "digital_silence", "profile": "keine_stille", "must_fail": "Nein"}]` | „Alle Prüfungen laufen nacheinander; das Asset besteht, wenn jede Prüfung besteht“ |
 
 Prüfung (`validate_settings`, Feldfehler wörtlich): 1–20 Einträge („1 bis 20 Prüfungen“); je Eintrag `id` nach `^[a-z0-9_]{1,40}$` und eindeutig („Prüfung {n}: Kennung ungültig“), `tool` bekannt („Prüfung {n}: Prüftool unbekannt: {tool}“), `profile` vorhanden („Prüfung {n}: Profil unbekannt: {profile}“) und für dieses Prüftool („Prüfung {n}: Profil passt nicht zum Prüftool“), `must_fail` `Nein` oder `Ja` („Prüfung {n}: Ungültige Auswahl“).
 
@@ -45,9 +45,9 @@ Bedeutung der Einträge, gemessene Werte, Kriterien (`criterion`, `expected`, `a
 
 1. `ffprobe` und `ffmpeg` über `job.tool("ffmpeg")` (wie Transcode). Datei fehlt: `RuntimeError` „Datei nicht gefunden: {pfad}“.
 2. Analyse: `ffprobe -v error -print_format json -show_format -show_streams <datei>`, Zeitlimit 60 s (Überschreitung: `RetryableError` „ffprobe antwortet nicht“). Endet ffprobe mit Fehler, ist das Asset „Nicht bestanden“ mit einer Berichtszeile Kriterium „lesbar“, Soll „ja“, Ist „{letzte Zeile}“; keine weiteren Prüfungen.
-3. Prüfungen in Reihenfolge des Plans. Dekodieren über ffmpeg als Unterprozess mit Pipe; die Warteschleife prüft `job.stop` mindestens alle 0,5 s. Stopp: `terminate`, nach 5 s `kill`, `JobStopped`. Keine neuen Daten für 600 s: `kill`, `RetryableError` „ffmpeg reagiert nicht mehr“. ffmpeg-Exit-Code ≠ 0: `RetryableError` „QC fehlgeschlagen: {Prüftool}({Profil}): {letzte stderr-Zeile}“.
+3. Prüfungen in Reihenfolge des Plans. Dekodieren über ffmpeg als Unterprozess mit Pipe; die Warteschleife prüft `job.stop` mindestens alle 0,5 s. Stopp: `terminate`, nach 5 s `kill`, `JobStopped`. Keine neuen Daten für 600 s: `kill`, `RetryableError` „ffmpeg reagiert nicht mehr“. ffmpeg-Exit-Code ≠ 0: `RetryableError` „Analyse fehlgeschlagen: {Prüftool}({Profil}): {letzte stderr-Zeile}“.
 4. Fortschritt nach [progress.md](progress.md).
-5. Ergebnis: alle bestanden → Ausgang `passed`, Log „QC bestanden: {n} Prüfungen“; sonst `failed`, Log „QC nicht bestanden: {Prüftool}({Profil}): {Kriterium} Soll {Soll} Ist {Ist}“ je Fehler (höchstens 20 Zeilen, danach „… und {k} weitere“). `ModuleResult.report` enthält den Bericht.
+5. Ergebnis: alle bestanden → Ausgang `passed`, Log „Analyse bestanden: {n} Prüfungen“; sonst `failed`, Log „Analyse nicht bestanden: {Prüftool}({Profil}): {Kriterium} Soll {Soll} Ist {Ist}“ je Fehler (höchstens 20 Zeilen, danach „… und {k} weitere“). `ModuleResult.report` enthält den Bericht.
 6. Kein Prozess, Thread oder temporäre Datei bleibt nach `run` zurück, auch bei Ausnahmen.
 
 ## Prüfbericht
@@ -59,4 +59,4 @@ Bedeutung der Einträge, gemessene Werte, Kriterien (`criterion`, `expected`, `a
 
 ## Server-Worker
 
-QC hängt sich beim ersten Katalogabgleich hinten an die Fähigkeiten des Server-Workers an ([config.md](config.md), „Engine und Server-Worker“).
+Analyse hängt sich beim ersten Katalogabgleich hinten an die Fähigkeiten des Server-Workers an ([config.md](config.md), „Engine und Server-Worker“).

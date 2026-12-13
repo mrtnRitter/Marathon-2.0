@@ -55,7 +55,7 @@ Der Server entscheidet, der Worker führt aus. Ein Worker kennt keinen Workflow,
 | Presets, Varianten und Sperren | [presets.md](presets.md) | Release A umgesetzt, Release B geplant | `0002_presets`, `0006_release_a`, `0007_release_b` |
 | Brücke und Laufzeit | [runtime.md](runtime.md) | geplant (Release B) | Worker-Protokoll 3 mit optionalem `report`, `rate`, `rate_unit` |
 | Fortschritt | [progress.md](progress.md) | geplant (Release B) | `0007_release_b`; Worker-Protokoll 3 mit optionalen Fortschrittsfeldern |
-| QC | [qc.md](qc.md) | geplant (Release B) | `0007_release_b` |
+| Analyse | [analyse.md](analyse.md) | geplant (Release B) | `0007_release_b`, `0010_module_names` |
 | Metadaten, Muster und Herkunft | [metadata.md](metadata.md) | umgesetzt | `0006_release_a`; Worker-Protokoll 3 mit optionalem `metadata` und `retry` |
 | Transcode | [transcode.md](transcode.md) | umgesetzt | `0006_release_a` |
 | Sammelpunkt und Löschen | [collect-delete.md](collect-delete.md) | umgesetzt | `0006_release_a` |

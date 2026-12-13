@@ -17,7 +17,7 @@ Release A, Teil R5. Herkunft der Assets: [metadata.md](metadata.md) („Herkunft
 
 ## Löschen
 
-- `id = "delete_file"`, Name „Löschen“, Kategorie „Dateien“, Icon `trash`, `execution = "worker"`, `has_input = True`, `sort_order = 55`.
+- `id = "delete"`, Name „Löschen“, Kategorie „Dateien“, Icon `trash`, `execution = "worker"`, `has_input = True`, `sort_order = 55`.
 - Beschreibung: „Löscht die Datei oder den Ordner des Assets oder einen Pfad aus einem Metadatum – nur unterhalb des erlaubten Bereichs.“
 - Ausgänge: `success` „Erfolg“ („Gelöscht“), `error` „Fehler“ („Nicht gelöscht“).
 

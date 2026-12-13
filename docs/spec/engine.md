@@ -4,7 +4,7 @@
 
 Ein Deskriptor unter `marathon/modules/` kann `execution` auf `worker`, `engine` oder `none` setzen. Fehlt der Schlüssel, gilt `none`; andere Werte führen zu `CatalogError`. `build_catalog()` liefert den Wert mit, `sync_module_types()` speichert ihn in `module_types.execution`.
 
-Ausgänge mit `data: true` sind keine Asset-Wege: Die Engine folgt ihnen nicht und wertet sie nicht als eingehende Verbindung. Das gilt für den Ausgang `list` der Prioliste. Aktuell laufen `wait`, `collect` und `set_metadata` in der Engine, `copy_file`, `move_file`, `rename_file`, `delete_file` und `transcode` auf Workern; `watchfolder` scannt als Nebenanfrage auf Workern ([local-watchfolder.md](local-watchfolder.md)), `priolist` wird nicht ausgeführt. `wait` verwendet `settings.wait_s`, Standard 60 Sekunden. `copy_file` meldet das bisherige Asset über den Ausgang `original` (Label „Original“), die Kopie läuft als neues Asset über `success`. `copy_file` und `move_file` bieten `parallel`, eine Ganzzahl von 1 bis 16, Standard 1.
+Ausgänge mit `data: true` sind keine Asset-Wege: Die Engine folgt ihnen nicht und wertet sie nicht als eingehende Verbindung. Das gilt für den Ausgang `list` der Prioliste. Aktuell laufen `wait`, `collect` und `set_metadata` in der Engine, `copy`, `move`, `rename`, `delete` und `transcode` auf Workern; `watchfolder` scannt als Nebenanfrage auf Workern ([local-watchfolder.md](local-watchfolder.md)), `priolist` wird nicht ausgeführt. `wait` verwendet `settings.wait_s`, Standard 60 Sekunden. `copy` meldet das bisherige Asset über den Ausgang `original` (Label „Original“), die Kopie läuft als neues Asset über `success`. `copy` und `move` bieten `parallel`, eine Ganzzahl von 1 bis 16, Standard 1.
 
 ## Zustände und Übergänge
 

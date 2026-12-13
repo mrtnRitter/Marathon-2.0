@@ -19,7 +19,7 @@ Release A, Teil R1. Datenmodell: vorhandene Spalte `assets.metadata` (kein neues
 
 ## Herkunft neuer Assets
 
-- Ein neues Asset (`spawned`) übernimmt die Metadaten des Ursprungs ohne `path` und `source_path`, darüber `spawned.metadata`, darüber `path` (E14: wie „Original“ beim Kopieren). Das gilt für alle Module, auch für `copy_file`.
+- Ein neues Asset (`spawned`) übernimmt die Metadaten des Ursprungs ohne `path` und `source_path`, darüber `spawned.metadata`, darüber `path` (E14: wie „Original“ beim Kopieren). Das gilt für alle Module, auch für `copy`.
 - Es erhält `parent_asset_id` (Ursprungs-Asset), `origin_module_id` (Modul des Jobs) und `origin_output_id` (Ausgang des neuen Assets).
 - Ursprung eines Assets aus dem Watchfolder: `parent_asset_id = NULL`.
 
@@ -49,11 +49,11 @@ def check_name_text(pattern: str) -> str | None          # „Ungültiges Zeiche
 
 ## Muster in Kopieren, Verschieben und Umbenennen
 
-- `copy_file` und `move_file`: Der Zielordner (`target`) darf Platzhalter enthalten; neue Einstellung `name_pattern` („Dateiname“, Text, Standard leer, Hilfe „Leer = Originalname, z. B. {identifier}__{title}.{ext}“).
+- `copy` und `move`: Der Zielordner (`target`) darf Platzhalter enthalten; neue Einstellung `name_pattern` („Dateiname“, Text, Standard leer, Hilfe „Leer = Originalname, z. B. {identifier}__{title}.{ext}“).
 - Zielordner mit Platzhalter: `static_base(target)` muss als Ordner existieren, sonst „Zielordner nicht gefunden: {pfad}“; fehlende Ordner darunter werden angelegt (E9). Liegt der erzeugte Ordner nicht unterhalb von `static_base` (etwa durch `..` im festen Text): „Zielordner außerhalb der statischen Basis: {pfad}“. Ohne Platzhalter gilt wie bisher: Der Ordner muss existieren.
 - Ein erzeugter Dateiname, der leer, `.` oder `..` ist, ergibt „Fehler“ mit „Ungültiger Dateiname: {name}“.
-- Vorhandene Ziele werden nie überschrieben (Ausgang „Fehler“); `copy_file` mit „Namenskonflikt lösen“ hängt wie bisher `_1`, `_2` … an.
-- `rename_file`: neue Einstellung `pattern` („Muster“, Text, Standard leer, Hilfe „Ersetzt den ganzen Dateinamen, z. B. {identifier}__{title}.{ext}“). Muster zusammen mit Präfix oder Suffix: Feldfehler an `pattern` „Muster oder Präfix/Suffix, nicht beides“. Alles leer: Feldfehler an `prefix` „Präfix, Suffix oder Muster angeben“.
+- Vorhandene Ziele werden nie überschrieben (Ausgang „Fehler“); `copy` mit „Namenskonflikt lösen“ hängt wie bisher `_1`, `_2` … an.
+- `rename`: neue Einstellung `pattern` („Muster“, Text, Standard leer, Hilfe „Ersetzt den ganzen Dateinamen, z. B. {identifier}__{title}.{ext}“). Muster zusammen mit Präfix oder Suffix: Feldfehler an `pattern` „Muster oder Präfix/Suffix, nicht beides“. Alles leer: Feldfehler an `prefix` „Präfix, Suffix oder Muster angeben“.
 - `validate_settings` prüft Muster mit `validate_pattern` (Feldfehler wörtlich) und den festen Text von Dateinamen mit `check_name_text`.
 
 ## Baustein „Metadaten setzen“

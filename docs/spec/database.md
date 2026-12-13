@@ -1,6 +1,6 @@
 # Datenbank
 
-Der geltende Schema-Stand entsteht aus den Alembic-Migrationen `marathon/server/db/migrations/versions/0001_initial.py` bis `0009_worker_paths.py`. Die Basis kann nicht zurückgenommen werden. Alle Datumsangaben sind `TIMESTAMPTZ`, sofern nicht anders angegeben. `PK`, `FK`, `UQ` und `CHECK` bezeichnen Primär-, Fremd- und Eindeutigkeitsbedingungen sowie Prüfbedingungen.
+Der geltende Schema-Stand entsteht aus den Alembic-Migrationen `marathon/server/db/migrations/versions/0001_initial.py` bis `0010_module_names.py`. Die Basis kann nicht zurückgenommen werden. Alle Datumsangaben sind `TIMESTAMPTZ`, sofern nicht anders angegeben. `PK`, `FK`, `UQ` und `CHECK` bezeichnen Primär-, Fremd- und Eindeutigkeitsbedingungen sowie Prüfbedingungen.
 
 ## Tabellen
 
@@ -43,6 +43,8 @@ Der geltende Schema-Stand entsteht aus den Alembic-Migrationen `marathon/server/
 `0001_initial.py` legt für `module_types`, `workflows`, `workflow_versions`, `workflow_modules`, `workflow_connections`, `workers`, `assets`, `jobs`, `job_assets`, `asset_history`, `log_lines`, `users` und `object_shares` je zwei Trigger an. Der Schreib-Trigger läuft nach `INSERT` oder `DELETE`; der Update-Trigger läuft nach `UPDATE` nur, wenn `OLD.* IS DISTINCT FROM NEW.*`. Beide rufen `marathon_notify_change()` auf, die `pg_notify('marathon_changes', TG_TABLE_NAME)` sendet. `auth_locks` und alle übrigen Basistabellen haben keine Live-Trigger.
 
 `0002_presets.py` legt für `presets` dieselben beiden Trigger an. `0006_release_a.py` legt keine Trigger an; bestehende Presets erhalten den Stand 1 in `preset_revisions`. `0007_release_b.py` legt keine Trigger an (auch nicht für `job_progress`); Datenschritte: bestehende Presets mit Baustein und ohne Nutzer-Besitzer erhalten eine Freigabe für „Alle“ mit `use`; der Server-Worker erhält fehlende Fähigkeiten `delete_file` und `transcode` am Ende seiner Liste (in dieser Reihenfolge). Für keine der übrigen Tabellen aus `0001_initial.py` oder `0002_presets.py` werden Live-Trigger angelegt.
+
+`0010_module_names.py` legt keine Trigger an; es benennt gespeicherte Modulkennungen um: `qc` → `analyse` („Analyse“), `copy_file` → `copy` („Kopieren“), `move_file` → `move` („Verschieben“), `delete_file` → `delete` („Löschen“), `rename_file` → `rename` („Umbenennen“). Je Paar entsteht die neue Zeile in `module_types` als Kopie der alten (oder eine vorhandene erhält den neuen Namen); danach werden `workflow_modules.type_id`, `presets.module_type_id`, `jobs.type_id` sowie die Einträge in `workers.capabilities` und `workers.skills` (Reihenfolge erhalten, ohne Dubletten) umgestellt und die alte Zeile gelöscht; fehlt die alte Zeile, werden nur `jobs.type_id` und die Worker-Einträge umgestellt. `workflow_modules.name` wechselt nur, wenn er dem bisherigen Namen des Modultyps entspricht; Historie, Logs und Berichte bleiben unverändert. Der Downgrade stellt den alten Stand her.
 
 ## Grundregeln und Seed
 

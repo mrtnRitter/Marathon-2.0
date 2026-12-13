@@ -49,4 +49,4 @@ Brücke je Asset (ersetzt den direkten Aufruf `module.run`):
 ## Einstellungen für den Job (Server)
 
 - Ein Worker-Baustein kann auf Modulebene `prepare_job_settings(settings: Mapping[str, Any]) -> dict[str, Any]` anbieten. Der Server ruft sie beim Anlegen eines Worker-Jobs auf und speichert das Ergebnis als `jobs.settings`; der Worker erhält diese Einstellungen.
-- Transcode und QC setzen damit den reservierten Schlüssel `_profiles = {profilname: profilwerte}` für alle in den Einstellungen benutzten Profile; der Worker liest keine Profildateien. Eine Ausnahme beim Aufbereiten beendet das Asset als fehlgeschlagen mit „Einstellungen für den Job ungültig: {Fehler}“.
+- Transcode und Analyse setzen damit den reservierten Schlüssel `_profiles = {profilname: profilwerte}` für alle in den Einstellungen benutzten Profile; der Worker liest keine Profildateien. Eine Ausnahme beim Aufbereiten beendet das Asset als fehlgeschlagen mit „Einstellungen für den Job ungültig: {Fehler}“.
