@@ -116,6 +116,6 @@ Die Einstellungsseite zeigt nur Einstellungen. Die Hauptmenüleiste enthält „
 
 ### Weitere Oberflächenregeln
 
-**Keine Browsermeldungen (Martin):** `window.alert`, `window.confirm` und `window.prompt` werden nicht verwendet. Rückfragen und Hinweise erscheinen als Dialog der Oberfläche (gemeinsame Komponente `ConfirmDialog` auf Basis von `SlidePanel`: Titel, Text, „Abbrechen“ und Bestätigung, bei Löschen rot; Escape und „Abbrechen“ schließen). Ungespeicherte Änderungen beim Wechsel innerhalb der Oberfläche fragen ebenso. Nur beim Schließen oder Neuladen des Browser-Tabs bleibt die Meldung des Browsers (`beforeunload`), weil sie sich technisch nicht ersetzen lässt.
+**Keine Browsermeldungen (Martin):** `window.alert`, `window.confirm` und `window.prompt` werden nicht verwendet. Rückfragen und Hinweise erscheinen als Dialog der Oberfläche (gemeinsame Komponente `ConfirmDialog` auf Basis von `SlidePanel`: Titel, Text, „Abbrechen“ und Bestätigung, bei Löschen rot; Escape und „Abbrechen“ schließen). Eine neue Rückfrage beim Wechsel innerhalb der Oberfläche kommt nicht hinzu. Nur beim Schließen oder Neuladen des Browser-Tabs bleibt die Meldung des Browsers (`beforeunload`), weil sie sich technisch nicht ersetzen lässt.
 
 In der Prioliste stehen „Bearbeiten“ und „Entfernen“ direkt in der Zeile. Auf der Worker-Seite sind Status- und Steueraktionen sowohl in Liste als auch Kopfleiste verfügbar. Freigegebene Workflows folgen denselben Ansichten und Bedienelementen wie eigene Workflows, beschränkt durch ihre Stufe.
