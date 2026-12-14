@@ -228,3 +228,4 @@ Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
     . bitte vorschlag für logische sortierung
     . überwachen und bearbeiten funktioniern als umschalter (aktiv ist gelb hinterlegt) module und assets als tabs (akitv hat roten balken), dazu starten/stoppen als nordale buttons - das sind 3 konzepte, erscheint mir eins zu viel
 . module filter "seit start", ... - bitte unsere Farben verwenden, jetzt haben alle filter die gleich farbe
+. papierkorb braucht noch eine Spalte der Art des gelöschten Ding (Workflow, Profil, Preset, ...) - was macht spalte "endgültig gelöscht am"? Mit endgültiger Löschung ist der Eintrag doch auch weg.
