@@ -4,31 +4,26 @@ Release B, Teil B5 (R6). Vorlage: `PROGRESS-MAM/AQC` (Prüftools, Prüfplanlogik
 
 ## Baustein
 
-- `id = "analyse"`, Name „Analyse“, Kategorie „Medien“, Icon `shield-check`, `execution = "worker"`, `has_input = True`, `sort_order = 75`. Dateien unter `marathon/modules/analyse/`: `__init__.py` (Deskriptor, Prüfung, `prepare_job_settings`, `run`), `plan.py` (Profile, Prüfplan, Bewertung; reine Funktionen), `media.py` (ffprobe, Dekodieren über ffmpeg-Pipe), je Prüftool eine Datei, `profiles/*.toml`. numpy ist erlaubt (Laufzeit und `.venv`).
+- `id = "analyse"`, Name „Analyse“, Kategorie „Medien“, Icon `shield-check`, `execution = "worker"`, `has_input = True`, `sort_order = 75`. Dateien unter `marathon/modules/analyse/`: `__init__.py` (Deskriptor, Prüfung, `prepare_job_settings`, `run`), `plan.py` (Profile, Prüfplan, Bewertung; reine Funktionen), `media.py` (ffprobe, Dekodieren über ffmpeg-Pipe), je Prüftool eine Datei. numpy ist erlaubt (Laufzeit und `.venv`).
 - Beschreibung: „Prüft die Datei des Assets nach dem Prüfplan des Presets.“
 - Ausgänge: `passed` „Bestanden“ („Alle Prüfungen bestanden“), `failed` „Nicht bestanden“ („Mindestens eine Prüfung nicht bestanden“, `fail_unconnected: true`), `error` „Fehler“ („Prüfung nach allen Versuchen nicht möglich“).
 
 | Schlüssel | Label | Typ | Standard | Hilfe |
 |---|---|---|---|---|
-| `plan` | Prüfplan | `rows`, `row_id: true`, `add_label` „Prüfung hinzufügen“, Spalten `tool` „Prüftool“ (Auswahl `stream_specs`, `digital_silence`, `audible_sound`, `sound_quality`), `profile` „Profil“ (Auswahl der Analyse-Profile), `must_fail` „Muss scheitern“ (Auswahl `Nein`, `Ja`) | `[{"id": "r_video", "tool": "stream_specs", "profile": "video_1080p_10mbit", "must_fail": "Nein"}, {"id": "r_audio", "tool": "stream_specs", "profile": "audio_aac_stereo", "must_fail": "Nein"}, {"id": "r_silence", "tool": "digital_silence", "profile": "keine_stille", "must_fail": "Nein"}]` | „Alle Prüfungen laufen nacheinander; das Asset besteht, wenn jede Prüfung besteht“ |
+| `plan` | Prüfplan | `rows`, `row_id: true`, `add_label` „Prüfung hinzufügen“, Spalten `tool` „Prüftool“ (Auswahl `stream_specs`, `digital_silence`, `audible_sound`, `sound_quality`), `profile` „Profil“ (Typ `profile`, Profilart aus `tool`), `must_fail` „Muss scheitern“ (Auswahl `Nein`, `Ja`) | `[{"id": "r_video", "tool": "stream_specs", "profile": "video_1080p_10mbit", "must_fail": "Nein"}, {"id": "r_audio", "tool": "stream_specs", "profile": "audio_aac_stereo", "must_fail": "Nein"}, {"id": "r_silence", "tool": "digital_silence", "profile": "keine_stille", "must_fail": "Nein"}]` | „Alle Prüfungen laufen nacheinander; das Asset besteht, wenn jede Prüfung besteht“ |
 
-Prüfung (`validate_settings`, Feldfehler wörtlich): 1–20 Einträge („1 bis 20 Prüfungen“); je Eintrag `id` nach `^[a-z0-9_]{1,40}$` und eindeutig („Prüfung {n}: Kennung ungültig“), `tool` bekannt („Prüfung {n}: Prüftool unbekannt: {tool}“), `profile` vorhanden („Prüfung {n}: Profil unbekannt: {profile}“) und für dieses Prüftool („Prüfung {n}: Profil passt nicht zum Prüftool“), `must_fail` `Nein` oder `Ja` („Prüfung {n}: Ungültige Auswahl“).
+Prüfung (`validate_settings`, Feldfehler wörtlich): 1–20 Einträge („1 bis 20 Prüfungen“); je Eintrag `id` nach `^[a-z0-9_]{1,40}$` und eindeutig („Prüfung {n}: Kennung ungültig“), `tool` bekannt („Prüfung {n}: Prüftool unbekannt: {tool}“), `profile` als Verweis vorhanden („Prüfung {n}: Profil fehlt“; Existenz und Prüftool über `validate_profile_refs`, [profiles.md](profiles.md)), `must_fail` `Nein` oder `Ja` („Prüfung {n}: Ungültige Auswahl“).
 
 ## Profile
 
-TOML unter `profiles/` (bis zum Release „Oberfläche aufräumen & Profile“), Name = Dateiname ohne Endung, Pflichteintrag `tool`; übrige Einträge je Prüftool wie die Configs der Vorlage. Unbekannte oder fehlende Pflichteinträge: `ValueError` mit Profilname. Mitgeliefert:
+Ab Release Profile & Presets in der Datenbank ([profiles.md](profiles.md)); `profiles/*.toml` entfällt. Je Prüftool eine Profilart (`kind` = Prüftool, `values.tool` = Prüftool, setzt der Server), Labels „Stream-Eigenschaften“, „Digitale Stille“, „Hörbarer Ton“, „Tonqualität“. Maske (`fields`) = die bisher erlaubten Einträge je Prüftool aus `load_profile`, Pflicht wie dort:
 
-| Profil | Prüftool | Werte |
-|---|---|---|
-| `video_1080p_10mbit` | `stream_specs` | `stream = "video"`, `width = 1920`, `height = 1080`, `scan = "progressive"`, `fps = [24, 25]`, `bitrate = { min = "9M", max = "11M" }`, `bitrate_source = "file"` |
-| `video_1080p_5mbit` | `stream_specs` | wie oben, `bitrate = { min = "4.5M", max = "5.5M" }` |
-| `video_1080p_1_5mbit_vbr` | `stream_specs` | wie oben, `bitrate = { min = "1M", max = "2M" }` |
-| `audio_aac_stereo` | `stream_specs` | `stream = "audio"`, `codec = "aac"`, `bitrate = { min = "160k", max = "400k" }`, `channels = 2` |
-| `keine_stille` | `digital_silence` | `threshold = "-60dB"`, `min_active = "1%"`, `window = "1s"` |
-| `hoerbarer_ton` | `audible_sound` | `threshold = "-60dB"`, `min_dynamics = "6dB"`, `min_active = "10%"`, `window = "2s"` |
-| `ton_qualitaet` | `sound_quality` | `threshold = "-60dB"`, `min_dynamics = "6dB"`, `window = "2s"`, `min_high = "-20dB"`, `max_loudness = "-22.5LUFS"`, `max_true_peak = "-1dBTP"` |
+- `stream_specs`: `stream` (Auswahl `video`, `audio`, Pflicht), `bitrate_source` (Auswahl `file`, `measured`, Standard `file`), optional `codec`, `codec_name`, `width`, `height` (Zahl), `scan` (Auswahl `progressive`, `interlaced`), `field_order`, `fps` (Text, Komma-Liste von Zahlen → Liste), `avg_frame_rate`, `r_frame_rate`, `bitrate.min`, `bitrate.max` (Text wie Bitraten), `sample_rate`, `channels` (Zahl), `channel_layout`; mindestens ein Kriterium („Keine Kriterien angegeben“).
+- `digital_silence`: `threshold` (Standard `-60dB`), `min_active` (`1%`), optional `window` (`1s`).
+- `audible_sound`: `threshold` (`-60dB`), `min_dynamics` (`6dB`), `min_active` (`10%`), `window` (`2s`).
+- `sound_quality`: `threshold` (`-60dB`), `min_dynamics` (`6dB`), `window` (`2s`), `min_high` (`-20dB`), `max_loudness` (`-22.5LUFS`), `max_true_peak` (`-1dBTP`).
 
-`prepare_job_settings` setzt `_profiles` für alle Profile des Plans ([runtime.md](runtime.md)); `run` liest nur `_profiles` (fehlt ein Profil: Ausgang `error` mit Log „Profil fehlt im Job: {name}“).
+Standard `plan` ab Release Profile & Presets: `[{"id": "r_video", "tool": "stream_specs", "profile": null, "must_fail": "Nein"}]`. `prepare_job_settings` prüft die Einstellungen; `_profiles` setzt der Server; `run` liest nur `_profiles` (fehlt ein Profil: Ausgang `error` mit Log „Profil fehlt im Job: {id}“). Log und Bericht nennen den Profilnamen.
 
 ## Prüftools
 

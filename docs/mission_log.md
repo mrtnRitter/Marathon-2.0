@@ -26,12 +26,49 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 
 ### Release Profile & Presets
 
+Vertrag: [profiles.md](spec/profiles.md), [presets.md](spec/presets.md) (Abschnitt „Release Profile & Presets“), [share-credentials.md](spec/share-credentials.md), [ui.md](spec/ui.md). Taskliste: `.monarch/tasks.md`.
+
+#### Profile
+
 - [ ] Profile (Transcode, Analyse) im UI anlegen: Maske je Profilart; die TOML-Profile entfallen ohne Übernahme als Startwerte (Martin)
   - Profile liegen wie Presets auf der Seite „Module“ beim Baustein; Nutzer legen Profile an, teilen erlaubt nur die Verwendung, kein Weiterteilen (Martin)
   - Für Bausteine mit Profilen eine zweite Tabelle „Profile“ mit „Neues Profil“ (Martin)
+  - **F13** Änderungen an Profilen wie bei Presets: Stände, Hinweis und „Übernehmen“ (Martin)
+  - **E41** Profilarten: Transcode eine, Analyse eine je Prüftool; Maske = bisherige TOML-Einträge mit deren Prüfregeln; Verweis im Modul über Kennung und Stand
+  - **E42** Ändern, Löschen, Teilen: Besitzer und Admins; Namen eindeutig je Profilart; gelöschte Profile im Papierkorb, Workflows laufen mit ihrem Stand weiter
+  - **E43** Standard-Presets von Transcode und Analyse ohne Profil („Profil fehlt“, bis eins gewählt ist)
+
+#### Presets
+
 - [ ] Name und Beschreibung des Moduls gehören zum Preset: Das Preset-Feld „Name“ ist der Anzeigename des Moduls, ebenso die Beschreibung (Martin)
+  - **F14** Gleiche Namen sind verboten: Das Preset lässt sich mit eindeutiger Meldung nicht speichern, schon das Namensfeld wird rot. Am Modul bleibt der Baustein (z. B. „Kopieren“) sichtbar und unveränderlich, der Modulname (z. B. „Schneewittchen“) kommt aus dem Preset (Martin)
+  - **E44** Eindeutig über alle Bausteine; „Standard“ zählt mit dem Bausteinnamen; Umbenennen eines Presets ändert die Modulnamen in den Workflows mit
 - [ ] Standard-Presets: Die Sperre der Einstellungen fehlt (Martin)
+  - **E45** Schloss und Auge auch bei „Standard“
 - [ ] Die Preset-Auswahl ist Teil der Moduleinstellungen: Sie steht an erster Stelle, lässt sich sperren und ist dann ausgegraut (Martin)
+  - **E46** Gesperrt gilt für alle Nutzer; ein anderes Preset nur über ein neues Modul
+
+#### Zugangsdaten für Dateiserver
+
+- [ ] Zugangsdaten für Netzwerkfreigaben in den Einstellungen eingeben und in der Datenbank speichern (Martin)
+  - Stand bisher: Marathon speichert keine Zugangsdaten; Server und Worker-Clients greifen mit ihrem Windows-Konto zu, Linux über eingehängte Freigaben
+  - **E47** Je Dateiserver (Windows erlaubt je Server nur ein Konto); nur unter Windows; der Worker erhält sie nur mit Job, Ordner- oder Scan-Anfrage, speichert und loggt sie nie (wie E24)
+
+#### Oberfläche (Martin, nach Sichtung des Builds)
+
+- [ ] Einstellungen: „Server neu starten“ nicht rot, sondern wie die übrigen Schaltflächen (Martin)
+- [ ] Alle Browsermeldungen werden zu Dialogen der Oberfläche (Martin)
+  - **E48** Gemeinsamer Bestätigungsdialog; nur beim Schließen oder Neuladen des Tabs bleibt die Browsermeldung (technisch nicht ersetzbar)
+- [ ] Editor: Die nächste Ansicht liegt drei Zoomstufen weiter heraus (Martin)
+  - **E49** Höchster Zoom `1.6 / 1.2 ** 3`, auch für „Einpassen“
+- [ ] Moduldetails: Das Seitenfenster im Reiter „Logs“ geht nicht mehr auf volle Bildschirmbreite; im Reiter „Einstellungen“ nicht breiter; alle Reiter gleich breit wie bei Jobs, Assets, Worker (Martin)
+- [ ] Nutzer: Die Details erscheinen wieder in der Liste unter dem Eintrag, nicht im Seitenpanel; „Details“ als Schaltfläche im Stil von „Alle abmelden“ (Martin)
+- [ ] Worker: Symbol „>|“ für „Keine neuen Jobs“, rotes „×“ für „Jobs abbrechen“ (Martin)
+- [ ] Moduldetails: Filter „Seit Start“ … in unseren Farben statt einer gemeinsamen Farbe (Martin)
+  - **E50** Farbfolge der Filterleiste der Workflow-Liste
+- [ ] Papierkorb: Spalte mit der Art des gelöschten Eintrags (Workflow, Preset, Profil); „Endgültig gelöscht am“ heißt „Wird endgültig gelöscht am“ – es ist das Ende der Aufbewahrungsfrist, danach entfernt der Server den Eintrag selbst (Martin)
+- [ ] Workflow-Menüleiste logisch ordnen: Überwachen und Bearbeiten gehören zu Module, Assets ist eine andere Ansicht, Starten und Stoppen gehören zum Workflow; heute drei Konzepte (Umschalter, Reiter, Schaltflächen) (Martin)
+  - Offen: Vorschlag CodeZilla – Reiter „Überwachen“, „Bearbeiten“, „Assets“ links; rechts Hinweise, im Reiter „Bearbeiten“ „Verwerfen“ und „Speichern“, dann „Starten“/„Pause“ und „Stopp“ (Entscheidung Martin)
 
 ### Module – übergreifende Entscheidungen
 
@@ -208,24 +245,7 @@ Niedrige Priorität, ganz hinten (F1).
   - Offen: Übernimmt den Zugang von außen ein übergeordneter Server / Reverse-Proxy?
 - [ ] Papierkorb auch für Nutzer, aber nur mit deren Elementen; der Papierkorb des Admins zeigt alles (Martin)
   - Stand: Seite und Schnittstelle des Papierkorbs sind nur für Admins freigegeben
-- [ ] Zugangsdaten für Netzwerkfreigaben in den Einstellungen hinterlegen, ändern und löschen (Martin)
-  - Stand: Marathon speichert keine Zugangsdaten für Freigaben. Server und Worker-Clients greifen mit dem Windows-Konto zu, unter dem sie laufen; Linux über eingehängte Freigaben (Pfadzuordnung)
-  - Vorschlag: wie E24 im Abschnitt „Anbindungen“, nur für Admins, nur in der Datenbank; der Worker erhält sie nur mit dem Job
-  - Offen: je Dateiserver oder je Freigabe; Verhalten unter Linux
 
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
-. Einstellungen: Server neu starten nicht rot, sondern wie restlichen Buttons
-. alle Browsermeldungen sollen zu Pop-Ups werden
-. Credentials für Netzwerkshares: wo sind diese heute gespeichert? Wir ändern das auf Eingabe im UI und Speicherung in DB
-. zoon 3 stufen herauszoomen als näheste Ansicht
-. modul log - seiten fenster geht auf voll bildschirmbreite
-. modul überwachen einstellung: seitenfenster zu breit (breite vom seitenfenster bei jobs, assets, worker ist gut - bitte diese breite einheitlich verwnden)
-. nutzer -> Details: die Details sollen wieder in der Liste unter dem Eintrag, auf dessen "Details" man geklickt hat, erscheinen, nicht im Seiten popup - dazu: das Wort "Details" als Button im Stil von "Alle abmelden"
-. icons "keine neuen Jobs" und "Job abbrechen" unklar - lieber: ">|" für "keine neuen Jobs" (im stinne von stoppen, stoppen-symbol bei Medienwiedergabe) und "x" für Jobs abbrechen. Das x in rot.
-. workflow menüleiste unklar: Überwachen und Bearbeiten gehören zu Module, Assets ist eine ganz andere Ansicht, starten, stoppen gehören zum workflow
-    . bitte vorschlag für logische sortierung
-    . überwachen und bearbeiten funktioniern als umschalter (aktiv ist gelb hinterlegt) module und assets als tabs (akitv hat roten balken), dazu starten/stoppen als nordale buttons - das sind 3 konzepte, erscheint mir eins zu viel
-. module filter "seit start", ... - bitte unsere Farben verwenden, jetzt haben alle filter die gleich farbe
-. papierkorb braucht noch eine Spalte der Art des gelöschten Ding (Workflow, Profil, Preset, ...) - was macht spalte "endgültig gelöscht am"? Mit endgültiger Löschung ist der Eintrag doch auch weg.

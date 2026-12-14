@@ -52,7 +52,9 @@ Der Server entscheidet, der Worker führt aus. Ein Worker kennt keinen Workflow,
 | Freigaben und Besitz | [access.md](access.md) | umgesetzt | `0001_initial` |
 | Workflows | [workflows.md](workflows.md) | umgesetzt | `0001_initial` |
 | Oberfläche | [ui.md](ui.md) | umgesetzt | — |
-| Presets, Varianten und Sperren | [presets.md](presets.md) | Release A umgesetzt, Release B geplant | `0002_presets`, `0006_release_a`, `0007_release_b` |
+| Presets, Varianten und Sperren | [presets.md](presets.md) | Release A umgesetzt, Release B umgesetzt; Release Profile & Presets geplant | `0002_presets`, `0006_release_a`, `0007_release_b` |
+| Profile | [profiles.md](profiles.md) | geplant (Release Profile & Presets) | `0011_profiles` |
+| Zugangsdaten für Dateiserver | [share-credentials.md](share-credentials.md) | geplant (Release Profile & Presets) | keine Migration; Worker-Protokoll 3 mit optionalem `credentials` |
 | Brücke und Laufzeit | [runtime.md](runtime.md) | geplant (Release B) | Worker-Protokoll 3 mit optionalem `report`, `rate`, `rate_unit` |
 | Fortschritt | [progress.md](progress.md) | geplant (Release B) | `0007_release_b`; Worker-Protokoll 3 mit optionalen Fortschrittsfeldern |
 | Analyse | [analyse.md](analyse.md) | geplant (Release B) | `0007_release_b`, `0010_module_names` |

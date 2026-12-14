@@ -4,7 +4,7 @@ Release A, Teil R3. Vorlage: `PROGRESS-MAM/Transcoder` (Profile, Bildeinpassung,
 
 ## Baustein
 
-- `id = "transcode"`, Name „Transcode“, Kategorie „Medien“, Icon `film`, `execution = "worker"`, `has_input = True`, `sort_order = 70`. Dateien: `marathon/modules/transcode/__init__.py` (Deskriptor, Prüfung, `run`), `plan.py` (reine Funktionen), `profiles/*.toml`.
+- `id = "transcode"`, Name „Transcode“, Kategorie „Medien“, Icon `film`, `execution = "worker"`, `has_input = True`, `sort_order = 70`. Dateien: `marathon/modules/transcode/__init__.py` (Deskriptor, Prüfung, `run`), `plan.py` (reine Funktionen).
 - Beschreibung: „Rechnet aus dem Master in einem Lauf alle Renditions. Jeder Proxy läuft als neues Asset über den Ausgang seiner Rendition, der Master über „Original“.“
 - Ausgänge: je Rendition einer (aus `renditions`, Beschreibung „Proxy dieser Rendition läuft als neues Asset weiter“), danach `original` „Original“ („Der Master läuft weiter“), `rejected` „Abgelehnt“ („Master nicht verarbeitbar“, `fail_unconnected: true`), `error` „Fehler“ („Transcode nach allen Versuchen fehlgeschlagen“).
 - `outputs_from = {"setting": "renditions", "label_key": "name", "description": "Proxy dieser Rendition läuft als neues Asset weiter"}`.
@@ -13,7 +13,7 @@ Einstellungen:
 
 | Schlüssel | Label | Typ | Standard | Hilfe |
 |---|---|---|---|---|
-| `renditions` | Renditions | `rows`, `row_id: true`, `add_label` „Rendition hinzufügen“, Spalten `name` „Name“ (Text), `profile` „Profil“ (Auswahl der Profile) | siehe unten | „Je Rendition ein Ausgang; alle entstehen in einem Lauf“ |
+| `renditions` | Renditions | `rows`, `row_id: true`, `add_label` „Rendition hinzufügen“, Spalten `name` „Name“ (Text), `profile` „Profil“ (Typ `profile`, Profilart `transcode`) | siehe unten | „Je Rendition ein Ausgang; alle entstehen in einem Lauf“ |
 | `target` | Ausgabeordner | `path` (Muster erlaubt) | `""` | „Hierhin schreibt Transcode die Proxys“ |
 | `name_pattern` | Dateiname | Text | `{name}_{rendition}` | „Ohne Endung; {rendition} = Name der Rendition“ |
 | `encoder` | Encoder | Auswahl `Automatisch`, `CPU` | `Automatisch` | „Automatisch nutzt NVENC, wenn der Worker es kann“ |
@@ -22,20 +22,36 @@ Standard `renditions`: `[{"id": "r_10mbit", "name": "10 Mbit", "profile": "h264_
 
 Prüfung (`validate_settings`, Feldfehler wörtlich):
 
-- `renditions`: Liste mit 1–8 Einträgen („1 bis 8 Renditions“); je Eintrag `id` nach `^[a-z0-9_]{1,40}$`, eindeutig und keiner der festen Ausgänge („Rendition {n}: Kennung ungültig“), `name` nicht leer („Rendition {n}: Name fehlt“), Namen eindeutig ohne Groß-/Kleinschreibung („Rendition {n}: Name doppelt: {name}“), `profile` vorhanden („Rendition {n}: Profil unbekannt: {profile}“).
+- `renditions`: Liste mit 1–8 Einträgen („1 bis 8 Renditions“); je Eintrag `id` nach `^[a-z0-9_]{1,40}$`, eindeutig und keiner der festen Ausgänge („Rendition {n}: Kennung ungültig“), `name` nicht leer („Rendition {n}: Name fehlt“), Namen eindeutig ohne Groß-/Kleinschreibung („Rendition {n}: Name doppelt: {name}“), `profile` als Verweis vorhanden („Rendition {n}: Profil fehlt“; Existenz über `validate_profile_refs`, [profiles.md](profiles.md)).
 - `target`: `validate_path_ref` und `validate_pattern`; `name_pattern`: nicht leer („Dateiname fehlt“), `validate_pattern`, `check_name_text`; `encoder`: „Ungültige Auswahl“.
 
 ## Profile
 
-TOML unter `profiles/` (bis zum Release „Oberfläche aufräumen & Profile“), Name = Dateiname ohne Endung, Auswahl alphabetisch. Ab Release B setzt `prepare_job_settings` beim Anlegen des Jobs `_profiles` mit den Werten aller benutzten Profile ([runtime.md](runtime.md)); `run` liest nur `_profiles` (fehlt ein Profil: Ausgang `error` mit Log „Profil fehlt im Job: {name}“). Fortschritt nach [progress.md](progress.md).
+Ab Release Profile & Presets in der Datenbank ([profiles.md](profiles.md)); `profiles/*.toml` entfällt. Profilart `transcode`, Label „Transcode-Profil“. Maske (`fields`, alle Pflicht), Prüfregeln wie bisher `load_profile`:
 
-| Profil | Bitrate | maxrate | bufsize |
+| key | Label | Typ | Standard |
 |---|---|---|---|
-| `h264_10mbit_1080p` | 10M | 10.5M | 20M |
-| `h264_5mbit_1080p` | 5M | 5.25M | 10M |
-| `h264_1_5mbit_1080p_vbr` | 1.5M | 3M | 3M |
+| `container` | Container | Auswahl `mp4` | `mp4` |
+| `faststart` | Faststart | `bool` | `true` |
+| `video.bitrate` | Video-Bitrate | Text | `10M` |
+| `video.maxrate` | maxrate | Text | `10.5M` |
+| `video.bufsize` | bufsize | Text | `20M` |
+| `video.frame` | Bildgröße | Text | `1920x1080` |
+| `video.profile` | H.264-Profil | Auswahl `high` | `high` |
+| `video.pix_fmt` | Pixelformat | Auswahl `yuv420p` | `yuv420p` |
+| `video.color` | Farbraum | Auswahl `bt709` | `bt709` |
+| `video.x264_preset` | x264-Preset | Auswahl `ultrafast` … `veryslow` | `medium` |
+| `nvenc.preset` | NVENC-Preset | Auswahl `p1` … `p7` | `p5` |
+| `nvenc.tune` | NVENC-Tune | Auswahl `hq`, `ll`, `ull` | `hq` |
+| `nvenc.rc` | NVENC-Ratensteuerung | Auswahl `vbr`, `cbr` | `vbr` |
+| `audio.codec` | Ton-Codec | Auswahl `aac` | `aac` |
+| `audio.bitrate` | Ton-Bitrate | Text | `320k` |
+| `audio.sample_rate` | Abtastrate | Zahl | `48000` |
+| `audio.layout` | Kanäle | Auswahl `stereo` | `stereo` |
 
-Gemeinsam (Ton und Auflösung wie 10 Mbit): `container = "mp4"`, `faststart = true`; `[video]` `profile = "high"`, `pix_fmt = "yuv420p"`, `color = "bt709"`, `x264_preset = "medium"`, `frame = "1920x1080"`; `[nvenc]` `preset = "p5"`, `tune = "hq"`, `rc = "vbr"`; `[audio]` `codec = "aac"`, `bitrate = "320k"`, `sample_rate = 48000`, `layout = "stereo"`. Unbekannte Einträge oder fehlende Pflichtwerte: `ValueError` mit Profilname.
+Bitraten: Zahl mit optionalem `k`/`M` (`^[0-9]+(\.[0-9]+)?[kM]?$`, „Ungültige Bitrate“); Bildgröße `{B}x{H}` mit geraden Werten 2–8192 („Ungültige Bildgröße“). `prepare_job_settings` prüft die Einstellungen; `_profiles` setzt der Server ([profiles.md](profiles.md)). `run` liest nur `_profiles` (fehlt ein Profil: Ausgang `error` mit Log „Profil fehlt im Job: {id}“). Fortschritt nach [progress.md](progress.md).
+
+Standard `renditions` ab Release Profile & Presets: `[{"id": "r_proxy", "name": "Proxy", "profile": null}]`.
 
 ## Ablauf je Asset
 
