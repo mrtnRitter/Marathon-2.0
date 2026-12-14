@@ -30,12 +30,12 @@ caddy_storage_dir = cert_dir / "caddy"
 caddy_root_cert = caddy_storage_dir / "pki" / "authorities" / "local" / "root.crt"
 caddyfile_path = cert_dir / "Caddyfile"
 caddy_log_file = data_dir / "caddy.log"
-public_url_error = "Öffentliche Adresse: nur https://-Adresse ohne Pfad, z. B. https://laptop-martin-r"
-trusted_proxies_error = "Proxy-Adressen: nur IP-Adressen, z. B. 10.0.77.20"
+public_url_error = "Öffentliche Adresse: nur https://-Adresse ohne Pfad, z. B. https://marathon.example"
+trusted_proxies_error = "Proxy-Adressen: nur IP-Adressen, z. B. 192.168.1.10"
 trusted_proxies_required_error = "Proxy-Adressen: mindestens eine Adresse eintragen, wenn der mitgelieferte Proxy aus ist"
 email_error = "Bitte eine gültige E-Mail-Adresse eingeben"
 smtp_encryptions = ("none", "starttls", "tls")
-domains_error = "E-Mail-Domains: nur Domains ohne Adresse, z. B. looks.film"
+domains_error = "E-Mail-Domains: nur Domains ohne Adresse, z. B. example.com"
 _public_url_host_pattern = re.compile(r"^[a-z0-9.-]{1,253}$")
 _database_identifier = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 _server_address_pattern = re.compile(r"^[A-Za-z0-9._-]{1,253}$")
@@ -123,7 +123,7 @@ def normalize_file_servers(values: object) -> tuple[FileServerConfig, ...]:
         address = value["address"].strip()
         if not _server_address_pattern.fullmatch(address):
             raise ValueError(
-                f"Dateiserver {name}: nur Rechnername oder IP-Adresse, z. B. 10.0.77.11"
+                f"Dateiserver {name}: nur Rechnername oder IP-Adresse, z. B. 192.168.1.10"
             )
         normalized.append(FileServerConfig(name, address))
     return tuple(normalized)

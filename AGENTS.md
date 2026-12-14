@@ -115,6 +115,8 @@ marathon/server/engine/path_translation.py Plattformbezogene Pfadzuordnungen anw
 ui/src/                     app/ (Rahmen, navigation.ts, routes.tsx), components/, data/ (api.ts, types.ts, live.ts),
 ui/src/components/RowsField.tsx Zeilenfeld für Moduleinstellungen
 ui/src/lib/local_worker.ts und ui/src/data/local_worker.ts Erkennung im Browser
+ui/src/lib/users.ts         Anzeigename und Löschregeln der Nutzerseite
+ui/src/lib/workflow_filter.ts Filterleiste der Workflow-Liste
 ui/src/lib/path_ref.ts       Pfadobjekt in der Oberfläche
 ui/src/lib/module_outputs.ts Dynamische Ausgänge aus Moduleinstellungen
 ui/src/lib/local_hints.ts    Rechner-Hinweise und Startwahl
@@ -124,6 +126,9 @@ ui/src/pages/ModulesPage.tsx Adminseite für bausteinbezogene Presets
                             lib/ (reine Logik; Tests unter ui/tests), pages/, features/, theme/
 ui/src/features/workflow-editor/SavePresetPanel.tsx Preset im Workflow-Modul speichern
 ui/src/features/settings/   Abschnitte der Einstellungen
+ui/src/features/settings/use_backup.ts Backup-Status, Polling und Aktionen
+ui/src/features/settings/RestorePanel.tsx Panel „Backup einspielen“
+ui/src/features/settings/UpdatePanel.tsx Panel „Update einspielen“
 tests/                      pytest; conftest.py, auth_helpers.py, records.py
 docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (Fahrplan), approval.md (Prüfpläne für Martin; alle neuen Prüfpläne kommen dorthin)
 ```

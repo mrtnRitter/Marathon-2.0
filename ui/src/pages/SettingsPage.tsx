@@ -3,15 +3,18 @@ import { useLocation } from 'react-router-dom'
 import { FormSection } from '../components/FormField'
 import { Icon } from '../components/Icon'
 import { PageHeader } from '../components/PageHeader'
+import { SlidePanel } from '../components/SlidePanel'
 import { notify } from '../components/Toast'
 import { cancel_update, get_settings, get_smtp_settings, get_update, restart_server, save_settings, save_smtp_settings, send_smtp_test, upload_update } from '../data/api'
 import type { Settings, SmtpEncryption, SmtpSettingsInput, UpdateStatus } from '../data/types'
 import { format_proxy_addresses, parse_proxy_addresses } from '../lib/proxy_settings'
-import { format_time } from '../lib/format'
 import { can_add_server, clean_servers } from '../lib/file_servers'
-import { last_update_text, pending_update_text } from '../lib/update_status'
 import { use_auth_user } from '../data/auth'
 import { BackupSection } from '../features/settings/BackupSection'
+import { RestorePanel } from '../features/settings/RestorePanel'
+import { use_backup } from '../features/settings/use_backup'
+import { UpdatePanel } from '../features/settings/UpdatePanel'
+import type { ToolbarAction } from '../components/Toolbar'
 import './SettingsPage.css'
 
 
@@ -35,7 +38,11 @@ export function SettingsPage() {
   const [test_address, set_test_address] = useState('')
   const [sending_test, set_sending_test] = useState(false)
   const test_address_initialized = useRef(false)
-  const update_file_input = useRef<HTMLInputElement>(null)
+  const update_upload_controller = useRef<AbortController | null>(null)
+  const update_upload_run = useRef(0)
+  const [update_panel_open, set_update_panel_open] = useState(false)
+  const [restore_panel_open, set_restore_panel_open] = useState(false)
+  const [restart_panel_open, set_restart_panel_open] = useState(false)
   const update_was_pending = useRef(false)
   const update_poll_in_flight = useRef(false)
   const [update_status, set_update_status] = useState<UpdateStatus | null>(null)
@@ -44,7 +51,6 @@ export function SettingsPage() {
   const [update_poll_error, set_update_poll_error] = useState(false)
   const [loading, set_loading] = useState(true)
   const [saving, set_saving] = useState(false)
-  const disabled = loading || saving
 
   useEffect(() => {
     let active = true
@@ -87,6 +93,8 @@ export function SettingsPage() {
   }, [loading, location.hash])
 
   const is_admin = user?.role === 'admin'
+  const backup = use_backup(is_admin)
+  const disabled = loading || saving || (is_admin && (backup.loading || backup.saving))
   const update_pending = Boolean(update_status?.pending)
 
   useEffect(() => {
@@ -129,18 +137,34 @@ export function SettingsPage() {
     }
   }, [is_admin, update_pending, update_poll_error])
 
+  const cancel_upload = () => {
+    const controller = update_upload_controller.current
+    if (!controller) return
+    update_upload_run.current += 1
+    update_upload_controller.current = null
+    controller.abort()
+    set_update_uploading(false)
+  }
+
   const choose_update_file = async (file: File) => {
-    if (!window.confirm('Update einspielen? Marathon startet danach neu. Laufende Jobs des Server-Workers laufen vorher zu Ende; Worker-Clients arbeiten weiter.')) return
+    if (update_upload_controller.current || update_loading || update_pending) return
+    const run = ++update_upload_run.current
+    const controller = new AbortController()
+    update_upload_controller.current = controller
     set_update_uploading(true)
     try {
-      const status = await upload_update(file)
+      const status = await upload_update(file, controller.signal)
+      if (run !== update_upload_run.current || controller.signal.aborted) return
       update_was_pending.current = status.pending !== null
       set_update_status(status)
       set_update_poll_error(false)
     } catch {
-      // The API client already reports errors.
+      // The API client already reports non-abort errors.
     } finally {
-      set_update_uploading(false)
+      if (run === update_upload_run.current) {
+        update_upload_controller.current = null
+        set_update_uploading(false)
+      }
     }
   }
 
@@ -168,7 +192,6 @@ export function SettingsPage() {
   }
 
   const restart = async () => {
-    if (!window.confirm('Server jetzt neu starten? Laufende Jobs werden unterbrochen und neu verteilt.')) return
     try {
       await restart_server()
     } catch {
@@ -193,6 +216,7 @@ export function SettingsPage() {
         from_name: smtp_from_name,
         password: smtp_password === '' ? null : smtp_password,
       } satisfies SmtpSettingsInput)
+      if (is_admin) await backup.save_settings()
       set_servers(settings.folder_dialog.servers.map(server => ({ ...server, key: server_row_key.current++ })))
       set_public_url(settings.proxy.public_url)
       set_builtin(settings.proxy.builtin)
@@ -214,9 +238,28 @@ export function SettingsPage() {
     }
   }
 
+  const actions: ToolbarAction[] = []
+  if (is_admin) actions.push(
+    { label: 'Jetzt sichern', icon: 'save', title: backup.disabled_reason ?? undefined, on_click: () => { void backup.start_backup() }, disabled: disabled || backup.backup_running || backup.disabled_reason !== null },
+    { label: 'Backup einspielen', icon: 'upload', on_click: () => set_restore_panel_open(true), disabled: disabled || backup.backup_running },
+    { label: 'Update einspielen', icon: 'upload', on_click: () => set_update_panel_open(true) },
+  )
+  actions.push(
+    { label: 'Server neu starten', icon: 'server', danger: true, on_click: () => set_restart_panel_open(true), disabled },
+    { label: 'Speichern', icon: 'save', primary: true, on_click: () => { void save() }, disabled },
+  )
+
+
+
+  useEffect(() => () => {
+    update_upload_run.current += 1
+    update_upload_controller.current?.abort()
+    update_upload_controller.current = null
+  }, [])
+
   return (
     <>
-      <PageHeader title="Einstellungen" actions={[{ label: 'Speichern', icon: 'save', primary: true, on_click: () => { void save() }, disabled }]} />
+      <PageHeader title="Einstellungen" actions={actions} />
       <div className="page-content">
         <div className="panel settings-panel" aria-busy={disabled}>
           <div className="panel-body">
@@ -240,7 +283,7 @@ export function SettingsPage() {
                     className="input"
                     type="text"
                     aria-label="Adresse"
-                    placeholder="z. B. 10.0.77.11"
+                    placeholder="z. B. 192.168.1.10"
                     value={server.address}
                     disabled={disabled}
                     onChange={event => set_servers(rows => rows.map((row, row_index) => row_index === index ? { ...row, address: event.target.value } : row))}
@@ -270,7 +313,7 @@ export function SettingsPage() {
                     className="input"
                     type="text"
                     value={public_url}
-                    placeholder="https://laptop-martin-r"
+                    placeholder="https://marathon.example"
                     disabled={disabled}
                     onChange={event => set_public_url(event.target.value)}
                   />
@@ -317,7 +360,7 @@ export function SettingsPage() {
                     className="input"
                     type="text"
                     value={allowed_domains_text}
-                    placeholder="z. B. looks.film"
+                    placeholder="z. B. example.com"
                     disabled={disabled}
                     onChange={event => set_allowed_domains_text(event.target.value)}
                   />
@@ -390,7 +433,7 @@ export function SettingsPage() {
                     className="input"
                     type="text"
                     value={smtp_from_address}
-                    placeholder="z. B. marathon@looks.film"
+                    placeholder="z. B. marathon@example.com"
                     disabled={disabled}
                     onChange={event => set_smtp_from_address(event.target.value)}
                   />
@@ -449,38 +492,22 @@ export function SettingsPage() {
                 </div>
               </div>
             </FormSection>
-            <FormSection title="Server">
-              <button type="button" className="button" onClick={() => { void restart() }} disabled={disabled}>Server neu starten</button>
-            </FormSection>
-            {is_admin && <FormSection title="Update">
-              {update_status && <p>Installierte Version {update_status.installed_version}</p>}
-              <input
-                ref={update_file_input}
-                type="file"
-                accept=".mpkg"
-                hidden
-                onChange={event => {
-                  const file = event.currentTarget.files?.[0]
-                  event.currentTarget.value = ''
-                  if (file) void choose_update_file(file)
-                }}
-              />
-              <button
-                type="button"
-                className="button"
-                disabled={update_loading || update_pending || update_uploading}
-                onClick={() => update_file_input.current?.click()}
-              >Update einspielen</button>
-              {update_status?.pending && <div className="form-field">
-                <p>{pending_update_text(update_status.pending)}</p>
-                {update_status.pending.state === 'waiting' && <button type="button" className="button" onClick={() => { void abort_update() }}>Update abbrechen</button>}
-              </div>}
-              {update_status?.last_result && <p>{last_update_text(update_status.last_result, format_time)}</p>}
-            </FormSection>}
-            {is_admin && <BackupSection />}
+            {is_admin && <BackupSection backup={backup} disabled={disabled} />}
           </div>
         </div>
       </div>
+      <SlidePanel open={restart_panel_open} title="Server neu starten?" icon="server"
+        on_close={() => set_restart_panel_open(false)} actions={[
+          { label: 'Abbrechen', icon: 'close', on_click: () => set_restart_panel_open(false) },
+          { label: 'Neu starten', icon: 'server', danger: true, on_click: () => { set_restart_panel_open(false); void restart() } },
+        ]}>
+        <p>Server jetzt neu starten? Laufende Jobs werden unterbrochen und neu verteilt.</p>
+      </SlidePanel>
+      {is_admin && <RestorePanel open={restore_panel_open} status={backup.status} disabled={disabled || backup.backup_running}
+        on_status={backup.apply_restore_status} on_restore_start={backup.begin_restore} on_close={() => set_restore_panel_open(false)} />}
+      {is_admin && <UpdatePanel open={update_panel_open} status={update_status} loading={update_loading}
+        uploading={update_uploading} on_upload={file => { void choose_update_file(file) }} on_cancel_upload={cancel_upload}
+        on_cancel_update={() => { void abort_update() }} on_close={() => set_update_panel_open(false)} />}
     </>
   )
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { DataTable, type Column } from '../components/DataTable'
 import { EditLockNotice } from '../components/EditLockNotice'
@@ -11,6 +11,7 @@ import { ShareDialog } from '../components/ShareDialog'
 import { StatusBadge } from '../components/StatusBadge'
 import { IssueMark } from '../components/IssueMark'
 import { StatusBar } from '../components/StatusBar'
+import { StatusTabs } from '../components/StatusTabs'
 import { ScheduleFields } from '../features/workflows/ScheduleFields'
 import { notify } from '../components/Toast'
 import { ApiError, create_workflow, delete_workflow, duplicate_workflow, get_workflows, update_workflow, workflow_name_taken_detail } from '../data/api'
@@ -23,6 +24,7 @@ import { format_datetime } from '../lib/format'
 import { name_taken, set_workflows_active, stop_workflows } from '../lib/workflows'
 import { use_data } from '../data/use_data'
 import { can_pause_workflow, can_start_workflow, can_stop_workflow, open_asset_count, stop_confirm_text, stop_panel_title } from '../lib/workflow_control'
+import { matches_workflow_filter, workflow_filter_items, type WorkflowFilter } from '../lib/workflow_filter'
 import { workflow_state_meta, asset_statuses } from '../theme/status'
 import type { ToolbarAction } from '../components/Toolbar'
 
@@ -39,6 +41,7 @@ export function WorkflowsPage() {
   const [search_params] = useSearchParams()
   const { data, reload } = use_data(get_workflows, [], { live: ['workflows', 'assets', 'jobs'] })
   const [selected, set_selected] = useState<string[]>([])
+  const [filter, set_filter] = useState<WorkflowFilter>('all')
   const [panel_open, set_panel_open] = useState(false)
   const [editing, set_editing] = useState<Workflow | null>(null)
   const [form, set_form] = useState<WorkflowInput>(empty_form)
@@ -63,6 +66,8 @@ export function WorkflowsPage() {
     if (id && data.some(workflow => workflow.id === id)) set_selected([id])
   }, [data, search_params])
 
+  const filtered_workflows = useMemo(() => (data ?? []).filter(workflow => matches_workflow_filter(workflow, filter)), [data, filter])
+  const filter_items = useMemo(() => workflow_filter_items(data ?? []), [data])
   const selected_workflows = data?.filter(workflow => selected.includes(workflow.id)) ?? []
   const activate = selected_workflows.length === 0 || selected_workflows.some(can_start_workflow)
   const name_error = data && name_taken(data, form.name, editing?.id ?? null) ? workflow_name_taken_detail : server_name_error
@@ -260,9 +265,12 @@ export function WorkflowsPage() {
       <PageHeader title="Workflows" actions={actions} />
       <div className="page-content">
         {!data ? <div className="loading">Lade</div> : (
-          <DataTable columns={columns} rows={data} row_key={row => row.id} selected={selected}
-            on_selection_change={set_selected} on_row_open={row => navigate(`/workflows/${row.id}/modules`)}
-            empty_text="Noch keine Workflows – mit „Neu“ anlegen" />
+          <>
+            <StatusTabs active={filter} on_change={id => { set_filter(id as WorkflowFilter); set_selected([]) }} items={filter_items} />
+            <DataTable columns={columns} rows={filtered_workflows} row_key={row => row.id} selected={selected}
+              on_selection_change={set_selected} on_row_open={row => navigate(`/workflows/${row.id}/modules`)}
+              empty_text={filter === 'all' ? 'Noch keine Workflows – mit „Neu“ anlegen' : 'Keine Workflows'} />
+          </>
         )}
       </div>
       <SlidePanel open={stop_targets.length > 0} title={stop_panel_title(stop_targets.length)} icon="stop"

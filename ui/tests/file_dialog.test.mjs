@@ -5,6 +5,7 @@ import {
   default_title,
   initial_folder,
   is_dimmed,
+  is_hidden,
   list_message,
   open_action,
 } from '../src/lib/file_dialog.ts'
@@ -24,6 +25,15 @@ test('initial_folder trims the path and accepts only configured servers', () => 
   assert.equal(initial_folder('  \\\\nas\\media  ', [server]), '\\\\nas\\media')
   assert.equal(initial_folder('D:\\x', [server]), null)
   assert.equal(initial_folder('\\\\unknown\\share', [server]), null)
+})
+
+test('is_hidden hides non-matching files only in filtered file mode', () => {
+  assert.equal(is_hidden(text_file, 'file', ['.mbak']), true)
+  assert.equal(is_hidden(backup, 'file', ['.mbak']), false)
+  assert.equal(is_hidden({ ...backup, name: 'archive.MBAK', ext: '.MBAK' }, 'file', ['.mbak']), false)
+  assert.equal(is_hidden(directory, 'file', ['.mbak']), false)
+  assert.equal(is_hidden(text_file, 'folder', ['.mbak']), false)
+  assert.equal(is_hidden(text_file, 'file', []), false)
 })
 
 test('is_dimmed disables non-selectable files but not folders or accepted extensions', () => {

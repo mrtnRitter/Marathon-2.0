@@ -315,6 +315,7 @@ export interface Workflow {
   active: boolean
   pausing: boolean
   paused: boolean
+  shared: boolean
   issues: string[]
   version: number
   schedule?: WorkflowSchedule | null

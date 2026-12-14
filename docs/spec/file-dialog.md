@@ -37,7 +37,7 @@ Einstellung `folder_dialog.servers` in der Tabelle `settings`: Liste von `{name,
 - Icons aus `lucide-react` nach Gruppe: Ordner, Video, Audio, Bild, Dokument (Text, CSV, JSON, PDF, Office), Archiv, sonstige Datei.
 - Beide Ansichten sind mit `@tanstack/react-virtual` virtualisiert.
 - Ordner-Modus: Dateien sichtbar, aber gedimmt und nicht wählbar. „Diesen Ordner wählen“ übernimmt den markierten Unterordner, sonst den geöffneten Ordner; in `\\<adresse>` ohne Markierung gesperrt.
-- Datei-Modus: Doppelklick oder „Öffnen“ übernimmt die Datei; Dateien außerhalb von `accept_extensions` sind gedimmt und nicht wählbar.
+- Datei-Modus: Doppelklick oder „Öffnen“ übernimmt die Datei; Dateien außerhalb von `accept_extensions` sind ausgeblendet, Ordner bleiben sichtbar; Zähler zählen nur sichtbare Einträge.
 - Statuszeile: „{n} Einträge“ bzw. „{m} von {n} Einträgen“; bei Kappung zusätzlich „Nur die ersten 10.000 Einträge angezeigt“. Fehler der API erscheinen in der Liste.
 - Der Dialog öffnet `initial_path`, wenn er unter einem eingetragenen Dateiserver liegt, sonst ohne geöffneten Ordner.
 
@@ -46,7 +46,7 @@ Einstellung `folder_dialog.servers` in der Tabelle `settings`: Liste von `{name,
 Erkennung, Meldungen und API: [local-watchfolder.md](local-watchfolder.md) („Rechner im Browser erkennen“, „Ordner auf Workern auflisten“).
 
 - Seitenleiste: über „Server“ die Überschrift „Dieser Rechner“ mit einem Eintrag; vor der Erkennung heißt er „Dieser Rechner“, danach trägt er den Worker-Namen. Ein Klick erkennt den Rechner, falls nötig, und öffnet dessen Laufwerke. Ist die Erlaubnis bereits erteilt oder ein Tray-Cookie gesetzt, ist der Rechner beim Öffnen des Dialogs schon erkannt.
-- Admins sehen zusätzlich die Überschrift „Worker“ mit allen Workern, die `online` und zugelassen sind, ohne `server-worker` und ohne den erkannten Rechner, nach Namen ohne Groß-/Kleinschreibung (`GET /api/v1/workers`). Ein Klick öffnet deren Laufwerke.
+- Admins sehen zusätzlich die Überschrift „Worker“ mit allen Workern, die `online` und zugelassen sind, ohne `server-worker` und ohne den erkannten Rechner, nach Namen ohne Groß-/Kleinschreibung (`GET /api/v1/workers`). Die Überschrift erscheint nur, wenn mindestens ein Worker gelistet ist. Ein Klick öffnet deren Laufwerke.
 - Meldungen (kein Client, Erlaubnis verweigert, keine Antwort, API-Fehler) erscheinen in der Liste, mit den dort genannten Schaltflächen; „Erneut versuchen“ wiederholt Erkennung bzw. Auflistung.
 - Pfadleiste: erster Abschnitt ist der Worker-Name (Laufwerksübersicht), danach `C:` und die Ordner. Der Editiermodus zeigt den echten Pfad; ein eingegebener `X:\…`-Pfad bleibt in dieser Quelle, ein `\\…`-Pfad wechselt zum Dateiserver. Vorschläge wie bei den Dateiservern.
 - Ordner-Modus: in der Laufwerksübersicht ohne Markierung gesperrt. Verlauf, `↑` und `↻` wie bei den Dateiservern; während der Auflistung zeigt die Liste einen Ladezustand.

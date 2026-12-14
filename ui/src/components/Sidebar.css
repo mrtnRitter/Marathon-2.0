@@ -28,6 +28,8 @@
 .sidebar.collapsed .sidebar-link { justify-content: center; }
 .sidebar-link:hover { background: var(--bg-hover); color: var(--text); }
 .sidebar-link.active { background: var(--accent-soft); color: var(--accent); border-left-color: var(--accent); }
+.sidebar-link-disabled { opacity: 0.45; cursor: pointer; }
+.sidebar-link-disabled:hover { background: transparent; color: var(--text-muted); border-left-color: transparent; }
 .sidebar-footer { margin-top: auto; padding: var(--space-2); }
 .sidebar-account { margin-bottom: var(--space-2); }
 .sidebar-email { display: block; overflow: hidden; padding: 0 var(--space-2) var(--space-1); color: var(--text-dim); font-size: var(--font-size-xs); text-overflow: ellipsis; white-space: nowrap; }

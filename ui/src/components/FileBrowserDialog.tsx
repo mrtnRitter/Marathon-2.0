@@ -14,7 +14,7 @@ import type { FileBrowserPathBarProps } from './FileBrowserPathBar'
 import { FileBrowserView } from './FileBrowserView'
 import { Icon } from './Icon'
 import { Toolbar } from './Toolbar'
-import { cache_key, default_title, initial_folder, is_dimmed, list_message, open_action } from '../lib/file_dialog'
+import { cache_key, default_title, initial_folder, is_dimmed, is_hidden, list_message, open_action } from '../lib/file_dialog'
 import {
   can_go_back,
   can_go_forward,
@@ -352,10 +352,14 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
     if (props.open) dialog_ref.current?.focus()
   }, [props.open])
 
+  const selectable_entries = useMemo(
+    () => (listing?.entries ?? []).filter(entry => !is_hidden(entry, props.mode, accept_extensions)),
+    [listing, props.mode, accept_extensions],
+  )
   const visible_entries = useMemo(() => {
-    const filtered = filter_entries(listing?.entries ?? [], filter)
+    const filtered = filter_entries(selectable_entries, filter)
     return sort_entries(filtered, sort_key, sort_direction)
-  }, [listing, filter, sort_key, sort_direction])
+  }, [selectable_entries, filter, sort_key, sort_direction])
   const message = list_message({
     loading,
     error: local_problem === null ? error : null,
@@ -575,7 +579,7 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
                 }}
               ><Server aria-hidden="true" size={16} /><span>{server.name}</span></button>
             ))}
-            {user?.role === 'admin' && <>
+            {user?.role === 'admin' && visible_workers.length > 0 && <>
               <h3>Worker</h3>
               {visible_workers.map((worker) => (
                 <button
@@ -623,7 +627,7 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
         </div>
         <footer className="file-browser-dialog-footer">
           <div className="file-browser-dialog-footer-left">
-            {listing !== null && <span className="file-browser-dialog-status">{status_text(visible_entries.length, listing.total_count, listing.truncated).join(' · ')}</span>}
+            {listing !== null && <span className="file-browser-dialog-status">{status_text(visible_entries.length, selectable_entries.length, listing.truncated).join(' · ')}</span>}
             <div className="file-browser-dialog-view-toggle">
               <button type="button" title="Liste" aria-label="Liste" aria-pressed={view === 'list'} onClick={() => handle_view_change('list')}><List aria-hidden="true" size={16} /></button>
               <button type="button" title="Details" aria-label="Details" aria-pressed={view === 'details'} onClick={() => handle_view_change('details')}><Table2 aria-hidden="true" size={16} /></button>

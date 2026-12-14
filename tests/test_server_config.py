@@ -189,8 +189,8 @@ def test_normalize_file_servers_trims_and_preserves_order():
         ([{"name": "  ", "address": "host"}], "Dateiserver: Name fehlt"),
         ([{"name": "x" * 65, "address": "host"}], "Dateiserver: Name zu lang (max. 64 Zeichen)"),
         ([{"name": "Alpha", "address": "host"}, {"name": " alpha ", "address": "host"}], "Dateiserver: Name doppelt: alpha"),
-        ([{"name": "Filer", "address": "a\\b"}], "Dateiserver Filer: nur Rechnername oder IP-Adresse, z. B. 10.0.77.11"),
-        ([{"name": "Filer", "address": ""}], "Dateiserver Filer: nur Rechnername oder IP-Adresse, z. B. 10.0.77.11"),
+        ([{"name": "Filer", "address": "a\\b"}], "Dateiserver Filer: nur Rechnername oder IP-Adresse, z. B. 192.168.1.10"),
+        ([{"name": "Filer", "address": ""}], "Dateiserver Filer: nur Rechnername oder IP-Adresse, z. B. 192.168.1.10"),
     ],
 )
 def test_normalize_file_servers_rejects_invalid_values(values, message):

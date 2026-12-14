@@ -4,11 +4,15 @@ Das Datenmodell für Freigaben und Sperren steht in [access.md](access.md), für
 
 ## Navigation und Rollen
 
-„Module“ steht direkt nach „Workflows“ und ist für alle Nutzer sichtbar; die Seite „Presets“ entfällt ([presets.md](presets.md)). Normale Nutzer sehen weder „Einstellungen“ noch „Nutzer“; Admins sehen beide.
+Die Hauptnavigation hat die Gruppen „Übersicht“ mit „Dashboard“, „Workflows“, „Module“, „Assets“ und „Reports“ sowie „System“ mit „Nutzer“, „Worker“, „Papierkorb“ und „Einstellungen“. „Nutzer“, „Papierkorb“ und „Einstellungen“ sind nur für Admins sichtbar. „Reports“ ist ausgegraut, bleibt anklickbar und öffnet eine ausgegraute Seite ohne Funktion oder Datenabfragen. Die Seite „Module“ folgt im Release „Profile & Presets“ ([presets.md](presets.md)).
 
 Einstellungsfelder vom Typ `rows` erscheinen als Tabelle mit den Spalten der Einstellung, einer Schaltfläche zum Entfernen je Zeile und der Schaltfläche `add_label` darunter; mit `row_id: true` erhält jede neue Zeile eine zufällige `id` aus `r_` und 8 Hex-Zeichen. Ausgänge aus Einstellungen ([engine.md](engine.md)) erscheinen wie feste Ausgänge am Modul; im Überwachungsmodus steht hinter dem Label die Zahl aus `counters.outputs`, wenn vorhanden.
 
-Admins verwalten alle Workflows, Worker, Einstellungen und Nutzer. Normale Nutzer sehen eigene und freigegebene Workflows, Assets und Reports sowie Worker nur lesend. Die Live-Verbindung übermittelt Ereignisse zu geänderten Tabellen, keine Datensätze; die Oberfläche lädt die gefilterten Daten erneut über die API. In Dev zeigt die linke Hauptleiste unter Logo und Name den Banner „Dev-Server“, eingeklappt „Dev“; Details stehen in [dev-prod.md](dev-prod.md).
+Admins verwalten alle Workflows, Worker, Einstellungen und Nutzer. Normale Nutzer sehen eigene und freigegebene Workflows, Assets und Reports sowie Worker nur lesend. Die Live-Verbindung übermittelt Ereignisse zu geänderten Tabellen, keine Datensätze; die Oberfläche lädt die gefilterten Daten erneut über die API. Neben dem Logo steht unter „marathon“ die Version `v{app_version}`; der Wert wird beim Build aus `marathon/common/version.py` gelesen. In Dev zeigt die linke Hauptleiste unter Logo und Name den Banner „Dev-Server“, eingeklappt „Dev“; Details stehen in [dev-prod.md](dev-prod.md).
+
+## Rahmen
+
+Auf allen Seiten stehen links die Hauptnavigation, oben die Hauptmenüleiste (`PageHeader`) mit den Hauptaktionen und der Stapelverarbeitung für die Auswahl, darunter bei Bedarf die Filterleiste (wie `StatusTabs` bei Assets) und dann die Haupttabelle (`DataTable` mit Mehrfachauswahl) samt Aktionen je Eintrag. Es gibt keine Drei-Punkte-Menüs. Auf „Einstellungen“, „Papierkorb“ und „Nutzer“ laufen Rückfragen und Vorgänge über ein Seitenpanel, nicht über eine Rückfrage des Browsers. Bestehende Ausnahmen mit Rückfrage des Browsers sind „In den Papierkorb verschieben“ in der Workflow-Liste und „Sperre aufheben“ (`EditLockNotice.tsx`). Das Verbindungs-Overlay hat kein rotes X. Beispiele in Tooltips, Platzhaltern, Hilfe- und Fehlertexten sind neutral: `fileserver`, `192.168.1.10`, `https://marathon.example`, `example.com` und `\\fileserver\media`.
 
 ## Workflow-Editor
 
@@ -57,12 +61,24 @@ Für Worker stehen in Liste und Kopfleiste sowie auf der Seite „Worker-Einstel
 
 Admins bearbeiten den Worker-Namen und eine sortierbare Fähigkeitenliste mit dem Hilfetext „Weiter oben = höhere Priorität. Nicht in der Liste = übernimmt diesen Modultyp nicht.“ Die Schaltfläche „Version ausrollen“ bleibt „Noch nicht verfügbar“.
 
+### Workflow-Liste
+
+Die Filterleiste enthält „Alle“, „aktiv“ (aktiv oder „Wird pausiert“), „nicht aktiv“ (pausiert oder gestoppt), „geplant“ (mit Zeitplan), „mit Fehlern“ (mindestens ein fehlgeschlagenes Asset) und „geteilt“ (`shared`). Die Zähler zeigen die Treffer je Filter; ein Filterwechsel leert die Auswahl.
+
+### Papierkorb
+
+Die Hauptmenüleiste enthält „Wiederherstellen“ und „Endgültig löschen“ (rot) für die Auswahl; je Eintrag stehen dieselben Aktionen zur Verfügung. „Endgültig löschen“ öffnet das Panel „Endgültig löschen?“ mit „Abbrechen“ und „Endgültig löschen“ (rot). Bei einem Eintrag lautet der Text „„{name}“ wird endgültig gelöscht, mit allen Assets, Jobs und Logs. Das lässt sich nicht rückgängig machen.“; bei mehreren: „{n} Einträge werden endgültig gelöscht, mit allen Assets, Jobs und Logs. Das lässt sich nicht rückgängig machen.“ Erfolgsmeldungen: „„{name}“ endgültig gelöscht“ beziehungsweise „{n} Einträge endgültig gelöscht“.
+
+### Nutzer
+
+Die Tabelle enthält „E-Mail“, „Rolle“, „Letzte Anmeldung“, „Sitzungen“, „Status“ und „Aktionen“. Das geschützte Konto wird als „Server“ angezeigt. „{n} Details“ ist eine gemeinsame Klickfläche und öffnet das Panel „Sitzungen von {Name}“. Die Hauptmenüleiste enthält „Alle abmelden“ und „Löschen“ für die Auswahl. „Löschen“ ist für das Konto „Server“ und das eigene Konto nicht verfügbar. Das Panel heißt je nach Auswahl „Konto löschen?“ oder „Konten löschen?“ und enthält „Konto {name} löschen? Workflows dieses Nutzers sind danach nur noch für Admins sichtbar.“ beziehungsweise „{n} Konten löschen? Workflows dieser Nutzer sind danach nur noch für Admins sichtbar.“, dazu „Abbrechen“ und „Löschen“ (rot). Erfolgsmeldungen: „Konto gelöscht“ beziehungsweise „{n} Konten gelöscht“.
+
 ### Einstellungen
 
-Die Einstellungsseite zeigt nur echte Einstellungen. Im Abschnitt „Dateiserver“ stehen die Dateiserver für den Datei-Dialog; nach dem Speichern erscheint „Gespeichert“. Dialog und Dateiserver sind in [file-dialog.md](file-dialog.md) beschrieben, der Abschnitt „Backup“ in [backup.md](backup.md).
+Die Einstellungsseite zeigt nur Einstellungen. Die Hauptmenüleiste enthält „Jetzt sichern“, „Backup einspielen“, „Update einspielen“, „Server neu starten“ (rot) und „Speichern“; die Aktionen zum Einspielen von Backup und Update sind nur für Admins sichtbar. „Speichern“ speichert alle Abschnitte einschließlich Backup und zeigt genau eine Meldung „Gespeichert“. Dateiserver und Datei-Dialog sind in [file-dialog.md](file-dialog.md), Backup in [backup.md](backup.md) und Updates in [dev-prod.md](dev-prod.md) beschrieben.
 
-In den Einstellungen kann ein Admin den Server über „Server neu starten“ neu starten. Vorher erscheint „Server jetzt neu starten? Laufende Jobs werden unterbrochen und neu verteilt.“ Während des Neustarts wird das Verbindungs-Overlay angezeigt. Nach „Server“ steht Admins außerdem der Abschnitt „Update“ zum Einspielen eines Pakets und Abbrechen eines wartenden Updates zur Verfügung (siehe [dev-prod.md](dev-prod.md)).
+„Server neu starten“ öffnet das Panel „Server neu starten?“ mit „Server jetzt neu starten? Laufende Jobs werden unterbrochen und neu verteilt.“, „Abbrechen“ und „Neu starten“ (rot). Während des Neustarts erscheint das Verbindungs-Overlay.
 
 ### Weitere Oberflächenregeln
 
-Die Prioliste enthält das Menü „Bearbeiten“. Auf der Worker-Seite sind Status- und Steueraktionen sowohl in Liste als auch Kopfleiste verfügbar. Freigegebene Workflows folgen denselben Ansichten und Bedienelementen wie eigene Workflows, beschränkt durch ihre Stufe.
+In der Prioliste stehen „Bearbeiten“ und „Entfernen“ direkt in der Zeile. Auf der Worker-Seite sind Status- und Steueraktionen sowohl in Liste als auch Kopfleiste verfügbar. Freigegebene Workflows folgen denselben Ansichten und Bedienelementen wie eigene Workflows, beschränkt durch ihre Stufe.

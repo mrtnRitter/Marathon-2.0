@@ -3,7 +3,7 @@ import { Icon } from '../components/Icon'
 import { PageHeader } from '../components/PageHeader'
 import { StatusTabs } from '../components/StatusTabs'
 import '../components/DataTable.css'
-import { get_job_status_report, get_workflows, job_status_csv_url } from '../data/api'
+import { get_job_status_report, job_status_csv_url } from '../data/api'
 import { use_data } from '../data/use_data'
 import { job_status_meta, job_statuses } from '../theme/status'
 import './ReportsPage.css'
@@ -30,7 +30,7 @@ function parse_local_date(value: string): Date | null {
 
 const percent_format = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
-function ReportResults({ start, end, workflow_id }: { start: string; end: string; workflow_id: string }) {
+export function ReportResults({ start, end, workflow_id }: { start: string; end: string; workflow_id: string }) {
   const report_state = use_data(
     () => get_job_status_report({ start, end, workflow_id: workflow_id || undefined }),
     [start, end, workflow_id],
@@ -80,7 +80,6 @@ export function ReportsPage() {
     }
   })
   const [workflow_id, set_workflow_id] = useState('')
-  const { data: workflows = [] } = use_data(get_workflows, [], { live: ['workflows'] })
   const from_date = parse_local_date(dates.from)
   const to_date = parse_local_date(dates.to)
   const range_hint = !dates.from || !dates.to
@@ -97,21 +96,21 @@ export function ReportsPage() {
     <>
       <PageHeader title="Reports" />
       <div className="page-content reports-page">
-        <div className="reports-filter">
-          <label>Von <input type="date" className="input" value={dates.from} max={dates.to}
-            onChange={event => set_dates(previous => ({ ...previous, from: event.target.value }))} /></label>
-          <label>Bis <input type="date" className="input" value={dates.to} min={dates.from}
-            onChange={event => set_dates(previous => ({ ...previous, to: event.target.value }))} /></label>
-          <label>Workflow <select className="input" value={workflow_id} onChange={event => set_workflow_id(event.target.value)}>
-            <option value="">Alle Workflows</option>
-            {workflows.map(workflow => <option key={workflow.id} value={workflow.id}>{workflow.name}</option>)}
-          </select></label>
-          {range && <a className="button" href={job_status_csv_url({ start: range.start, end: range.end, workflow_id: workflow_id || undefined })}
-            download={`job-status_${dates.from}_${dates.to}.csv`}><Icon name="download" size={14} /><span>CSV herunterladen</span></a>}
-          {range_hint && <div className="reports-hint">{range_hint}</div>}
+        <div className="reports-disabled" inert>
+          <div className="reports-filter">
+            <label>Von <input type="date" className="input" value={dates.from} max={dates.to}
+              onChange={event => set_dates(previous => ({ ...previous, from: event.target.value }))} /></label>
+            <label>Bis <input type="date" className="input" value={dates.to} min={dates.from}
+              onChange={event => set_dates(previous => ({ ...previous, to: event.target.value }))} /></label>
+            <label>Workflow <select className="input" value={workflow_id} onChange={event => set_workflow_id(event.target.value)}>
+              <option value="">Alle Workflows</option>
+            </select></label>
+            {range && <a className="button" href={job_status_csv_url({ start: range.start, end: range.end, workflow_id: workflow_id || undefined })}
+              download={`job-status_${dates.from}_${dates.to}.csv`}><Icon name="download" size={14} /><span>CSV herunterladen</span></a>}
+            {range_hint && <div className="reports-hint">{range_hint}</div>}
+          </div>
+          <p className="dim reports-note">Jobs, die im Zeitraum angelegt wurden, nach aktuellem Status</p>
         </div>
-        <p className="dim reports-note">Jobs, die im Zeitraum angelegt wurden, nach aktuellem Status</p>
-        {range && <ReportResults key={`${range.start}|${range.end}|${workflow_id}`} start={range.start} end={range.end} workflow_id={workflow_id} />}
       </div>
     </>
   )

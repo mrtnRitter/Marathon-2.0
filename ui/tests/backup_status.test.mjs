@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFile } from 'node:fs/promises'
 import { format_datetime } from '../src/lib/format.ts'
 import {
   auto_text,
+  backup_status_line,
   create_backup_poller,
   default_use_password,
   keep_help_text,
@@ -13,6 +15,8 @@ import {
   poll_interval_ms,
   restore_confirm_text,
   restore_check_is_current,
+  restore_response_actions,
+  restore_response_is_current,
   restore_disabled,
   restore_password_fields_visible,
   restore_text,
@@ -32,8 +36,15 @@ const empty_status = {
 }
 
 test('auto_text reports active and inactive backup schedules', () => {
-  assert.equal(auto_text({ ...empty_status, auto: { active: true, reason: null } }), 'Auto-Backup aktiv')
-  assert.equal(auto_text(empty_status), 'Auto-Backup aus – kein Backup-Ordner eingetragen')
+  assert.equal(auto_text({ ...empty_status, auto: { active: true, reason: null } }), 'Auto-Backup an')
+  assert.equal(auto_text(empty_status), 'Auto-Backup aus')
+})
+
+test('backup_status_line uses the required labels and separators', () => {
+  assert.equal(backup_status_line(empty_status), 'Auto-Backup aus – Letztes Backup: noch keins – Nächstes Backup: –')
+  const status = { ...empty_status, auto: { active: true, reason: null } }
+  assert.match(backup_status_line(status), /^Auto-Backup an – Letztes Backup:/)
+  assert.equal(backup_status_line(status), 'Auto-Backup an – Letztes Backup: noch keins – Nächstes Backup: –')
 })
 
 test('last_backup_text reports no result or formats the finish time', () => {
@@ -70,6 +81,80 @@ test('restore checks ignore responses after the selected file changes or is canc
   assert.equal(restore_check_is_current(5, 5, controller.signal), true)
   controller.abort()
   assert.equal(restore_check_is_current(5, 5, controller.signal), false)
+})
+
+test('restore ignores a delayed check result after the panel closes', async () => {
+  const controller = new AbortController()
+  let resolve_request
+  let check_state = 'checking'
+  const request = new Promise(resolve => { resolve_request = resolve }).then(result => {
+    if (restore_check_is_current(7, 7, controller.signal)) check_state = result
+  })
+
+  controller.abort()
+  resolve_request('ready')
+  await request
+  assert.equal(check_state, 'checking')
+})
+
+test('restore response still applies backup status after the panel closes', async () => {
+  let panel_open = true
+  let resolve_response
+  const applied = []
+  const panel_updates = []
+  const pending_response = new Promise(resolve => { resolve_response = resolve })
+  const apply_response = pending_response.then(status => {
+    const actions = restore_response_actions(panel_open)
+    applied.push(status)
+    if (actions.update_panel) panel_updates.push(status)
+  })
+
+  panel_open = false
+  const response_status = { ...empty_status, restore: { state: 'preparing', requested_at: '2026-12-03T10:00:00Z' } }
+  resolve_response(response_status)
+  await apply_response
+  assert.deepEqual(applied, [response_status])
+  assert.deepEqual(panel_updates, [])
+  assert.deepEqual(restore_response_actions(false), { update_panel: false })
+
+  const source = await readFile(new URL('../src/features/settings/RestorePanel.tsx', import.meta.url), 'utf8')
+  const start_restore = source.match(/const start_restore = async \(\) => \{([\s\S]*?)\n  }/)
+  assert.ok(start_restore)
+  assert.match(start_restore[1], /on_status\(next_status, request_sequence\)/)
+  assert.doesNotMatch(start_restore[1], /if \(actions\.apply_status\)/)
+  const finish = start_restore[1].match(/} finally \{([\s\S]*?)\n    }/)
+  assert.ok(finish)
+  assert.match(finish[1], /if \(open_ref\.current\)/)
+  assert.match(finish[1], /request_session === panel_session\.current/)
+})
+
+test('a late restore response cannot replace a newer poll result', async () => {
+  let sequence = 0
+  const request_sequence = ++sequence
+  let status = 'restore accepted'
+  sequence += 1
+  status = 'newer poll result'
+  if (restore_response_is_current(request_sequence, sequence)) status = 'late restore response'
+  assert.equal(status, 'newer poll result')
+  assert.equal(restore_response_is_current(sequence, sequence), true)
+
+  const source = await readFile(new URL('../src/features/settings/use_backup.ts', import.meta.url), 'utf8')
+  assert.match(source, /if \(!restore_response_is_current\(request_sequence, restore_sequence\.current\)\) return/)
+})
+
+test('backup toolbar action exposes and clears its disabled-reason tooltip', async () => {
+  const toolbar = await readFile(new URL('../src/components/Toolbar.tsx', import.meta.url), 'utf8')
+  const settings = await readFile(new URL('../src/pages/SettingsPage.tsx', import.meta.url), 'utf8')
+  assert.match(toolbar, /title\?: string/)
+  assert.match(toolbar, /title=\{title\}/)
+  assert.match(settings, /label: 'Jetzt sichern',[\s\S]*?title: backup\.disabled_reason \?\? undefined/)
+})
+
+test('restore panel clears its password when closed', async () => {
+  const source = await readFile(new URL('../src/features/settings/RestorePanel.tsx', import.meta.url), 'utf8')
+  const close_panel = source.match(/const close_panel = \(\) => \{([\s\S]*?)\n  \}/)
+  assert.ok(close_panel)
+  assert.match(close_panel[1], /set_restore_password\(''\)/)
 })
 
 test('restore controls follow the backup check state', () => {

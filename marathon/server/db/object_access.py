@@ -154,7 +154,7 @@ def owner_display(owner: Mapping[str, Any] | None) -> str:
 def actor_name(user: AuthUser) -> str:
     """Return the display name used in the object event history."""
     if user.id == "emergency":
-        return "Notfallzugang"
+        return "Server"
     return user.display_name or user.email
 
 

@@ -78,14 +78,14 @@ export function Sidebar({ collapsed, on_toggle }: { collapsed: boolean; on_toggl
     <nav className={`sidebar${collapsed ? ' collapsed' : ''}`}>
       <div className="sidebar-brand">
         <img className="sidebar-logo" src="/favicon.svg" alt="" width={30} height={30} />
-        {!collapsed && <span className="sidebar-name">marathon<small>v{__APP_VERSION__}</small></span>}
+        {!collapsed && <span className="sidebar-name">marathon<small>{`v${__APP_VERSION__}`}</small></span>}
       </div>
       {dev_banner && <div className="sidebar-dev-banner" title="Dev-Server">{dev_banner}</div>}
       {visible_groups.map(group => (
         <div key={group.title} className="sidebar-group">
           {!collapsed && <div className="sidebar-group-title">{group.title}</div>}
           {group.items.map(item => (
-            <NavLink key={item.path} to={item.path} className="sidebar-link" title={collapsed ? item.label : undefined}>
+            <NavLink key={item.path} to={item.path} className={`sidebar-link${item.disabled ? ' sidebar-link-disabled' : ''}`} aria-disabled={item.disabled ? 'true' : undefined} title={collapsed ? item.label : undefined}>
               <Icon name={item.icon} size={17} />
               {!collapsed && <span>{item.label}</span>}
             </NavLink>

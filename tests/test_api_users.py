@@ -223,10 +223,10 @@ def test_emergency_account_is_protected(admin_client, db_engine):
 
     changed = client.put("/api/v1/users/emergency", json={"role": "user"})
     assert changed.status_code == 409
-    assert changed.json() == {"detail": "Notfallzugang kann nicht geändert oder gelöscht werden"}
+    assert changed.json() == {"detail": "Das Konto „Server“ lässt sich nicht ändern oder löschen"}
     deleted = client.delete("/api/v1/users/emergency")
     assert deleted.status_code == 409
-    assert deleted.json() == {"detail": "Notfallzugang kann nicht geändert oder gelöscht werden"}
+    assert deleted.json() == {"detail": "Das Konto „Server“ lässt sich nicht ändern oder löschen"}
     assert any(user["id"] == ordinary.id for user in users)
 
 

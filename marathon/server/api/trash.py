@@ -1,4 +1,4 @@
-"""Administrator endpoints for listing and restoring trashed objects."""
+"""Administrator endpoints for listing, restoring, and deleting trashed objects."""
 
 from datetime import datetime, timezone
 from typing import Any
@@ -8,7 +8,12 @@ from sqlalchemy.engine import Engine
 
 from marathon.server.api.deps import get_engine, require_admin
 from marathon.server.auth.sessions import AuthUser
-from marathon.server.db.trash_writes import list_trash, restore_preset, restore_workflow
+from marathon.server.db.trash_writes import (
+    list_trash,
+    purge_trash_item,
+    restore_preset,
+    restore_workflow,
+)
 
 
 router = APIRouter(tags=["trash"])
@@ -44,3 +49,18 @@ def post_restore_trash(
     if restored is None:
         raise HTTPException(status_code=404, detail="Nicht mehr im Papierkorb")
     return restored
+
+
+@router.delete("/trash/{object_type}/{object_id}")
+def delete_trash_item(
+    object_type: str,
+    object_id: str,
+    _admin: AuthUser = Depends(require_admin),
+    engine: Engine = Depends(get_engine),
+) -> dict[str, str]:
+    """Permanently delete a workflow or preset from trash."""
+    with engine.begin() as connection:
+        deleted = purge_trash_item(connection, object_type, object_id)
+    if deleted is None:
+        raise HTTPException(status_code=404, detail="Nicht mehr im Papierkorb")
+    return deleted

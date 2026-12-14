@@ -76,7 +76,7 @@ Testmail per Konsole: `python run.py mail-test <adresse>`. Der Befehl startet di
 
 Während `python run.py` läuft, auf dem Server-Rechner `admin-code` und Enter eingeben oder `python run.py admin-code` ausführen (ohne Adresse; der Einzelbefehl startet die Datenbank bei Bedarf und stoppt sie danach wieder). Ausgegeben wird `Admin-Code: <code> (gültig 15 Minuten) – auf der Anmeldeseite unter „Mit Admin-Code anmelden“ eingeben`.
 
-Auf der Anmeldeseite „Mit Admin-Code anmelden“ wählen, den Code in „Admin-Code“ eingeben und „Anmelden“ wählen. Danach unter **Einstellungen → Mailversand** den Mailversand einrichten und unter **Einstellungen → Anmeldung** die erlaubten Domains eintragen. Anschließend das eigene Konto per E-Mail registrieren und auf der Seite „Nutzer“ zum Admin machen. Der Notfallzugang funktioniert auch ohne eingerichteten Mailversand.
+Auf der Anmeldeseite „Mit Admin-Code anmelden“ wählen, den Code in „Admin-Code“ eingeben und „Anmelden“ wählen. Danach unter **Einstellungen → Mailversand** den Mailversand einrichten und unter **Einstellungen → Anmeldung** die erlaubten Domains eintragen. Anschließend das eigene Konto per E-Mail registrieren und auf der Seite „Nutzer“ zum Admin machen. Das Konto „Server“ ist auch ohne eingerichteten Mailversand über den Admin-Code erreichbar.
 
 ## Starten
 
@@ -102,13 +102,13 @@ Danach den Browser neu starten.
 
 Die Anmeldeseite ist immer verfügbar. „Code senden“ verschickt einen sechsstelligen Code an eine berechtigte Adresse: ein bestehendes Konto oder eine Adresse aus einer erlaubten Domain. Der Code ist 15 Minuten gültig. Neue Konten erhalten immer die Rolle „Nutzer“; eine Anmeldung gilt bis zu 180 Tage und verlängert sich bei Aktivität.
 
-Ist der Mailversand nicht eingerichtet, meldet erst die Auswahl von „Code senden“: „Anmeldung per E-Mail ist nicht eingerichtet. Bitte wende Dich an Deinen Administrator.“ Für den Notfallzugang den Link „Mit Admin-Code anmelden“ verwenden; die erste Einrichtung ist unter [Mailversand einrichten](#mailversand-einrichten) beschrieben.
+Ist der Mailversand nicht eingerichtet, meldet erst die Auswahl von „Code senden“: „Anmeldung per E-Mail ist nicht eingerichtet. Bitte wende Dich an Deinen Administrator.“ Für das Konto „Server“ den Link „Mit Admin-Code anmelden“ verwenden; die erste Einrichtung ist unter [Mailversand einrichten](#mailversand-einrichten) beschrieben.
 
 ### Nutzer und Rollen
 
 Admins verwalten Marathon vollständig. Normale Nutzer sehen weder „Einstellungen“ noch die Seite „Nutzer“ und sehen nur eigene oder freigegebene Workflows. Sie können Worker ansehen, aber nicht steuern oder bearbeiten.
 
-Auf der Seite „Nutzer“ kann ein Admin die Rolle „Nutzer“ oder „Admin“ ändern. Die Zahl unter „Sitzungen“ öffnet die angemeldeten Geräte; „Alle abmelden“ widerruft die Sitzungen. Bei einer gesperrten Adresse lässt sich „Sperre aufheben“ wählen. Das gilt auch für den Notfallzugang. Dieser ist nicht herabstufbar oder löschbar, trägt den Hinweis „Notfallzugang“ und erscheint nicht im Teilen-Dialog. Geschützt bleibt sonst nur der letzte Admin: „Der letzte Admin kann nicht herabgestuft oder gelöscht werden“. Der Notfallzugang zählt dabei als Admin, sobald er sich einmal angemeldet hat; danach lässt sich auch der letzte reguläre Admin herabstufen oder löschen. Workflows und Presets eines gelöschten Nutzers gehen an „Admin“ über.
+Auf der Seite „Nutzer“ kann ein Admin die Rolle „Nutzer“ oder „Admin“ ändern. „{n} Details“ öffnet die Sitzungen im Panel „Sitzungen von {Name}“; „Alle abmelden“ und „Löschen“ sind auch für die Auswahl verfügbar. Bei einer gesperrten Adresse lässt sich „Sperre aufheben“ wählen. Das geschützte Konto wird als „Server“ angezeigt und ist nicht herabstufbar oder löschbar; es erscheint nicht im Teilen-Dialog. Das Konto „Server“ zählt als Admin, sobald es sich einmal angemeldet hat; danach lässt sich auch der letzte reguläre Admin herabstufen oder löschen. Geschützt bleibt der letzte Admin: „Der letzte Admin kann nicht herabgestuft oder gelöscht werden“. Workflows und Presets eines gelöschten Nutzers gehen an „Admin“ über.
 
 ### Teilen und Besitz
 
@@ -129,7 +129,7 @@ Besitzer und Admins öffnen „Teilen“ in der Workflow-Liste. Der Schalter „
 
 „Löschen“ verschiebt Workflows in den Papierkorb. Admins öffnen ihn unter **System → Papierkorb**:
 
-- Spalten „Name“, „Besitzer“, „Gelöscht am“ und „Endgültig gelöscht am“; „Wiederherstellen“ holt den Workflow zurück.
+- Spalten „Name“, „Besitzer“, „Gelöscht am“ und „Endgültig gelöscht am“. „Wiederherstellen“ und „Endgültig löschen“ stehen je Eintrag in der Tabelle; beide Aktionen gibt es auch in der Hauptmenüleiste für die Mehrfachauswahl. Endgültiges Löschen wird im Seitenpanel bestätigt.
 - Haltezeit 30 Tage. Danach werden Workflows mit allen Assets, Jobs und Logs endgültig gelöscht (beim Serverstart und laufend im Hintergrund).
 - Ein laufender Workflow wird beim Löschen gestoppt (wie mit „Stopp“: laufende Jobs werden abgebrochen). Im Papierkorb ist er überall ausgeblendet, sein Name ist wieder frei, Freigaben bleiben erhalten.
 - Ein wiederhergestellter Workflow bleibt gestoppt. Ist sein Name inzwischen vergeben, heißt er „<Name> (wiederhergestellt)“, bei weiteren Konflikten „(wiederhergestellt 2)“ usw.
@@ -138,7 +138,7 @@ Besitzer und Admins öffnen „Teilen“ in der Workflow-Liste. Der Schalter „
 
 Während `python run.py` läuft, `test-dummy-code` und Enter eingeben oder `python run.py test-dummy-code` ausführen. Ausgegeben wird `Test-Dummy-Code: <code> (gültig 15 Minuten) – auf der Anmeldeseite unter „Mit Admin-Code anmelden“ eingeben`.
 
-- Der Code meldet nur das Konto „Test-Dummy“ (`test-dummy@marathon.local`, Rolle „Nutzer“) an, nie den Notfallzugang.
+- Der Code meldet nur das Konto „Test-Dummy“ (`test-dummy@marathon.local`, Rolle „Nutzer“) an, nie das Konto „Server“.
 - Fehlt das Konto, legen es der Befehl bzw. die Anmeldung neu an. Es lässt sich auf der Seite „Nutzer“ wie jedes andere Konto löschen und erscheint im Teilen-Dialog.
 - Zum Testen am besten ein privates Browserfenster verwenden, damit die Admin-Anmeldung erhalten bleibt.
 
@@ -167,7 +167,7 @@ Erzeuge den Signierschlüssel bei Bedarf mit `python build.py --package-key` und
 1. Baue den Prod-Installer in Dev neu (siehe „Installer in Dev bauen“). Ein Prod aus einem älteren Installer nimmt aktuelle Update-Pakete nicht an.
 2. Richte Prod ein (siehe „Windows“ bzw. „Linux“). Gib als öffentliche Adresse den festen Dienstnamen an (z. B. `https://marathon.filma.de`), nie den Rechnernamen: Nur so finden die Worker-Clients Prod nach einem Rechnerwechsel wieder.
 3. Erhöhe in Dev `app_version` nach der Zählregel oben, committe und baue das Paket mit `python build.py --update-package`.
-4. Spiele das Paket in Prod unter **Einstellungen → „Update“** ein. Ein unter Windows gebautes Paket enthält den allgemeinen Worker-Client; Linux-Prod stellt ihn nach dem Einspielen mit der eigenen Serveradresse zum Download bereit.
+4. Spiele das Paket in Prod über „Update einspielen“ in der Hauptmenüleiste der Einstellungen ein; das Panel nimmt `.mpkg`-Pakete an. Ein unter Windows gebautes Paket enthält den allgemeinen Worker-Client; Linux-Prod stellt ihn nach dem Einspielen mit der eigenen Serveradresse zum Download bereit.
 
 #### Installer in Dev bauen
 
@@ -227,7 +227,7 @@ Der Installer ändert keine Firewall-Regeln. Gib den in `public_url` verwendeten
 
 #### Updates
 
-Aktualisiere Server und Worker-Client immer gemeinsam. Spiele Server-Updates über **Einstellungen → „Update“** ein: Wähle das `.mpkg`-Paket aus und bestätige das Einspielen. Marathon installiert das Update und startet danach neu. Watchfolder-Scans werden seitenweise übertragen; der frühere Scan-Ergebnis-Endpunkt entfällt.
+Aktualisiere Server und Worker-Client immer gemeinsam. Öffne „Update einspielen“ über die Hauptmenüleiste der Einstellungen und wähle das `.mpkg`-Paket im Panel. „Abbrechen“ schließt das Panel und bricht auch einen laufenden Upload ab; ein wartendes Update lässt sich dort mit „Update abbrechen“ zurücknehmen. Das Panel kann jederzeit geöffnet werden. Marathon installiert das Update und startet danach neu. Watchfolder-Scans werden seitenweise übertragen; der frühere Scan-Ergebnis-Endpunkt entfällt.
 
 ### Konsolenbefehle
 
@@ -245,7 +245,7 @@ Aktualisiere Server und Worker-Client immer gemeinsam. Spiele Server-Updates üb
 | `python run.py --trust` | Stammzertifikat des mitgelieferten Proxys für den angemeldeten Benutzer importieren (Windows); unter Linux Pfad und Vorgehen anzeigen |
 | `python run.py --tray` | Server und Datenbank mit Tray-Symbol starten (nur Windows); Log: `.data/run.log`, vorheriges Log: `.data/run.log.1` |
 | `restart` + Enter (während `python run.py` läuft) | Server sauber neu starten; die Datenbank läuft weiter |
-| `admin-code` + Enter (während `python run.py` läuft) | Admin-Code für den festen Notfallzugang ausgeben; keine Adresse angeben |
+| `admin-code` + Enter (während `python run.py` läuft) | Admin-Code für das Konto „Server“ ausgeben; keine Adresse angeben |
 | `python run.py admin-code` | Admin-Code ausgeben; startet die Datenbank bei Bedarf und stoppt sie danach wieder, wenn dieser Befehl sie gestartet hat |
 | `test-dummy-code` + Enter (während `python run.py` läuft) | Anmeldecode für das Konto „Test-Dummy“ ausgeben, Konto bei Bedarf anlegen; keine Adresse angeben |
 | `help` + Enter (während `python run.py` läuft) | Konsolenbefehle anzeigen |
@@ -344,7 +344,7 @@ Die Seite „Einstellungen“ speichert in die Datenbank („Speichern“).
 | Mailversand: Passwort | SMTP-Passwort; nur lokal gespeichert, nicht im Repo | `.data/smtp.pass` |
 | Mailversand: Testmail an | Empfängeradresse für „Testmail senden“; verwendet die gespeicherten Einstellungen | kein Standard |
 
-Änderungen unter „Proxy & HTTPS“ gelten nach einem Neustart des Servers. Unter „Einstellungen“ → „Server“ startet die Schaltfläche „Server neu starten“ den Server neu.
+Änderungen unter „Proxy & HTTPS“ gelten nach einem Neustart des Servers. „Server neu starten“ steht in der Hauptmenüleiste der Einstellungen und öffnet ein Panel mit Auswirkungshinweis, „Abbrechen“ und „Neu starten“ (rot).
 
 ### Backup
 
@@ -352,12 +352,13 @@ Admins richten das Backup unter **Einstellungen → Backup** ein.
 
 - **Backup-Ordner:** absoluten Pfad angeben, zum Beispiel `\\server\backup\marathon`; unter Linux den absoluten Pfad des eingehängten Ordners. Den Pfad direkt eingeben oder mit „Durchsuchen …“ auswählen.
 - **Zeitplan und Aufbewahren:** Zeitplan festlegen und die Zahl der aufzubewahrenden automatischen Backups wählen. Für Auto-Backups genügen Backup-Ordner und Zeitplan; ein Passwort ist optional. Ältere automatische Backups werden gelöscht; manuelle Backups bleiben erhalten.
-- **Backup-Passwort:** optional. Das Backup enthält Passwörter und Schlüssel. Ein Backup-Passwort wird dringend empfohlen. Mit gesetztem Passwort wird jede Backup-Datei verschlüsselt; ohne Passwort bleibt sie unverschlüsselt. Ein gesetztes Passwort lässt sich über „Passwort entfernen“ entfernen.
-- **Jetzt sichern:** erstellt ein manuelles Backup im eingestellten Ordner.
+- **Backup-Passwort:** optional. Das Backup enthält Passwörter und Schlüssel. Ein Backup-Passwort wird dringend empfohlen. Mit gesetztem Passwort wird jede Backup-Datei verschlüsselt; ohne Passwort bleibt sie unverschlüsselt. „Passwort entfernen“ öffnet ein Seitenpanel mit „Abbrechen“ und „Entfernen“ (rot).
+- **Speichern:** steht in der Hauptmenüleiste und speichert alle Einstellungsabschnitte einschließlich Backup; nach Erfolg erscheint einmal „Gespeichert“.
+- **Jetzt sichern:** steht in der Hauptmenüleiste und erstellt ohne Pop-up ein manuelles Backup im eingestellten Ordner. Ohne Backup-Ordner ist die Aktion gesperrt und zeigt den Grund als Tooltip.
 
 Die Dateien heißen `marathon-backup-<dev|prod>-<YYYYMMDDTHHMMSSZ>-<auto|manual>.mbak`. Sie enthalten die Datenbank mit Workflows, Assets, Zuständen, Nutzern, Sitzungen und Einstellungen sowie – sofern vorhanden – die lokale Konfiguration `config/marathon.local.toml`, das SMTP-Passwort, Proxy-Zertifikate und den Worker-Client. Bei Dev kommen vorhandene Update-Signierschlüssel hinzu. Nicht enthalten sind der Programmstand, `config/marathon.toml`, `.venv`, `.tools`, das Backup-Passwort, Logdateien, `.data/update/` und Mediendateien auf Freigaben.
 
-Zum Einspielen unter **Backup-Datei** „Durchsuchen …“ wählen. Die Auswahl zeigt `.mbak`-Dateien und startet im Backup-Ordner, sofern dieser auf einem eingetragenen Dateiserver liegt; andernfalls wähle links einen Dateiserver. Wähle anschließend **Einstellungen** und/oder **Daten**. Für ein verschlüsseltes Backup gib das zugehörige Passwort ein; bei einem unverschlüsselten Backup ist kein Passwort nötig und das Passwortfeld erscheint nicht. Nach der Bestätigung startet Marathon neu. Vorher sichert Marathon den aktuellen Datenbankstand und die betroffenen Einstellungsdateien unter `.data/restore/before/`; eine dortige frühere Sicherung wird ersetzt. Das Protokoll steht in `.data/restore/restore.log`. Für einen Rechnerwechsel muss der feste Dienstname in `public_url` erhalten bleiben und auf den neuen Rechner zeigen.
+„Backup einspielen“ in der Hauptmenüleiste öffnet ein Seitenpanel mit dem Hinweis „Backup einspielen? Die gewählten Teile werden ersetzt, Marathon startet danach neu. Laufende Jobs des Server-Workers werden abgebrochen.“, „Backup-Datei“, „Durchsuchen …“, „Abbrechen“ und „Backup einspielen“. Der Datei-Dialog zeigt `.mbak`-Dateien und lässt Ordner sichtbar; er startet im Backup-Ordner, sofern dieser auf einem eingetragenen Dateiserver liegt. Wähle **Einstellungen** und/oder **Daten**. Für ein verschlüsseltes Backup gib das zugehörige Passwort ein; bei einem unverschlüsselten Backup ist kein Passwort nötig und das Passwortfeld erscheint nicht. „Abbrechen“ schließt das Panel jederzeit. Nach dem Absenden läuft das Einspielen weiter, auch wenn das Panel geschlossen wird; beim Schließen wird das Restore-Passwort geleert. Der Status erscheint unter „Backup“ in den Einstellungen. Vor dem Einspielen sichert Marathon den aktuellen Datenbankstand und die betroffenen Einstellungsdateien unter `.data/restore/before/`; eine dortige frühere Sicherung wird ersetzt. Das Protokoll steht in `.data/restore/restore.log`. Für einen Rechnerwechsel muss der feste Dienstname in `public_url` erhalten bleiben und auf den neuen Rechner zeigen.
 
 ## Worker-Client
 

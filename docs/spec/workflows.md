@@ -4,11 +4,11 @@ Das Datenbankschema steht in [database.md](database.md); Zugriffsregeln und Sper
 
 ## Workflowzustand und Listen
 
-`GET /api/v1/workflows` liefert sichtbare Workflows; Dashboard, Assetlisten und Reports filtern nach denselben Workflow-Rechten. `GET /api/v1/workflows/{id}` liefert einen sichtbaren Workflow, sonst `404` „Workflow nicht gefunden“. Workflow-Einträge enthalten die Liste `issues` mit den Namen der Module, deren Einstellungen ungültig sind.
+`GET /api/v1/workflows` liefert sichtbare Workflows; Dashboard, Assetlisten und Reports filtern nach denselben Workflow-Rechten. `GET /api/v1/workflows/{id}` liefert einen sichtbaren Workflow, sonst `404` „Workflow nicht gefunden“. Workflow-Einträge enthalten die Liste `issues` mit den Namen der Module, deren Einstellungen ungültig sind, sowie `shared` (`true`, wenn mindestens eine Freigabe an Nutzer oder „Alle“ besteht; der Besitz zählt nicht als Freigabe).
 
 `POST /api/v1/workflows` erstellt einen Workflow (`201`) aus `{name, description, schedule?}`; `schedule` enthält `every`, `unit` und `start`. Ein Nutzer wird Besitzer, ein Admin legt einen nur für Admins zugänglichen Workflow an. `POST /api/v1/workflows/{id}/duplicate` dupliziert einen Workflow (`201`) für Nutzer mit mindestens `view`; die Kopie gehört dem ausführenden Nutzer, bei Admins ist sie nur für Admins zugänglich.
 
-`PUT /api/v1/workflows/{id}` ändert Metadaten und Zeitplan und benötigt `edit` sowie `X-Edit-Lock`. `DELETE /api/v1/workflows/{id}` benötigt `owner`, verschiebt den Workflow in den Papierkorb und antwortet `204`.
+`PUT /api/v1/workflows/{id}` ändert Metadaten und Zeitplan und benötigt `edit` sowie `X-Edit-Lock`. `DELETE /api/v1/workflows/{id}` benötigt `owner`, verschiebt den Workflow in den Papierkorb und antwortet `204`. `DELETE /api/v1/trash/{object_type}/{object_id}` (nur Admins) löscht einen Workflow oder ein Preset im Papierkorb endgültig, mit demselben Umfang wie die Bereinigung nach 30 Tagen; die Antwort ist `200` `{ "id", "name" }`. Ein anderer Typ, ein fehlendes Objekt oder ein Objekt außerhalb des Papierkorbs ergibt `404` „Nicht mehr im Papierkorb“.
 
 `PUT /api/v1/workflows/{id}/active` nimmt `{ "active": bool }` an und benötigt mindestens `use`: `true` startet oder setzt fort, `false` pausiert. `POST /api/v1/workflows/{id}/stop` stoppt sofort, benötigt mindestens `use` und liefert den Workflow; ein unbekannter Workflow ergibt `404` „Workflow nicht gefunden“. Zustände und Wirkung stehen in [engine.md](engine.md) unter „Worker und Workflow“. Workflow-Einträge enthalten `active`, `pausing`, `paused` und `asset_counts` je Asset-Status einschließlich `cancelled`.
 

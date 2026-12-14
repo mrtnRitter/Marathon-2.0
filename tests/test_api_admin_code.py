@@ -9,7 +9,7 @@ from marathon.server.config import AuthConfig
 EMERGENCY_USER = {
     "id": "emergency",
     "email": "",
-    "display_name": "Notfallzugang",
+    "display_name": "Server",
     "role": "admin",
 }
 

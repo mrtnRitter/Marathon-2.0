@@ -4,6 +4,7 @@ export interface NavItem {
   label: string
   icon: string
   admin_only?: boolean
+  disabled?: boolean
 }
 
 export const nav_groups: { title: string; items: NavItem[] }[] = [
@@ -14,16 +15,16 @@ export const nav_groups: { title: string; items: NavItem[] }[] = [
       { path: '/workflows', label: 'Workflows', icon: 'workflow' },
       { path: '/modules', label: 'Module', icon: 'module' },
       { path: '/assets', label: 'Assets', icon: 'files' },
-      { path: '/reports', label: 'Reports', icon: 'report' },
+      { path: '/reports', label: 'Reports', icon: 'report', disabled: true },
     ],
   },
   {
     title: 'System',
     items: [
+      { path: '/users', label: 'Nutzer', icon: 'users', admin_only: true },
       { path: '/workers', label: 'Worker', icon: 'server' },
       { path: '/trash', label: 'Papierkorb', icon: 'trash', admin_only: true },
       { path: '/settings', label: 'Einstellungen', icon: 'settings', admin_only: true },
-      { path: '/users', label: 'Nutzer', icon: 'users', admin_only: true },
     ],
   },
 ]

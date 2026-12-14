@@ -68,7 +68,9 @@ def _workflow_select(user: AuthUser | None) -> tuple[str, dict[str, Any]]:
         "workflow.current_version AS version, workflow.schedule_every, workflow.schedule_unit, "
         "workflow.schedule_start, workflow.next_run_at, workflow.owner_user_id, "
         "owner.email AS owner_email, owner.display_name AS owner_display_name, "
-        f"{access_sql} AS access "
+        f"{access_sql} AS access, "
+        "EXISTS (SELECT 1 FROM object_shares AS share "
+        "WHERE share.object_type = 'workflow' AND share.object_id = workflow.id) AS shared "
         "FROM workflows AS workflow "
         "LEFT JOIN users AS owner ON owner.id = workflow.owner_user_id ",
         parameters,

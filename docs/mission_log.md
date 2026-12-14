@@ -7,13 +7,13 @@ Laufendes Protokoll: Hier planen wir die Releases.
 - Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
 - Prüfpläne für Martin stehen in `docs/approval.md`; alle neuen Prüfpläne kommen dorthin (Martin)
 - Marathon 2.0 assimiliert alle bestehenden Tools (Searcher, Restorer, Transcoder, AQC u. a.) als eigene Module; die Tools und Marathon 1 sind nur Vorlagen, übernommen werden die Erkenntnisse, nicht der Code. Abweichende Ergebnisse sind zulässig, solange Marathon 1 produktiv läuft (Martin; Regel in `docs/spec/index.md`, 1.1)
-- Abgeglichen mit dem Code: 13.12.2026
+- Abgeglichen mit dem Code: 14.12.2026
 
 ---
 
 ## Fahrplan
 
-1. **UI-Überarbeitung:** Noch offen sind die Teile „Rahmen & Seiten“ und „Editor & Teilen“ (Martin)
+1. **UI-Überarbeitung:** Noch offen ist der Teil „Editor & Teilen“ (Martin)
 2. **Profile & Presets**
 3. **Module:** Modul für Modul in der Reihenfolge unter „Geplant“
 
@@ -24,44 +24,6 @@ Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht 
 ## Geplant
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt. Entscheidungen: F = Martin, E = CodeZilla.
-
-### Release UI-Überarbeitung 2: Rahmen & Seiten
-
-Einheitliche Bedienelemente auf allen Seiten; Grundlage für Teil 3.
-
-#### Rahmen und Bedienelemente
-
-- [ ] Vier wiederkehrende Hauptelemente auf allen Seiten: links die Hauptnavigation, oben die Hauptmenüleiste mit den Hauptaktionen und der Stapelverarbeitung für die Auswahl (z. B. mehrere Workflows starten, teilen), darunter bei Bedarf eine Filterleiste (Vorbild Assets), dann die Haupttabelle mit allen Einträgen und den Aktionen je Eintrag (Martin)
-  - Es gibt nie Drei-Punkte-Menüs (Martin)
-  - Die Haupttabelle nach dem Vorbild von Workflows und Assets gilt für alle Seiten mit Tabellen, auch für Papierkorb und Nutzer (Martin)
-- [ ] Hauptnavigation, Gruppe „System“: Nutzer, Worker, Papierkorb, Einstellungen (Martin)
-- [ ] Reports sind deaktiviert: Der Eintrag ist ausgegraut, lässt sich aber anklicken, und die Seite erscheint ausgegraut ohne Funktion. Reports kommen später auf jeden Fall (Martin)
-- [ ] Unter dem Marathon-M links steht die Version (Martin)
-- [ ] Das rote X unten rechts, wenn der Server offline ist, entfällt ganz (Martin)
-- [ ] Tooltips, Platzhalter, Hilfetexte und Beispiele zeigen keine Interna, z. B. weder `10.0.77.11` noch `looksfilm` (Martin)
-  - **E32** Beispiele sind neutral (`fileserver`, `192.168.1.10`, `https://marathon.example`); das gilt auch für Fehlermeldungen mit Beispiel
-- [ ] Die Bezeichnung „Notfallzugang“ entfällt überall; unter „Nutzer“ heißt das Konto „Server“ (Martin)
-
-#### Workflow-Liste, Papierkorb und Nutzer
-
-- [ ] Liste: Filterleiste im Stil von Assets mit „Alle“, „aktiv“, „nicht aktiv“, „geplant“ (Martin)
-  - **E33** „aktiv“ = aktiv oder wird pausiert; „nicht aktiv“ = pausiert oder gestoppt; „geplant“ = mit Zeitplan; zusätzlich „mit Fehlern“ (mindestens ein fehlgeschlagenes Asset) und „geteilt“ (mit Freigaben) – weitere Einträge, falls sinnvoll (Martin)
-- [ ] Papierkorb: Hauptmenüleiste mit „Wiederherstellen“ und „Endgültig löschen“ (rot) für die Auswahl; Haupttabelle mit Mehrfachauswahl wie bei Workflows und Worker; je Eintrag ebenfalls „Endgültig löschen“ in Rot (Martin)
-- [ ] Nutzer: Die Spalte „Sitzungen“ zeigt die Zahl und das Wort „Details“; beides ist eine gemeinsame, unsichtbare Klickfläche (Martin)
-
-#### Einstellungen
-
-- [ ] Einstellung und Vorgang trennen: Die Seite zeigt nur Einstellungen (z. B. den Backup-Plan). Vorgänge stehen in der Hauptmenüleiste: „Backup einspielen“, „Update einspielen“, „Server neu starten“ (rot); je Vorgang ein Pop-up, das sich jederzeit abbrechen lässt. Die bisherigen Abschnitte „Server neu starten“ und „Update“ entfallen auf der Seite (Martin)
-  - Statt der Rückfrage des Browsers beim Neustart ein Pop-up mit zweiter Bestätigung und Hinweis auf die Auswirkung (Martin)
-  - **E48** Das gilt für alle Vorgänge: keine Rückfragen des Browsers mehr, auch nicht bei „Backup einspielen“; Neustart: „Server jetzt neu starten? Laufende Jobs werden unterbrochen und neu verteilt.“ mit „Abbrechen“ und „Neu starten“ (rot)
-  - **E43** Abbrechen geht bis zum Neustart; ein wartendes Update lässt sich wie bisher abbrechen; während des Neustarts erscheint das Verbindungs-Overlay
-- [ ] „Speichern“ steht nur in der Hauptmenüleiste; das eigene Speichern im Abschnitt „Backup“ entfällt (Martin)
-- [ ] Backup: Zwischenüberschrift „Status“, darunter einzeilig „Auto-Backup an“ bzw. „Auto-Backup aus“ – Letztes Backup – Nächstes Backup (Martin)
-- [ ] „Backup einspielen“ zeigt im Datei-Dialog nur Backup-Dateien (`.mbak`) (Martin)
-  - **E44** Andere Dateien sind ausgeblendet statt nur ausgegraut; Ordner bleiben sichtbar
-- [ ] Datei-Dialog: Die Überschrift „Worker“ erscheint nur mit Einträgen (Martin)
-  - Bedeutung: Admins öffnen dort die Laufwerke anderer Rechner mit laufendem Worker-Client. In Dev ist die Liste leer, weil Dev keine Worker-Clients annimmt und der Server-Worker nie erscheint
-  - **E45** Ohne Einträge entfällt die Überschrift
 
 ### Release UI-Überarbeitung 3: Editor & Teilen
 
@@ -272,7 +234,7 @@ Niedrige Priorität, ganz hinten (F1).
 
 - [ ] Anbindung an übergeordnetes Ökosystem (SSO / Landingpage mit Tool-Übersicht ohne zweiten Login in Marathon; nutzt `AuthProvider` und `users.external_subject` aus dem Release Zugang & Nutzer)
   - Offen: Übernimmt der übergeordnete Server nur den Login oder auch mehrere Instanzen/Mandanten?
-- [ ] Geführte Ersteinrichtung: Der erste Admin hinterlegt seine E-Mail-Adresse und erhält darüber den Code; der Notfallzugang per `admin-code` bleibt
+- [ ] Geführte Ersteinrichtung: Der erste Admin hinterlegt seine E-Mail-Adresse und erhält darüber den Code; der Zugang über das Konto „Server“ per `admin-code` bleibt
   - Erst nach Klärung des Mail-Wegs (SMTP, Graph API) und nach wichtigeren Releases
 - [ ] Öffentlicher Zugang aus dem Internet (HTTPS im LAN kommt mit Release HTTPS)
   - Offen: Übernimmt den Zugang von außen ein übergeordneter Server / Reverse-Proxy?

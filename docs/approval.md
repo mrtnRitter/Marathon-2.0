@@ -2,9 +2,21 @@ Prüfplan Martin
 
 Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. Hier steht nur, was kein Test zeigen kann: Bedienung, Darstellung, Verständlichkeit und Verhalten auf echten Windows-Rechnern. Es gibt keine Klickfolgen. Sieh Dir den Bereich an, wie Du ihn im Alltag nutzen würdest; was anders ist als erwartet, kommt unter „Änderungen Martin“.
 
+- [ ] **Release UI-Überarbeitung 2: Rahmen & Seiten**
+  - Seitenleiste: Gruppe „System“ in der Reihenfolge „Nutzer“, „Worker“, „Papierkorb“, „Einstellungen“; „Reports“ ist ausgegraut und anklickbar. Die Version unter „marathon“ entspricht nach `python build.py` `marathon/common/version.py`.
+  - Nach dem Stoppen des Servers erscheint das Verbindungs-Overlay ohne rotes X.
+  - Workflow-Liste: Filterleiste, Zähler je Filter und geleerte Auswahl nach einem Filterwechsel.
+  - Papierkorb: Mehrfachauswahl, „Wiederherstellen“, „Endgültig löschen“ und Bestätigung im Panel.
+  - Nutzer: „{n} Details“ öffnet die Sitzungen im Panel; geschütztes Konto „Server“ und Löschen-Panel.
+  - Einstellungen: Aktionen in der Hauptmenüleiste; Panels für Neustart, Update und Backup einspielen. „Abbrechen“ ist in jedem Zustand verfügbar; nach dem Absenden läuft das Einspielen weiter. Backup-Statuszeile, zentrales „Speichern“ und Passwort entfernen im Panel.
+  - Datei-Dialog bei „Backup einspielen“: nur `.mbak`-Dateien, Ordner sichtbar; in Dev keine Überschrift „Worker“.
+  - Prioliste: „Bearbeiten“ und „Entfernen“ direkt in der Zeile.
+  - Platzhalter, Tooltips, Hilfe- und Fehlertexte enthalten keine Interna.
+  - Worauf achten: Sind Leisten und Panels auf allen Seiten einheitlich und verständlich?
+
 - [ ] **Release UI-Überarbeitung 1: System & Worker-Client**
   - Unter Windows `python build.py --client` ausführen; die Exe zeigt im Explorer das Marathon-M.
-  - Über `https://<Marathon-Adresse>/download` herunterladen und installieren; die Verbindung zur eigenen Serveradresse prüfen. In `client.log` steht die Startzeile mit Version `0.1.0`.
+  - Über `https://<Marathon-Adresse>/download` herunterladen und installieren; die Verbindung zur eigenen Serveradresse prüfen. In `client.log` steht die Startzeile mit Version `2.0.0`.
   - Im Tray das Marathon-M und die Texte prüfen; „Keine neuen Jobs“ bringt laufende Jobs zu Ende, „Jobs abbrechen“ stoppt sie sofort.
   - Auf der Worker-Seite und in den Worker-Einstellungen die Knöpfe und Symbole prüfen; in Workflows bleiben „Pause“ und „Stopp“ unverändert.
   - Das Update-Paket aus Windows-Dev enthält den allgemeinen Client ohne Serverdaten. Ein bereits installierter Client behält beim Update seine gespeicherten Serverdaten.

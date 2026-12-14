@@ -207,7 +207,7 @@ def test_admin_code_without_users_logs_in_emergency_account(db_engine):
     assert unlocked
     assert outcome.status_code == 200
     assert outcome.user == {
-        "id": "emergency", "email": "", "display_name": "Notfallzugang", "role": "admin"
+        "id": "emergency", "email": "", "display_name": "Server", "role": "admin"
     }
     assert repeated.status_code == 400
 
@@ -234,7 +234,7 @@ def test_admin_code_restores_admin_role(db_engine):
 
     assert outcome.status_code == 200
     assert outcome.user == {
-        "id": "emergency", "email": "", "display_name": "Notfallzugang", "role": "admin"
+        "id": "emergency", "email": "", "display_name": "Server", "role": "admin"
     }
 
 

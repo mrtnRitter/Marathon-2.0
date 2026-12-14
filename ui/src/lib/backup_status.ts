@@ -4,8 +4,7 @@ import { format_datetime } from './format.ts'
 
 /** Describes whether automatic backups are available. */
 export function auto_text(status: BackupStatus): string {
-  if (status.auto.active) return 'Auto-Backup aktiv'
-  return `Auto-Backup aus – ${status.auto.reason ?? 'kein Zeitplan eingetragen'}`
+  return status.auto.active ? 'Auto-Backup an' : 'Auto-Backup aus'
 }
 
 /** Describes the last backup, if one has completed. */
@@ -18,6 +17,11 @@ export function last_backup_text(status: BackupStatus): string {
 /** Describes the next scheduled backup, if one is available. */
 export function next_backup_text(status: BackupStatus): string {
   return status.next_run_at ? `Nächstes Backup: ${format_datetime(status.next_run_at)}` : 'Nächstes Backup: –'
+}
+
+/** Combines the three backup status values into the single settings status row. */
+export function backup_status_line(status: BackupStatus): string {
+  return [auto_text(status), last_backup_text(status), next_backup_text(status)].join(' – ')
 }
 
 /** Describes a currently running backup. */
@@ -43,6 +47,16 @@ export type RestoreCheckState =
 /** Returns whether a restore check still belongs to the selected file and active request. */
 export function restore_check_is_current(check_id: number, current_id: number, signal: AbortSignal): boolean {
   return check_id === current_id && !signal.aborted
+}
+
+/** Only panel-local restore updates depend on visibility. */
+export function restore_response_actions(panel_open: boolean): { update_panel: boolean } {
+  return { update_panel: panel_open }
+}
+
+/** Rejects a restore response when a later status event has already arrived. */
+export function restore_response_is_current(request_sequence: number, current_sequence: number): boolean {
+  return request_sequence === current_sequence
 }
 
 /** Shows password controls unless a successful check confirms the backup is unencrypted. */

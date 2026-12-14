@@ -46,7 +46,7 @@ def ask_public_url(input_fn: Callable[[str], str], print_fn: Callable[[str], Non
     """Ask for a valid public HTTPS origin."""
     while True:
         try:
-            return normalize_public_url(input_fn("Öffentliche Adresse (z. B. https://marathon.firma.de):"))
+            return normalize_public_url(input_fn("Öffentliche Adresse (z. B. https://marathon.example):"))
         except ValueError as error:
             print_fn(str(error))
 

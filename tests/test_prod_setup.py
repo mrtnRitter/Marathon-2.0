@@ -84,8 +84,8 @@ def test_ask_public_url_retries_invalid_input() -> None:
     input_fn, prompts = _input_answers("http://bad.example", PUBLIC_URL)
     messages: list[str] = []
     assert setup.ask_public_url(input_fn, messages.append) == PUBLIC_URL
-    assert messages == ["Öffentliche Adresse: nur https://-Adresse ohne Pfad, z. B. https://laptop-martin-r"]
-    assert prompts == ["Öffentliche Adresse (z. B. https://marathon.firma.de):"] * 2
+    assert messages == ["Öffentliche Adresse: nur https://-Adresse ohne Pfad, z. B. https://marathon.example"]
+    assert prompts == ["Öffentliche Adresse (z. B. https://marathon.example):"] * 2
 
 
 def test_ask_trusted_key_retries_empty_and_invalid_values() -> None:

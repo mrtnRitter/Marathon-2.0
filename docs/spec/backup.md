@@ -110,16 +110,21 @@ Nach dem Einspielen von „Daten“ gelten die Sitzungen aus dem Backup; Admins 
 
 ## Oberfläche
 
-Einstellungen → Abschnitt „Backup“ (nur Admins, nach „Update“). Die Seite fragt den Stand alle 2 Sekunden ab, solange ein Backup oder Einspielen läuft, sonst alle 30 Sekunden.
+Einstellungen → Abschnitt „Backup“ (nur Admins). Der Stand wird alle 2 Sekunden abgefragt, solange ein Backup oder Einspielen läuft, sonst alle 30 Sekunden.
 
-- Status oben, immer sichtbar: „Auto-Backup aktiv“ oder „Auto-Backup aus – {Grund}“; „Letztes Backup: {zeit} – {message}“ oder „Letztes Backup: noch keins“; „Nächstes Backup: {zeit}“ oder „Nächstes Backup: –“; während eines Laufs „Backup läuft seit {zeit}“.
+### Status
+
+`Auto-Backup an|aus – Letztes Backup: {zeit} – {message} | noch keins – Nächstes Backup: {zeit} | –`
+
+Darunter erscheinen bei Bedarf „Backup läuft seit {zeit}“, der Stand des Einspielens („Backup wird vorbereitet …“ oder „Backup wird eingespielt – Marathon startet neu“) und „Letztes Einspielen: {message} ({zeit})“.
+
 - „Backup-Ordner“: Textfeld und „Durchsuchen …“ (Datei-Dialog, Ordner-Modus).
 - Zeitplan wie bei den Workflows (`ScheduleFields`), Schalter „Automatisch sichern“.
 - „Aufbewahren“: Zahl, Hilfe „Automatische Backups; ältere werden gelöscht, manuelle bleiben“.
-- Schaltfläche „Backup-Einstellungen speichern“, danach „Gespeichert“.
-- „Backup-Passwort“: „gesetzt“ oder „nicht gesetzt“, „Passwort ändern“ mit „Neues Passwort“ und „Passwort wiederholen“ („Passwörter stimmen nicht überein“). Solange kein Passwort gesetzt ist, steht hier der Hinweis „Das Backup enthält Passwörter und Schlüssel. Ein Backup-Passwort wird dringend empfohlen.“ Hilfetext: „Bewahre das Passwort außerhalb von Marathon auf, z. B. in einem Tresor. Ohne Passwort lässt sich ein verschlüsseltes Backup nicht einspielen. Ein neues Passwort gilt für künftige Backups; ältere behalten ihr Passwort.“ Bei gesetztem Passwort gibt es „Passwort entfernen“ mit der Rückfrage „Backup-Passwort entfernen? Künftige Backups werden unverschlüsselt gespeichert.“
-- „Jetzt sichern“: ohne Ordner gesperrt, Tooltip mit dem Grund. Ein fehlendes Passwort sperrt die Schaltfläche nicht.
-- „Backup einspielen“: „Backup-Datei“ (Textfeld und „Durchsuchen …“, Datei-Modus, `.mbak`, Start im Backup-Ordner), Schalter „Einstellungen“ und „Daten“ (beide an), Schaltfläche „Einspielen“. Die Oberfläche prüft die Datei nach der Auswahl und wenn das Dateipfadfeld verlassen wird, über `POST /api/v1/backup/restore/check`. Bei unverschlüsselten Backups zeigt sie „Unverschlüsseltes Backup – kein Passwort nötig“ und blendet Passwortfelder aus. Bei verschlüsselten Backups erscheinen „Backup-Passwort“ und der Schalter „Dieses Passwort für künftige Backups verwenden“ (an, wenn noch kein Passwort gesetzt ist, sonst aus); `use_password` wird nur für verschlüsselte Backups verwendet. Vorher fragt der Browser: „Backup einspielen? Die gewählten Teile werden ersetzt, Marathon startet danach neu. Laufende Jobs des Server-Workers werden abgebrochen.“ Danach „Backup wird vorbereitet …“ bzw. „Backup wird eingespielt – Marathon startet neu“ und darunter „Letztes Einspielen: {message} ({zeit})“.
+- Backup-Einstellungen werden zusammen mit allen übrigen Abschnitten über „Speichern“ in der Hauptmenüleiste gespeichert; es gibt keine eigene Speicheraktion für Backup.
+- „Backup-Passwort“: „gesetzt“ oder „nicht gesetzt“, „Passwort ändern“ mit „Neues Passwort“ und „Passwort wiederholen“ („Passwörter stimmen nicht überein“). Solange kein Passwort gesetzt ist, steht hier der Hinweis „Das Backup enthält Passwörter und Schlüssel. Ein Backup-Passwort wird dringend empfohlen.“ Hilfetext: „Bewahre das Passwort außerhalb von Marathon auf, z. B. in einem Tresor. Ohne Passwort lässt sich ein verschlüsseltes Backup nicht einspielen. Ein neues Passwort gilt für künftige Backups; ältere behalten ihr Passwort.“ Bei gesetztem Passwort öffnet „Passwort entfernen“ das Panel „Backup-Passwort entfernen?“ mit „Abbrechen“ und „Entfernen“ (rot) sowie dem Text „Backup-Passwort entfernen? Künftige Backups werden unverschlüsselt gespeichert.“
+- „Jetzt sichern“ steht in der Hauptmenüleiste und startet ohne Pop-up. Ohne Backup-Ordner ist die Aktion gesperrt und zeigt den Grund als Tooltip; ein fehlendes Passwort sperrt sie nicht.
+- „Backup einspielen“ in der Hauptmenüleiste öffnet ein Seitenpanel. Es enthält „Backup-Datei“ (Textfeld und „Durchsuchen …“, Datei-Modus, nur `.mbak`, Start im Backup-Ordner), die Schalter „Einstellungen“ und „Daten“ (beide an), die Passwortfelder sowie „Abbrechen“ und „Backup einspielen“. Der Datei-Dialog blendet andere Dateien aus und lässt Ordner sichtbar. Die Oberfläche prüft die Datei nach der Auswahl und wenn das Dateipfadfeld verlassen wird, über `POST /api/v1/backup/restore/check`. Bei unverschlüsselten Backups zeigt sie „Unverschlüsseltes Backup – kein Passwort nötig“ und blendet Passwortfelder aus. Bei verschlüsselten Backups erscheinen „Backup-Passwort“ und der Schalter „Dieses Passwort für künftige Backups verwenden“ (an, wenn noch kein Passwort gesetzt ist, sonst aus); `use_password` wird nur für verschlüsselte Backups verwendet. Das Panel zeigt den Text „Backup einspielen? Die gewählten Teile werden ersetzt, Marathon startet danach neu. Laufende Jobs des Server-Workers werden abgebrochen.“ Es gibt keine Rückfrage des Browsers. „Abbrechen“ schließt das Panel jederzeit. Nach dem Absenden läuft das Einspielen auch bei geschlossenem Panel weiter; der Stand erscheint im Abschnitt „Status“. Beim Schließen wird das Restore-Passwort geleert.
 
 ## Grenzen
 

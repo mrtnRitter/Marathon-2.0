@@ -36,7 +36,7 @@ def main(
     """Create and print a one-time admin code; return the process exit code."""
     parser = argparse.ArgumentParser(prog="python -m marathon.server.auth")
     subparsers = parser.add_subparsers(dest="command", required=True)
-    subparsers.add_parser("admin-code", help="Admin-Code für den Notfallzugang ausgeben")
+    subparsers.add_parser("admin-code", help="Admin-Code für das Konto „Server“ ausgeben")
     subparsers.add_parser("test-dummy-code", help="Anmeldecode für das Test-Dummy-Konto ausgeben")
     arguments = parser.parse_args(argv)
 

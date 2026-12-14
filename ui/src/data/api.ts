@@ -89,6 +89,9 @@ export const get_trash = (): Promise<TrashItem[]> => request<TrashItem[]>('/tras
 export const restore_trash_item = (type: TrashItem['type'], id: string): Promise<{ id: string; name: string }> =>
   request<{ id: string; name: string }>(`/trash/${encodeURIComponent(type)}/${encodeURIComponent(id)}/restore`, { method: 'POST' }).then(data => data!)
 
+export const purge_trash_item = (type: TrashItem['type'], id: string): Promise<{ id: string; name: string }> =>
+  request<{ id: string; name: string }>(`/trash/${encodeURIComponent(type)}/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(data => data!)
+
 export const get_user_directory = (): Promise<UserDirectoryEntry[]> =>
   request<UserDirectoryEntry[]>('/users/directory').then(data => data!)
 
@@ -118,16 +121,17 @@ export async function unlock_user(id: string): Promise<void> {
 export const get_update = (quiet = false): Promise<UpdateStatus> =>
   request<UpdateStatus>('/update', { quiet }).then(data => data!)
 
-export async function upload_update(file: File): Promise<UpdateStatus> {
+export async function upload_update(file: File, signal?: AbortSignal): Promise<UpdateStatus> {
   let response: Response
   try {
     response = await fetch(`${api_base}/update`, {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/octet-stream' },
       body: file,
-      signal: AbortSignal.timeout(600_000),
+      signal: signal ? AbortSignal.any([AbortSignal.timeout(600_000), signal]) : AbortSignal.timeout(600_000),
     })
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) throw error
     notify('Server nicht erreichbar')
     throw new Error('Server nicht erreichbar')
   }

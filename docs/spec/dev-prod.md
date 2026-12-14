@@ -69,7 +69,7 @@ Enthält ein Paket keinen Worker-Client, baut Windows-Prod den allgemeinen Clien
 
 ### Paket einspielen (Prod)
 
-Einstellungen → Abschnitt „Update“ (nur Admins, nach „Server“): „Installierte Version {version}“, Schaltfläche „Update einspielen“ mit Dateiauswahl für `.mpkg`. Vor dem Hochladen fragt der Browser: „Update einspielen? Marathon startet danach neu. Laufende Jobs des Server-Workers laufen vorher zu Ende; Worker-Clients arbeiten weiter.“ Während ein Update ansteht, zeigt der Abschnitt „Update {version} wartet auf laufende Jobs des Server-Workers“ mit „Update abbrechen“ beziehungsweise „Update {version} wird installiert – Marathon startet neu“; die Seite fragt dann alle 2 Sekunden den Stand ab. Das letzte Ergebnis steht als „Letztes Update: {message} ({zeit})“ darunter.
+Die Hauptmenüleiste der Einstellungen enthält „Update einspielen“ (nur Admins). Die Aktion öffnet jederzeit das Panel „Update einspielen“ mit „Installierte Version {version}“, dem Hinweis „Update einspielen? Marathon startet danach neu. Laufende Jobs des Server-Workers laufen vorher zu Ende; Worker-Clients arbeiten weiter.“, „Paket wählen …“ für `.mpkg`, „Abbrechen“ und „Update einspielen“. „Abbrechen“ schließt das Panel und bricht auch einen laufenden Upload ab. Ein wartendes Update zeigt „Update {version} wartet auf laufende Jobs des Server-Workers“ mit „Update abbrechen“; während der Installation erscheint „Update {version} wird installiert – Marathon startet neu“. Das letzte Ergebnis steht als „Letztes Update: {message} ({zeit})“ im Panel.
 
 `POST /api/v1/update` (nur Admins) nimmt das Paket als Rohdaten (`application/octet-stream`) bis 500 MB an, sonst `413` „Paket ist größer als 500 MB“. Prüfungen in dieser Reihenfolge, ohne Änderung bei Fehlern:
 

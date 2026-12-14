@@ -28,7 +28,7 @@ Eintrag: `{"id", "name", "description", "owner", "updated_at", "module_type_id",
 - `DELETE /api/v1/presets/{id}` (Admin) → `204`, setzt `deleted_at` (Papierkorb).
 - `GET /api/v1/presets/{id}/revisions/{revision}` → `{"preset_id", "revision", "settings", "locked_keys", "hidden_keys"}` für sichtbare Presets und für Presets, die ein Modul eines lesbaren Workflows trägt.
 - Freigaben: `GET`/`PUT /api/v1/access/preset/{id}/shares` (Admin) wie bei Workflows ([access.md](access.md)), Stufe nur `use`.
-- Papierkorb: `GET /api/v1/trash` listet auch Presets (`object_type = "preset"`); `POST /api/v1/trash/preset/{id}/restore` stellt wieder her; die Aufbewahrungsfrist und das endgültige Entfernen gelten wie bei Workflows.
+- Papierkorb: `GET /api/v1/trash` listet auch Presets (`object_type = "preset"`); `POST /api/v1/trash/preset/{id}/restore` stellt wieder her; die Aufbewahrungsfrist und das endgültige Entfernen gelten wie bei Workflows. Endgültiges Löschen ist auch über `DELETE /api/v1/trash/preset/{id}` möglich (siehe [workflows.md](workflows.md)).
 
 Prüfungen (Reihenfolge, wörtliche Texte; bestehende Fälle aus Release A bleiben):
 

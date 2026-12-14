@@ -265,7 +265,7 @@ def test_owner_records_display_names_and_actor_names(access_context):
         assert owner_display({"display_name": "", "email": "owner@access.test"}) == "owner@access.test"
         assert actor_name(users["owner"]) == "Owner Name"
         assert actor_name(users["editor"]) == "editor@access.test"
-        assert actor_name(_user("emergency", role="admin")) == "Notfallzugang"
+        assert actor_name(_user("emergency", role="admin")) == "Server"
 
 
 def test_log_intervention_only_records_admin_actions_on_another_users_object(access_context):

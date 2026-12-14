@@ -4,7 +4,7 @@
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import bindparam, text
+from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
 from marathon.server.auth.sessions import AuthUser
@@ -181,6 +181,56 @@ def restore_preset(
     return {"id": preset_id, "name": preset["name"]}
 
 
+def _delete_trashed_workflow(connection: Connection, workflow_id: str) -> dict[str, str] | None:
+    workflow = connection.execute(
+        text("SELECT name FROM workflows WHERE id = :id AND deleted_at IS NOT NULL FOR UPDATE"),
+        {"id": workflow_id},
+    ).mappings().one_or_none()
+    if workflow is None:
+        return None
+
+    delete_object_access(connection, "workflow", workflow_id)
+    deleted_id = connection.execute(
+        text("DELETE FROM workflows WHERE id = :id AND deleted_at IS NOT NULL RETURNING id"),
+        {"id": workflow_id},
+    ).scalar_one_or_none()
+    if deleted_id is None:
+        return None
+    return {"id": workflow_id, "name": workflow["name"]}
+
+
+def _delete_trashed_preset(connection: Connection, preset_id: str) -> dict[str, str] | None:
+    preset = connection.execute(
+        text("SELECT name FROM presets WHERE id = :id AND deleted_at IS NOT NULL FOR UPDATE"),
+        {"id": preset_id},
+    ).mappings().one_or_none()
+    if preset is None:
+        return None
+
+    delete_object_access(connection, "preset", preset_id)
+    deleted_id = connection.execute(
+        text("DELETE FROM presets WHERE id = :id AND deleted_at IS NOT NULL RETURNING id"),
+        {"id": preset_id},
+    ).scalar_one_or_none()
+    if deleted_id is None:
+        return None
+    return {"id": preset_id, "name": preset["name"]}
+
+
+def purge_trash_item(
+    connection: Connection,
+    object_type: str,
+    object_id: str,
+) -> dict[str, str] | None:
+    """Permanently delete one workflow or preset already in the trash."""
+    connection.execute(text("SET LOCAL lock_timeout = '10s'"))
+    if object_type == "workflow":
+        return _delete_trashed_workflow(connection, object_id)
+    if object_type == "preset":
+        return _delete_trashed_preset(connection, object_id)
+    return None
+
+
 def purge_trash(connection: Connection, now: datetime) -> int:
     """Permanently delete expired workflows and presets with their access records."""
     connection.execute(text("SET LOCAL lock_timeout = '10s'"))
@@ -197,23 +247,12 @@ def purge_trash(connection: Connection, now: datetime) -> int:
         {"cutoff": cutoff},
     ).scalars())
 
-    for workflow_id in workflow_ids:
-        delete_object_access(connection, "workflow", workflow_id)
-    for preset_id in preset_ids:
-        delete_object_access(connection, "preset", preset_id)
-
-    deleted_workflows = 0
-    if workflow_ids:
-        deleted_workflows = connection.execute(
-            text("DELETE FROM workflows WHERE id IN :ids").bindparams(bindparam("ids", expanding=True)),
-            {"ids": workflow_ids},
-        ).rowcount
-
-    deleted_presets = 0
-    if preset_ids:
-        deleted_presets = connection.execute(
-            text("DELETE FROM presets WHERE id IN :ids").bindparams(bindparam("ids", expanding=True)),
-            {"ids": preset_ids},
-        ).rowcount
+    deleted_workflows = sum(
+        purge_trash_item(connection, "workflow", workflow_id) is not None
+        for workflow_id in workflow_ids
+    )
+    deleted_presets = sum(
+        purge_trash_item(connection, "preset", preset_id) is not None
+        for preset_id in preset_ids
+    )
     return deleted_workflows + deleted_presets
-

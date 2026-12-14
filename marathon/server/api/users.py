@@ -24,7 +24,7 @@ def _raise_user_error(error: Exception) -> None:
     if isinstance(error, user_writes.SessionNotFound):
         raise HTTPException(status_code=404, detail="Sitzung nicht gefunden") from error
     if isinstance(error, user_writes.UserProtected):
-        raise HTTPException(status_code=409, detail="Notfallzugang kann nicht geändert oder gelöscht werden") from error
+        raise HTTPException(status_code=409, detail="Das Konto „Server“ lässt sich nicht ändern oder löschen") from error
     if isinstance(error, user_writes.LastAdmin):
         raise HTTPException(status_code=409, detail="Der letzte Admin kann nicht herabgestuft oder gelöscht werden") from error
     raise error

@@ -13,6 +13,11 @@ export function initial_folder(initial_path: string | undefined, servers: FileSe
   return path !== '' && server_for_path(path, servers) !== null ? path : null
 }
 
+/** Reports whether an entry should be hidden from the file listing. */
+export function is_hidden(entry: BrowserEntry, mode: BrowserMode, accept_extensions: string[]): boolean {
+  return mode === 'file' && accept_extensions.length > 0 && !entry.is_dir && !is_selectable(entry, 'file', accept_extensions)
+}
+
 /** Reports whether an entry is unavailable for selection in this mode. */
 export function is_dimmed(entry: BrowserEntry, mode: BrowserMode, accept_extensions: string[]): boolean {
   return !entry.is_dir && !is_selectable(entry, mode, accept_extensions)

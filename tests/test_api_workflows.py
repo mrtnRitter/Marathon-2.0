@@ -9,6 +9,8 @@ from time import monotonic, sleep
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from auth_helpers import create_test_user, sign_in
+
 from marathon.server.api.workflows import ModuleInput
 from marathon.server.db.trash_writes import purge_trash
 from marathon.server.db.workflow_writes import WorkflowValidationError, create_workflow, update_workflow
@@ -198,6 +200,44 @@ def test_concurrent_create_with_same_name_is_rejected(db_engine):
         first.close()
         if thread.ident is not None:
             thread.join(timeout=10)
+
+def test_workflow_shared_flag_reflects_user_and_all_shares(api_client, db_engine):
+    with db_engine.begin() as connection:
+        owner = create_test_user(connection, "workflow-owner@test.local")
+        recipient = create_test_user(connection, "workflow-recipient@test.local")
+
+    sign_in(api_client.app, owner)
+    owned_private = api_client.post("/api/v1/workflows", json={"name": "Owned private"}).json()
+    assert owned_private["shared"] is False
+
+    sign_in(api_client.app)
+    private = api_client.post("/api/v1/workflows", json={"name": "Private"}).json()
+    direct = api_client.post("/api/v1/workflows", json={"name": "Direct share"}).json()
+    everyone = api_client.post("/api/v1/workflows", json={"name": "All share"}).json()
+
+    direct_share = api_client.put(
+        f"/api/v1/access/workflow/{direct['id']}/shares",
+        json={"shares": [{"user_id": recipient.id, "access": "view"}]},
+    )
+    all_share = api_client.put(
+        f"/api/v1/access/workflow/{everyone['id']}/shares",
+        json={"shares": [{"user_id": None, "access": "view"}]},
+    )
+    assert direct_share.status_code == 200
+    assert all_share.status_code == 200
+
+    listed = {workflow["id"]: workflow for workflow in api_client.get("/api/v1/workflows").json()}
+    assert listed[private["id"]]["shared"] is False
+    assert listed[owned_private["id"]]["shared"] is False
+    assert listed[direct["id"]]["shared"] is True
+    assert listed[everyone["id"]]["shared"] is True
+
+    sign_in(api_client.app, recipient)
+    recipient_list = {workflow["id"]: workflow for workflow in api_client.get("/api/v1/workflows").json()}
+    assert recipient_list[direct["id"]]["shared"] is True
+    assert recipient_list[everyone["id"]]["shared"] is True
+    assert api_client.get(f"/api/v1/workflows/{everyone['id']}").json()["shared"] is True
+
 
 def test_list_has_no_priority(api_client):
     created = api_client.post("/api/v1/workflows", json={"name": "Ohne Priorität"})

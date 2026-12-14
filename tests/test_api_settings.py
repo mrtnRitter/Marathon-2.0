@@ -140,7 +140,7 @@ def test_put_empty_servers(api_client):
 @pytest.mark.parametrize(
     ("servers", "error"),
     [
-        ([{"name": "Filer", "address": "\\server"}], "Dateiserver Filer: nur Rechnername oder IP-Adresse, z. B. 10.0.77.11"),
+        ([{"name": "Filer", "address": "\\server"}], "Dateiserver Filer: nur Rechnername oder IP-Adresse, z. B. 192.168.1.10"),
         ([{"name": " ", "address": "host"}], "Dateiserver: Name fehlt"),
         ([{"name": "Filer", "address": "host"}, {"name": " filer ", "address": "host"}], "Dateiserver: Name doppelt: filer"),
     ],

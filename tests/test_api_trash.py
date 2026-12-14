@@ -404,3 +404,161 @@ def test_purge_trash_serializes_workflows_and_presets_and_cleans_shares(trash_cl
             "id": preset_id,
         }).scalar_one() == 0
 
+
+
+def test_admin_permanently_deletes_trashed_workflow_and_related_records(trash_client):
+    client, _app, db_engine, _admin, _ordinary_user = trash_client
+    workflow = _create_workflow(client, "Endgültig löschen")
+    assert client.delete(f"/api/v1/workflows/{workflow['id']}").status_code == 204
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO assets (id, workflow_id, name, status) "
+            "VALUES ('trash-asset', :workflow_id, 'Asset', 'done')"
+        ), {"workflow_id": workflow["id"]})
+        connection.execute(text(
+            "INSERT INTO jobs (id, workflow_id, module_id, status) "
+            "VALUES ('trash-job', :workflow_id, 'module', 'succeeded')"
+        ), {"workflow_id": workflow["id"]})
+        connection.execute(text(
+            "INSERT INTO log_lines (workflow_id, job_id, level, text) "
+            "VALUES (:workflow_id, 'trash-job', 'info', 'Log')"
+        ), {"workflow_id": workflow["id"]})
+
+    response = client.delete(f"/api/v1/trash/workflow/{workflow['id']}")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"id": workflow["id"], "name": "Endgültig löschen"}
+    with db_engine.connect() as connection:
+        for table in ("workflows", "assets", "jobs", "log_lines"):
+            assert connection.execute(
+                text(f"SELECT COUNT(*) FROM {table} WHERE " + (
+                    "id = :id" if table in {"workflows", "assets", "jobs"} else "workflow_id = :id"
+                )), {"id": workflow["id"]}
+            ).scalar_one() == 0
+    assert workflow["id"] not in {item["id"] for item in client.get("/api/v1/trash").json()}
+
+
+def test_admin_permanently_deletes_trashed_preset(trash_client):
+    client, _app, db_engine, _admin, _ordinary_user = trash_client
+    created = client.post("/api/v1/presets", json={
+        "name": "Preset endgültig löschen", "module_type_id": "wait",
+    })
+    assert created.status_code == 201, created.text
+    preset = created.json()
+    assert client.delete(f"/api/v1/presets/{preset['id']}").status_code == 204
+
+    response = client.delete(f"/api/v1/trash/preset/{preset['id']}")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"id": preset["id"], "name": "Preset endgültig löschen"}
+    with db_engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT COUNT(*) FROM presets WHERE id = :id"), {"id": preset["id"]}
+        ).scalar_one() == 0
+    assert preset["id"] not in {item["id"] for item in client.get("/api/v1/trash").json()}
+
+
+def test_permanent_delete_rejects_active_workflow_without_deleting_it(trash_client):
+    client, _app, db_engine, _admin, _ordinary_user = trash_client
+    workflow = _create_workflow(client, "Aktiv bleibt erhalten")
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE workflows SET active = true WHERE id = :id"), {"id": workflow["id"]}
+        )
+
+    response = client.delete(f"/api/v1/trash/workflow/{workflow['id']}")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Nicht mehr im Papierkorb"}
+    with db_engine.connect() as connection:
+        state = connection.execute(
+            text("SELECT active, deleted_at FROM workflows WHERE id = :id"), {"id": workflow["id"]}
+        ).one_or_none()
+    assert state is not None
+    assert state.active is True
+    assert state.deleted_at is None
+
+
+def test_permanent_delete_rejects_unknown_object_type(trash_client):
+    client, _app, _db_engine, _admin, _ordinary_user = trash_client
+
+    response = client.delete("/api/v1/trash/unknown/unknown-id")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Nicht mehr im Papierkorb"}
+
+
+def test_non_admin_cannot_permanently_delete_trash(trash_client):
+    client, app, db_engine, _admin, ordinary_user = trash_client
+    workflow = _create_workflow(client, "Admin erforderlich")
+    assert client.delete(f"/api/v1/workflows/{workflow['id']}").status_code == 204
+    sign_in(app, ordinary_user)
+
+    response = client.delete(f"/api/v1/trash/workflow/{workflow['id']}")
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Nur für Admins"}
+    with db_engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT deleted_at FROM workflows WHERE id = :id"), {"id": workflow["id"]}
+        ).scalar_one() is not None
+
+
+def test_permanent_delete_sets_bounded_lock_timeout(trash_client):
+    from marathon.server.db.trash_writes import purge_trash_item
+
+    _client, _app, db_engine, _admin, _ordinary_user = trash_client
+    with db_engine.begin() as connection:
+        assert purge_trash_item(connection, "workflow", "missing-id") is None
+        lock_timeout = connection.execute(text("SHOW lock_timeout")).scalar_one()
+
+    assert lock_timeout == "10s"
+
+
+def test_permanent_delete_serializes_with_concurrent_restore(trash_client):
+    from marathon.server.db.trash_writes import purge_trash_item, restore_workflow
+
+    client, _app, db_engine, admin, _ordinary_user = trash_client
+    workflow = _create_workflow(client, "Wiederherstellen während Löschen")
+    assert client.delete(f"/api/v1/workflows/{workflow['id']}").status_code == 204
+    restore_locked = Event()
+    release_restore = Event()
+    delete_started = Event()
+    now = datetime.now(timezone.utc)
+
+    def restore_and_hold_lock():
+        with db_engine.begin() as connection:
+            result = restore_workflow(connection, workflow["id"], admin, now)
+            restore_locked.set()
+            if not release_restore.wait(5):
+                raise TimeoutError("Restore lock release timed out")
+            return result
+
+    def delete_trashed_workflow():
+        with db_engine.begin() as connection:
+            delete_started.set()
+            return purge_trash_item(connection, "workflow", workflow["id"])
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        restore_future = executor.submit(restore_and_hold_lock)
+        delete_future = None
+        try:
+            assert restore_locked.wait(5)
+            delete_future = executor.submit(delete_trashed_workflow)
+            assert delete_started.wait(2)
+            assert not delete_future.done()
+            Event().wait(0.1)
+            assert not delete_future.done()
+        finally:
+            release_restore.set()
+        assert restore_future.result(timeout=5) == {
+            "id": workflow["id"], "name": "Wiederherstellen während Löschen",
+        }
+        assert delete_future is not None
+        assert delete_future.result(timeout=5) is None
+
+    with db_engine.connect() as connection:
+        state = connection.execute(
+            text("SELECT deleted_at FROM workflows WHERE id = :id"), {"id": workflow["id"]}
+        ).scalar_one()
+    assert state is None
