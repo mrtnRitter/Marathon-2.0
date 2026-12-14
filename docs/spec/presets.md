@@ -83,7 +83,7 @@ Prüfungen (Reihenfolge, wörtliche Texte; bestehende Fälle aus Release A bleib
 
 - Standard-Presets heißen wie ihr Baustein: `sync_module_types()` legt neue mit dem Bausteinnamen an und benennt bestehende Standard-Presets, die nicht so heißen (bisher „Standard“), in den Bausteinnamen um (idempotent, ohne neuen Stand). Sie sind wie bisher für „Alle“ freigegeben und damit standardmäßig aktiv (Martin).
 - Der **Anzeigename** eines Presets ist sein Name. Namen sind eindeutig über alle nicht gelöschten Presets aller Bausteine (getrimmt, `casefold()`); ein neuer Name darf auch keinem Bausteinnamen gleichen. Verstoß bei `POST`/`PUT`: `422` „Name bereits vergeben: {name}“; Wiederherstellen aus dem Papierkorb bei vergebenem Namen: `409` mit demselben Text.
-- Preset-Panel und „Als Preset speichern“: Das Feld „Name“ wird schon beim Tippen rot mit „Name bereits vergeben: {name}“ (Prüfung gegen die geladene Preset-Liste und die Bausteinnamen); „Anlegen“/„Speichern“ ist dann gesperrt.
+- Preset-Panel und „Als Preset speichern“: Das Feld „Name“ wird schon beim Tippen rot mit „Name bereits vergeben: {name}“ (Prüfung gegen die geladene Preset-Liste und die Bausteinnamen; maßgeblich bleibt die Prüfung des Servers, deren Fehler am Feld erscheint); „Anlegen“/„Speichern“ ist dann gesperrt.
 
 ### Name und Beschreibung des Moduls (Martin)
 
