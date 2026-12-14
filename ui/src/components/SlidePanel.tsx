@@ -9,7 +9,7 @@ interface Props {
   icon?: string
   on_close: () => void
   actions?: ToolbarAction[]
-  width?: number
+  width?: number | 'fit'
   click_through?: boolean
   body_class_name?: string
   children: ReactNode
@@ -27,7 +27,7 @@ export function SlidePanel({ open, title, icon, on_close, actions = [], width = 
   if (!open) return null
   return (
     <div className={`slide-panel-backdrop${click_through ? ' click-through' : ''}`} onMouseDown={click_through ? undefined : on_close}>
-      <aside className="slide-panel" style={{ width }} onMouseDown={event => event.stopPropagation()}>
+      <aside className={width === 'fit' ? 'slide-panel fit' : 'slide-panel'} style={width === 'fit' ? undefined : { width }} onMouseDown={event => event.stopPropagation()}>
         <header className="slide-panel-header">
           {icon && <span className="slide-panel-icon"><Icon name={icon} size={16} /></span>}
           <h2>{title}</h2>

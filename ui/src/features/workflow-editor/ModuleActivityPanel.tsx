@@ -4,6 +4,7 @@ import { DataTable, type Column } from '../../components/DataTable'
 import { LogView } from '../../components/LogView'
 import { SlidePanel } from '../../components/SlidePanel'
 import { Spinner } from '../../components/Spinner'
+import { StatusTabs } from '../../components/StatusTabs'
 import { StatusBadge } from '../../components/StatusBadge'
 import { ProgressBar } from '../../components/StatusBar'
 import { Tabs } from '../../components/Tabs'
@@ -11,7 +12,7 @@ import { get_module_activity } from '../../data/api'
 import type { ActivityWindow, Asset, Job, Worker } from '../../data/types'
 import { use_data } from '../../data/use_data'
 import { use_server_connected } from '../../data/use_connection'
-import { activity_window_options, rate_cell } from '../../lib/activity_rates'
+import { activity_query, activity_window_options, activity_windows_key, default_activity_windows, parse_activity_windows, rate_cell, type ActivityTab, type ActivityWindows } from '../../lib/activity_rates'
 import { format_relative } from '../../lib/format'
 import { asset_status_meta, job_status_meta, shown_worker_status, step_status_meta, worker_status_meta } from '../../theme/status'
 import type { ModuleNodeData } from './editor_types'
@@ -38,10 +39,23 @@ const asset_columns: Column<Asset>[] = [
 /** Module view in monitor mode: jobs, affected assets, involved workers and logs. */
 export function ModuleActivityPanel({ workflow_id, data, on_close }: { workflow_id: string; data: ModuleNodeData; on_close: () => void }) {
   const navigate = useNavigate()
-  const [tab, set_tab] = useState('jobs')
-  const [activity_window, set_activity_window] = useState<ActivityWindow>('start')
+  const [tab, set_tab] = useState<'jobs' | 'assets' | 'workers' | 'logs' | 'settings'>('jobs')
+  const [windows, set_windows] = useState<ActivityWindows>(() => {
+    try {
+      return parse_activity_windows(window.localStorage.getItem(activity_windows_key))
+    } catch {
+      return default_activity_windows
+    }
+  })
   const connected = use_server_connected()
-  const { data: activity, loading } = use_data(() => get_module_activity(workflow_id, data.module.id, activity_window), [workflow_id, data.module.id, activity_window], { live: ['jobs', 'job_assets', 'assets', 'workers', 'log_lines'] })
+  const { data: activity, loading } = use_data(() => get_module_activity(workflow_id, data.module.id, windows), [workflow_id, data.module.id, windows, activity_query(windows)], { live: ['jobs', 'job_assets', 'assets', 'workers', 'log_lines'] })
+  const change_window = (activity_tab: ActivityTab, value: string) => {
+    const next_windows = { ...windows, [activity_tab]: value as ActivityWindow }
+    set_windows(next_windows)
+    try {
+      window.localStorage.setItem(activity_windows_key, JSON.stringify(next_windows))
+    } catch {}
+  }
   const worker_columns = useMemo<Column<Worker>[]>(() => [
     { key: 'name', label: 'Name' },
     { key: 'status', label: 'Status', render: row => <StatusBadge meta={worker_status_meta[shown_worker_status(row, connected)]} /> },
@@ -50,27 +64,28 @@ export function ModuleActivityPanel({ workflow_id, data, on_close }: { workflow_
     { key: 'avg_rate', label: 'Tempo', render: row => rate_cell(row.avg_rate, row.unit), align: 'right' },
   ], [connected])
   return (
-    <SlidePanel open title={data.module.name} icon={data.module_type.icon} on_close={on_close} width={760} click_through body_class_name="module-activity-panel-body">
-      <Tabs active={tab} on_change={set_tab} items={[
+    <SlidePanel open title={data.module.name} icon={data.module_type.icon} on_close={on_close} width="fit" click_through body_class_name="module-activity-panel-body">
+      <Tabs active={tab} on_change={id => set_tab(id as typeof tab)} items={[
         { id: 'jobs', label: 'Jobs', icon: 'activity', count: activity?.jobs.length },
         { id: 'assets', label: 'Assets', icon: 'files', count: activity?.assets.length },
         { id: 'workers', label: 'Worker', icon: 'server', count: activity?.workers.length },
-        { id: 'logs', label: 'Logs', icon: 'cpu' },
+        { id: 'logs', label: 'Logs', icon: 'cpu', count: activity?.logs.length },
         { id: 'settings', label: 'Einstellungen', icon: 'settings' },
       ]} />
       <div className={`module-activity-body${tab === 'logs' ? ' logs-active' : ''}`}>
-        {tab === 'settings' ? <ModuleSettingsForm data={data} read_only /> : !activity ? (loading ? <div className="module-activity-loading"><Spinner active={loading} /></div> : <div className="loading">Lade</div>) : <>
-          {tab === 'workers' && (
-            <select className="input" aria-label="Zeitraum" value={activity_window} onChange={event => set_activity_window(event.target.value as ActivityWindow)}>
-              {activity_window_options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
-          )}
-          {{
+        {tab === 'settings' ? <ModuleSettingsForm data={data} read_only /> : <>
+          <StatusTabs
+            compact
+            items={activity_window_options.map(option => ({ id: option.value, label: option.label, color: 'var(--accent)' }))}
+            active={windows[tab]}
+            on_change={value => change_window(tab, value)}
+          />
+          {!activity ? (loading ? <div className="module-activity-loading"><Spinner active={loading} /></div> : <div className="loading">Lade</div>) : ({
             jobs: <DataTable columns={job_columns} rows={activity.jobs} row_key={row => row.id} empty_text="Keine Jobs an diesem Modul" />,
             assets: <DataTable columns={asset_columns} rows={activity.assets} row_key={row => row.id} on_row_open={row => navigate(`/assets/${row.id}`)} empty_text="Keine Assets an diesem Modul" />,
             workers: <DataTable columns={worker_columns} rows={activity.workers} row_key={row => row.id} empty_text="Keine Worker beteiligt" />,
             logs: <LogView lines={activity.logs} live={data.module.counters.running > 0} module_log />,
-          }[tab]}
+          }[tab])}
         </>}
       </div>
     </SlidePanel>

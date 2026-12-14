@@ -1,18 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { EyeOff } from 'lucide-react'
 import { FormField } from '../../components/FormField'
 import { Icon } from '../../components/Icon'
 import { RowsField } from '../../components/RowsField'
+import { ShareDialog } from '../../components/ShareDialog'
 import { SlidePanel } from '../../components/SlidePanel'
-import { ApiError, create_preset, delete_preset, get_preset_shares, get_user_directory, set_preset_shares, update_preset } from '../../data/api'
-import { use_data } from '../../data/use_data'
-import type { FieldValue, ModuleType, Preset, UserDirectoryEntry } from '../../data/types'
+import { ApiError, create_preset, delete_preset, update_preset } from '../../data/api'
+import type { FieldValue, ModuleType, Preset } from '../../data/types'
 import { setting_errors } from '../../lib/module_settings'
 import { normalize_preset_setting_lists, preset_setting_flags, update_preset_setting } from '../../lib/preset_setting_rules'
 import { to_path_ref, typed_path_ref } from '../../lib/path_ref'
 import { validate_preset_input } from '../../lib/presets'
 import '../../components/FormField.css'
-import '../../components/ShareDialog.css'
 
 interface PresetPanelProps {
   module_type: ModuleType
@@ -26,101 +25,6 @@ function default_settings(module_type: ModuleType): Record<string, FieldValue> {
     setting.key,
     setting.default ?? (setting.type === 'boolean' ? false : setting.type === 'rows' || setting.type === 'priolist' ? [] : ''),
   ]))
-}
-
-function PresetSharePanel({ preset, on_close, on_changed }: { preset: Preset; on_close: () => void; on_changed: () => void }) {
-  const { data, loading, error } = use_data(
-    () => Promise.all([get_user_directory(), get_preset_shares(preset.id)]),
-    [preset.id],
-  )
-  const [enabled, set_enabled] = useState(false)
-  const [share_all, set_share_all] = useState(false)
-  const [user_ids, set_user_ids] = useState<string[]>([])
-  const [filter, set_filter] = useState('')
-  const [saving, set_saving] = useState(false)
-  const [save_error, set_save_error] = useState('')
-  const directory: UserDirectoryEntry[] = data?.[0] ?? []
-
-  useEffect(() => {
-    if (!data) return
-    const shares = data[1].shares
-    set_enabled(shares.length > 0)
-    set_share_all(shares.some(share => share.user_id === null && share.access === 'use'))
-    set_user_ids(shares.flatMap(share => share.user_id && share.access === 'use' ? [share.user_id] : []))
-  }, [data])
-
-  const visible_users = directory.filter(user =>
-    user.id !== data?.[1].owner?.id && user.email.toLowerCase().includes(filter.trim().toLowerCase()),
-  )
-
-  const close = () => { if (!saving) on_close() }
-
-  const save = async () => {
-    if (!data || saving) return
-    set_saving(true)
-    set_save_error('')
-    try {
-      const shares = enabled ? [
-        ...(share_all ? [{ user_id: null, access: 'use' as const }] : []),
-        ...directory.flatMap(user => user_ids.includes(user.id) && user.id !== data[1].owner?.id
-          ? [{ user_id: user.id, access: 'use' as const }]
-          : []),
-      ] : []
-      await set_preset_shares(preset.id, shares)
-      on_changed()
-      on_close()
-    } catch (error) {
-      set_save_error(error instanceof ApiError ? error.detail : error instanceof Error ? error.message : String(error))
-    } finally {
-      set_saving(false)
-    }
-  }
-
-  return (
-    <SlidePanel open title="Teilen" icon="users" on_close={close} body_class_name="share-dialog" actions={[
-      { label: 'Abbrechen', icon: 'close', on_click: close, disabled: saving },
-      { label: 'Speichern', icon: 'save', primary: true, on_click: save, disabled: loading || !data || saving },
-    ]}>
-      {error && <p className="form-field-error" role="alert">{error}</p>}
-      {save_error && <p className="form-field-error" role="alert">{save_error}</p>}
-      <label className="share-dialog-toggle">
-        <input type="checkbox" role="switch" checked={enabled} disabled={loading || !data || saving}
-          onChange={event => {
-            set_enabled(event.target.checked)
-            if (!event.target.checked) { set_share_all(false); set_user_ids([]) }
-          }} />
-        Teilen
-      </label>
-      {enabled && <>
-        <div className="form-field share-dialog-filter">
-          <label htmlFor="preset-share-filter" className="form-field-label">Nach E-Mail filtern</label>
-          <div className="form-field-control">
-            <input id="preset-share-filter" className="input" type="search" value={filter}
-              onChange={event => set_filter(event.target.value)} placeholder="E-Mail-Adresse" />
-          </div>
-        </div>
-        <div className="share-dialog-users">
-          <div className="share-dialog-user">
-            <div className="share-dialog-user-info"><strong>Alle</strong></div>
-            <label><input type="checkbox" aria-label="Zur Verwendung für Alle" checked={share_all} disabled={saving}
-              onChange={event => set_share_all(event.target.checked)} /> Zur Verwendung</label>
-          </div>
-          {visible_users.map(user => (
-            <div className="share-dialog-user" key={user.id}>
-              <div className="share-dialog-user-info">
-                <strong>{user.display_name || user.email}</strong>
-                <span>{user.email}</span>
-              </div>
-              <label><input type="checkbox" aria-label={`Zur Verwendung für ${user.email}`} checked={user_ids.includes(user.id)} disabled={saving}
-                onChange={event => set_user_ids(current => event.target.checked
-                  ? [...current, user.id]
-                  : current.filter(id => id !== user.id))} /> Zur Verwendung</label>
-            </div>
-          ))}
-        </div>
-      </>}
-    </SlidePanel>
-  )
 }
 
 export function PresetPanel({ module_type, preset, on_close, on_changed }: PresetPanelProps) {
@@ -300,7 +204,7 @@ export function PresetPanel({ module_type, preset, on_close, on_changed }: Prese
           {module_type.settings.length === 0 && <div className="data-table-empty">Keine Einstellungen</div>}
         </section>
       </SlidePanel>
-      {preset && share_open && <PresetSharePanel preset={preset} on_close={() => set_share_open(false)} on_changed={on_changed} />}
+      {preset && share_open && <ShareDialog object_type="preset" object_id={preset.id} on_close={() => set_share_open(false)} on_changed={on_changed} />}
       {preset && delete_confirm_open && <SlidePanel open title="Preset löschen?" icon="trash" on_close={() => { if (!deleting) set_delete_confirm_open(false) }} actions={[
         { label: 'Abbrechen', icon: 'close', on_click: () => set_delete_confirm_open(false), disabled: deleting },
         { label: 'Löschen', icon: 'trash', danger: true, primary: true, on_click: remove, disabled: deleting },

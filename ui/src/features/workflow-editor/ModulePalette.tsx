@@ -8,8 +8,9 @@ import { is_category_open, palette_collapsed_key, parse_collapsed, toggle_catego
 import { drag_mime } from './editor_types'
 
 /** Left-hand list of visible module variants; entries are dragged onto the canvas. */
-export function ModulePalette({ module_types, placeholder = 'Module suchen …', empty_text = 'Keine Modultypen vorhanden' }: {
+export function ModulePalette({ module_types, on_add, placeholder = 'Module suchen …', empty_text = 'Keine Modultypen vorhanden' }: {
   module_types: ModuleType[]
+  on_add?: (entry: ReturnType<typeof module_palette_entries>[number]) => void
   placeholder?: string
   empty_text?: string
 }) {
@@ -63,7 +64,7 @@ export function ModulePalette({ module_types, placeholder = 'Module suchen …',
                     {group.category}
                   </button>
                   {open && group.entries.map(entry => (
-                    <div key={`${entry.module_type.id}:${entry.preset?.id ?? 'none'}`} className="module-palette-item" draggable onDragStart={event => start_drag(event, entry)} title={entry.module_type.description}>
+                    <div key={`${entry.module_type.id}:${entry.preset?.id ?? 'none'}`} className="module-palette-item" draggable onClick={() => on_add?.(entry)} onDragStart={event => start_drag(event, entry)} title={entry.module_type.description}>
                       <span className="module-node-icon"><Icon name={entry.module_type.icon} size={14} /></span>
                       <span>{entry.label}</span>
                     </div>
@@ -75,7 +76,7 @@ export function ModulePalette({ module_types, placeholder = 'Module suchen …',
           </>
         )}
       </div>
-      <div className="module-palette-hint dim">Ziehen = hinzufügen · Klick = Einstellungen · Rahmen = auswählen · Entf = löschen</div>
+      <div className="module-palette-hint dim">Klick oder Ziehen = hinzufügen · Klick auf Modul = Einstellungen · Rahmen = auswählen · Entf = löschen</div>
     </aside>
   )
 }

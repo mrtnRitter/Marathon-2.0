@@ -2,6 +2,15 @@ Prüfplan Martin
 
 Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. Hier steht nur, was kein Test zeigen kann: Bedienung, Darstellung, Verständlichkeit und Verhalten auf echten Windows-Rechnern. Es gibt keine Klickfolgen. Sieh Dir den Bereich an, wie Du ihn im Alltag nutzen würdest; was anders ist als erwartet, kommt unter „Änderungen Martin“.
 
+- [ ] **Release UI-Überarbeitung 3: Editor & Teilen**
+  - Workflow-Ansicht: genau eine Leiste mit „Überwachen“/„Bearbeiten“, „Module“/„Assets“, Hinweisen, „Verwerfen“/„Speichern“ und „Pause“/„Stopp“; im Reiter „Assets“ fehlen Moduswahl und Speichern. Wie viel Höhe gewinnt die Editorfläche?
+  - Palette: Ein Klick fügt den Baustein in der Mitte ein, weitere Klicks rücken versetzt; Ziehen geht weiter. Der Hinweis unter der Palette ist verständlich.
+  - Kreuzende Linien: Bögen sitzen sauber, wandern beim Ziehen mit und stören bei vielen Kreuzungen nicht. Unten rechts fehlt „React Flow“; man kann weiter herauszoomen.
+  - Moduldetails: Das Panel ist nur so breit wie die Reiter; breite Tabellen scrollen. Die Filterleiste je Reiter merkt sich die Wahl auch nach dem Neuladen.
+  - Assets: „Hinzufügen“ und „Import“ fehlen im Workflow und auf der Seite „Assets“.
+  - Teilen (Workflow und Preset): Stufen-Icons, „×“ bei Nutzern und bei „Alle“, Filterleiste mit Zählern, Vorschläge mit Tab und Enter, „Verlauf“ nur beim Workflow, Besitzerwahl nur als Admin.
+  - Worauf achten: Sind die Icons ohne Text verständlich?
+
 - [ ] **Release UI-Überarbeitung 2: Rahmen & Seiten**
   - Seitenleiste: Gruppe „System“ in der Reihenfolge „Nutzer“, „Worker“, „Papierkorb“, „Einstellungen“; „Reports“ ist ausgegraut und anklickbar. Die Version unter „marathon“ entspricht nach `python build.py` `marathon/common/version.py`.
   - Nach dem Stoppen des Servers erscheint das Verbindungs-Overlay ohne rotes X.

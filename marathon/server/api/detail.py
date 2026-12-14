@@ -36,13 +36,25 @@ def get_workflow_module_activity(
     workflow_id: str,
     module_id: str,
     window: Literal["start", "day", "hour", "minute"] = Query(default="start"),
+    jobs_window: Literal["start", "day", "hour", "minute"] | None = Query(default=None),
+    assets_window: Literal["start", "day", "hour", "minute"] | None = Query(default=None),
+    workers_window: Literal["start", "day", "hour", "minute"] | None = Query(default=None),
+    logs_window: Literal["start", "day", "hour", "minute"] | None = Query(default=None),
     user: AuthUser = Depends(current_user),
     engine: Engine = Depends(get_engine),
 ) -> dict[str, Any]:
     """Return activity for a current workflow module or a not-found response."""
     with engine.connect() as connection:
         require_access(connection, user, "workflow", workflow_id, "view")
-        activity = get_module_activity(connection, workflow_id, module_id, user, window)
+        activity = get_module_activity(
+            connection, workflow_id, module_id, user, window,
+            windows={
+                "jobs": jobs_window or window,
+                "assets": assets_window or window,
+                "workers": workers_window or window,
+                "logs": logs_window or window,
+            },
+        )
     if activity is None:
         raise HTTPException(status_code=404, detail="Modul nicht gefunden")
     return activity

@@ -3,7 +3,7 @@ import './StatusTabs.css'
 export interface StatusTabItem {
   id: string
   label: string
-  count: number
+  count?: number
   color: string
 }
 
@@ -11,12 +11,13 @@ interface Props {
   items: StatusTabItem[]
   active?: string
   on_change?: (id: string) => void
+  compact?: boolean
 }
 
 /** Row of status tiles with counters; clickable when on_change is set. */
-export function StatusTabs({ items, active, on_change }: Props) {
+export function StatusTabs({ items, active, on_change, compact = false }: Props) {
   return (
-    <div className="status-tabs" role={on_change ? 'tablist' : undefined}>
+    <div className={`status-tabs${compact ? ' compact' : ''}`} role={on_change ? 'tablist' : undefined}>
       {items.map(item => (
         <button
           key={item.id}
@@ -27,7 +28,7 @@ export function StatusTabs({ items, active, on_change }: Props) {
           style={{ ['--tab-color' as string]: item.color }}
           onClick={() => on_change?.(item.id)}
         >
-          <span className="status-tab-count">{item.count}</span>
+          {item.count !== undefined && <span className="status-tab-count">{item.count}</span>}
           <span className="status-tab-label">{item.label}</span>
         </button>
       ))}

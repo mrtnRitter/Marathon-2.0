@@ -1,0 +1,2 @@
+.module-activity-body { width: 0; min-width: 100%; }
+.module-activity-body > .status-tabs { margin-bottom: var(--space-3); flex: none; }

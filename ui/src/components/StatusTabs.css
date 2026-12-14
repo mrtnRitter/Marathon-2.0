@@ -1,4 +1,7 @@
 .status-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-2); }
+.status-tabs.compact { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.status-tabs.compact .status-tab { padding: var(--space-2) var(--space-3); }
+.status-tabs.compact .status-tab-count { font-size: var(--font-size-lg); }
 .status-tab {
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
   padding: var(--space-3) var(--space-4);

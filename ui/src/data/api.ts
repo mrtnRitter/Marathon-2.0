@@ -1,7 +1,8 @@
 import { get_local_presence_headers } from './local_worker'
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
-import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreCheck, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, PathMapping, Preset, PresetRevision, FieldValue, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, ActivityWindow, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, WorkerPathMappings, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
+import { activity_query, default_activity_windows, type ActivityWindows } from '../lib/activity_rates'
+import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreCheck, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, PathMapping, Preset, PresetRevision, FieldValue, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, WorkerPathMappings, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
 
 export type LocalPathCheck = { module_id: string; key: string; path: string; status: 'ok' | 'missing' | 'error'; message: string | null }
 export type BindLocalWorkerResult = { graph: WorkflowGraph; checks: LocalPathCheck[] }
@@ -293,8 +294,8 @@ export const get_preset_revision = (id: string, revision: number): Promise<Prese
 export const list_entries = (path: string, include_files = true, signal?: AbortSignal): Promise<EntryListing> =>
   request<EntryListing>(`/fs/entries?path=${encodeURIComponent(path)}&include_files=${include_files}`, { quiet: true, signal }).then(data => data!)
 
-export const get_module_activity = (workflow_id: string, module_id: string, window: ActivityWindow = 'start'): Promise<ModuleActivity> =>
-  request<ModuleActivity>(`/workflows/${encodeURIComponent(workflow_id)}/modules/${encodeURIComponent(module_id)}/activity${window === 'start' ? '' : `?window=${window}`}`).then(data => data!)
+export const get_module_activity = (workflow_id: string, module_id: string, windows: ActivityWindows = default_activity_windows): Promise<ModuleActivity> =>
+  request<ModuleActivity>(`/workflows/${encodeURIComponent(workflow_id)}/modules/${encodeURIComponent(module_id)}/activity${activity_query(windows)}`).then(data => data!)
 
 export const reprocess_assets = (asset_ids: string[], target_workflow_id: string | null): Promise<ReprocessResult> =>
   request<ReprocessResult>('/assets/reprocess', { method: 'POST', body: { asset_ids, target_workflow_id } }).then(data => data!)

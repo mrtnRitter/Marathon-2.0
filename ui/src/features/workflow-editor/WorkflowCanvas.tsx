@@ -1,7 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import { createPortal } from 'react-dom'
 import {
-  Background, BackgroundVariant, Controls, getBezierPath, MiniMap, Position, ReactFlow, ReactFlowProvider, SelectionMode, SmoothStepEdge, addEdge, reconnectEdge, useEdgesState, useNodesState, useReactFlow, useStore, useStoreApi, useUpdateNodeInternals,
-  type Connection, type ConnectionLineComponentProps, type Edge, type EdgeProps, type FinalConnectionState, type IsValidConnection, type NodeChange, type NodeMouseHandler, type OnBeforeDelete,
+  Background, BackgroundVariant, Controls, getBezierPath, MiniMap, Position, ReactFlow, ReactFlowProvider, SelectionMode, addEdge, reconnectEdge, useEdgesState, useNodesState, useReactFlow, useStore, useStoreApi, useUpdateNodeInternals,
+  type Connection, type ConnectionLineComponentProps, type Edge, type FinalConnectionState, type IsValidConnection, type NodeChange, type NodeMouseHandler, type OnBeforeDelete,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { Button } from '../../components/Toolbar'
@@ -26,29 +27,22 @@ import { apply_lock, create_decoration_edges, create_decoration_nodes, create_ed
 import { is_valid_connection as check_valid_connection, reconnectable_edge_ids } from './connections'
 import { ModuleActivityPanel } from './ModuleActivityPanel'
 import { ModuleNode } from './ModuleNode'
+import { BridgedEdge, EdgeBridgeProvider } from './BridgedEdge'
 import { OutputDecorationNode, original_decoration_height } from './OutputDecorationNode'
 import { settings_with_decoration_positions, type DecorationLayout } from '../../lib/output_decorations'
 import { ModulePalette } from './ModulePalette'
-import { new_module_settings, parse_module_palette_drag_data } from '../../lib/presets'
+import { module_palette_drag_data, new_module_settings, parse_module_palette_drag_data, type ModulePaletteDragData, type ModulePaletteEntry } from '../../lib/presets'
+import { insert_position } from '../../lib/canvas_placement'
 import { covered_node_ids, ignore_select_changes, to_flow_rect } from './selection'
 import { ModuleSettingsPanel } from './ModuleSettingsPanel'
-import { connection_points, saved_edge_points } from './handle_geometry'
+import { connection_points } from './handle_geometry'
 import './editor.css'
 
 const node_types = { module: ModuleNode, decoration: OutputDecorationNode }
 
-function RimSmoothStepEdge(props: EdgeProps) {
-  if (props.data?.decoration_link === true) return <SmoothStepEdge {...props} />
-  const points = saved_edge_points(
-    { x: props.sourceX, y: props.sourceY },
-    { x: props.targetX, y: props.targetY },
-  )
-  if (props.sourcePosition === Position.Right) points.source = { x: props.sourceX + 5, y: props.sourceY }
-  return <SmoothStepEdge {...props} sourceX={points.source.x} sourceY={points.source.y} targetX={points.target.x} targetY={points.target.y} />
-}
-
-// Persisted edges retain the built-in smooth-step path and all original edge props.
-const edge_types = { smoothstep: RimSmoothStepEdge }
+const edge_types = { smoothstep: BridgedEdge }
+const min_zoom = 0.3 / 1.2 ** 3
+const pro_options = { hideAttribution: true }
 
 function RimConnectionLine({ connectionLineStyle, fromX, fromY, fromHandle, toX, toY, toHandle, connectionStatus, fromPosition, toPosition }: ConnectionLineComponentProps<WorkflowCanvasNode>) {
   const points = connection_points(
@@ -112,7 +106,9 @@ function merge_live_counters(nodes: ModuleFlowNode[], modules: WorkflowModule[])
   return changed ? merged_nodes : null
 }
 
-export function WorkflowCanvas({ workflow_id, initial_mode, can_edit, on_saved }: { workflow_id: string; initial_mode?: EditorMode; can_edit: boolean; on_saved?: () => void }) {
+export interface EditorHeaderSlots { mode: HTMLElement | null; status: HTMLElement | null; actions: HTMLElement | null }
+
+export function WorkflowCanvas({ workflow_id, initial_mode, can_edit, on_saved, header_slots, on_dirty_change }: { workflow_id: string; initial_mode?: EditorMode; can_edit: boolean; on_saved?: () => void; header_slots: EditorHeaderSlots; on_dirty_change?: (dirty: boolean) => void }) {
   const [mode, set_mode] = useState<EditorMode>(can_edit ? initial_mode ?? 'monitor' : 'monitor')
   const [progress, set_progress] = useState<ModuleProgressContextValue>({ workflow_id, modules: {} })
   const [save_lock_lost, set_save_lock_lost] = useState<EditLockState | null>(null)
@@ -157,13 +153,13 @@ export function WorkflowCanvas({ workflow_id, initial_mode, can_edit, on_saved }
   return (
     <ModuleProgressContext.Provider value={progress_context_value}>
       <ReactFlowProvider>
-      <MemoizedEditor key={`${workflow_id}-${graph.version}`} graph={graph} module_types={module_types} mode={mode} can_edit={can_edit} lock_state={lock_state} lock_token={lock_token} on_lock_retry={stable_retry_lock} on_lock_lost={set_save_lock_lost} on_mode_change={change_mode} on_saved={handle_saved} on_stale={reload} />
+      <MemoizedEditor key={`${workflow_id}-${graph.version}`} graph={graph} module_types={module_types} mode={mode} can_edit={can_edit} lock_state={lock_state} lock_token={lock_token} on_lock_retry={stable_retry_lock} on_lock_lost={set_save_lock_lost} on_mode_change={change_mode} on_saved={handle_saved} on_stale={reload} header_slots={header_slots} on_dirty_change={on_dirty_change} />
       </ReactFlowProvider>
     </ModuleProgressContext.Provider>
   )
 }
 
-function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, on_lock_retry, on_lock_lost, on_mode_change, on_saved, on_stale }: { graph: WorkflowGraph; module_types: ModuleType[]; mode: EditorMode; can_edit: boolean; lock_state: EditLockState; lock_token: string | null; on_lock_retry: () => void; on_lock_lost: (state: EditLockState) => void; on_mode_change: (mode: EditorMode) => void; on_saved: () => void; on_stale: () => void }) {
+function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, on_lock_retry, on_lock_lost, on_mode_change, on_saved, on_stale, header_slots, on_dirty_change }: { graph: WorkflowGraph; module_types: ModuleType[]; mode: EditorMode; can_edit: boolean; lock_state: EditLockState; lock_token: string | null; on_lock_retry: () => void; on_lock_lost: (state: EditLockState) => void; on_mode_change: (mode: EditorMode) => void; on_saved: () => void; on_stale: () => void; header_slots: EditorHeaderSlots; on_dirty_change?: (dirty: boolean) => void }) {
   const [settings_width, set_settings_width] = useState(read_settings_width)
   useEffect(() => {
     try { localStorage.setItem(settings_width_key, String(settings_width)) } catch {}
@@ -187,12 +183,15 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
   ])))
   const reconnecting_edge_id = useRef<string | null>(null)
   const [dirty, set_dirty] = useState(false)
+  useEffect(() => { on_dirty_change?.(dirty) }, [dirty, on_dirty_change])
+  useEffect(() => () => { on_dirty_change?.(false) }, [on_dirty_change])
   const [saving, set_saving] = useState(false)
   const [impact, set_impact] = useState<GraphImpact | null>(null)
   const [pending_graph_input, set_pending_graph_input] = useState<GraphInput | null>(null)
   const [activity_node, set_activity_node] = useState<ModuleNodeData | null>(null)
   const [inspected_id, set_inspected_id] = useState<string | null>(null)
   const { screenToFlowPosition } = useReactFlow()
+  const canvas_ref = useRef<HTMLDivElement>(null)
   const store = useStoreApi<WorkflowCanvasNode, Edge>()
   const selection_rect = useStore(state => state.userSelectionRect)
   const transform = useStore(state => state.transform)
@@ -445,16 +444,11 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
     return { nodes: safe_nodes, edges: safe_edges }
   }
 
-  const on_drop = (event: DragEvent) => {
-    event.preventDefault()
-    if (!editing) return
-    const drag_data = parse_module_palette_drag_data(event.dataTransfer.getData(drag_mime))
-    if (!drag_data) return
+  const add_module = (drag_data: ModulePaletteDragData, position: { x: number; y: number }) => {
     const module_type = module_types.find(type => type.id === drag_data.module_type_id)
     if (!module_type) return
     const preset = drag_data.preset
     if (preset && preset.module_type_id !== module_type.id) return
-    const position = screenToFlowPosition({ x: event.clientX, y: event.clientY })
     set_nodes(current => {
       const module = new_module(module_type, position, current.length)
       module.name = drag_data.module_name
@@ -462,6 +456,32 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
       return [...current, create_node(module, module_type)]
     })
     set_dirty(true)
+  }
+
+  const on_drop = (event: DragEvent) => {
+    event.preventDefault()
+    if (!editing) return
+    const drag_data = parse_module_palette_drag_data(event.dataTransfer.getData(drag_mime))
+    if (!drag_data) return
+    add_module(drag_data, screenToFlowPosition({ x: event.clientX, y: event.clientY }))
+  }
+
+  const on_add_module = (entry: ModulePaletteEntry) => {
+    if (!editing) return
+    const drag_data = parse_module_palette_drag_data(module_palette_drag_data(entry))
+    const canvas = canvas_ref.current
+    if (!drag_data || !canvas) return
+    const bounds = canvas.getBoundingClientRect()
+    const center = screenToFlowPosition({ x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 })
+    const rects = Array.from(store.getState().nodeLookup.values())
+      .filter(node => !node.hidden)
+      .map(node => ({
+        x: node.internals.positionAbsolute.x,
+        y: node.internals.positionAbsolute.y,
+        width: node.measured.width ?? 0,
+        height: node.measured.height ?? 0,
+      }))
+    add_module(drag_data, insert_position(center, rects))
   }
 
   const apply_settings = (module: WorkflowModule) => {
@@ -521,110 +541,118 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
       <EditorModeContext.Provider value={mode}>
         <div className="workflow-editor">
           {mode === 'edit' && <EditLockNotice object_type="workflow" object_id={graph.workflow_id} state={lock_state} on_retry={on_lock_retry} />}
-          <div className="workflow-editor-bar">
+          {header_slots.mode && createPortal(
             <div className="mode-switch" role="tablist">
               {(can_edit ? ['monitor', 'edit'] as const : ['monitor'] as const).map(item => (
                 <button key={item} type="button" role="tab" aria-selected={mode === item} className={mode === item ? 'active' : undefined} onClick={() => { on_mode_change(item); set_inspected_id(null); set_activity_node(null) }}>
                   {item === 'monitor' ? 'Überwachen' : 'Bearbeiten'}
                 </button>
               ))}
-            </div>
-            <span className="dim">{nodes.length} Module · {edges.length} Verbindungen</span>
-            {dirty && <span className="chip unsaved">ungespeichert</span>}
-            {editing && invalid.length > 0 && <span className="chip invalid">Einstellungen prüfen: {invalid.map(node => node.data.module.name).join(', ')}</span>}
-            <div className="workflow-editor-actions">
-              {editing ? (
-                <>
-                  <Button label="Verwerfen" icon="undo" on_click={reset} disabled={!dirty} />
-                  <Button label="Speichern" icon="save" primary on_click={save} disabled={!dirty || saving} />
-                </>
-              ) : null}
-            </div>
-          </div>
+            </div>,
+            header_slots.mode,
+          )}
+          {header_slots.status && createPortal(
+            <>
+              <span className="dim">{nodes.length} Module · {edges.length} Verbindungen</span>
+              {dirty && <span className="chip unsaved">ungespeichert</span>}
+              {editing && invalid.length > 0 && <span className="chip invalid">Einstellungen prüfen: {invalid.map(node => node.data.module.name).join(', ')}</span>}
+            </>,
+            header_slots.status,
+          )}
+          {header_slots.actions && editing && createPortal(
+            <>
+              <Button label="Verwerfen" icon="undo" on_click={reset} disabled={!dirty} />
+              <Button label="Speichern" icon="save" primary on_click={save} disabled={!dirty || saving} />
+            </>,
+            header_slots.actions,
+          )}
           <div className="workflow-editor-body">
-            {editing && <ModulePalette module_types={module_types} />}
-            <div className="workflow-editor-canvas" onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = 'move' }} onDrop={editing ? on_drop : undefined}>
-              <ReactFlow
-                colorMode="dark"
-                nodes={display_nodes}
-                edges={display_edges}
-                nodeTypes={node_types}
-                onNodesChange={changes => {
-                  const positions_by_module = new Map<string, DecorationLayout>()
-                  if (editing) {
-                    for (const change of changes) {
-                      if (change.type !== 'position' || !change.position || !('id' in change)) continue
-                      const decoration = decoration_by_id.get(change.id)
-                      if (!decoration) continue
-                      const positions = positions_by_module.get(decoration.data.module_id) ?? Object.fromEntries(
-                        decoration_nodes.filter(node => node.data.module_id === decoration.data.module_id)
-                          .map(node => [node.data.decoration_kind, node.position]),
-                      ) as DecorationLayout
-                      positions[decoration.data.decoration_kind] = change.position
-                      positions_by_module.set(decoration.data.module_id, positions)
+            {editing && <ModulePalette module_types={module_types} on_add={on_add_module} />}
+            <div ref={canvas_ref} className="workflow-editor-canvas" onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = 'move' }} onDrop={editing ? on_drop : undefined}>
+              <EdgeBridgeProvider>
+                <ReactFlow
+                  colorMode="dark"
+                  nodes={display_nodes}
+                  edges={display_edges}
+                  nodeTypes={node_types}
+                  onNodesChange={changes => {
+                    const positions_by_module = new Map<string, DecorationLayout>()
+                    if (editing) {
+                      for (const change of changes) {
+                        if (change.type !== 'position' || !change.position || !('id' in change)) continue
+                        const decoration = decoration_by_id.get(change.id)
+                        if (!decoration) continue
+                        const positions = positions_by_module.get(decoration.data.module_id) ?? Object.fromEntries(
+                          decoration_nodes.filter(node => node.data.module_id === decoration.data.module_id)
+                            .map(node => [node.data.decoration_kind, node.position]),
+                        ) as DecorationLayout
+                        positions[decoration.data.decoration_kind] = change.position
+                        positions_by_module.set(decoration.data.module_id, positions)
+                      }
+                      if (positions_by_module.size > 0) {
+                        set_nodes(current => current.map(node => {
+                          const positions = positions_by_module.get(node.id)
+                          if (!positions) return node
+                          const settings = settings_with_decoration_positions(node.data.module.settings, node.position, positions)
+                          return { ...node, data: { ...node.data, module: { ...node.data.module, settings } } }
+                        }))
+                        set_dirty(true)
+                      }
                     }
-                    if (positions_by_module.size > 0) {
-                      set_nodes(current => current.map(node => {
-                        const positions = positions_by_module.get(node.id)
-                        if (!positions) return node
-                        const settings = settings_with_decoration_positions(node.data.module.settings, node.position, positions)
-                        return { ...node, data: { ...node.data, module: { ...node.data.module, settings } } }
-                      }))
-                      set_dirty(true)
+                    const module_ids = new Set(nodes.map(node => node.id))
+                    const module_changes = changes.filter(change => 'id' in change && module_ids.has(change.id)) as NodeChange<ModuleFlowNode>[]
+                    const filtered_changes = ignore_select_changes(store.getState().userSelectionRect) ? module_changes.filter(change => change.type !== 'select') : module_changes
+                    const allowed_changes = editing ? filtered_changes : filtered_changes.filter(change => change.type === 'select' || change.type === 'dimensions')
+                    const removed_module_ids = new Set<string>()
+                    for (const change of allowed_changes) {
+                      if (change.type === 'remove') removed_module_ids.add(change.id)
                     }
-                  }
-                  const module_ids = new Set(nodes.map(node => node.id))
-                  const module_changes = changes.filter(change => 'id' in change && module_ids.has(change.id)) as NodeChange<ModuleFlowNode>[]
-                  const filtered_changes = ignore_select_changes(store.getState().userSelectionRect) ? module_changes.filter(change => change.type !== 'select') : module_changes
-                  const allowed_changes = editing ? filtered_changes : filtered_changes.filter(change => change.type === 'select' || change.type === 'dimensions')
-                  const removed_module_ids = new Set<string>()
-                  for (const change of allowed_changes) {
-                    if (change.type === 'remove') removed_module_ids.add(change.id)
-                  }
-                  if (removed_module_ids.size > 0) {
-                    set_edges(current => prune_module_connections(current, removed_module_ids))
-                  }
-                  on_nodes_change(allowed_changes)
-                  if (editing && allowed_changes.some(change => change.type !== 'select' && change.type !== 'dimensions')) set_dirty(true)
-                }}
-                onEdgesChange={changes => {
-                  const persisted_edge_ids = new Set(edges.map(edge => edge.id))
-                  const persisted_changes = changes.filter(change => 'id' in change && persisted_edge_ids.has(change.id))
-                  const filtered_changes = ignore_select_changes(store.getState().userSelectionRect) ? persisted_changes.filter(change => change.type !== 'select') : persisted_changes
-                  const allowed_changes = editing ? filtered_changes : filtered_changes.filter(change => change.type === 'select')
-                  on_edges_change(allowed_changes)
-                  if (editing && allowed_changes.some(change => change.type === 'remove')) set_dirty(true)
-                }}
-                onConnect={on_connect}
-                onReconnectStart={on_reconnect_start}
-                onReconnect={on_reconnect}
-                onReconnectEnd={on_reconnect_end}
-                edgesReconnectable={editing}
-                edgeTypes={edge_types}
-                connectionLineComponent={RimConnectionLine}
-                isValidConnection={is_valid_connection}
-                onNodeClick={on_node_click}
-                onNodeDoubleClick={on_node_double_click}
-                onPaneClick={() => { set_inspected_id(null); if (!editing) set_activity_node(null) }}
-                onSelectionChange={({ nodes: selection }) => { if (selection.length > 0) set_inspected_id(null) }}
-                onBeforeDelete={on_before_delete}
-                nodesDraggable={editing}
-                nodesConnectable={editing}
-                edgesFocusable={editing}
-                deleteKeyCode={editing ? ['Delete', 'Backspace'] : null}
-                selectionOnDrag={editing}
-                panOnDrag={editing ? [1] : true}
-                selectionMode={SelectionMode.Full}
-                zoomOnDoubleClick={false}
-                fitView
-                fitViewOptions={{ padding: 0.25 }}
-                minZoom={0.3}
-                maxZoom={1.6}
-              >
-                <Background variant={BackgroundVariant.Dots} gap={18} size={1.2} />
-                <Controls showInteractive={false} />
-                <MiniMap<WorkflowCanvasNode> pannable zoomable nodeColor={minimap_color} nodeBorderRadius={4} />
-              </ReactFlow>
+                    if (removed_module_ids.size > 0) {
+                      set_edges(current => prune_module_connections(current, removed_module_ids))
+                    }
+                    on_nodes_change(allowed_changes)
+                    if (editing && allowed_changes.some(change => change.type !== 'select' && change.type !== 'dimensions')) set_dirty(true)
+                  }}
+                  onEdgesChange={changes => {
+                    const persisted_edge_ids = new Set(edges.map(edge => edge.id))
+                    const persisted_changes = changes.filter(change => 'id' in change && persisted_edge_ids.has(change.id))
+                    const filtered_changes = ignore_select_changes(store.getState().userSelectionRect) ? persisted_changes.filter(change => change.type !== 'select') : persisted_changes
+                    const allowed_changes = editing ? filtered_changes : filtered_changes.filter(change => change.type === 'select')
+                    on_edges_change(allowed_changes)
+                    if (editing && allowed_changes.some(change => change.type === 'remove')) set_dirty(true)
+                  }}
+                  onConnect={on_connect}
+                  onReconnectStart={on_reconnect_start}
+                  onReconnect={on_reconnect}
+                  onReconnectEnd={on_reconnect_end}
+                  edgesReconnectable={editing}
+                  edgeTypes={edge_types}
+                  connectionLineComponent={RimConnectionLine}
+                  isValidConnection={is_valid_connection}
+                  onNodeClick={on_node_click}
+                  onNodeDoubleClick={on_node_double_click}
+                  onPaneClick={() => { set_inspected_id(null); if (!editing) set_activity_node(null) }}
+                  onSelectionChange={({ nodes: selection }) => { if (selection.length > 0) set_inspected_id(null) }}
+                  onBeforeDelete={on_before_delete}
+                  nodesDraggable={editing}
+                  nodesConnectable={editing}
+                  edgesFocusable={editing}
+                  deleteKeyCode={editing ? ['Delete', 'Backspace'] : null}
+                  selectionOnDrag={editing}
+                  panOnDrag={editing ? [1] : true}
+                  selectionMode={SelectionMode.Full}
+                  zoomOnDoubleClick={false}
+                  fitView
+                  fitViewOptions={{ padding: 0.25 }}
+                  minZoom={min_zoom}
+                  maxZoom={1.6}
+                  proOptions={pro_options}
+                >
+                  <Background variant={BackgroundVariant.Dots} gap={18} size={1.2} />
+                  <Controls showInteractive={false} />
+                  <MiniMap<WorkflowCanvasNode> pannable zoomable nodeColor={minimap_color} nodeBorderRadius={4} />
+                </ReactFlow>
+              </EdgeBridgeProvider>
             </div>
             {editing && selected_nodes.length === 1 && (
               <ModuleSettingsPanel key={selected_nodes[0].id} data={selected_nodes[0].data} on_change={apply_settings} width={settings_width} on_width_change={width => set_settings_width(clamp_settings_width(width))} />

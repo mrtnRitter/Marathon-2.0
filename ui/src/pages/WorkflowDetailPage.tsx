@@ -13,7 +13,7 @@ import { detect_local_worker } from '../data/local_worker'
 import { notify } from '../components/Toast'
 import { can_pause_workflow, can_start_workflow, can_stop_workflow, open_asset_count, stop_confirm_text, stop_panel_title } from '../lib/workflow_control'
 import { AssetList } from '../features/assets/AssetList'
-import { WorkflowCanvas } from '../features/workflow-editor/WorkflowCanvas'
+import { WorkflowCanvas, type EditorHeaderSlots } from '../features/workflow-editor/WorkflowCanvas'
 import { LocalHintsContext, type LocalHintsContextValue } from '../features/workflow-editor/ModuleNode'
 import type { EditorMode } from '../features/workflow-editor/editor_types'
 import { has_access } from '../lib/access'
@@ -49,6 +49,10 @@ export function WorkflowDetailPage() {
   const [start_prompt, set_start_prompt] = useState<StartPrompt | null>(null)
   const [stopping, set_stopping] = useState(false)
   const [dirty, set_dirty] = useState(false)
+  const [mode_slot, set_mode_slot] = useState<HTMLElement | null>(null)
+  const [status_slot, set_status_slot] = useState<HTMLElement | null>(null)
+  const [actions_slot, set_actions_slot] = useState<HTMLElement | null>(null)
+  const header_slots = useMemo<EditorHeaderSlots>(() => ({ mode: mode_slot, status: status_slot, actions: actions_slot }), [mode_slot, status_slot, actions_slot])
   const [detection_complete, set_detection_complete] = useState(false)
   const [detected, set_detected] = useState<DetectedWorker | undefined>(undefined)
   const [bound_graph, set_bound_graph] = useState<WorkflowGraph | null>(null)
@@ -89,14 +93,6 @@ export function WorkflowDetailPage() {
   useEffect(() => {
     set_bound_graph(null)
     set_checks([])
-  }, [workflow_id])
-
-  useEffect(() => {
-    const update_dirty = () => set_dirty(Boolean(document.querySelector('.workflow-editor .chip.unsaved')))
-    const observer = new MutationObserver(update_dirty)
-    update_dirty()
-    observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] })
-    return () => observer.disconnect()
   }, [workflow_id])
 
   const run_start = async () => {
@@ -190,17 +186,19 @@ export function WorkflowDetailPage() {
           { label: can_pause_workflow(workflow) ? 'Pause' : 'Starten', icon: can_pause_workflow(workflow) ? 'pause' : 'play', on_click: toggle, disabled: busy || stopping || binding || (stopped && (graph_loading || !detection_complete)) },
           { label: 'Stopp', icon: 'stop-red', on_click: request_stop, disabled: !can_stop_workflow(workflow) || busy || stopping },
         ] : []}
-      />
+      >
+        <span ref={set_mode_slot} className="workflow-header-slot" />
+        <Tabs active={tab} on_change={id => navigate(`/workflows/${workflow_id}/${id}`)}
+          items={[{ id: 'modules', label: 'Module', icon: 'workflow' }, { id: 'assets', label: 'Assets', icon: 'files', count: asset_total }]} />
+        <span ref={set_status_slot} className="workflow-header-slot" />
+        <span ref={set_actions_slot} className="workflow-header-slot" />
+      </PageHeader>
       {hint && <div className="workflow-local-hint-banner" role="status">
         <span>{hint.text}</span>
         {hint.action?.kind === 'bind' && <span title={dirty ? 'Erst speichern oder verwerfen' : undefined}><button type="button" className="button" onClick={() => { if (hint.action?.kind === 'bind') void bind_worker(hint.action.worker_id) }} disabled={!can_edit || dirty || binding}>{hint.action.label}</button></span>}
         {hint.action?.kind === 'link' && <a className="button" href={hint.action.href}>{hint.action.label}</a>}
       </div>}
-      <div className="workflow-tabs">
-        <Tabs active={tab} on_change={id => navigate(`/workflows/${workflow_id}/${id}`)}
-          items={[{ id: 'modules', label: 'Module', icon: 'workflow' }, { id: 'assets', label: 'Assets', icon: 'files', count: asset_total }]} />
-      </div>
-      {workflow && tab === 'modules' && <div className="page-content flush"><LocalHintsContext.Provider value={hint_context}><WorkflowCanvas key={`${workflow_id}-${canvas_revision}`} workflow_id={workflow_id} initial_mode={can_edit ? initial_mode : 'monitor'} can_edit={can_edit} on_saved={reload} /></LocalHintsContext.Provider></div>}
+      {workflow && tab === 'modules' && <div className="page-content flush"><LocalHintsContext.Provider value={hint_context}><WorkflowCanvas key={`${workflow_id}-${canvas_revision}`} workflow_id={workflow_id} initial_mode={can_edit ? initial_mode : 'monitor'} can_edit={can_edit} on_saved={reload} header_slots={header_slots} on_dirty_change={set_dirty} /></LocalHintsContext.Provider></div>}
       {workflow && tab === 'assets' && <div className="page-content"><AssetList workflow_id={workflow_id} workflow_access={workflow.access} /></div>}
       {!workflow && !loading && <div className="page-content"><p className="muted">Kein Workflow mit dieser Kennung.</p></div>}
       <SlidePanel open={stop_panel_open} title={stop_panel_title(1)} icon="stop"

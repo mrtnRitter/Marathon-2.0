@@ -69,8 +69,6 @@ export function AssetList({ workflow_id, workflows, initial_status, workflow_acc
       { label: status === 'on_hold' ? 'Freigeben' : 'Anhalten', icon: status === 'on_hold' ? 'play' : 'pause', disabled: none || !selected_can_run },
     ] : []),
     ...(context_has_access('owner') ? [{ label: 'Entfernen', icon: 'trash', disabled: none || !selected_can_manage }] : []),
-    { label: 'Hinzufügen', icon: 'plus' },
-    { label: 'Import', icon: 'upload' },
   ]
 
   return (
