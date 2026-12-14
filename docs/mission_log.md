@@ -42,9 +42,10 @@ Vertrag: [profiles.md](spec/profiles.md), [presets.md](spec/presets.md) (Abschni
 
 - [ ] Name und Beschreibung des Moduls gehören zum Preset: Das Preset-Feld „Name“ ist der Anzeigename des Moduls, ebenso die Beschreibung (Martin)
   - **F14** Gleiche Namen sind verboten: Das Preset lässt sich mit eindeutiger Meldung nicht speichern, schon das Namensfeld wird rot. Am Modul bleibt der Baustein (z. B. „Kopieren“) sichtbar und unveränderlich, der Modulname (z. B. „Schneewittchen“) kommt aus dem Preset (Martin)
-  - **E44** Eindeutig über alle Bausteine; „Standard“ zählt mit dem Bausteinnamen; Umbenennen eines Presets ändert die Modulnamen in den Workflows mit
+  - **F15** „Standard“ entfällt: Standard-Presets heißen wie ihr Baustein (Baustein „Kopieren“ → Preset „Kopieren“) und sind standardmäßig aktiv (Martin)
+  - **E44** Eindeutig über alle Bausteine, auch gegen Bausteinnamen; Standard-Presets lassen sich nicht umbenennen; Umbenennen eines Presets ändert die Modulnamen in den Workflows mit
 - [ ] Standard-Presets: Die Sperre der Einstellungen fehlt (Martin)
-  - **E45** Schloss und Auge auch bei „Standard“
+  - **E45** Schloss und Auge auch bei Standard-Presets
 - [ ] Die Preset-Auswahl ist Teil der Moduleinstellungen: Sie steht an erster Stelle, lässt sich sperren und ist dann ausgegraut (Martin)
   - **E46** Gesperrt gilt für alle Nutzer; ein anderes Preset nur über ein neues Modul
 

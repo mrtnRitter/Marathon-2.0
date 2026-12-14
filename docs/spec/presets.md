@@ -7,7 +7,7 @@ Release A (R2) und Release B (B1). Schema: [database.md](database.md) (`0002_pre
 - Ein Preset gehört genau einem Baustein (`module_type_id`) und enthält dessen vollständige Einstellungen (Standardwerte ergänzt), `locked_keys` (gesperrt: sichtbar, nicht änderbar) und `hidden_keys` (ausgeblendet: für Nutzer unsichtbar und immer gesperrt). Wirksam gesperrt ist `locked_keys ∪ hidden_keys`. Beide Listen werden ohne Duplikate in der Reihenfolge der Einstellungen des Bausteins gespeichert.
 - **Variante:** Baustein + Preset. Jedes sichtbare Preset steht als eigener Eintrag in der Palette; die Art des Bausteins ist nie veränderbar (Martin).
 - Bausteine ohne Einstellungen haben kein Preset: Sie stehen als einfacher Eintrag in der Palette, und jeder Nutzer mit Bearbeitungsrecht darf ihre Module ohne `_preset` speichern.
-- **Standard:** Jeder Baustein mit Einstellungen hat genau ein Preset „Standard“ (`is_standard = true`) mit allen Standardwerten und ohne Sperren. `sync_module_types()` legt fehlende an (Besitzer Admin, Stand 1) und gibt sie beim Anlegen für „Alle“ zur Verwendung frei. „Standard“ lässt sich nicht löschen und nicht umbenennen; Werte, Beschreibung, Sperren und Ausblenden dürfen Admins ändern (ab Release Profile & Presets, Martin). Die Beschreibung von „Standard“ ist beim Anlegen die Beschreibung des Bausteins.
+- **Standard:** Jeder Baustein mit Einstellungen hat genau ein Standard-Preset (`is_standard = true`) mit dem Namen des Bausteins (ab Release Profile & Presets; „Standard“ als Name entfällt, Martin) mit allen Standardwerten und ohne Sperren. `sync_module_types()` legt fehlende an (Besitzer Admin, Stand 1) und gibt sie beim Anlegen für „Alle“ zur Verwendung frei. Das Standard-Preset lässt sich nicht löschen und nicht umbenennen; Werte, Beschreibung, Sperren und Ausblenden dürfen Admins ändern (ab Release Profile & Presets, Martin). Die Beschreibung des Standard-Presets ist beim Anlegen die Beschreibung des Bausteins.
 - Felder: Name, Beschreibung, Besitzer, Baustein, Einstellungen, `locked_keys`, `hidden_keys`, `is_standard`, Stand (`revision`), `deleted_at`, Erstellungs- und Änderungszeit. Jede Änderung erhöht `revision` und legt den Stand (Einstellungen, beide Listen) in `preset_revisions` ab.
 - Presets aus `0002` ohne Baustein bleiben erhalten und sind nirgends wählbar.
 
@@ -20,7 +20,7 @@ Release A (R2) und Release B (B1). Schema: [database.md](database.md) (`0002_pre
 
 ## API
 
-Eintrag: `{"id", "name", "description", "owner", "updated_at", "module_type_id", "module_type_name", "revision", "settings", "locked_keys", "hidden_keys", "is_standard"}`. Sortierung: je Baustein „Standard“ zuerst, dann `name` mit `casefold()`, danach `id`.
+Eintrag: `{"id", "name", "description", "owner", "updated_at", "module_type_id", "module_type_name", "revision", "settings", "locked_keys", "hidden_keys", "is_standard"}`. Sortierung: je Baustein das Standard-Preset zuerst, dann `name` mit `casefold()`, danach `id`.
 
 - `GET /api/v1/presets[?module_type_id=…]` → `{"presets": [Eintrag]}` nach Sichtbarkeit; unbekannter Baustein: leere Liste.
 - `POST /api/v1/presets` (Admin) mit `{name, description = "", module_type_id, settings = {}, locked_keys = [], hidden_keys = []}` → `201`.
@@ -45,9 +45,9 @@ Prüfungen (Reihenfolge, wörtliche Texte; bestehende Fälle aus Release A bleib
 | `validate_settings` meldet Fehler | 422 | „{Label}: {Fehler}“ |
 | `locked_keys` oder `hidden_keys` mit unbekanntem Schlüssel (`_preset` ist nur in `locked_keys` erlaubt) | 422 | „Unbekannte Einstellung: {key}“ |
 | `validate_profile_refs` meldet Fehler ([profiles.md](profiles.md)) | 422 | „{Label}: {Fehler}“ |
-| „Standard“: Name geändert / Löschen | 422 / 409 | „„Standard“ lässt sich nicht umbenennen“ / „„Standard“ lässt sich nicht löschen“ |
+| Standard-Preset: Name geändert / Löschen | 422 / 409 | „Standard-Presets lassen sich nicht umbenennen“ / „Standard-Presets lassen sich nicht löschen“ |
 | Anzeigename vergeben (siehe „Namen“) | 422 | „Name bereits vergeben: {name}“ |
-| zweites „Standard“ für einen Baustein | 409 | „Baustein hat bereits ein Standard-Preset“ |
+| zweites Standard-Preset für einen Baustein | 409 | „Baustein hat bereits ein Standard-Preset“ |
 | Freigabe mit anderer Stufe als `use` | 422 | „Ungültige Freigabestufe: {access}“ |
 
 ## Preset im Workflow-Modul
@@ -64,24 +64,25 @@ Prüfungen (Reihenfolge, wörtliche Texte; bestehende Fälle aus Release A bleib
 ## Oberfläche
 
 - Die Seite „Presets“ entfällt (`/presets` leitet auf `/modules` um); „Module“ steht für alle Nutzer direkt nach „Workflows“.
-- Seite „Module“, Admins: links alle Bausteine nach Kategorie und Name; rechts Beschreibung und Tabelle „Presets“ („Name“, „Freigabe“ („Alle“, „{n} Nutzer“ oder „–“), „Stand“, „Geändert“), „Standard“ zuerst; Aktion „Neues Preset“. Die Tabelle der Einstellungen entfällt.
-- Preset-Panel (Admins): „Name“, „Beschreibung“, Einstellungsformular des Bausteins; je Einstellung ein Schloss (`lock` / `lock-open`, Tooltip „Gesperrt“ / „Frei“) und ein Auge (`eye` / `eye-off`, Tooltip „Sichtbar“ / „Ausgeblendet“). Ausgeblendet schließt das Schloss und hält es geschlossen. Auch „Standard“ zeigt beide Symbole. Schaltflächen „Anlegen“ bzw. „Speichern“, „Abbrechen“, „Teilen“ (gemeinsamer Teilen-Dialog nur mit „Zur Verwendung“, ohne Besitzer und Verlauf; [ui.md](ui.md)), „Löschen“ (nicht bei „Standard“; Rückfrage „Preset „{Name}“ in den Papierkorb legen? Workflows behalten ihre Werte.“ mit „Abbrechen“ und „Löschen“). API-Fehler am Feld bzw. über dem Formular; Eingaben bleiben erhalten.
-- Seite „Module“, Nutzer: links die für sie sichtbaren Presets nach Kategorie des Bausteins („Standard“ mit dem Namen des Bausteins); rechts Beschreibung und die sichtbaren Einstellungen schreibgeschützt.
-- Palette im Editor: je sichtbarem Preset ein Eintrag mit Icon und Kategorie des Bausteins; Name = Preset-Name, bei „Standard“ der Name des Bausteins. Ein neues Modul erhält Name, Einstellungen des aktuellen Stands und `_preset`.
+- Seite „Module“, Admins: links alle Bausteine nach Kategorie und Name; rechts Beschreibung und Tabelle „Presets“ („Name“, „Freigabe“ („Alle“, „{n} Nutzer“ oder „–“), „Stand“, „Geändert“), das Standard-Preset zuerst; Aktion „Neues Preset“. Die Tabelle der Einstellungen entfällt.
+- Preset-Panel (Admins): „Name“, „Beschreibung“, Einstellungsformular des Bausteins; je Einstellung ein Schloss (`lock` / `lock-open`, Tooltip „Gesperrt“ / „Frei“) und ein Auge (`eye` / `eye-off`, Tooltip „Sichtbar“ / „Ausgeblendet“). Ausgeblendet schließt das Schloss und hält es geschlossen. Auch das Standard-Preset zeigt beide Symbole. Schaltflächen „Anlegen“ bzw. „Speichern“, „Abbrechen“, „Teilen“ (gemeinsamer Teilen-Dialog nur mit „Zur Verwendung“, ohne Besitzer und Verlauf; [ui.md](ui.md)), „Löschen“ (nicht beim Standard-Preset; Rückfrage „Preset „{Name}“ in den Papierkorb legen? Workflows behalten ihre Werte.“ mit „Abbrechen“ und „Löschen“). API-Fehler am Feld bzw. über dem Formular; Eingaben bleiben erhalten.
+- Seite „Module“, Nutzer: links die für sie sichtbaren Presets nach Kategorie des Bausteins; rechts Beschreibung und die sichtbaren Einstellungen schreibgeschützt.
+- Palette im Editor: je sichtbarem Preset ein Eintrag mit Icon und Kategorie des Bausteins; Name = Preset-Name. Ein neues Modul erhält Name, Einstellungen des aktuellen Stands und `_preset`.
 - Modul im Workflow: Feld „Preset“ mit den sichtbaren Presets desselben Bausteins; „Kein Preset“ nur für Admins. Gesperrte Einstellungen erscheinen für alle ausgegraut mit Schloss; ausgeblendete sehen nur Admins, ausgegraut mit `eye-off` und dem Hinweis „Im Preset ausgeblendet“. „Als Preset speichern“ nur für Admins (Regeln wie Release A, gespeichert ohne `_preset` und `_layout`; beim Überschreiben bleiben beide Listen).
 - Listen aktualisieren sich über den Live-Kanal (`presets`, `object_shares`).
 
 ## Abnahmekriterien
 
-- Ein Admin legt für „Transcode“ ein Preset „Transcode Proxy“ an, sperrt eine Einstellung, blendet eine aus und teilt es mit dem Test-Dummy. Der Test-Dummy sieht in der Palette „Transcode Proxy“ (und „Transcode“, solange „Standard“ für „Alle“ frei ist), sieht die gesperrte Einstellung ausgegraut, die ausgeblendete nicht; Speichern überschreibt manipulierte Werte beider.
-- Nimmt der Admin die Freigabe von „Standard“ zurück, sieht der Test-Dummy „Transcode“ nicht mehr und kann kein Modul ohne Preset anlegen; bestehende Module bleiben speicherbar.
+- Ein Admin legt für „Transcode“ ein Preset „Transcode Proxy“ an, sperrt eine Einstellung, blendet eine aus und teilt es mit dem Test-Dummy. Der Test-Dummy sieht in der Palette „Transcode Proxy“ (und „Transcode“, solange das Standard-Preset „Transcode“ für „Alle“ frei ist), sieht die gesperrte Einstellung ausgegraut, die ausgeblendete nicht; Speichern überschreibt manipulierte Werte beider.
+- Nimmt der Admin die Freigabe des Standard-Presets „Transcode“ zurück, sieht der Test-Dummy „Transcode“ nicht mehr und kann kein Modul ohne Preset anlegen; bestehende Module bleiben speicherbar.
 - Ein gelöschtes Preset liegt im Papierkorb; Workflows damit lassen sich weiter speichern und zeigen den Hinweis.
 
 ## Release Profile & Presets
 
 ### Namen (Martin)
 
-- Der **Anzeigename** eines Presets ist sein Name, bei „Standard“ der Name des Bausteins. Anzeigenamen sind eindeutig über alle nicht gelöschten Presets aller Bausteine (getrimmt, `casefold()`); ein neuer Name darf auch keinem Bausteinnamen gleichen. Verstoß bei `POST`/`PUT`: `422` „Name bereits vergeben: {name}“; Wiederherstellen aus dem Papierkorb bei vergebenem Namen: `409` mit demselben Text.
+- Standard-Presets heißen wie ihr Baustein: `sync_module_types()` legt neue mit dem Bausteinnamen an und benennt bestehende Standard-Presets, die nicht so heißen (bisher „Standard“), in den Bausteinnamen um (idempotent, ohne neuen Stand). Sie sind wie bisher für „Alle“ freigegeben und damit standardmäßig aktiv (Martin).
+- Der **Anzeigename** eines Presets ist sein Name. Namen sind eindeutig über alle nicht gelöschten Presets aller Bausteine (getrimmt, `casefold()`); ein neuer Name darf auch keinem Bausteinnamen gleichen. Verstoß bei `POST`/`PUT`: `422` „Name bereits vergeben: {name}“; Wiederherstellen aus dem Papierkorb bei vergebenem Namen: `409` mit demselben Text.
 - Preset-Panel und „Als Preset speichern“: Das Feld „Name“ wird schon beim Tippen rot mit „Name bereits vergeben: {name}“ (Prüfung gegen die geladene Preset-Liste und die Bausteinnamen); „Anlegen“/„Speichern“ ist dann gesperrt.
 
 ### Name und Beschreibung des Moduls (Martin)
