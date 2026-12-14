@@ -40,7 +40,7 @@ Basis ist der HEAD laut `SNAPSHOT.md` des angehängten Repo-Snapshots.
 
 ## Konventionen
 
-- `app_version` beginnt bei `0.1.0`; jede Iteration erhöht die letzte Stelle.
+- 'app_version' steht auf 2.0.0 und bleibt dort, bis Marathon produktiv ist; danach erhöht jede Iteration die letzte Stelle.
 - Python-Dateien in Abschnitten `IMPORTS`, `CONFIG`, `FUNC`, `MAIN`, `EXEC` (nur die nötigen; `EXCEPTIONS` und `STATIC` bei Bedarf).
 - `snake_case` für Variablen, Funktionen und Methoden, auch in TypeScript; Bezeichner englisch.
 - Texte für Nutzer deutsch, mit „Du“, und wörtlich wie in `docs/spec/`.
