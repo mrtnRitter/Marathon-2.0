@@ -328,3 +328,20 @@ def test_expired_share_check_result_is_rejected_without_cache(api_client, db_eng
         assert connection.execute(
             text("SELECT count(*) FROM worker_share_reachability WHERE worker_id = 'worker-1'")
         ).scalar_one() == 0
+
+
+
+def test_worker_fs_accepts_denied_share_login_error(api_client, db_engine):
+    request_id = _create_request(db_engine)
+    response = _poll(api_client)
+    assert response.status_code == 200
+
+    result = api_client.post(
+        f"/api/v1/worker/fs-requests/{request_id}/result",
+        headers=_headers(),
+        json={"error": "denied"},
+    )
+
+    assert result.status_code == 200
+    with db_engine.connect() as connection:
+        assert read_fs_request(connection, request_id)["error"] == "denied"

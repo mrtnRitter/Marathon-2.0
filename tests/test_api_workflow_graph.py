@@ -47,7 +47,8 @@ def test_save_graph_creates_new_version(api_client, db_engine, locked_workflow):
     assert modules["m1"]["type_id"] == "source"
     assert modules["m1"]["locked"] is True
     assert modules["m1"]["position"] == {"x": 10.0, "y": 20.0}
-    assert modules["m2"]["description"] == "Zeile 1\nZeile 2"
+    assert modules["m2"]["name"] == "Schritt"
+    assert modules["m2"]["description"] == ""
     assert modules["m2"]["settings"] == {"duration_s": 5}
     assert modules["m2"]["position"] == {"x": 30.0, "y": 40.0}
     with db_engine.connect() as connection:
@@ -60,7 +61,7 @@ def test_save_graph_creates_new_version(api_client, db_engine, locked_workflow):
             "WHERE workflow_id = :id AND version = 2"
         ), {"id": workflow["id"]}).mappings().all()
     assert [(row["id"], row["type_id"], row["description"]) for row in saved_modules] == [
-        ("m1", "source", ""), ("m2", "step", "Zeile 1\nZeile 2"),
+        ("m1", "source", ""), ("m2", "step", ""),
     ]
     assert [dict(row) for row in saved_connections] == [{
         "source_module_id": "m1", "source_output_id": "success", "target_module_id": "m2",
@@ -116,7 +117,7 @@ def test_save_graph_conflict(api_client, db_engine, locked_workflow):
             "Modul-ID doppelt: m1",
         ),
         ([_module("m1", "missing")], [], "Unbekannter Modultyp: missing"),
-        ([_module("m1", "source", "  ")], [], "Modulname fehlt: m1"),
+        ([_module("m1", "source", "  ")], [], None),
         (
             [_module("m1", "source"), _module("m2")],
             [{"source_module_id": "nope", "source_output_id": "success", "target_module_id": "m2"}],
@@ -160,6 +161,10 @@ def test_save_graph_validation(api_client, db_engine, locked_workflow, modules, 
         json={"base_version": 1, "modules": modules, "connections": connections},
         headers=headers,
     )
+    if expected_detail is None:
+        assert response.status_code == 200
+        assert response.json()["modules"][0]["name"] == "Quelle"
+        return
     assert response.status_code == 422
     assert response.json()["detail"] == expected_detail
     with db_engine.connect() as connection:

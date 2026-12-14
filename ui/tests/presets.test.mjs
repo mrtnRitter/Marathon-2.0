@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { apply_preset, apply_preset_update, editable_presets, hidden_setting_keys, preset_ref, remove_preset, settings_for_save, validate_preset_input } from '../src/lib/presets.ts'
+import { apply_preset, apply_preset_update, editable_presets, hidden_setting_keys, preset_name_error, preset_ref, remove_preset, settings_for_save, validate_preset_input } from '../src/lib/presets.ts'
 
 test('preset name is required after trimming', () => {
   assert.deepEqual(validate_preset_input('', ''), { name: 'Name fehlt' })
@@ -80,4 +80,24 @@ test('editable_presets limits users to their own presets and lets admins edit al
   ]
   assert.deepEqual(editable_presets(presets, { id: 'u1', is_admin: false }), [presets[0]])
   assert.deepEqual(editable_presets(presets, { id: 'u1', is_admin: true }), presets)
+})
+
+
+test('preset names are unique across active presets regardless of case and surrounding spaces', () => {
+  const presets = [
+    { id: 'current', name: 'Current', module_type_id: 'one', is_standard: false },
+    { id: 'other', name: '  Proxy  ', module_type_id: 'two', is_standard: false },
+  ]
+  const module_types = [{ id: 'one', name: 'Copy' }, { id: 'two', name: 'Transcode' }]
+  assert.equal(preset_name_error('  pRoXy ', presets, module_types), 'Name bereits vergeben: pRoXy')
+  assert.equal(preset_name_error(' cOpY ', presets, module_types), 'Name bereits vergeben: cOpY')
+  assert.equal(preset_name_error('Unique', presets, module_types), null)
+})
+
+test('preset name validation excludes the current preset and its own standard module name', () => {
+  const preset = { id: 'standard-copy', name: 'Copy', module_type_id: 'copy', is_standard: true }
+  const module_types = [{ id: 'copy', name: 'Copy' }, { id: 'transcode', name: 'Transcode' }]
+  assert.equal(preset_name_error('Copy', [preset], module_types, preset), null)
+  assert.equal(preset_name_error('Transcode', [preset], module_types, preset), 'Name bereits vergeben: Transcode')
+  assert.equal(preset_name_error('Copy', [], module_types), 'Name bereits vergeben: Copy')
 })

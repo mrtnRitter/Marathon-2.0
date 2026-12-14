@@ -11,9 +11,11 @@ from sqlalchemy.engine import Connection
 
 from marathon.common.availability import AvailabilityError, default_availability, normalize_availability
 from marathon.common.worker_paths import to_worker_path
+from marathon.modules import module_path_refs
 from marathon.server.config import EngineConfig
 from marathon.server.engine.flow import asset_file_path
 from marathon.server.engine.path_translation import job_for_worker, worker_path_context
+from marathon.server.db.settings_writes import credentials_for_paths
 from marathon.server.db.worker_fs_requests import take_fs_requests
 from marathon.server.db.worker_scan_requests import take_scan_requests
 from marathon.server.engine.jobs import (
@@ -36,6 +38,29 @@ def _normalized_availability(value: object) -> dict[str, Any]:
         return normalize_availability(value)
     except AvailabilityError:
         return default_availability()
+
+
+def _job_paths(job: Mapping[str, Any]) -> list[str]:
+    """Return all outgoing file paths in one job entry."""
+    paths: list[str] = []
+    settings = job.get("settings")
+    if isinstance(settings, Mapping):
+        paths.extend(ref.path for _, ref in module_path_refs(str(job.get("type_id", "")), settings))
+    assets = job.get("assets")
+    if isinstance(assets, list):
+        for asset in assets:
+            if not isinstance(asset, Mapping):
+                continue
+            asset_path = asset.get("path")
+            if isinstance(asset_path, str):
+                paths.append(asset_path)
+            metadata = asset.get("metadata")
+            if isinstance(metadata, Mapping):
+                paths.extend(
+                    metadata[key] for key in ("path", "source_path")
+                    if isinstance(metadata.get(key), str)
+                )
+    return paths
 
 
 def register_worker(
@@ -209,6 +234,11 @@ def poll_commands(
         path_context = worker_path_context(connection, worker_id)
         platform, mappings = path_context
         jobs = [job_for_worker(job, platform, mappings) for job in jobs]
+        if platform == "Windows":
+            for job in jobs:
+                credentials = credentials_for_paths(connection, _job_paths(job))
+                if credentials:
+                    job["credentials"] = credentials
 
     cancelling = list(connection.execute(
         text("SELECT id FROM jobs WHERE worker_id = :worker_id AND status = 'cancelling' ORDER BY id"),
@@ -249,9 +279,18 @@ def poll_commands(
     if worker["approved"]:
         now = datetime.now(timezone.utc)
         fs_requests = take_fs_requests(connection, worker_id, now)
+        scan_requests = take_scan_requests(connection, worker_id, now)
+        if fs_requests or scan_requests:
+            if path_context is None:
+                path_context = worker_path_context(connection, worker_id)
+            platform, mappings = path_context
+            if platform == "Windows":
+                for fs_request in fs_requests:
+                    credentials = credentials_for_paths(connection, [fs_request["path"]])
+                    if credentials:
+                        fs_request["credentials"] = credentials
         if fs_requests:
             response["fs"] = fs_requests
-        scan_requests = take_scan_requests(connection, worker_id, now)
         if scan_requests:
             if path_context is None:
                 path_context = worker_path_context(connection, worker_id)
@@ -259,12 +298,17 @@ def poll_commands(
             response["scan"] = []
             for scan_request in scan_requests:
                 worker_path = to_worker_path(scan_request["path"], platform, mappings)
-                response["scan"].append({
+                entry = {
                     **scan_request,
                     "path": scan_request["path"] if worker_path is None else worker_path,
                     "page_files": config.scan_page_files,
                     "heartbeat_s": max(1, config.scan_heartbeat_timeout_s // 3),
-                })
+                }
+                if platform == "Windows":
+                    credentials = credentials_for_paths(connection, [scan_request["path"]])
+                    if credentials:
+                        entry["credentials"] = credentials
+                response["scan"].append(entry)
     return response
 
 

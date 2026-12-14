@@ -81,8 +81,8 @@ def test_invalid_settings_are_saved(api_client):
     assert response.status_code == 200, response.json()
     detail = api_client.get(f"/api/v1/workflows/{workflow_id}")
     listing = api_client.get("/api/v1/workflows")
-    assert detail.json()["issues"] == ["Watch"]
-    assert next(item for item in listing.json() if item["id"] == workflow_id)["issues"] == ["Watch"]
+    assert detail.json()["issues"] == ["Watchfolder"]
+    assert next(item for item in listing.json() if item["id"] == workflow_id)["issues"] == ["Watchfolder"]
 
 
 def test_start_invalid_returns_409(api_client, db_engine):
@@ -92,7 +92,7 @@ def test_start_invalid_returns_409(api_client, db_engine):
     started = api_client.put(f"/api/v1/workflows/{workflow_id}/active", json={"active": True})
 
     assert started.status_code == 409
-    assert started.json()["detail"] == "Workflow kann nicht gestartet werden. Einstellungen prüfen: Watch"
+    assert started.json()["detail"] == "Workflow kann nicht gestartet werden. Einstellungen prüfen: Watchfolder"
     with db_engine.connect() as connection:
         active = connection.execute(
             text("SELECT active FROM workflows WHERE id = :id"), {"id": workflow_id}

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 from threading import Event, Thread
 from time import monotonic, sleep
@@ -14,6 +15,8 @@ from marathon.common.availability import default_availability
 from marathon.server import config as server_config
 from marathon.server.config import EngineConfig
 from marathon.server.proxy import proxy_settings
+from marathon.server.db.share_checks import request_share_check
+from marathon.server.db.worker_fs_requests import create_fs_request
 from marathon.server.db.worker_scan_requests import create_scan_request
 from api_worker_helpers import api_client, _batch_job, _headers, _job, _row, _worker, _workflow, headers, now
 
@@ -88,7 +91,7 @@ def test_poll_returns_assigned_jobs(api_client, db_engine):
     jobs = response.json()["jobs"]
     assert len(jobs) == 1
     assert jobs[0] == {
-        "job_id": job_id, "type_id": "copy", "settings": {},
+        "job_id": job_id, "type_id": "copy", "settings": {"_profiles": {}},
         "assets": [
             {
                 "id": asset_id,
@@ -596,3 +599,124 @@ def test_poll_returns_configured_scan_page_and_heartbeat_limits(api_client, db_e
     assert response.status_code == 200
     assert response.json()["scan"][0]["page_files"] == 7
     assert response.json()["scan"][0]["heartbeat_s"] == 3
+
+
+
+def test_poll_credentials_are_scoped_to_windows_jobs_and_requests(api_client, db_engine, caplog):
+    worker_ids = ("worker-1", "server-worker", "worker-linux", "worker-empty")
+    job_data = {}
+    for worker_id in worker_ids:
+        job_data[worker_id] = _job(db_engine, worker_id, status="assigned")
+
+    scan_workflows = {worker_id: _workflow(db_engine) for worker_id in ("worker-1", "worker-linux")}
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE workers SET platform = :platform WHERE id = :worker_id"),
+            [
+                {"worker_id": "worker-1", "platform": "Windows"},
+                {"worker_id": "server-worker", "platform": "Windows"},
+                {"worker_id": "worker-linux", "platform": "Linux"},
+                {"worker_id": "worker-empty", "platform": "Windows"},
+            ],
+        )
+        connection.execute(
+            text("INSERT INTO settings (key, value) VALUES (:key, :value) "
+                 "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value").bindparams(
+                bindparam("value", type_=JSONB)
+            ),
+            [
+                {"key": "folder_dialog.servers", "value": [
+                    {"name": "Media", "address": "srv"},
+                    {"name": "Settings", "address": "settings-srv"},
+                    {"name": "Asset", "address": "asset-srv"},
+                    {"name": "Source", "address": "source-srv"},
+                    {"name": "Other", "address": "other"},
+                ]},
+                {"key": "folder_dialog.credentials", "value": {
+                    server: {"username": "DOMAIN\\alice", "password": "poll-secret"}
+                    for server in ("srv", "settings-srv", "asset-srv", "source-srv")
+                }},
+            ],
+        )
+        for worker_id, (job_id, _, asset_id) in job_data.items():
+            if worker_id == "worker-1":
+                asset_path = r"\\other\share\asset.mxf"
+                source_path = r"\\other\share\source.mxf"
+                target_path = r"\\settings-srv\media\out"
+            elif worker_id == "server-worker":
+                asset_path = r"\\asset-srv\media\asset.mxf"
+                source_path = r"\\source-srv\archive\source.mxf"
+                target_path = r"\\other\share\out"
+            elif worker_id == "worker-empty":
+                asset_path = r"\\other\share\asset.mxf"
+                source_path = r"\\other\share\source.mxf"
+                target_path = r"\\other\share\out"
+            else:
+                asset_path = r"\\srv\media\asset.mxf"
+                source_path = r"\\srv\archive\source.mxf"
+                target_path = r"\\srv\media\out"
+            connection.execute(
+                text("UPDATE jobs SET settings = :settings WHERE id = :job_id").bindparams(
+                    bindparam("settings", type_=JSONB)
+                ),
+                {"settings": {"target": target_path}, "job_id": job_id},
+            )
+            connection.execute(
+                text("UPDATE assets SET metadata = :metadata WHERE id = :asset_id").bindparams(
+                    bindparam("metadata", type_=JSONB)
+                ),
+                {"metadata": {
+                    "path": asset_path,
+                    "source_path": source_path,
+                }, "asset_id": asset_id},
+            )
+
+        created_at = datetime.now(timezone.utc)
+        for worker_id in ("worker-1", "worker-linux"):
+            create_fs_request(connection, worker_id, r"\\srv\media\folder", True, created_at)
+            check_path = r"\\srv\media" if worker_id == "worker-1" else "/mnt/media"
+            request_share_check(connection, worker_id, r"\\srv\media", check_path, created_at)
+            workflow_id = scan_workflows[worker_id]
+            scan_settings = {
+                "path": {"location": "network", "path": r"\\srv\media\watch"},
+                "include": "mxf", "exclude": "tmp", "wait_s": 5, "recursive": True,
+            }
+            create_scan_request(
+                connection, worker_id, workflow_id, "watch", "Watch", created_at,
+                scan_settings, created_at,
+            )
+    expected_share = [{"server": "srv", "username": "DOMAIN\\alice", "password": "poll-secret"}]
+    expected_job = [
+        {"server": server, "username": "DOMAIN\\alice", "password": "poll-secret"}
+        for server in ("settings-srv", "asset-srv", "source-srv")
+    ]
+    expected_server_job = expected_job[1:]
+    with caplog.at_level(logging.DEBUG):
+        windows = api_client.post(
+            "/api/v1/worker/poll", headers=_headers("worker-1"),
+            json={"worker_id": "worker-1", "availability_revision": 0},
+        )
+        server_worker = api_client.post(
+            "/api/v1/worker/poll", headers=_headers("server-worker"),
+            json={"worker_id": "server-worker", "availability_revision": 0},
+        )
+        linux = api_client.post(
+            "/api/v1/worker/poll", headers=_headers("worker-linux"),
+            json={"worker_id": "worker-linux", "availability_revision": 0},
+        )
+        no_credentials = api_client.post(
+            "/api/v1/worker/poll", headers=_headers("worker-empty"),
+            json={"worker_id": "worker-empty", "availability_revision": 0},
+        )
+
+    assert windows.status_code == server_worker.status_code == linux.status_code == no_credentials.status_code == 200
+    assert windows.json()["jobs"][0]["credentials"] == expected_job[:1]
+    assert all(item["credentials"] == expected_share for item in windows.json()["fs"])
+    assert any(item["purpose"] == "share_check" for item in windows.json()["fs"])
+    assert windows.json()["scan"][0]["credentials"] == expected_share
+    assert server_worker.json()["jobs"][0]["credentials"] == expected_server_job
+    assert "credentials" not in linux.json()["jobs"][0]
+    assert all("credentials" not in item for item in linux.json()["fs"])
+    assert all("credentials" not in item for item in linux.json()["scan"])
+    assert "credentials" not in no_credentials.json()["jobs"][0]
+    assert "poll-secret" not in caplog.text

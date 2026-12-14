@@ -1,6 +1,7 @@
 """Transactional write operations for workflows and their graph versions."""
 
 # IMPORTS
+from collections import Counter
 import re
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -11,9 +12,10 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Connection
 
-from marathon.modules import local_worker_ids, module_outputs, module_path_refs
+from marathon.modules import local_worker_ids, module_outputs, module_path_refs, profile_refs
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.preset_writes import list_presets
+from marathon.server.db.profile_writes import can_use_profile, profile_lookup
 from marathon.server.db.workflow_checks import invalid_modules, workflow_issues
 from marathon.server.engine.jobs import remove_missing_modules, request_pause
 from marathon.server.schedule import ScheduleError, next_occurrence, normalize_interval
@@ -69,13 +71,62 @@ def _validate_local_worker_ids(modules: list[dict[str, Any]]) -> None:
         raise WorkflowValidationError("Alle lokalen Pfade eines Workflows müssen auf demselben Rechner liegen")
 
 
+def _require_locked_preset_selections(
+    connection: Connection,
+    workflow_id: str,
+    current_version: int,
+    modules: list[dict[str, Any]],
+) -> None:
+    """Keep each retained module's preset when its saved revision locks the selector."""
+    rows = connection.execute(
+        text(
+            "SELECT module.id, module.name, module.settings->'_preset'->>'id' AS preset_id "
+            "FROM workflow_modules AS module JOIN preset_revisions AS revision "
+            "ON revision.preset_id = module.settings->'_preset'->>'id' "
+            "AND revision.revision = (module.settings->'_preset'->>'revision')::integer "
+            "WHERE module.workflow_id = :workflow_id AND module.version = :version "
+            "AND revision.locked_keys @> '[\"_preset\"]'::jsonb"
+        ),
+        {"workflow_id": workflow_id, "version": current_version},
+    ).mappings()
+    modules_by_id = {module["id"]: module for module in modules}
+    for row in rows:
+        module = modules_by_id.get(row["id"])
+        if module is None:
+            continue
+        settings = module.get("settings")
+        reference = settings.get("_preset") if isinstance(settings, dict) else None
+        if not isinstance(reference, dict) or reference.get("id") != row["preset_id"]:
+            raise WorkflowValidationError(f"Preset ist gesperrt: {row['name']}")
+
+
 def _apply_graph_preset_locks(
     connection: Connection,
     modules: list[dict[str, Any]],
     user: AuthUser | None = None,
+    overridden_keys: dict[str, set[str]] | None = None,
 ) -> set[str]:
     """Validate preset references, apply locked and hidden values, and remove stale references."""
     references: list[tuple[dict[str, Any], str, int]] = []
+    plain_modules = [
+        module for module in modules
+        if not isinstance(module.get("settings"), dict) or "_preset" not in module["settings"]
+    ]
+    if plain_modules:
+        type_ids = list(dict.fromkeys(module["type_id"] for module in plain_modules))
+        type_rows = connection.execute(
+            text("SELECT id, name, description FROM module_types WHERE id IN :type_ids").bindparams(
+                bindparam("type_ids", expanding=True)
+            ),
+            {"type_ids": type_ids},
+        ).mappings()
+        types_by_id = {row["id"]: row for row in type_rows}
+        for module in plain_modules:
+            module_type = types_by_id.get(module["type_id"])
+            if module_type is not None:
+                module["name"] = module_type["name"]
+                module["description"] = module_type["description"]
+
     for module in modules:
         settings = module.get("settings")
         if not isinstance(settings, dict) or "_preset" not in settings:
@@ -103,11 +154,13 @@ def _apply_graph_preset_locks(
         text(
             "WITH requested(preset_id, revision) AS (VALUES " + ", ".join(values) + ") "
             "SELECT requested.preset_id AS requested_preset_id, requested.revision AS requested_revision, "
-            "preset.id, preset.module_type_id, preset.deleted_at, "
-            "preset_revision.revision AS found_revision, preset_revision.settings, "
-            "preset_revision.locked_keys, preset_revision.hidden_keys "
+            "preset.id, preset.name AS preset_name, preset.description AS preset_description, "
+            "preset.is_standard, preset.module_type_id, module_type.name AS module_type_name, "
+            "preset.deleted_at, preset_revision.revision AS found_revision, "
+            "preset_revision.settings, preset_revision.locked_keys, preset_revision.hidden_keys "
             "FROM requested "
             "LEFT JOIN presets AS preset ON preset.id = requested.preset_id "
+            "LEFT JOIN module_types AS module_type ON module_type.id = preset.module_type_id "
             "LEFT JOIN preset_revisions AS preset_revision "
             "ON preset_revision.preset_id = preset.id AND preset_revision.revision = requested.revision"
         ),
@@ -139,9 +192,57 @@ def _apply_graph_preset_locks(
 
     for module, preset in active_references:
         settings = module["settings"]
-        for key in set(preset["locked_keys"]) | set(preset["hidden_keys"]):
-            settings[key] = preset["settings"].get(key)
+        replaced_keys = set(preset["locked_keys"]) | set(preset["hidden_keys"])
+        if overridden_keys is not None:
+            overridden_keys[module["id"]] = replaced_keys
+        for key in replaced_keys:
+            if key != "_preset":
+                settings[key] = preset["settings"].get(key)
+        module["name"] = preset["module_type_name"] if preset["is_standard"] else preset["preset_name"]
+        module["description"] = preset["preset_description"]
     return stale_module_ids
+
+
+
+def _require_available_graph_profiles(
+    connection: Connection,
+    workflow_id: str,
+    current_version: int,
+    modules: list[dict[str, Any]],
+    overridden_keys: dict[str, set[str]],
+    user: AuthUser | None,
+) -> None:
+    """Require use access for profile references new to a non-admin graph."""
+    if user is None or user.is_admin:
+        return
+
+    rows = connection.execute(
+        text(
+            "SELECT id, type_id, settings FROM workflow_modules "
+            "WHERE workflow_id = :workflow_id AND version = :version"
+        ),
+        {"workflow_id": workflow_id, "version": current_version},
+    ).mappings()
+    previous_modules = {row["id"]: row for row in rows}
+    for module in modules:
+        settings = module.get("settings") or {}
+        replaced = overridden_keys.get(module["id"], set())
+        check_settings = {key: value for key, value in settings.items() if key not in replaced}
+        current_refs = profile_refs(module["type_id"], check_settings)
+        previous = previous_modules.get(module["id"])
+        previous_refs = (
+            profile_refs(previous["type_id"], previous["settings"])
+            if previous is not None and previous["type_id"] == module["type_id"]
+            else []
+        )
+        unchanged = Counter((ref["id"], ref["revision"]) for ref in previous_refs)
+        for reference in current_refs:
+            ref_key = (reference["id"], reference["revision"])
+            if unchanged[ref_key]:
+                unchanged[ref_key] -= 1
+                continue
+            if not can_use_profile(connection, user, reference["id"]):
+                raise WorkflowValidationError(f"Profil nicht verfügbar: {module['name']}")
 
 
 def _require_presets_for_changed_user_modules(
@@ -581,7 +682,12 @@ def save_graph(
     if current_version != base_version:
         raise WorkflowConflict
 
-    stale_module_ids = _apply_graph_preset_locks(connection, modules, user)
+    _require_locked_preset_selections(connection, workflow_id, current_version, modules)
+    preset_overridden_keys: dict[str, set[str]] = {}
+    stale_module_ids = _apply_graph_preset_locks(connection, modules, user, preset_overridden_keys)
+    _require_available_graph_profiles(
+        connection, workflow_id, current_version, modules, preset_overridden_keys, user
+    )
     _require_presets_for_changed_user_modules(
         connection, workflow_id, current_version, modules, stale_module_ids, user
     )
@@ -625,7 +731,7 @@ def save_graph(
     )
     now = datetime.now(timezone.utc)
     remove_missing_modules(connection, workflow_id, now)
-    invalid = invalid_modules(modules) if workflow_active else []
+    invalid = invalid_modules(modules, profile_lookup(connection)) if workflow_active else []
     if invalid:
         request_pause(connection, workflow_id, now)
         for module in invalid:

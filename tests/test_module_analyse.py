@@ -26,7 +26,13 @@ def _tools(tmp_path, monkeypatch):
 
 
 def _job(source, settings, tools_dir, *, progress=None):
-    prepared = settings if "_profiles" in settings else analyse.prepare_job_settings(settings)
+    prepared = dict(settings)
+    if "_profiles" not in prepared:
+        row = prepared.get("plan", [{}])[0]
+        ref = row.get("profile", {})
+        if isinstance(ref, dict) and isinstance(ref.get("id"), str):
+            prepared["_profiles"] = {ref["id"]: {"name": "Testprofil", "revision": ref.get("revision"),
+                                                       "values": _profile_values(row.get("tool", "stream_specs"))}}
     return ModuleJob(str(source), prepared, threading.Event(), tool_path=lambda _: tools_dir, on_progress=progress)
 
 
@@ -45,8 +51,20 @@ def _install_checker(monkeypatch, result=None, callback=None):
     return module
 
 
-def _settings(tool="stream_specs", profile="video_1080p_10mbit", must_fail="Nein"):
-    return {"plan": [{"id": "r_one", "tool": tool, "profile": profile, "must_fail": must_fail}]}
+def _profile_values(tool):
+    if tool == "stream_specs":
+        return {"tool": tool, "stream": "video", "width": 1920, "bitrate_source": "file"}
+    if tool == "digital_silence":
+        return {"tool": tool, "threshold": "-60dB", "min_active": "1%"}
+    if tool == "audible_sound":
+        return {"tool": tool, "threshold": "-60dB", "min_dynamics": "6dB", "min_active": "10%", "window": "2s"}
+    return {"tool": tool, "threshold": "-60dB", "min_dynamics": "6dB", "window": "2s",
+            "min_high": "-20dB", "max_loudness": "-22.5LUFS", "max_true_peak": "-1dBTP"}
+
+
+def _settings(tool="stream_specs", profile=None, must_fail="Nein"):
+    return {"plan": [{"id": "r_one", "tool": tool,
+                       "profile": profile or {"id": "profile_1", "revision": 1}, "must_fail": must_fail}]}
 
 
 def test_analyse_descriptor_is_catalogued_with_expected_fields():
@@ -74,6 +92,7 @@ def test_run_routes_success_and_reports_progress(tmp_path, monkeypatch):
     assert result.log == ("Analyse bestanden: 1 Prüfungen",)
     assert result.report["passed"] is True
     assert result.report["checks"][0]["status"] == "bestanden"
+    assert result.report["checks"][0]["profile"] == "Testprofil"
     assert (0.5, "x") in updates
 
 
@@ -86,7 +105,7 @@ def test_run_returns_error_when_profile_is_missing_from_job(tmp_path, monkeypatc
     settings["_profiles"] = {}
     result = analyse.run(_job(source, settings, tools_dir))
     assert result.output == "error"
-    assert result.log == ("Profil fehlt im Job: video_1080p_10mbit",)
+    assert result.log == ("Profil fehlt im Job: profile_1",)
 
 
 def test_run_returns_error_when_check_tool_module_is_missing(tmp_path, monkeypatch):
@@ -159,19 +178,20 @@ def test_ffmpeg_nonzero_exit_is_retryable_with_tool_and_profile_context(tmp_path
         return CheckResult()
 
     _install_checker(monkeypatch, callback=decode)
-    with pytest.raises(RetryableError, match=r"Analyse fehlgeschlagen: stream_specs\(video_1080p_10mbit\): last ffmpeg line"):
+    with pytest.raises(RetryableError, match=r"Analyse fehlgeschlagen: stream_specs\(Testprofil\): last ffmpeg line"):
         analyse.run(_job(source, _settings(), tools_dir))
 
 
-def test_run_uses_prepared_profiles_without_reading_profile_files(tmp_path, monkeypatch):
+def test_run_uses_prepared_profile_values_and_name(tmp_path, monkeypatch):
     tools_dir, _, _ = _tools(tmp_path, monkeypatch)
     source = tmp_path / "asset.mp4"
     source.touch()
     _install_checker(monkeypatch)
-    settings = analyse.prepare_job_settings(_settings())
+    settings = analyse.prepare_job_settings({
+        **_settings(), "_profiles": {"profile_1": {"name": "Testprofil", "revision": 1,
+                                                   "values": _profile_values("stream_specs")}},
+    })
     job = _job(source, settings, tools_dir)
-    monkeypatch.setattr(analyse, "load_profile", lambda _: pytest.fail("worker must not read profile files"))
-
     assert analyse.run(job).output == "passed"
 
 

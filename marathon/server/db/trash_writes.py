@@ -9,7 +9,13 @@ from sqlalchemy.engine import Connection
 
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.object_access import delete_object_access, log_intervention, owner_display
-from marathon.server.db.preset_writes import _require_admin
+from marathon.server.db.profile_writes import ProfileConflict, ProfileForbidden, _lock_profile_display_names, _name_taken
+from marathon.server.db.preset_writes import (
+    PresetConflict,
+    _display_name_taken,
+    _lock_preset_display_names,
+    _require_admin,
+)
 from marathon.server.db.workflow_writes import _lock_workflow_names
 from marathon.server.engine.jobs import stop_workflow
 
@@ -102,6 +108,32 @@ def list_trash(connection: Connection, now: datetime) -> list[dict[str, Any]]:
             "_sort_at": deleted_at,
         })
 
+    profiles = connection.execute(
+        text(
+            "SELECT profile.id, profile.name, profile.deleted_at, owner.id AS owner_id, "
+            "owner.email AS owner_email, owner.display_name AS owner_display_name "
+            "FROM profiles AS profile LEFT JOIN users AS owner ON owner.id = profile.owner_user_id "
+            "WHERE profile.deleted_at > :cutoff"
+        ),
+        {"cutoff": cutoff},
+    ).mappings()
+    for row in profiles:
+        deleted_at = row["deleted_at"]
+        owner = None if row["owner_id"] is None else {
+            "id": row["owner_id"],
+            "email": row["owner_email"],
+            "display_name": row["owner_display_name"],
+        }
+        entries.append({
+            "type": "profile",
+            "id": row["id"],
+            "name": row["name"],
+            "owner": owner_display(owner),
+            "deleted_at": deleted_at.isoformat(),
+            "purge_at": (deleted_at + timedelta(days=trash_retention_days)).isoformat(),
+            "_sort_at": deleted_at,
+        })
+
     entries.sort(key=lambda entry: entry["name"])
     entries.sort(key=lambda entry: entry["_sort_at"], reverse=True)
     for entry in entries:
@@ -174,11 +206,47 @@ def restore_preset(
     if preset is None:
         return None
 
+    _lock_preset_display_names(connection)
+    if _display_name_taken(connection, preset["name"], preset_id):
+        raise PresetConflict(f"Name bereits vergeben: {preset['name']}")
+
     connection.execute(
         text("UPDATE presets SET deleted_at = NULL, updated_at = now() WHERE id = :id"),
         {"id": preset_id},
     )
     return {"id": preset_id, "name": preset["name"]}
+
+
+def restore_profile(
+    connection: Connection,
+    profile_id: str,
+    user: AuthUser,
+    now: datetime,
+) -> dict[str, str] | None:
+    """Restore a profile during its retention period unless its kind-specific name is taken."""
+    cutoff = now - timedelta(days=trash_retention_days)
+    profile = connection.execute(
+        text(
+            "SELECT id, name, kind, owner_user_id FROM profiles "
+            "WHERE id = :id AND deleted_at > :cutoff FOR UPDATE"
+        ),
+        {"id": profile_id, "cutoff": cutoff},
+    ).mappings().one_or_none()
+    if profile is None:
+        return None
+    if not user.is_admin and profile["owner_user_id"] != user.id:
+        raise ProfileForbidden("Nur für Besitzer oder Admins")
+
+    _lock_profile_display_names(connection)
+    if _name_taken(connection, profile["kind"], profile["name"], profile_id):
+        raise ProfileConflict(f"Name bereits vergeben: {profile['name']}")
+    connection.execute(
+        text("UPDATE profiles SET deleted_at = NULL, updated_at = now() WHERE id = :id"),
+        {"id": profile_id},
+    )
+    log_intervention(connection, user, "profile", profile_id, "Wiederhergestellt")
+    connection.execute(text("SELECT pg_notify('marathon_changes', 'profiles')"))
+    return {"id": profile_id, "name": profile["name"]}
 
 
 def _delete_trashed_workflow(connection: Connection, workflow_id: str) -> dict[str, str] | None:
@@ -217,6 +285,25 @@ def _delete_trashed_preset(connection: Connection, preset_id: str) -> dict[str, 
     return {"id": preset_id, "name": preset["name"]}
 
 
+def _delete_trashed_profile(connection: Connection, profile_id: str) -> dict[str, str] | None:
+    profile = connection.execute(
+        text("SELECT name FROM profiles WHERE id = :id AND deleted_at IS NOT NULL FOR UPDATE"),
+        {"id": profile_id},
+    ).mappings().one_or_none()
+    if profile is None:
+        return None
+
+    delete_object_access(connection, "profile", profile_id)
+    deleted_id = connection.execute(
+        text("DELETE FROM profiles WHERE id = :id AND deleted_at IS NOT NULL RETURNING id"),
+        {"id": profile_id},
+    ).scalar_one_or_none()
+    if deleted_id is None:
+        return None
+    connection.execute(text("SELECT pg_notify('marathon_changes', 'profiles')"))
+    return {"id": profile_id, "name": profile["name"]}
+
+
 def purge_trash_item(
     connection: Connection,
     object_type: str,
@@ -228,6 +315,8 @@ def purge_trash_item(
         return _delete_trashed_workflow(connection, object_id)
     if object_type == "preset":
         return _delete_trashed_preset(connection, object_id)
+    if object_type == "profile":
+        return _delete_trashed_profile(connection, object_id)
     return None
 
 
@@ -246,6 +335,10 @@ def purge_trash(connection: Connection, now: datetime) -> int:
         text("SELECT id FROM presets WHERE deleted_at <= :cutoff ORDER BY id FOR UPDATE"),
         {"cutoff": cutoff},
     ).scalars())
+    profile_ids = list(connection.execute(
+        text("SELECT id FROM profiles WHERE deleted_at <= :cutoff ORDER BY id FOR UPDATE"),
+        {"cutoff": cutoff},
+    ).scalars())
 
     deleted_workflows = sum(
         purge_trash_item(connection, "workflow", workflow_id) is not None
@@ -255,4 +348,8 @@ def purge_trash(connection: Connection, now: datetime) -> int:
         purge_trash_item(connection, "preset", preset_id) is not None
         for preset_id in preset_ids
     )
-    return deleted_workflows + deleted_presets
+    deleted_profiles = sum(
+        purge_trash_item(connection, "profile", profile_id) is not None
+        for profile_id in profile_ids
+    )
+    return deleted_workflows + deleted_presets + deleted_profiles

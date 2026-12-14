@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ConfirmDialog } from './ConfirmDialog'
 import { use_auth_user } from '../data/auth'
 import { break_edit_lock } from '../data/api'
 import type { ObjectType } from '../data/types'
@@ -8,6 +9,7 @@ import './EditLockNotice.css'
 export function EditLockNotice(props: { object_type: ObjectType; object_id: string; state: EditLockState; on_retry: () => void }) {
   const { object_type, object_id, state, on_retry } = props
   const [breaking, set_breaking] = useState(false)
+  const [confirmation_name, set_confirmation_name] = useState<string | null>(null)
   const is_admin = use_auth_user()?.role === 'admin'
 
   if (state.status === 'idle' || state.status === 'acquiring' || state.status === 'held') return null
@@ -16,10 +18,9 @@ export function EditLockNotice(props: { object_type: ObjectType; object_id: stri
   const message = state.message ?? ''
 
   async function clear_lock(): Promise<void> {
-    if (breaking) return
-    const name = holder_name ?? 'einem anderen Nutzer'
-    if (!window.confirm(`Bearbeitungssperre von ${name} aufheben? Nicht gespeicherte Änderungen gehen dort verloren.`)) return
+    if (breaking || confirmation_name === null) return
     set_breaking(true)
+    set_confirmation_name(null)
     try {
       await break_edit_lock(object_type, object_id)
       on_retry()
@@ -34,8 +35,18 @@ export function EditLockNotice(props: { object_type: ObjectType; object_id: stri
     <div className="edit-lock-notice" role="alert">
       <span>{message}</span>
       {is_admin && state.conflict && (
-        <button type="button" disabled={breaking} onClick={() => { void clear_lock() }}>Sperre aufheben</button>
+        <button type="button" disabled={breaking} onClick={() => set_confirmation_name(holder_name ?? 'einem anderen Nutzer')}>Sperre aufheben</button>
       )}
+      <ConfirmDialog
+        open={confirmation_name !== null}
+        title="Bearbeitungssperre aufheben?"
+        text={`Bearbeitungssperre von ${confirmation_name ?? ''} aufheben? Nicht gespeicherte Änderungen gehen dort verloren.`}
+        confirm_label="Sperre aufheben"
+        danger
+        busy={breaking}
+        on_confirm={() => { void clear_lock() }}
+        on_cancel={() => set_confirmation_name(null)}
+      />
     </div>
   )
 }

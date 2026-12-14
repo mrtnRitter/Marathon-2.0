@@ -129,7 +129,7 @@ Besitzer und Admins öffnen „Teilen“ in der Workflow-Liste. Geteilt ist ein 
 
 „Löschen“ verschiebt Workflows in den Papierkorb. Admins öffnen ihn unter **System → Papierkorb**:
 
-- Spalten „Name“, „Besitzer“, „Gelöscht am“ und „Endgültig gelöscht am“. „Wiederherstellen“ und „Endgültig löschen“ stehen je Eintrag in der Tabelle; beide Aktionen gibt es auch in der Hauptmenüleiste für die Mehrfachauswahl. Endgültiges Löschen wird im Seitenpanel bestätigt.
+- Spalten „Name“, „Art“, „Besitzer“, „Gelöscht am“ und „Wird endgültig gelöscht am“. „Wiederherstellen“ und „Endgültig löschen“ stehen je Eintrag in der Tabelle; beide Aktionen gibt es auch in der Hauptmenüleiste für die Mehrfachauswahl. Endgültiges Löschen wird im Seitenpanel bestätigt.
 - Haltezeit 30 Tage. Danach werden Workflows mit allen Assets, Jobs und Logs endgültig gelöscht (beim Serverstart und laufend im Hintergrund).
 - Ein laufender Workflow wird beim Löschen gestoppt (wie mit „Stopp“: laufende Jobs werden abgebrochen). Im Papierkorb ist er überall ausgeblendet, sein Name ist wieder frei, Freigaben bleiben erhalten.
 - Ein wiederhergestellter Workflow bleibt gestoppt. Ist sein Name inzwischen vergeben, heißt er „<Name> (wiederhergestellt)“, bei weiteren Konflikten „(wiederhergestellt 2)“ usw.
@@ -332,7 +332,7 @@ Die Seite „Einstellungen“ speichert in die Datenbank („Speichern“).
 
 | Einstellung | Bedeutung | Standard |
 |---|---|---|
-| Dateiserver | Je Server Name und Rechnername oder IP-Adresse, z. B. `10.0.77.11`; höchstens 20 Einträge. Der Datei-Dialog zeigt die Freigaben unter `\<Adresse>`; angezeigt wird nur der Name. | aus `[folder_dialog] servers` |
+| Dateiserver | Je Server Name und Rechnername oder IP-Adresse, z. B. `10.0.77.11`; höchstens 20 Einträge. Benutzername und Passwort gelten je Dateiserver nur unter Windows. Der Datei-Dialog zeigt die Freigaben unter `\<Adresse>`; angezeigt wird nur der Name. | aus `[folder_dialog] servers` |
 | Proxy & HTTPS: Öffentliche Adresse | Adresse, unter der Marathon erreichbar ist (nur `https://`, ohne Pfad) | aus `[proxy] public_url` |
 | Proxy & HTTPS: Proxy verwenden | An: Ein externer Reverse-Proxy übernimmt HTTPS; aus: mitgelieferter Proxy | aus `[proxy] builtin` (umgekehrt) |
 | Proxy & HTTPS: Proxy | IP-Adressen externer Proxys, durch Komma getrennt | aus `[proxy] trusted_proxies` |
@@ -458,11 +458,13 @@ Muster setzen Werte aus Metadaten und Dateipfaden in Ordner- und Dateinamen ein:
 
 ## Module
 
-Die Seite „Module“ steht allen Nutzern zur Verfügung. Admins sehen alle Bausteine und verwalten deren Presets; Nutzer sehen dort ihre verfügbaren Varianten schreibgeschützt. Im Workflow-Editor steht je nutzbarem Preset ein Eintrag in der Palette. „Standard“ erscheint unter dem Namen des Bausteins. Bausteine ohne Einstellungen brauchen kein Preset. Einen bestehenden Workflow kannst Du duplizieren und ändern.
+Die Seite „Module“ steht allen Nutzern zur Verfügung. Admins sehen alle Bausteine und verwalten deren Presets; Nutzer sehen dort ihre verfügbaren Varianten schreibgeschützt. Im Workflow-Editor steht je nutzbarem Preset ein Eintrag in der Palette. Das Standard-Preset heißt wie der Baustein. Bei der Auswahl eines Presets übernimmt das Workflow-Modul dessen Name, Beschreibung und Einstellungen. Bausteine ohne Einstellungen brauchen kein Preset. Einen bestehenden Workflow kannst Du duplizieren und ändern.
 
 ### Presets und Varianten
 
-Ein Preset legt die Einstellungen einer Variante fest. Admins können Einstellungen sperren (sichtbar, nicht änderbar) oder ausblenden (für Nutzer unsichtbar und gesperrt). Nutzer wählen im Workflow-Modul nur Varianten, die ihnen freigegeben sind; „Standard“ lässt sich nicht löschen. Teilen (gleicher Dialog wie bei Workflows) gibt ausschließlich das Recht „Zur Verwendung“: Empfänger können Presets weder ändern noch weiterteilen. Gelöschte Presets kommen in den Papierkorb; Workflows behalten ihre Werte und lassen sich weiter speichern. Hat sich ein Preset geändert, zeigt das Workflow-Modul „Übernehmen“ für den neueren Stand.
+Ein Preset legt die Einstellungen einer Variante fest. Admins können Einstellungen sperren (sichtbar, nicht änderbar) oder ausblenden (für Nutzer unsichtbar und gesperrt); auch die Preset-Auswahl lässt sich sperren. Nutzer wählen im Workflow-Modul nur Varianten, die ihnen freigegeben sind; das Standard-Preset lässt sich nicht löschen. Teilen (gleicher Dialog wie bei Workflows) gibt ausschließlich das Recht „Zur Verwendung“: Empfänger können Presets weder ändern noch weiterteilen. Gelöschte Presets kommen in den Papierkorb; Workflows behalten ihre Werte und lassen sich weiter speichern. Hat sich ein Preset geändert, zeigt das Workflow-Modul „Übernehmen“ für den neueren Stand.
+
+Profile legst Du auf der Seite „Module“ an. Der Teilen-Dialog bietet nur „Verwendung“; Empfänger können Profile weder ändern noch weiterteilen. Hat sich ein Profil geändert, aktualisierst Du mit „Übernehmen“ den im Workflow-Modul verwendeten Profilstand. TOML-Profile gibt es nicht mehr.
 
 ### Fortschritt im Modus „Überwachen“
 

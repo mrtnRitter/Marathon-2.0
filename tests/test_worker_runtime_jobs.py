@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+import logging
+import sys
 import threading
 import time
 from pathlib import Path
@@ -8,7 +11,9 @@ from typing import Any
 
 import pytest
 
+from marathon.common.share_login import ShareLoginDenied, ShareLoginFailed
 from marathon.modules._job import JobStopped, ModuleResult, SpawnedAsset
+import marathon.worker.runtime as worker_runtime
 from marathon.worker.runtime import WorkerRuntime
 from worker_runtime_helpers import WorkerTestServer, server, job, stop_runtime, wait_until
 from worker_module_host_helpers import host_command, start_runtime
@@ -708,3 +713,135 @@ def test_progress_server_error_does_not_delay_asset_result(server: WorkerTestSer
     finally:
         stop_runtime(stop, thread)
 
+
+
+
+@pytest.mark.parametrize(
+    ("login_error", "retry"),
+    [(ShareLoginDenied("srv"), False), (ShareLoginFailed("srv", 1460), True)],
+)
+def test_share_login_errors_fail_asset_before_host(
+    server: WorkerTestServer,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    login_error: Exception,
+    retry: bool,
+) -> None:
+    host_marker = tmp_path / "host-started"
+    server.routes["poll"] = lambda _: (
+        200,
+        {"jobs": [protocol3_job("j1", [{"id": "a1", "name": "one", "path": "/one"}]) | {
+            "credentials": [{"server": "srv", "username": "alice", "password": "login-secret"}],
+        }], "cancel": []},
+    ) if not server.matching("/start") else (200, {"jobs": [], "cancel": []})
+
+    def ensure_login(*_args: Any, **_kwargs: Any) -> None:
+        raise login_error
+
+    host_source = (
+        f"import pathlib; pathlib.Path({str(host_marker)!r}).write_text('started'); "
+        "print('{\"result\":{\"outcome\":\"result\"}}')"
+    )
+    monkeypatch.setattr(worker_runtime, "ensure_login", ensure_login)
+    stop, thread, _ = start_runtime(
+        server, settings={}, host_command_factory=lambda: [sys.executable, "-c", host_source]
+    )
+    try:
+        assert wait_until(lambda: len(asset_result_requests(server)) == 1)
+        result = asset_result_requests(server)[0]["payload"]
+        assert result["outcome"] == "error"
+        assert result["error"] == str(login_error)
+        if retry:
+            assert result["retry"] is True
+        else:
+            assert "retry" not in result
+        assert not host_marker.exists()
+    finally:
+        stop_runtime(stop, thread)
+
+
+def test_login_precedes_host_and_password_is_not_logged_or_sent_to_stdin(
+    server: WorkerTestServer,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    login_marker = tmp_path / "login-complete"
+    host_marker = tmp_path / "host-started-after-login"
+    stdin_file = tmp_path / "host-stdin"
+    secret = "host-secret-value"
+    server.routes["poll"] = lambda _: (
+        200,
+        {"jobs": [protocol3_job("j1", [{"id": "a1", "name": "one", "path": "/one"}]) | {
+            "credentials": [{"server": "srv", "username": "alice", "password": secret}],
+        }], "cancel": []},
+    ) if not server.matching("/start") else (200, {"jobs": [], "cancel": []})
+
+    def ensure_login(server_name: str, username: str, password: str, *, timeout_s: float = 30, stop=None) -> None:
+        assert (server_name, username, password, timeout_s) == ("srv", "alice", secret, 30)
+        assert stop is not None and not stop.is_set()
+        login_marker.write_text("done", encoding="utf-8")
+
+    host_source = (
+        "import json, pathlib, sys; "
+        f"line = sys.stdin.readline(); pathlib.Path({str(stdin_file)!r}).write_text(line); "
+        f"pathlib.Path({str(host_marker)!r}).write_text(str(pathlib.Path({str(login_marker)!r}).exists())); "
+        "print(json.dumps({'result': {'outcome': 'result'}}))"
+    )
+    monkeypatch.setattr(worker_runtime, "ensure_login", ensure_login)
+    with caplog.at_level(logging.DEBUG):
+        stop, thread, _ = start_runtime(
+            server, settings={}, host_command_factory=lambda: [sys.executable, "-c", host_source]
+        )
+        try:
+            assert wait_until(lambda: len(asset_result_requests(server)) == 1)
+            assert host_marker.read_text(encoding="utf-8") == "True"
+            host_input = json.loads(stdin_file.read_text(encoding="utf-8"))
+            assert "credentials" not in host_input
+            assert secret not in stdin_file.read_text(encoding="utf-8")
+            assert secret not in caplog.text
+        finally:
+            stop_runtime(stop, thread)
+
+
+def test_hanging_share_login_does_not_block_poll_or_other_assets(
+    server: WorkerTestServer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assets = [
+        {"id": "a1", "name": "one", "path": "/one"},
+        {"id": "a2", "name": "two", "path": "/two"},
+    ]
+    credentials = [{"server": "srv", "username": "alice", "password": "hang-secret"}]
+    login_started = threading.Event()
+    release_login = threading.Event()
+    blocked_stop: list[threading.Event] = []
+
+    def poll(_: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        if not server.matching("/start"):
+            return 200, {"jobs": [{**protocol3_job("j1", assets), "credentials": credentials}], "cancel": []}
+        completed_other_asset = any("/assets/a2/result" in item["path"] for item in server.matching("/result"))
+        return 200, {"jobs": [], "cancel": ["j1"] if completed_other_asset else []}
+
+    def ensure_login(*_args: Any, stop: threading.Event, **_kwargs: Any) -> None:
+        if threading.current_thread().name.endswith("-a1"):
+            blocked_stop.append(stop)
+            login_started.set()
+            assert release_login.wait(5), "Test hat die Anmeldung nicht freigegeben"
+
+    server.routes["poll"] = poll
+    monkeypatch.setattr(worker_runtime, "ensure_login", ensure_login)
+    stop, thread, _ = start_runtime(server, settings={"output": "ok"}, host_command_factory=host_command)
+    try:
+        assert login_started.wait(2)
+        assert wait_until(lambda: any("/assets/a2/result" in item["path"] for item in server.matching("/result")))
+        poll_count = len(server.matching("/poll"))
+        assert wait_until(lambda: len(server.matching("/poll")) > poll_count)
+        assert wait_until(lambda: bool(blocked_stop) and blocked_stop[0].is_set())
+        release_login.set()
+        assert wait_until(lambda: any("/assets/a1/result" in item["path"] for item in server.matching("/result")))
+        asset_one = next(item for item in asset_result_requests(server) if "/assets/a1/" in item["path"])
+        assert asset_one["payload"]["outcome"] == "cancelled"
+    finally:
+        release_login.set()
+        stop_runtime(stop, thread)

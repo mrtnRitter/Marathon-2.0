@@ -2,11 +2,13 @@
 
 # IMPORTS
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Connection
+
+from marathon.common.worker_paths import share_root
 
 from marathon.server.config import (
     ProxyConfig,
@@ -24,6 +26,8 @@ from marathon.server.config import (
 
 # CONFIG
 _setting_key = "folder_dialog.servers"
+_credentials_setting_key = "folder_dialog.credentials"
+_username_pattern = re.compile(r"^(?:[^\\/@\s]+|[^\\/@\s]+\\[^\\/@\s]+|[^\\/@\s]+@[^\\/@\s]+)$")
 _proxy_setting_keys = ("proxy.public_url", "proxy.builtin", "proxy.trusted_proxies")
 _auth_setting_key = "auth.allowed_domains"
 _smtp_setting_key = "smtp"
@@ -74,9 +78,70 @@ def get_file_servers(connection: Connection) -> list[dict[str, str]]:
     return [{"name": server.name, "address": server.address} for server in servers]
 
 
+def _read_share_credentials(connection: Connection) -> dict[str, dict[str, str]]:
+    """Return sanitized stored credentials, retaining usernames without passwords."""
+    value = connection.execute(
+        text("SELECT value FROM settings WHERE key = :key"), {"key": _credentials_setting_key}
+    ).scalar_one_or_none()
+    if not isinstance(value, Mapping):
+        return {}
+
+    credentials: dict[str, dict[str, str]] = {}
+    for address_key, stored in value.items():
+        if not isinstance(address_key, str) or not isinstance(stored, Mapping):
+            continue
+        username = stored.get("username")
+        password = stored.get("password")
+        if not isinstance(username, str) or not username:
+            continue
+        credential = {"username": username}
+        if isinstance(password, str) and password:
+            credential["password"] = password
+        credentials[address_key.casefold()] = credential
+    return credentials
+
+
+def get_share_credentials(connection: Connection) -> dict[str, dict[str, str]]:
+    """Return credentials with a saved password, keyed by casefolded server address."""
+    return {
+        address_key: {"username": credential["username"], "password": credential["password"]}
+        for address_key, credential in _read_share_credentials(connection).items()
+        if credential.get("password")
+    }
+
+
+def credentials_for_paths(connection: Connection, paths: Iterable[str]) -> list[dict[str, str]]:
+    """Return distinct credentials for registered file servers referenced by UNC paths."""
+    credentials = get_share_credentials(connection)
+    addresses = {server["address"].casefold(): server["address"] for server in get_file_servers(connection)}
+    result: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for path in paths:
+        root = share_root(path)
+        if root is None:
+            continue
+        address = root[2:].split("\\", 1)[0]
+        address_key = address.casefold()
+        credential = credentials.get(address_key)
+        if credential is None or address_key in seen:
+            continue
+        seen.add(address_key)
+        result.append({
+            "server": addresses.get(address_key, address),
+            "username": credential["username"],
+            "password": credential["password"],
+        })
+    return result
+
+
 def get_settings(connection: Connection) -> dict:
-    """Return folder-dialog, proxy, and authentication settings, using defaults when unset."""
+    """Return folder-dialog, proxy, and authentication settings without passwords."""
     file_servers = get_file_servers(connection)
+    credentials = _read_share_credentials(connection)
+    for server in file_servers:
+        credential = credentials.get(server["address"].casefold(), {})
+        server["username"] = credential.get("username", "")
+        server["has_password"] = bool(credential.get("password"))
     proxy = get_proxy_config(connection)
     allowed_domains = connection.execute(
         text("SELECT value FROM settings WHERE key = :key"), {"key": _auth_setting_key}
@@ -92,6 +157,60 @@ def get_settings(connection: Connection) -> dict:
     }
 
 
+def _prepare_share_credentials(
+    connection: Connection,
+    raw_servers: Sequence[Mapping[str, object]],
+    file_servers: Sequence[object],
+) -> tuple[dict[str, dict[str, str]], set[str]]:
+    previous = _read_share_credentials(connection)
+    active_keys = {server.address.casefold() for server in file_servers}
+    credentials = {key: dict(value) for key, value in previous.items() if key in active_keys}
+    raw_by_key = {
+        str(server.get("address", "")).strip().casefold(): server
+        for server in raw_servers
+        if isinstance(server.get("address"), str)
+    }
+
+    for server in file_servers:
+        address_key = server.address.casefold()
+        raw = raw_by_key.get(address_key, {})
+        previous_credential = credentials.get(address_key, {})
+        raw_username = raw.get("username")
+        username_supplied = "username" in raw and raw_username is not None
+        username = raw_username.strip() if username_supplied and isinstance(raw_username, str) else previous_credential.get("username", "")
+        if username_supplied and not isinstance(raw_username, str):
+            raise SettingsValidationError(f"Dateiserver {server.name}: Benutzername ungültig")
+        if username and (len(username) > 256 or not _username_pattern.fullmatch(username)):
+            raise SettingsValidationError(f"Dateiserver {server.name}: Benutzername ungültig")
+
+        raw_password = raw.get("password")
+        password_supplied = "password" in raw and raw_password is not None
+        if password_supplied and not isinstance(raw_password, str):
+            raise SettingsValidationError(f"Dateiserver {server.name}: Passwort zu lang")
+        if password_supplied and len(raw_password) > 256:
+            raise SettingsValidationError(f"Dateiserver {server.name}: Passwort zu lang")
+        if password_supplied and raw_password and not username:
+            raise SettingsValidationError(f"Dateiserver {server.name}: Benutzername fehlt")
+        if not username:
+            credentials.pop(address_key, None)
+            continue
+
+        credential = {"username": username}
+        if password_supplied:
+            if raw_password:
+                credential["password"] = raw_password
+        elif previous_credential.get("password"):
+            credential["password"] = previous_credential["password"]
+        credentials[address_key] = credential
+
+    changed = {
+        address_key
+        for address_key in previous.keys() | credentials.keys()
+        if previous.get(address_key) != credentials.get(address_key)
+    }
+    return credentials, changed
+
+
 def save_settings(
     connection: Connection,
     servers: Sequence[Mapping[str, object]],
@@ -101,9 +220,10 @@ def save_settings(
     trusted_proxies: Sequence[str],
     allowed_domains: Sequence[str] = (),
 ) -> dict:
-    """Validate and upsert file-server, proxy, and authentication settings."""
+    """Validate and upsert file-server, proxy, authentication, and credential settings."""
+    raw_servers = list(servers)
     try:
-        file_servers = normalize_file_servers(list(servers))
+        file_servers = normalize_file_servers(raw_servers)
     except (TypeError, ValueError) as error:
         message = (
             str(error)
@@ -128,12 +248,14 @@ def save_settings(
     except ValueError as error:
         raise SettingsValidationError(str(error)) from error
 
+    credentials, changed_credentials = _prepare_share_credentials(connection, raw_servers, file_servers)
     normalized_servers = [
         {"name": server.name, "address": server.address}
         for server in file_servers
     ]
     values = {
         _setting_key: normalized_servers,
+        _credentials_setting_key: credentials,
         _proxy_setting_keys[0]: public_url,
         _proxy_setting_keys[1]: builtin,
         _proxy_setting_keys[2]: list(trusted_proxies),
@@ -146,16 +268,17 @@ def save_settings(
     for key, value in values.items():
         connection.execute(statement, {"key": key, "value": value})
 
-    return {
-        "folder_dialog": {"servers": normalized_servers},
-        "proxy": {
-            "public_url": public_url,
-            "builtin": builtin,
-            "trusted_proxies": list(trusted_proxies),
-        },
-        "auth": {"allowed_domains": list(allowed_domains)},
-    }
+    for address_key in changed_credentials:
+        prefix = f"\\\\{address_key}\\"
+        connection.execute(
+            text(
+                "DELETE FROM worker_share_reachability "
+                "WHERE left(share_key, length(:prefix)) = :prefix"
+            ),
+            {"prefix": prefix},
+        )
 
+    return get_settings(connection)
 
 
 def get_smtp_config(connection: Connection) -> SmtpConfig:

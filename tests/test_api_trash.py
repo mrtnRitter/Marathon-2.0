@@ -1,6 +1,7 @@
 """Admin trash API and automatic cleanup integration tests."""
 
 from concurrent.futures import ThreadPoolExecutor
+import json
 from datetime import datetime, timedelta, timezone
 from time import monotonic, sleep
 from threading import Barrier, Event
@@ -562,3 +563,56 @@ def test_permanent_delete_serializes_with_concurrent_restore(trash_client):
             text("SELECT deleted_at FROM workflows WHERE id = :id"), {"id": workflow["id"]}
         ).scalar_one()
     assert state is None
+
+
+def test_profile_trash_round_trip_and_purge(trash_client):
+    """Verify profile trash entries, restoration conflicts, and permanent removal."""
+    from marathon.server.db.profile_writes import (
+        ProfileConflict, create_profile, delete_profile,
+    )
+    from marathon.server.db.trash_writes import (
+        list_trash, purge_trash_item, restore_profile,
+    )
+    from marathon.modules import profile_kinds
+
+    _client, _app, db_engine, admin, ordinary_user = trash_client
+    values = {}
+    for field in profile_kinds("transcode")["transcode"]["fields"]:
+        current = values
+        parts = field["key"].split(".")
+        for part in parts[:-1]:
+            current = current.setdefault(part, {})
+        if "default" in field:
+            current[parts[-1]] = field["default"]
+
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO module_types (id, name, category, icon, has_input) "
+            "VALUES ('transcode', 'Transcode', 'media', 'test', false) ON CONFLICT (id) DO NOTHING"
+        ))
+        profile = create_profile(
+            connection, ordinary_user, module_type_id="transcode", kind="transcode",
+            name="Papierkorb-Profil", values=values,
+        )
+        delete_profile(connection, ordinary_user, profile["id"])
+        now = datetime.now(timezone.utc)
+        item = next(entry for entry in list_trash(connection, now) if entry["id"] == profile["id"])
+        assert item["type"] == "profile"
+        assert item["owner"] == ordinary_user.email
+        connection.execute(text(
+            "INSERT INTO profiles (id, module_type_id, kind, name, owner_user_id, values) "
+            "VALUES ('pf-abcdef123456', 'transcode', 'transcode', :name, :owner, CAST(:values AS jsonb))"
+        ), {"name": profile["name"], "owner": ordinary_user.id, "values": json.dumps(values)})
+        with pytest.raises(ProfileConflict, match="Name bereits vergeben: Papierkorb-Profil"):
+            restore_profile(connection, profile["id"], admin, now)
+        connection.execute(text("DELETE FROM profiles WHERE id = 'pf-abcdef123456'"))
+        assert restore_profile(connection, profile["id"], admin, now) == {
+            "id": profile["id"], "name": profile["name"],
+        }
+        delete_profile(connection, ordinary_user, profile["id"])
+        assert purge_trash_item(connection, "profile", profile["id"]) == {
+            "id": profile["id"], "name": profile["name"],
+        }
+        assert connection.execute(text(
+            "SELECT count(*) FROM profile_revisions WHERE profile_id = :id"
+        ), {"id": profile["id"]}).scalar_one() == 0

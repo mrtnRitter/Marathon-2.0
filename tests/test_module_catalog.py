@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from auth_helpers import sign_in
 from sqlalchemy import text
 
-from marathon.modules import CatalogError, build_catalog, catalog_module, load_catalog, module_outputs, required_keys
+from marathon.modules import (CatalogError, build_catalog, catalog_module, load_catalog, module_outputs, required_keys, profile_kinds, validate_module_profile)
 from marathon.modules import priolist, watchfolder
 from marathon.server.app import create_app
 from marathon.server.db.catalog_writes import sync_module_types
@@ -49,7 +49,9 @@ def test_catalog_file_operations_include_pattern_settings():
 def test_load_catalog_contains_watchfolder():
     spec = next(spec for spec in load_catalog() if spec["id"] == "watchfolder")
 
-    assert spec == {key: watchfolder.MODULE[key] for key in (*required_keys, "execution")} | {"outputs_from": None}
+    assert spec == {key: watchfolder.MODULE[key] for key in (*required_keys, "execution")} | {
+        "outputs_from": None, "profiles": [],
+    }
     assert [setting["key"] for setting in spec["settings"]] == [
         "path", "include", "exclude", "wait_s", "recursive",
     ]
@@ -362,7 +364,7 @@ def test_sync_new_worker_skills_and_standard_presets(db_engine):
     assert len(presets) == 1
     assert presets[0] == {
         "id": presets[0]["id"],
-        "name": "Standard",
+        "name": "new-worker",
         "description": "",
         "owner_user_id": None,
         "settings": {"enabled": True, "target": "/work"},
@@ -450,3 +452,20 @@ def test_removed_known_worker_type_stays_removed_after_sync_and_seed(db_engine):
         )).scalar_one()
 
     assert skills == []
+
+
+def test_build_catalog_preserves_profiles_and_rejects_invalid_shape():
+    descriptor = _spec("profiles")
+    descriptor["profiles"] = [{"kind": "x", "label": "X", "fields": []}]
+    spec = build_catalog([SimpleNamespace(__name__="x", MODULE=descriptor)])[0]
+    assert spec["profiles"] == descriptor["profiles"]
+    spec["profiles"][0]["label"] = "changed"
+    assert descriptor["profiles"][0]["label"] == "X"
+    descriptor["profiles"] = {"kind": "x"}
+    with pytest.raises(CatalogError, match="ungültige profiles"):
+        build_catalog([SimpleNamespace(__name__="x", MODULE=descriptor)])
+
+
+def test_module_profile_helpers_return_hooks_or_empty_results():
+    assert profile_kinds("unknown_module") == {}
+    assert validate_module_profile("unknown_module", "x", {}) is None

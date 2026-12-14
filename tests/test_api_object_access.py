@@ -214,3 +214,36 @@ def test_create_app_uses_default_edit_lock_ttl():
     app = create_app()
     assert app.state.edit_lock == EditLockConfig()
     assert app.state.edit_lock.ttl_s == 120
+
+
+
+def test_profiles_allow_shares_but_not_owner_events_or_locks(access_api, db_engine):
+    _, client, _, owner, guest, _ = access_api
+    with db_engine.begin() as connection:
+        connection.execute(
+            text(
+                'INSERT INTO profiles (id, module_type_id, kind, name, owner_user_id, "values") '
+                "VALUES ('pf-access', 'source', 'test', 'Profile', :owner_id, '{}'::jsonb)"
+            ),
+            {"owner_id": owner.id},
+        )
+
+    shares_path = "/api/v1/access/profile/pf-access/shares"
+    assert client.get(shares_path).status_code == 200
+    shared = client.put(shares_path, json={"shares": [{"user_id": guest.id, "access": "use"}]})
+    assert shared.status_code == 200
+    invalid_share = client.put(shares_path, json={"shares": [{"user_id": guest.id, "access": "view"}]})
+    assert invalid_share.status_code == 422
+    assert invalid_share.json() == {"detail": "Ungültige Freigabestufe: view"}
+
+    unsupported = {"detail": "Unbekannter Objekttyp"}
+    owner_change = client.put("/api/v1/access/profile/pf-access/owner", json={"user_id": guest.id})
+    assert owner_change.status_code == 404
+    assert owner_change.json() == unsupported
+    events = client.get("/api/v1/access/profile/pf-access/events")
+    assert events.status_code == 404
+    assert events.json() == unsupported
+    for method in ("post", "get", "delete"):
+        response = getattr(client, method)("/api/v1/access/profile/pf-access/lock")
+        assert response.status_code == 404
+        assert response.json() == unsupported

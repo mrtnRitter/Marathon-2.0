@@ -32,9 +32,9 @@ engine_config = EngineConfig(
     max_attempts=1,
 )
 standard_renditions = [
-    {"id": "r_10mbit", "name": "10 Mbit", "profile": "h264_10mbit_1080p"},
-    {"id": "r_5mbit", "name": "5 Mbit", "profile": "h264_5mbit_1080p"},
-    {"id": "r_1_5mbit", "name": "1.5 Mbit VBR", "profile": "h264_1_5mbit_1080p_vbr"},
+    {"id": "r_10mbit", "name": "10 Mbit"},
+    {"id": "r_5mbit", "name": "5 Mbit"},
+    {"id": "r_1_5mbit", "name": "1.5 Mbit VBR"},
 ]
 
 
@@ -57,13 +57,33 @@ def _path_ref(path: Path) -> dict[str, str]:
     return {"location": "local", "worker_id": worker_id, "path": str(path)}
 
 
-def _transcode_settings(output_root: Path) -> dict:
+def _transcode_settings(output_root: Path, renditions: list[dict]) -> dict:
     return {
-        "renditions": standard_renditions,
+        "renditions": renditions,
         "target": _path_ref(output_root / "{collection}"),
         "name_pattern": "{name}_{rendition}",
         "encoder": "CPU",
     }
+
+
+def _create_profile_renditions(client: TestClient) -> list[dict]:
+    """Create the saved profiles referenced by a test workflow."""
+    values = {
+        "container": "mp4", "faststart": True,
+        "video": {"bitrate": "10M", "maxrate": "10.5M", "bufsize": "20M", "frame": "1920x1080",
+                  "profile": "high", "pix_fmt": "yuv420p", "color": "bt709", "x264_preset": "medium"},
+        "nvenc": {"preset": "p5", "tune": "hq", "rc": "vbr"},
+        "audio": {"codec": "aac", "bitrate": "320k", "sample_rate": 48000, "layout": "stereo"},
+    }
+    renditions = []
+    for rendition in standard_renditions:
+        created = client.post("/api/v1/profiles", json={
+            "module_type_id": "transcode", "kind": "transcode",
+            "name": f"Proxy {rendition['name']}", "values": values,
+        })
+        assert created.status_code == 201, created.text
+        renditions.append({**rendition, "profile": {"id": created.json()["id"], "revision": 1}})
+    return renditions
 
 
 def _create_fake_tools(tools_dir: Path) -> None:
@@ -232,10 +252,10 @@ def _drive_workflow(db_engine, client: TestClient, workflow_id: str, tools_dir: 
     raise AssertionError(f"Workflow {workflow_id} nach 20 Sekunden nicht abgeschlossen: {_rows(db_engine, workflow_id)}")
 
 
-def _create_workflow_graph(output_root: Path, move_targets: dict[str, Path]) -> tuple[list[dict], list[dict]]:
+def _create_workflow_graph(output_root: Path, move_targets: dict[str, Path], renditions: list[dict]) -> tuple[list[dict], list[dict]]:
     modules = [
         _module("metadata", "set_metadata", {"entries": [{"key": "collection", "value": "archiv"}]}),
-        _module("transcode", "transcode", _transcode_settings(output_root)),
+        _module("transcode", "transcode", _transcode_settings(output_root, renditions)),
         _module("collect", "collect"),
         _module("delete", "delete", {"allowed_root": _path_ref(output_root.parent)}),
     ]
@@ -244,7 +264,7 @@ def _create_workflow_graph(output_root: Path, move_targets: dict[str, Path]) -> 
         _connection("transcode", "original", "collect"),
         _connection("collect", "success", "delete"),
     ]
-    for rendition in standard_renditions:
+    for rendition in renditions:
         module_id = f"move_{rendition['id']}"
         modules.append(_module(module_id, "move", {"target": _path_ref(move_targets[rendition["id"]])}))
         connections.append(_connection("transcode", rendition["id"], module_id))
@@ -269,13 +289,14 @@ def _create_proxy_workflow(db_engine, client, tmp_path: Path, *, occupied_rendit
     source.write_bytes(b"master source")
     if occupied_rendition is not None:
         (targets[occupied_rendition] / f"master_{next(r['name'] for r in standard_renditions if r['id'] == occupied_rendition)}.mp4").write_bytes(b"occupied")
-    modules, connections = _create_workflow_graph(output_root, targets)
+    renditions = _create_profile_renditions(client)
+    modules, connections = _create_workflow_graph(output_root, targets, renditions)
     workflow_id = _save_workflow(client, f"Release A {tmp_path.name}", modules, connections)
     master_id = _insert_master(db_engine, workflow_id, source)
     tools_dir = tmp_path / "tools"
     _create_fake_tools(tools_dir)
     rows = _drive_workflow(db_engine, client, workflow_id, tools_dir)
-    return workflow_id, master_id, source, output_root, targets, rows
+    return workflow_id, master_id, source, output_root, targets, rows, renditions
 
 
 def _close_client(client: TestClient) -> None:
@@ -286,7 +307,7 @@ def _close_client(client: TestClient) -> None:
 def test_release_a_proxy_renditions_move_collect_delete_end_to_end(db_engine, tmp_path):
     app, client, _users = _app_client(db_engine)
     try:
-        workflow_id, master_id, source, output_root, targets, rows = _create_proxy_workflow(
+        workflow_id, master_id, source, output_root, targets, rows, renditions = _create_proxy_workflow(
             db_engine, client, tmp_path
         )
         master = next(row for row in rows if row["id"] == master_id)
@@ -294,18 +315,18 @@ def test_release_a_proxy_renditions_move_collect_delete_end_to_end(db_engine, tm
         assert master["status"] == "done"
         assert master["metadata"]["collection"] == "archiv"
         assert len(proxies) == 3
-        assert {row["metadata"]["rendition"] for row in proxies} == {row["name"] for row in standard_renditions}
+        assert {row["metadata"]["rendition"] for row in proxies} == {row["name"] for row in renditions}
         assert all(row["status"] == "done" for row in proxies)
         assert all(row["metadata"]["collection"] == "archiv" for row in proxies)
         for proxy in proxies:
-            rendition = next(row for row in standard_renditions if row["name"] == proxy["metadata"]["rendition"])
+            rendition = next(row for row in renditions if row["name"] == proxy["metadata"]["rendition"])
             expected_path = targets[rendition["id"]] / f"master_{rendition['name']}.mp4"
             assert proxy["metadata"]["path"] == str(expected_path)
             assert expected_path.read_bytes() == b"proxy data"
         assert not source.exists()
         assert not list(output_root.rglob("*.part"))
         transcode_graph = _graph_module(client, workflow_id, "transcode")
-        assert transcode_graph["counters"]["outputs"] == {row["id"]: 1 for row in standard_renditions}
+        assert transcode_graph["counters"]["outputs"] == {row["id"]: 1 for row in renditions}
         with db_engine.connect() as connection:
             history = connection.execute(text(
                 "SELECT text FROM asset_history WHERE asset_id = :asset_id ORDER BY id"
@@ -319,7 +340,7 @@ def test_release_a_failed_proxy_move_routes_collect_error_and_keeps_master(db_en
     app, client, _users = _app_client(db_engine)
     try:
         failed_rendition = "r_5mbit"
-        workflow_id, master_id, source, output_root, targets, rows = _create_proxy_workflow(
+        workflow_id, master_id, source, output_root, targets, rows, renditions = _create_proxy_workflow(
             db_engine, client, tmp_path, occupied_rendition=failed_rendition
         )
         master = next(row for row in rows if row["id"] == master_id)
@@ -343,7 +364,14 @@ def test_release_a_locked_transcode_preset_and_revision_warning(db_engine, tmp_p
     app, client, users = _app_client(db_engine)
     try:
         output_root = tmp_path / "preset-output"
-        settings = _transcode_settings(output_root)
+        renditions = _create_profile_renditions(client)
+        for rendition in renditions:
+            shared_profile = client.put(
+                f"/api/v1/access/profile/{rendition['profile']['id']}/shares",
+                json={"shares": [{"user_id": users["editor"].id, "access": "use"}]},
+            )
+            assert shared_profile.status_code == 200, shared_profile.text
+        settings = _transcode_settings(output_root, renditions)
         created = client.post("/api/v1/presets", json={
             "name": "Gesperrter Transcode",
             "module_type_id": "transcode",

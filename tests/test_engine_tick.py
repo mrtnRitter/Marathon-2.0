@@ -211,7 +211,7 @@ def test_invalid_transcode_settings_fail_asset_and_tick_assigns_next_module(db_e
     good_watch = _module("good-watch", "watchfolder", "Watchfolder")
     transcode = _module("transcode", "transcode", "Transcode")
     transcode["settings"] = {
-        "renditions": [{"id": "r_one", "name": "Proxy", "profile": "unknown_profile"}],
+        "renditions": [{"id": "r_one", "name": "Proxy", "profile": None}],
     }
     copy = _module("copy", "copy", "Kopieren")
     workflow_id = _workflow(

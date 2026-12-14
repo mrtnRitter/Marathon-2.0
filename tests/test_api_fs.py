@@ -348,3 +348,61 @@ def test_old_dirs_endpoint_is_removed(api_client):
     response = api_client.get("/api/v1/fs/dirs", params={"path": r"\\srv"})
 
     assert response.status_code == 404
+
+
+# FILE SERVER CREDENTIALS
+
+def _save_credentials(db_engine, credentials):
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO settings (key, value) VALUES ('folder_dialog.credentials', CAST(:value AS jsonb)) "
+                 "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"),
+            {"value": json.dumps(credentials)},
+        )
+
+
+def test_file_server_login_runs_before_listing_and_does_not_leak_credentials(api_client, db_engine, monkeypatch, caplog):
+    from marathon.server.api import fs
+
+    _save_credentials(db_engine, {"srv": {"username": "DOMAIN\\alice", "password": "secret-value"}})
+    monkeypatch.setattr(fs, "os_name", "nt")
+    calls = []
+    monkeypatch.setattr(fs, "ensure_login", lambda *args: calls.append(args))
+    monkeypatch.setattr(fs, "_list_shares", lambda host: ([{"name": "Media"}], False))
+
+    response = api_client.get("/api/v1/fs/entries", params={"path": r"\\srv"})
+
+    assert response.status_code == 200, response.text
+    assert calls == [("srv", "DOMAIN\\alice", "secret-value")]
+    assert "secret-value" not in response.text
+    assert "secret-value" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("error_kind", "status", "detail"),
+    [
+        ("denied", 403, r"Kein Zugriff auf \\srv"),
+        ("timeout", 504, r"Rechner antwortet nicht: \\srv"),
+        ("failed", 502, r"Freigaben nicht lesbar: \\srv"),
+    ],
+)
+def test_file_server_login_errors_use_existing_responses(api_client, db_engine, monkeypatch, error_kind, status, detail):
+    from marathon.common.share_login import ShareLoginDenied, ShareLoginFailed
+    from marathon.server.api import fs
+
+    _save_credentials(db_engine, {"srv": {"username": "alice", "password": "secret-value"}})
+    monkeypatch.setattr(fs, "os_name", "nt")
+
+    def fail_login(server, username, password):
+        if error_kind == "denied":
+            raise ShareLoginDenied(server)
+        raise ShareLoginFailed(server, 1460 if error_kind == "timeout" else 53)
+
+    monkeypatch.setattr(fs, "ensure_login", fail_login)
+    monkeypatch.setattr(fs, "_list_shares", lambda host: pytest.fail("listing must not start"))
+
+    response = api_client.get("/api/v1/fs/entries", params={"path": r"\\srv"})
+
+    assert response.status_code == status, response.text
+    assert response.json() == {"detail": detail}
+    assert "secret-value" not in response.text

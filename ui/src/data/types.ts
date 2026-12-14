@@ -1,4 +1,4 @@
-import type { BrowserEntry, FileServer } from '../lib/file_browser'
+import type { BrowserEntry } from '../lib/file_browser'
 import type { PathRef } from '../lib/path_ref'
 // Data contract between UI and the server API (/api/v1). Field names match the Python side.
 
@@ -88,10 +88,10 @@ export interface WorkflowOwner {
   display_name: string
 }
 
-export type ObjectType = 'workflow' | 'preset'
+export type ObjectType = 'workflow' | 'preset' | 'profile'
 
 export interface TrashItem {
-  type: 'workflow'
+  type: 'workflow' | 'preset' | 'profile'
   id: string
   name: string
   owner: string
@@ -160,7 +160,9 @@ export interface UserSession {
   current: boolean
 }
 
-export type FieldValue = string | number | boolean | PrioEntry[] | Record<string, string>[] | { id: string; revision: number } | PathRef
+export type FieldValue = string | number | boolean | PrioEntry[] | RowValue[] | { id: string; revision: number } | PathRef
+export type RowCellValue = string | ProfileReference | null
+export type RowValue = Record<string, RowCellValue>
 
 export interface EntryListing {
   path: string
@@ -170,11 +172,22 @@ export interface EntryListing {
   truncated: boolean
 }
 
+export interface ModuleSettingColumn {
+  key: string
+  label: string
+  type: 'text' | 'select' | 'profile'
+  options?: string[]
+  help?: string
+  profile_kind?: string
+  profile_kind_from?: string
+}
+
 export interface FieldSpec {
   key: string
   label: string
   type: 'text' | 'number' | 'select' | 'boolean' | 'path' | 'extensions' | 'priolist' | 'rows'
-  columns?: { key: string; label: string; type: 'text' | 'select'; options?: string[]; help?: string }[]
+  required?: boolean
+  columns?: ModuleSettingColumn[]
   row_id?: boolean
   add_label?: string
   default?: FieldValue
@@ -197,6 +210,38 @@ export interface ModuleOutput {
   fail_unconnected?: boolean
 }
 
+export interface ProfileKind {
+  kind: string
+  label: string
+  fields: ModuleSetting[]
+}
+
+export interface ProfileRef {
+  name: string
+  kind: string
+  module_type_id: string
+  current_revision: number
+  deleted: boolean
+}
+
+export interface ProfileReference {
+  id: string
+  revision: number
+}
+
+export interface Profile {
+  id: string
+  module_type_id: string
+  kind: string
+  name: string
+  owner: WorkflowOwner | null
+  revision: number
+  values: Record<string, unknown>
+  updated_at: string
+  shared: string | null
+  can_edit: boolean
+}
+
 export interface ModuleType {
   id: string
   name: string
@@ -207,6 +252,7 @@ export interface ModuleType {
   outputs: ModuleOutput[]
   outputs_from?: { setting: string; label_key: string; description: string } | null
   settings: ModuleSetting[]
+  profiles?: ProfileKind[]
 }
 
 export interface Preset {
@@ -488,8 +534,28 @@ export interface WorkerInput {
   skills: string[]
 }
 
+export interface FileServerSettings {
+  name: string
+  address: string
+  username: string
+  has_password: boolean
+}
+
+export interface FileServerSettingsInput {
+  name: string
+  address: string
+  username: string
+  password?: string
+}
+
 export interface Settings {
-  folder_dialog: { servers: FileServer[] }
+  folder_dialog: { servers: FileServerSettings[] }
+  proxy: { public_url: string; builtin: boolean; trusted_proxies: string[] }
+  auth: { allowed_domains: string[] }
+}
+
+export interface SettingsInput {
+  folder_dialog: { servers: FileServerSettingsInput[] }
   proxy: { public_url: string; builtin: boolean; trusted_proxies: string[] }
   auth: { allowed_domains: string[] }
 }

@@ -58,7 +58,7 @@ def _raise_preset_http_error(error: Exception) -> None:
     if isinstance(error, PresetValidationError):
         raise HTTPException(status_code=422, detail=str(error)) from error
     if isinstance(error, PresetConflict):
-        raise HTTPException(status_code=409, detail=str(error)) from error
+        raise HTTPException(status_code=409, detail=error.detail) from error
     raise error
 
 

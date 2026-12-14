@@ -1,0 +1,223 @@
+"""Profile API and workflow reference integration tests."""
+
+# IMPORTS
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+from auth_helpers import create_users, edit_lock_headers, sign_in
+from marathon.server.api.deps import current_user
+from marathon.server.app import create_app
+from marathon.server.auth.sessions import AuthUser
+from marathon.server.db.workflow_checks import workflow_issues
+
+
+# FIXTURES
+@pytest.fixture
+def profile_api(db_engine):
+    """Provide synchronized module types and profile API user sessions."""
+    with db_engine.begin() as connection:
+        users = create_users(connection, "admin", "owner", "recipient", "reader", email_domain="profile-test.local")
+    app = create_app(engine=db_engine, sync_catalog=True)
+    sign_in(app, users["admin"])
+    with TestClient(app) as client:
+        yield app, client, db_engine, users
+
+
+# FUNC
+def _as_user(app, user: AuthUser) -> None:
+    app.dependency_overrides.clear()
+    app.dependency_overrides[current_user] = lambda: user
+
+
+def _profile_values(threshold: str = "-60dB") -> dict:
+    return {"threshold": threshold, "min_active": "1%", "window": "1s"}
+
+
+def _create_profile(client, name: str = "Quiet") -> dict:
+    response = client.post("/api/v1/profiles", json={
+        "module_type_id": "analyse", "kind": "digital_silence", "name": name,
+        "values": _profile_values(),
+    })
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _create_workflow_with_profile(client, profile_id: str) -> dict:
+    created = client.post("/api/v1/workflows", json={"name": "Profile revision reader"})
+    assert created.status_code == 201, created.text
+    workflow = created.json()
+    headers = edit_lock_headers(client, "workflow", workflow["id"])
+    graph = client.put(f"/api/v1/workflows/{workflow['id']}/graph", headers=headers, json={
+        "base_version": workflow["version"],
+        "modules": [{
+            "id": "analyse", "type_id": "analyse", "name": "Analyse",
+            "position": {"x": 0, "y": 0},
+            "settings": {"plan": [{
+                "id": "check_1", "tool": "digital_silence",
+                "profile": {"id": profile_id, "revision": 1}, "must_fail": "Nein",
+            }]},
+        }],
+        "connections": [],
+    })
+    assert graph.status_code == 200, graph.text
+    return workflow
+
+
+# TESTS
+def test_profile_create_update_permissions_and_validation(profile_api):
+    app, client, _, users = profile_api
+    _as_user(app, users["owner"])
+    created = _create_profile(client)
+    assert created["name"] == "Quiet" and created["revision"] == 1
+
+    duplicate = client.post("/api/v1/profiles", json={
+        "module_type_id": "analyse", "kind": "digital_silence", "name": " quiet ",
+        "values": _profile_values(),
+    })
+    assert (duplicate.status_code, duplicate.json()) == (422, {"detail": "Name bereits vergeben: quiet", "errors": {}})
+
+    invalid = client.post("/api/v1/profiles", json={
+        "module_type_id": "analyse", "kind": "digital_silence", "name": "Invalid",
+        "values": _profile_values("not-a-level"),
+    })
+    assert invalid.status_code == 422
+    assert invalid.json() == {"detail": "Schwelle: Ungültiger Wert", "errors": {"threshold": "Ungültiger Wert"}}
+
+    _as_user(app, users["recipient"])
+    forbidden = client.put(f"/api/v1/profiles/{created['id']}", json={
+        "name": "Changed", "values": _profile_values(),
+    })
+    assert (forbidden.status_code, forbidden.json()) == (403, {"detail": "Nur für Besitzer oder Admins"})
+
+    _as_user(app, users["owner"])
+    invalid_share = client.put(f"/api/v1/access/profile/{created['id']}/shares", json={
+        "shares": [{"user_id": users["recipient"].id, "access": "edit"}],
+    })
+    assert (invalid_share.status_code, invalid_share.json()) == (422, {"detail": "Ungültige Freigabestufe: edit"})
+    unsupported = client.get(f"/api/v1/access/profile/{created['id']}/events")
+    assert (unsupported.status_code, unsupported.json()) == (404, {"detail": "Unbekannter Objekttyp"})
+
+
+def test_profile_sharing_list_refs_and_read_only_access(profile_api):
+    app, client, _, users = profile_api
+    _as_user(app, users["owner"])
+    profile = _create_profile(client, "Shared")
+    shared = client.put(f"/api/v1/access/profile/{profile['id']}/shares", json={
+        "shares": [{"user_id": users["recipient"].id, "access": "use"}],
+    })
+    assert shared.status_code == 200, shared.text
+
+    _as_user(app, users["recipient"])
+    listed = client.get("/api/v1/profiles", params={"module_type_id": "analyse"})
+    assert listed.status_code == 200, listed.text
+    assert [item["id"] for item in listed.json()["profiles"]] == [profile["id"]]
+    assert listed.json()["profiles"][0]["can_edit"] is False
+    denied = client.put(f"/api/v1/profiles/{profile['id']}", json={
+        "name": "Changed", "values": _profile_values(),
+    })
+    assert denied.status_code == 403
+
+    denied_shares = client.get(f"/api/v1/access/profile/{profile['id']}/shares")
+    assert (denied_shares.status_code, denied_shares.json()) == (
+        403, {"detail": "Nur für Besitzer oder Admins"},
+    )
+
+    refs = client.get("/api/v1/profiles/refs", params={"ids": profile["id"]})
+    assert refs.status_code == 200, refs.text
+    assert refs.json() == {"refs": {profile["id"]: {
+        "name": "Shared", "kind": "digital_silence", "module_type_id": "analyse",
+        "current_revision": 1, "deleted": False,
+    }}}
+    assert client.get("/api/v1/profiles/refs", params={"ids": ""}).json() == {"refs": {}}
+    too_many = client.get("/api/v1/profiles/refs", params={"ids": ",".join(f"p-{index}" for index in range(201))})
+    assert (too_many.status_code, too_many.json()) == (422, {"detail": "Zu viele Kennungen"})
+
+
+def test_profile_revision_is_readable_through_shared_workflow(profile_api):
+    app, client, db_engine, users = profile_api
+    _as_user(app, users["owner"])
+    profile = _create_profile(client, "Workflow only")
+    _as_user(app, users["admin"])
+    workflow = _create_workflow_with_profile(client, profile["id"])
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO object_shares (object_type, object_id, user_id, access) "
+            "VALUES ('workflow', :workflow_id, :user_id, 'view')"
+        ), {"workflow_id": workflow["id"], "user_id": users["reader"].id})
+
+    _as_user(app, users["reader"])
+    revision = client.get(f"/api/v1/profiles/{profile['id']}/revisions/1")
+    assert revision.status_code == 200, revision.text
+    assert revision.json() == {
+        "profile_id": profile["id"], "revision": 1, "name": "Workflow only",
+        "values": _profile_values() | {"tool": "digital_silence"},
+    }
+
+
+def test_unknown_profile_reference_is_a_workflow_issue(profile_api):
+    _, client, db_engine, _users = profile_api
+    workflow_response = client.post("/api/v1/workflows", json={"name": "Unknown profile ref"})
+    assert workflow_response.status_code == 201, workflow_response.text
+    workflow = workflow_response.json()
+    headers = edit_lock_headers(client, "workflow", workflow["id"])
+    saved = client.put(f"/api/v1/workflows/{workflow['id']}/graph", headers=headers, json={
+        "base_version": workflow["version"],
+        "modules": [{
+            "id": "analyse", "type_id": "analyse", "name": "Analyse",
+            "position": {"x": 0, "y": 0},
+            "settings": {"plan": [{
+                "id": "check_1", "tool": "digital_silence",
+                "profile": {"id": "pf-missing", "revision": 1}, "must_fail": "Nein",
+            }]},
+        }],
+        "connections": [],
+    })
+    assert saved.status_code == 200, saved.text
+    with db_engine.connect() as connection:
+        assert workflow_issues(connection, workflow["id"]) == ["Analyse"]
+
+
+def test_non_admin_cannot_add_unshared_profile_reference(profile_api):
+    app, client, _, users = profile_api
+    _as_user(app, users["owner"])
+    owner_profile = _create_profile(client, "Owner profile")
+    _as_user(app, users["recipient"])
+    foreign_profile = _create_profile(client, "Foreign profile")
+
+    _as_user(app, users["admin"])
+    preset_response = client.post("/api/v1/presets", json={
+        "name": "Analysis preset", "module_type_id": "analyse",
+        "settings": {"plan": [{
+            "id": "check_1", "tool": "digital_silence",
+            "profile": {"id": owner_profile["id"], "revision": 1}, "must_fail": "Nein",
+        }]},
+    })
+    assert preset_response.status_code == 201, preset_response.text
+    preset = preset_response.json()
+    shared = client.put(f"/api/v1/access/preset/{preset['id']}/shares", json={
+        "shares": [{"user_id": users["owner"].id, "access": "use"}],
+    })
+    assert shared.status_code == 200, shared.text
+
+    _as_user(app, users["owner"])
+    workflow_response = client.post("/api/v1/workflows", json={"name": "Unavailable profile"})
+    assert workflow_response.status_code == 201, workflow_response.text
+    workflow = workflow_response.json()
+    headers = edit_lock_headers(client, "workflow", workflow["id"])
+    saved = client.put(f"/api/v1/workflows/{workflow['id']}/graph", headers=headers, json={
+        "base_version": workflow["version"],
+        "modules": [{
+            "id": "analyse", "type_id": "analyse", "name": "Analyse",
+            "position": {"x": 0, "y": 0},
+            "settings": {
+                "_preset": {"id": preset["id"], "revision": 1},
+                "plan": [{
+                    "id": "check_1", "tool": "digital_silence",
+                    "profile": {"id": foreign_profile["id"], "revision": 1}, "must_fail": "Nein",
+                }],
+            },
+        }],
+        "connections": [],
+    })
+    assert (saved.status_code, saved.json()) == (422, {"detail": "Profil nicht verfügbar: Analysis preset"})

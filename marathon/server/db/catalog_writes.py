@@ -9,6 +9,8 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Connection
 
+from marathon.server.db.preset_writes import _update_current_workflow_modules
+
 
 # FUNC
 def _append_worker_skill(connection: Connection, module_type_id: str) -> None:
@@ -23,21 +25,46 @@ def _append_worker_skill(connection: Connection, module_type_id: str) -> None:
 
 
 def _ensure_standard_preset(connection: Connection, spec: dict[str, Any]) -> None:
-    """Create a missing standard preset, revision, and global-use share."""
+    """Create or synchronize a standard preset, its revision, and global-use share."""
     settings = {item["key"]: item.get("default") for item in spec["settings"]}
+    description = spec.get("description", "") or ""
     preset_id = "ps-" + uuid4().hex[:12]
     created_id = connection.execute(
         text(
             "INSERT INTO presets "
             "(id, name, description, owner_user_id, module_type_id, settings, locked_keys, "
             "hidden_keys, is_standard, revision) "
-            "VALUES (:id, 'Standard', '', NULL, :module_type_id, CAST(:settings AS jsonb), "
+            "VALUES (:id, :name, :description, NULL, :module_type_id, CAST(:settings AS jsonb), "
             "'[]'::jsonb, '[]'::jsonb, true, 1) "
             "ON CONFLICT (module_type_id) WHERE is_standard DO NOTHING RETURNING id"
         ),
-        {"id": preset_id, "module_type_id": spec["id"], "settings": json.dumps(settings)},
+        {
+            "id": preset_id, "name": spec["name"], "description": description,
+            "module_type_id": spec["id"], "settings": json.dumps(settings),
+        },
     ).scalar_one_or_none()
     if created_id is None:
+        existing = connection.execute(
+            text(
+                "SELECT id, name, description FROM presets "
+                "WHERE module_type_id = :module_type_id AND is_standard AND deleted_at IS NULL FOR UPDATE"
+            ),
+            {"module_type_id": spec["id"]},
+        ).mappings().one_or_none()
+        if existing is None:
+            return
+        synchronized_description = existing["description"] or description
+        if existing["name"] != spec["name"] or existing["description"] != synchronized_description:
+            connection.execute(
+                text(
+                    "UPDATE presets SET name = :name, description = :description, updated_at = now() "
+                    "WHERE id = :preset_id"
+                ),
+                {"preset_id": existing["id"], "name": spec["name"], "description": synchronized_description},
+            )
+            _update_current_workflow_modules(
+                connection, existing["id"], spec["name"], synchronized_description,
+            )
         return
 
     connection.execute(

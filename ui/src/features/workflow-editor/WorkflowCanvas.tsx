@@ -42,6 +42,7 @@ const node_types = { module: ModuleNode, decoration: OutputDecorationNode }
 
 const edge_types = { smoothstep: BridgedEdge }
 const min_zoom = 0.3 / 1.2 ** 3
+const max_zoom = 1.6 / 1.2 ** 3
 const pro_options = { hideAttribution: true }
 
 function RimConnectionLine({ connectionLineStyle, fromX, fromY, fromHandle, toX, toY, toHandle, connectionStatus, fromPosition, toPosition }: ConnectionLineComponentProps<WorkflowCanvasNode>) {
@@ -452,6 +453,7 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
     set_nodes(current => {
       const module = new_module(module_type, position, current.length)
       module.name = drag_data.module_name
+      module.description = drag_data.module_description
       if (preset) module.settings = new_module_settings(module_type.settings, preset)
       return [...current, create_node(module, module_type)]
     })
@@ -645,7 +647,7 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
                   fitView
                   fitViewOptions={{ padding: 0.25 }}
                   minZoom={min_zoom}
-                  maxZoom={1.6}
+                  maxZoom={max_zoom}
                   proOptions={pro_options}
                 >
                   <Background variant={BackgroundVariant.Dots} gap={18} size={1.2} />

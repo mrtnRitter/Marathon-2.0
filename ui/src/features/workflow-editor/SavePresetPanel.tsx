@@ -1,28 +1,37 @@
 import { useState } from 'react'
 import { SlidePanel } from '../../components/SlidePanel'
-import { ApiError, create_preset, update_preset } from '../../data/api'
+import { ApiError, create_preset, get_module_types, list_presets, update_preset } from '../../data/api'
 import { use_auth_user } from '../../data/auth'
+import { use_data } from '../../data/use_data'
 import type { FieldValue, ModuleType, Preset, WorkflowModule } from '../../data/types'
-import { editable_presets, preset_update_body, settings_for_save, validate_preset_input } from '../../lib/presets'
+import { editable_presets, preset_name_error, preset_update_body, settings_for_save, validate_preset_input } from '../../lib/presets'
 import '../../components/FormField.css'
 
 interface Props {
   module: WorkflowModule
   module_type: ModuleType
   presets: Preset[]
-  on_saved: (ref: { id: string; revision: number }) => void
+  on_saved: (preset: Pick<Preset, 'id' | 'revision' | 'name' | 'description'>) => void
   on_close: () => void
 }
 
 export function SavePresetPanel({ module, module_type, presets, on_saved, on_close }: Props) {
   const user = use_auth_user()
   const available_presets = editable_presets(presets, { id: user?.id ?? '', is_admin: user?.role === 'admin' })
+  const all_presets_state = use_data(list_presets, [], { live: ['presets', 'object_shares'] })
+  const module_types_state = use_data(get_module_types, [], { live: ['module_types'] })
   const [name, set_name] = useState(module.name)
   const [description, set_description] = useState('')
   const [save_as, set_save_as] = useState('new')
   const [errors, set_errors] = useState<{ name?: string; description?: string }>({})
   const [form_error, set_form_error] = useState<string | null>(null)
   const [saving, set_saving] = useState(false)
+  const selected_preset = available_presets.find(preset => preset.id === save_as) ?? null
+  const name_check_ready = all_presets_state.data !== undefined && module_types_state.data !== undefined
+  const input_name_validation = validate_preset_input(name, description)
+  const name_conflict = input_name_validation.name ? null : preset_name_error(name, all_presets_state.data ?? [], module_types_state.data ?? [], selected_preset)
+  const displayed_name_error = name_conflict ?? errors.name
+  const name_check_error = all_presets_state.error || module_types_state.error ? 'Namensprüfung konnte nicht geladen werden.' : ''
 
   const close = () => {
     if (!saving) on_close()
@@ -31,9 +40,10 @@ export function SavePresetPanel({ module, module_type, presets, on_saved, on_clo
   const save = async () => {
     if (saving) return
     const validation_errors = validate_preset_input(name, description)
-    set_errors(validation_errors)
+    const conflict = validation_errors.name ? null : preset_name_error(name, all_presets_state.data ?? [], module_types_state.data ?? [], selected_preset)
+    set_errors(conflict ? { ...validation_errors, name: conflict } : validation_errors)
     set_form_error(null)
-    if (validation_errors.name || validation_errors.description) return
+    if (!name_check_ready || conflict || validation_errors.name || validation_errors.description) return
 
     set_saving(true)
     try {
@@ -48,11 +58,11 @@ export function SavePresetPanel({ module, module_type, presets, on_saved, on_clo
           hidden_keys: [],
         })
         : await update_selected_preset(settings)
-      on_saved({ id: preset.id, revision: preset.revision })
+      on_saved({ id: preset.id, revision: preset.revision, name: preset.name, description: preset.description })
       on_close()
     } catch (error) {
       const detail = error instanceof ApiError ? error.detail : error instanceof Error ? error.message : String(error)
-      if (detail === 'Name fehlt' || detail === 'Name ist zu lang (max. 100 Zeichen)') {
+      if (detail.startsWith('Name ') || detail === 'Name fehlt') {
         set_errors({ name: detail })
       } else {
         set_form_error(detail)
@@ -73,16 +83,17 @@ export function SavePresetPanel({ module, module_type, presets, on_saved, on_clo
   return (
     <SlidePanel open title="Als Preset speichern" icon="presets" on_close={close} actions={[
       { label: 'Abbrechen', icon: 'close', on_click: close, disabled: saving },
-      { label: 'Speichern', icon: 'save', primary: true, on_click: save, disabled: saving },
+      { label: 'Speichern', icon: 'save', primary: true, on_click: save, disabled: saving || !name_check_ready || Boolean(name_conflict) },
     ]}>
       {form_error && <div className="form-field-error" role="alert">{form_error}</div>}
+      {name_check_error && <div className="form-field-error" role="alert">{name_check_error}</div>}
       <div className="form-field">
         <label htmlFor="preset-save-name" className="form-field-label">Name</label>
         <div className="form-field-control">
-          <input id="preset-save-name" className={`input${errors.name ? ' input-error' : ''}`} value={name} disabled={saving}
-            aria-invalid={Boolean(errors.name) || undefined} aria-describedby={errors.name ? 'preset-save-name-error' : undefined}
+          <input id="preset-save-name" className={`input${displayed_name_error ? ' input-error' : ''}`} value={name} disabled={saving}
+            aria-invalid={Boolean(displayed_name_error) || undefined} aria-describedby={displayed_name_error ? 'preset-save-name-error' : undefined}
             onChange={event => { set_name(event.target.value); set_errors(current => ({ ...current, name: undefined })); set_form_error(null) }} />
-          {errors.name && <div id="preset-save-name-error" className="form-field-error" role="alert">{errors.name}</div>}
+          {displayed_name_error && <div id="preset-save-name-error" className="form-field-error" role="alert">{displayed_name_error}</div>}
         </div>
       </div>
       <div className="form-field">

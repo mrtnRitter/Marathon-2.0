@@ -31,6 +31,25 @@ def _insert_dump_rows(engine) -> tuple[str, datetime, int]:
             text("INSERT INTO settings (key, value, updated_at) VALUES ('dump-json', :value, :stamp)"),
             {"value": json.dumps({"text": message, "items": [1, None, "ä"]}), "stamp": stamp},
         )
+        connection.execute(text(
+            "INSERT INTO module_types (id, name, category, icon, description, has_input, outputs, settings, sort_order) "
+            "VALUES ('dump-module', 'Dump', 'Test', 'box', '', false, '[]'::jsonb, '[]'::jsonb, 0)"
+        ))
+        connection.execute(
+            text(
+                'INSERT INTO profiles (id, module_type_id, kind, name, owner_user_id, "values", revision) '
+                "VALUES ('dump-profile', 'dump-module', 'test', 'Dump profile', 'dump-user', CAST(:values AS jsonb), 2)"
+            ),
+            {"values": json.dumps({"value": 1})},
+        )
+        connection.execute(
+            text(
+                'INSERT INTO profile_revisions (profile_id, revision, name, "values") VALUES '
+                "('dump-profile', 1, 'Dump profile', CAST(:old_values AS jsonb)), "
+                "('dump-profile', 2, 'Dump profile', CAST(:values AS jsonb))"
+            ),
+            {"old_values": json.dumps({"value": 0}), "values": json.dumps({"value": 1})},
+        )
         connection.execute(
             text("INSERT INTO object_events (object_type, object_id, actor_name, text) "
                  "VALUES ('workflow', 'dump-workflow', 'Test', 'eins'), "
@@ -72,10 +91,17 @@ def test_export_import_round_trip_and_remove_extra_table(db_engine, tmp_path: Pa
     assert {"preset_id", "revision", "settings", "locked_keys", "created_at"} <= set(
         exported_tables["preset_revisions"]["columns"]
     )
+    assert {"id", "module_type_id", "kind", "name", "owner_user_id", "values", "revision"} <= set(
+        exported_tables["profiles"]["columns"]
+    )
+    assert {"profile_id", "revision", "name", "values", "created_at"} <= set(
+        exported_tables["profile_revisions"]["columns"]
+    )
 
     with db_engine.begin() as connection:
         connection.execute(text("UPDATE users SET display_name = 'changed' WHERE id = 'dump-user'"))
         connection.execute(text("DELETE FROM settings WHERE key = 'dump-json'"))
+        connection.execute(text("DELETE FROM profiles WHERE id = 'dump-profile'"))
         connection.execute(text("CREATE TABLE dump_extra (value TEXT)"))
         connection.execute(text("INSERT INTO dump_extra VALUES ('extra')"))
 
@@ -88,6 +114,12 @@ def test_export_import_round_trip_and_remove_extra_table(db_engine, tmp_path: Pa
         setting = connection.execute(
             text("SELECT value, updated_at FROM settings WHERE key = 'dump-json'")
         ).one()
+        profile = connection.execute(
+            text("SELECT \"values\", revision FROM profiles WHERE id = 'dump-profile'")
+        ).one()
+        profile_revision = connection.execute(
+            text("SELECT \"values\" FROM profile_revisions WHERE profile_id = 'dump-profile' AND revision = 1")
+        ).scalar_one()
         next_id = connection.execute(
             text("INSERT INTO object_events (object_type, object_id, actor_name, text) "
                  "VALUES ('workflow', 'dump-workflow', 'Test', 'drei') RETURNING id")
@@ -95,6 +127,8 @@ def test_export_import_round_trip_and_remove_extra_table(db_engine, tmp_path: Pa
     assert user == (message, None, stamp)
     assert setting.value == {"text": message, "items": [1, None, "ä"]}
     assert setting.updated_at == stamp
+    assert profile == ({"value": 1}, 2)
+    assert profile_revision == {"value": 0}
     assert next_id > maximum
 
 
@@ -116,7 +150,7 @@ def test_unknown_revision_and_column_mismatch_leave_database_unchanged(db_engine
         settings = next(table for table in manifest["tables"] if table["name"] == "settings")
         settings["columns"].append("unknown_column")
     _rewrite_manifest(path, mismatch, add_unknown_column)
-    with pytest.raises(DumpError, match=r"Export passt nicht zum Datenbankstand 0010: settings"):
+    with pytest.raises(DumpError, match=r"Export passt nicht zum Datenbankstand 0011: settings"):
         import_database(db_engine, mismatch)
     with db_engine.connect() as connection:
         assert connection.execute(text("SELECT value FROM settings WHERE key = 'keep'")).scalar_one() == {"safe": True}
@@ -144,7 +178,7 @@ def test_import_copy_failure_rolls_back_schema_and_data(db_engine, tmp_path: Pat
     assert "settings" in inspect(db_engine).get_table_names()
     with db_engine.connect() as connection:
         assert connection.execute(text("SELECT value FROM settings WHERE key = 'keep'")).scalar_one() == {"safe": True}
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0010"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0011"
 
 
 def test_export_cancellation_removes_partial_file(db_engine, tmp_path: Path):
@@ -187,7 +221,7 @@ def test_cli_export_import_and_invalid_archive(db_engine, db_config, tmp_path: P
     with db_engine.begin() as connection:
         connection.execute(text("UPDATE users SET display_name = 'changed' WHERE id = 'dump-user'"))
     assert main(["import", str(archive)]) == 0
-    assert capsys.readouterr().out == "Datenbank importiert (Revision 0010)\n"
+    assert capsys.readouterr().out == "Datenbank importiert (Revision 0011)\n"
     with db_engine.connect() as connection:
         assert connection.execute(text("SELECT display_name FROM users WHERE id = 'dump-user'")).scalar_one() == source_message
 

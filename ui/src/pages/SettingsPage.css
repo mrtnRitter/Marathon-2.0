@@ -2,7 +2,7 @@
 
 .settings-server-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(5rem, 0.75fr) minmax(6rem, 0.9fr) minmax(7rem, 1fr) minmax(15rem, 1.8fr) auto;
   gap: 0.5rem;
   align-items: center;
   margin-bottom: 0.5rem;
@@ -10,4 +10,15 @@
 
 .settings-server-header {
   font-weight: 600;
+}
+
+.settings-server-password {
+  display: flex;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.settings-server-password .input {
+  min-width: 0;
+  flex: 1;
 }

@@ -35,8 +35,12 @@ def api_client(db_engine, tmp_path):
 
 
 def settings(servers=None, proxy=None, auth=None):
+    file_servers = [] if servers is None else [
+        {**server, "username": server.get("username", ""), "has_password": server.get("has_password", False)}
+        for server in servers
+    ]
     return {
-        "folder_dialog": {"servers": [] if servers is None else servers},
+        "folder_dialog": {"servers": file_servers},
         "proxy": default_proxy if proxy is None else proxy,
         "auth": {"allowed_domains": []} if auth is None else auth,
     }
@@ -127,7 +131,7 @@ def test_put_settings_trims_and_persists_servers(api_client, db_engine):
         row = connection.execute(
             text("SELECT value FROM settings WHERE key = 'folder_dialog.servers'")
         ).scalar_one()
-    assert row == expected["folder_dialog"]["servers"]
+    assert row == [{"name": "Filer", "address": "10.0.77.11"}, {"name": "Backup", "address": "backup-host"}]
 
 
 def test_put_empty_servers(api_client):
@@ -264,3 +268,120 @@ def test_get_proxy_config(db_engine):
         assert get_proxy_config(connection) == ProxyConfig(
             "https://laptop-martin-r", False, ("10.0.77.20",)
         )
+
+
+# FILE SERVER CREDENTIALS
+
+def test_file_server_credentials_are_stored_but_never_returned(api_client, db_engine, caplog):
+    response = put_settings(api_client, [{
+        "name": "Server", "address": "srv", "username": " DOMAIN\alice ", "password": "secret-value",
+    }])
+
+    expected_server = {"name": "Server", "address": "srv", "username": "DOMAIN\alice", "has_password": True}
+    assert response.status_code == 200
+    assert response.json()["folder_dialog"]["servers"] == [expected_server]
+    assert "secret-value" not in response.text
+    saved = api_client.get("/api/v1/settings")
+    assert saved.status_code == 200
+    assert saved.json()["folder_dialog"]["servers"] == [expected_server]
+    assert "secret-value" not in saved.text
+    assert "secret-value" not in caplog.text
+
+    with db_engine.connect() as connection:
+        credentials = connection.execute(
+            text("SELECT value FROM settings WHERE key = 'folder_dialog.credentials'")
+        ).scalar_one()
+    assert credentials == {"srv": {"username": "DOMAIN\alice", "password": "secret-value"}}
+
+    omitted = put_settings(api_client, [{"name": "Server", "address": "srv", "username": "DOMAIN\bob"}])
+    assert omitted.status_code == 200
+    assert omitted.json()["folder_dialog"]["servers"][0]["has_password"] is True
+    unchanged = put_settings(api_client, [{
+        "name": "Server", "address": "srv", "username": "DOMAIN\bob", "password": None,
+    }])
+    assert unchanged.status_code == 200
+    assert unchanged.json()["folder_dialog"]["servers"][0]["username"] == "DOMAIN\bob"
+
+    cleared = put_settings(api_client, [{
+        "name": "Server", "address": "srv", "username": "DOMAIN\bob", "password": "",
+    }])
+    assert cleared.status_code == 200
+    assert cleared.json()["folder_dialog"]["servers"][0] == {
+        "name": "Server", "address": "srv", "username": "DOMAIN\bob", "has_password": False,
+    }
+    assert "secret-value" not in cleared.text
+
+
+def test_removed_server_loses_its_credentials(api_client, db_engine):
+    put_settings(api_client, [
+        {"name": "One", "address": "one", "username": "alice", "password": "one-secret"},
+        {"name": "Two", "address": "two", "username": "bob", "password": "two-secret"},
+    ])
+
+    response = put_settings(api_client, [{"name": "One", "address": "one"}])
+
+    assert response.status_code == 200
+    assert response.json()["folder_dialog"]["servers"] == [
+        {"name": "One", "address": "one", "username": "alice", "has_password": True}
+    ]
+    with db_engine.connect() as connection:
+        credentials = connection.execute(
+            text("SELECT value FROM settings WHERE key = 'folder_dialog.credentials'")
+        ).scalar_one()
+    assert credentials == {"one": {"username": "alice", "password": "one-secret"}}
+
+
+@pytest.mark.parametrize(
+    ("server", "error"),
+    [
+        ({"name": "Filer", "address": "srv", "username": "bad/name"}, "Dateiserver Filer: Benutzername ungültig"),
+        ({"name": "Filer", "address": "srv", "username": "x" * 257}, "Dateiserver Filer: Benutzername ungültig"),
+        ({"name": "Filer", "address": "srv", "username": "alice", "password": "x" * 257}, "Dateiserver Filer: Passwort zu lang"),
+        ({"name": "Filer", "address": "srv", "password": "secret-value"}, "Dateiserver Filer: Benutzername fehlt"),
+    ],
+)
+def test_invalid_file_server_credentials_are_rejected(api_client, server, error):
+    response = put_settings(api_client, [server])
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": error}
+    assert "secret-value" not in response.text
+
+
+def test_credentials_helpers_select_and_deduplicate_paths(api_client, db_engine):
+    from marathon.server.db.settings_writes import credentials_for_paths, get_share_credentials
+
+    put_settings(api_client, [
+        {"name": "Server", "address": "srv", "username": "alice", "password": "secret-value"},
+        {"name": "Other", "address": "other", "username": "bob", "password": "other-secret"},
+    ])
+    with db_engine.connect() as connection:
+        credentials = get_share_credentials(connection)
+        selected = credentials_for_paths(connection, [r"\\SRV\media", r"\\srv\archive", r"\\unknown\share"])
+
+    assert credentials == {"srv": {"username": "alice", "password": "secret-value"}, "other": {"username": "bob", "password": "other-secret"}}
+    assert selected == [{"server": "srv", "username": "alice", "password": "secret-value"}]
+
+
+def test_credential_change_clears_only_matching_worker_reachability(api_client, db_engine):
+    from datetime import datetime, timezone
+
+    put_settings(api_client, [{"name": "Server", "address": "srv", "username": "alice", "password": "old-secret"}])
+    now = datetime.now(timezone.utc)
+    with db_engine.begin() as connection:
+        worker_id = connection.execute(text("SELECT id FROM workers LIMIT 1")).scalar_one()
+        connection.execute(
+            text("INSERT INTO worker_share_reachability (worker_id, share_key, reachable, checked_at, expires_at) "
+                 "VALUES (:worker_id, :share_key, true, :now, :expires_at)"),
+            [
+                {"worker_id": worker_id, "share_key": r"\\srv\media", "now": now, "expires_at": now},
+                {"worker_id": worker_id, "share_key": r"\\other\media", "now": now, "expires_at": now},
+            ],
+        )
+
+    response = put_settings(api_client, [{"name": "Server", "address": "srv", "username": "alice", "password": "new-secret"}])
+
+    assert response.status_code == 200
+    with db_engine.connect() as connection:
+        keys = connection.execute(text("SELECT share_key FROM worker_share_reachability ORDER BY share_key")).scalars().all()
+    assert keys == [r"\\other\media"]

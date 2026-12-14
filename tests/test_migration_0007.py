@@ -243,7 +243,7 @@ def test_standard_preset_name_is_reversible_with_catalog_sync(db_engine):
         "id": "legacy-standard", "name": "Standard (bisher)", "settings": legacy_settings,
         "locked_keys": ["count"], "hidden_keys": [], "is_standard": False, "revision": 1,
     }
-    assert standard["name"] == "Standard"
+    assert standard["name"] == "Standard type"
     assert standard["settings"] == {"count": 5}
     assert standard["locked_keys"] == standard["hidden_keys"] == []
     assert standard["revision"] == 1

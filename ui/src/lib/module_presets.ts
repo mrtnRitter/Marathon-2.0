@@ -43,8 +43,8 @@ export function group_module_presets(module_types: ModuleType[], presets: Preset
   return [...groups.values()]
 }
 
-export function preset_display_name(preset: Pick<Preset, 'is_standard' | 'name'>, module_name: string): string {
-  return preset.is_standard ? module_name : preset.name
+export function preset_display_name(preset: Pick<Preset, 'is_standard' | 'name'>, _module_name: string): string {
+  return preset.name
 }
 
 export function preset_share_label(shares: readonly Pick<AccessShare, 'user_id'>[] | null | undefined): string {

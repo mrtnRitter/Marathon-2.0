@@ -218,7 +218,7 @@ def test_graph_impact_endpoint(api_client, db_engine):
 
     assert response.status_code == 200
     assert response.json() == {
-        "removed_modules": [{"id": "m2", "name": "Prüfen", "assets": 1, "jobs": 1}],
+        "removed_modules": [{"id": "m2", "name": "Schritt", "assets": 1, "jobs": 1}],
         "assets": 1,
         "jobs": 1,
         "outcomes": {"rerouted": 0, "done": 0, "failed": 1},

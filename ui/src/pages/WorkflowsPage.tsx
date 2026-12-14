@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { DataTable, type Column } from '../components/DataTable'
 import { EditLockNotice } from '../components/EditLockNotice'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormField } from '../components/FormField'
 import { AutoTextarea } from '../components/AutoTextarea'
 import { Icon } from '../components/Icon'
@@ -55,6 +56,8 @@ export function WorkflowsPage() {
   const [toggling, set_toggling] = useState(false)
   const [stop_targets, set_stop_targets] = useState<Workflow[]>([])
   const [stopping, set_stopping] = useState(false)
+  const [delete_confirmation, set_delete_confirmation] = useState<{ workflows: Workflow[]; text: string } | null>(null)
+  const [deleting, set_deleting] = useState(false)
   const [duplicating, set_duplicating] = useState(false)
   const [sharing_workflow, set_sharing_workflow] = useState<Workflow | null>(null)
   const selection_initialized = useRef(false)
@@ -191,7 +194,7 @@ export function WorkflowsPage() {
     }
   }
 
-  const delete_selected = async () => {
+  const delete_selected = () => {
     const workflows = selected.flatMap(id => {
       const workflow = data?.find(item => item.id === id)
       return workflow ? [workflow] : []
@@ -201,8 +204,13 @@ export function WorkflowsPage() {
     const text = count === 1
       ? `Workflow „${workflows[0].name}“ in den Papierkorb verschieben?\nEin Admin kann ihn 30 Tage lang wiederherstellen. Danach werden alle Assets, Jobs und Logs endgültig gelöscht.`
       : `${count} Workflows in den Papierkorb verschieben?\nEin Admin kann sie 30 Tage lang wiederherstellen. Danach werden alle Assets, Jobs und Logs endgültig gelöscht.`
-    if (!window.confirm(text)) return
+    set_delete_confirmation({ workflows, text })
+  }
 
+  const confirm_delete = async () => {
+    const workflows = delete_confirmation?.workflows
+    if (!workflows?.length || deleting) return
+    set_deleting(true)
     let deleted = 0
     let failed = false
     try {
@@ -213,6 +221,8 @@ export function WorkflowsPage() {
     } catch {
       failed = true
     } finally {
+      set_deleting(false)
+      set_delete_confirmation(null)
       set_selected([])
       reload()
     }
@@ -290,6 +300,16 @@ export function WorkflowsPage() {
         <div className="form-field"><label htmlFor="field-description" className="form-field-label">Beschreibung</label><div className="form-field-control"><AutoTextarea id="field-description" value={form.description} disabled={saving || !form_enabled} on_change={value => set_form(current => ({ ...current, description: value }))} /></div></div>
         <ScheduleFields value={form.schedule} on_change={schedule => set_form(current => ({ ...current, schedule }))} disabled={saving || !form_enabled} next_run_at={editing?.schedule?.next_run_at ?? null} />
       </SlidePanel>
+      {delete_confirmation && <ConfirmDialog
+        open
+        title={delete_confirmation.workflows.length === 1 ? 'Workflow in den Papierkorb verschieben?' : 'Workflows in den Papierkorb verschieben?'}
+        text={delete_confirmation.text}
+        confirm_label="Verschieben"
+        danger
+        busy={deleting}
+        on_confirm={() => { void confirm_delete() }}
+        on_cancel={() => set_delete_confirmation(null)}
+      />}
       {share_target && has_access(share_target.access, 'owner') && <ShareDialog object_type="workflow" object_id={share_target.id} on_close={() => set_sharing_workflow(null)} on_changed={reload} />}
     </>
   )

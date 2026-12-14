@@ -6,8 +6,7 @@ import re
 
 import pytest
 
-from marathon.modules.analyse import MODULE
-from marathon.modules.analyse.plan import load_profile
+from marathon.modules.analyse import MODULE, validate_profile
 
 
 # CONFIG
@@ -43,77 +42,34 @@ def test_analyse_descriptor_matches_spec():
         "row_id": True,
         "add_label": "Prüfung hinzufügen",
         "default": [
-            {"id": "r_video", "tool": "stream_specs", "profile": "video_1080p_10mbit", "must_fail": "Nein"},
-            {"id": "r_audio", "tool": "stream_specs", "profile": "audio_aac_stereo", "must_fail": "Nein"},
-            {"id": "r_silence", "tool": "digital_silence", "profile": "keine_stille", "must_fail": "Nein"},
+            {"id": "r_video", "tool": "stream_specs", "profile": None, "must_fail": "Nein"},
         ],
         "help": "Alle Prüfungen laufen nacheinander; das Asset besteht, wenn jede Prüfung besteht",
         "columns": [
             {"key": "tool", "label": "Prüftool", "type": "select", "options": ["stream_specs", "digital_silence", "audible_sound", "sound_quality"]},
-            {
-                "key": "profile", "label": "Profil", "type": "select",
-                "options": [
-                    "audio_aac_stereo", "hoerbarer_ton", "keine_stille", "ton_qualitaet", "video_1080p_10mbit",
-                    "video_1080p_1_5mbit_vbr", "video_1080p_5mbit",
-                ],
-            },
+            {"key": "profile", "label": "Profil", "type": "profile", "profile_kind_from": "tool"},
             {"key": "must_fail", "label": "Muss scheitern", "type": "select", "options": ["Nein", "Ja"]},
         ],
     }]
 
 
-@pytest.mark.parametrize(
-    ("name", "expected"),
-    [
-        (
-            "video_1080p_10mbit",
-            {
-                "tool": "stream_specs", "stream": "video", "width": 1920, "height": 1080,
-                "scan": "progressive", "fps": [24, 25],
-                "bitrate": {"min": "9M", "max": "11M"}, "bitrate_source": "file",
-            },
-        ),
-        (
-            "video_1080p_5mbit",
-            {
-                "tool": "stream_specs", "stream": "video", "width": 1920, "height": 1080,
-                "scan": "progressive", "fps": [24, 25],
-                "bitrate": {"min": "4.5M", "max": "5.5M"}, "bitrate_source": "file",
-            },
-        ),
-        (
-            "video_1080p_1_5mbit_vbr",
-            {
-                "tool": "stream_specs", "stream": "video", "width": 1920, "height": 1080,
-                "scan": "progressive", "fps": [24, 25],
-                "bitrate": {"min": "1M", "max": "2M"}, "bitrate_source": "file",
-            },
-        ),
-        (
-            "audio_aac_stereo",
-            {
-                "tool": "stream_specs", "stream": "audio", "codec": "aac",
-                "bitrate": {"min": "160k", "max": "400k"}, "channels": 2,
-            },
-        ),
-        (
-            "keine_stille",
-            {"tool": "digital_silence", "threshold": "-60dB", "min_active": "1%", "window": "1s"},
-        ),
-        (
-            "hoerbarer_ton",
-            {"tool": "audible_sound", "threshold": "-60dB", "min_dynamics": "6dB",
-             "min_active": "10%", "window": "2s"},
-        ),
-        (
-            "ton_qualitaet",
-            {"tool": "sound_quality", "threshold": "-60dB", "min_dynamics": "6dB", "window": "2s",
-             "min_high": "-20dB", "max_loudness": "-22.5LUFS", "max_true_peak": "-1dBTP"},
-        ),
-    ],
-)
-def test_analyse_profile_matches_spec(name, expected):
-    assert load_profile(name) == expected
+def test_analyse_profiles_match_the_database_profile_contract():
+    assert [(item["kind"], item["label"]) for item in MODULE["profiles"]] == [
+        ("stream_specs", "Stream-Eigenschaften"),
+        ("digital_silence", "Digitale Stille"),
+        ("audible_sound", "Hörbarer Ton"),
+        ("sound_quality", "Tonqualität"),
+    ]
+    values = {
+        "stream_specs": {"tool": "stream_specs", "stream": "video", "bitrate_source": "file", "width": 1920,
+                         "height": 1080, "scan": "progressive", "fps": "24,25", "bitrate": {"min": "9M", "max": "11M"}},
+        "digital_silence": {"tool": "digital_silence", "threshold": "-60dB", "min_active": "1%", "window": "1s"},
+        "audible_sound": {"tool": "audible_sound", "threshold": "-60dB", "min_dynamics": "6dB",
+                          "min_active": "10%", "window": "2s"},
+        "sound_quality": {"tool": "sound_quality", "threshold": "-60dB", "min_dynamics": "6dB", "window": "2s",
+                          "min_high": "-20dB", "max_loudness": "-22.5LUFS", "max_true_peak": "-1dBTP"},
+    }
+    assert all(validate_profile(kind, data) == {} for kind, data in values.items())
 
 
 def test_server_and_runtime_pin_the_same_numpy_version():

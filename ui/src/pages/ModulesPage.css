@@ -26,3 +26,5 @@
 .modules-lock-label { color: var(--text-muted); font-size: var(--font-size-xs); }
 @media (max-width: 900px) { .modules-layout { grid-template-columns: 1fr; } .modules-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--space-3); } }
 @media (max-width: 640px) { .modules-setting-row { grid-template-columns: minmax(0, 1fr); } .modules-lock-switch { margin: 0 0 var(--space-2); } }
+.modules-profile-row { cursor: pointer; }
+.modules-profile-row:hover { background: var(--bg-hover); }

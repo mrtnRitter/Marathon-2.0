@@ -5,6 +5,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from pydantic import BaseModel
+from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
 from marathon.server.api.deps import current_user, get_engine
@@ -64,8 +65,18 @@ def _prepare_object(
 ) -> None:
     """Validate object type and visibility in the specified contract order."""
     supported_types = share_object_types if shares else object_types
-    if object_type not in supported_types:
+    if object_type not in supported_types or (object_type == "profile" and not shares):
         raise HTTPException(status_code=404, detail="Unbekannter Objekttyp")
+    if object_type == "profile" and shares:
+        profile = connection.execute(
+            text("SELECT owner_user_id FROM profiles WHERE id = :id AND deleted_at IS NULL"),
+            {"id": object_id},
+        ).mappings().one_or_none()
+        if profile is None:
+            raise HTTPException(status_code=404, detail="Profil nicht gefunden")
+        if not user.is_admin and profile["owner_user_id"] != user.id:
+            raise HTTPException(status_code=403, detail="Nur für Besitzer oder Admins")
+        return
     if (admin_only or object_type == "preset") and not user.is_admin:
         raise HTTPException(status_code=403, detail="Nur für Admins")
     require_access(connection, user, object_type, object_id, minimum)

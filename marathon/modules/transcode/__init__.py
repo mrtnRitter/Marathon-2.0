@@ -18,7 +18,7 @@ from marathon.common.path_ref import parse_path_ref, validate_path_ref
 from marathon.modules._job import JobStopped, ModuleJob, ModuleResult, RetryableError, SpawnedAsset, ToolMissing, check_stop
 from marathon.modules._pattern import PatternError, check_name_text, has_pattern, render_pattern, static_base, validate_pattern
 from marathon.modules.transcode.plan import (
-    Rejected, analyse, build_command, error_tail, is_permanent_error, load_profile, nvenc_probe_command, profile_names,
+    Rejected, analyse, build_command, check_profile, error_tail, is_permanent_error, nvenc_probe_command,
 )
 
 
@@ -26,11 +26,8 @@ from marathon.modules.transcode.plan import (
 stall_timeout_s = 600
 probe_timeout_s = 60
 nvenc_timeout_s = 30
-default_renditions = [
-    {"id": "r_10mbit", "name": "10 Mbit", "profile": "h264_10mbit_1080p"},
-    {"id": "r_5mbit", "name": "5 Mbit", "profile": "h264_5mbit_1080p"},
-    {"id": "r_1_5mbit", "name": "1.5 Mbit VBR", "profile": "h264_1_5mbit_1080p_vbr"},
-]
+default_renditions = [{"id": "r_proxy", "name": "Proxy", "profile": None}]
+
 defaults = {
     "renditions": default_renditions,
     "target": "",
@@ -71,7 +68,7 @@ MODULE = {
             "help": "Je Rendition ein Ausgang; alle entstehen in einem Lauf",
             "columns": [
                 {"key": "name", "label": "Name", "type": "text"},
-                {"key": "profile", "label": "Profil", "type": "select", "options": profile_names()},
+                {"key": "profile", "label": "Profil", "type": "profile", "profile_kind": "transcode"},
             ],
         },
         {
@@ -98,6 +95,32 @@ MODULE = {
         },
     ],
     "sort_order": 70,
+    "profiles": [{
+        "kind": "transcode", "label": "Transcode-Profil", "fields": [
+            {"key": "container", "label": "Container", "type": "select", "options": ["mp4"], "default": "mp4", "required": True},
+            {"key": "faststart", "label": "Faststart", "type": "bool", "default": True, "required": True},
+            {"key": "video.bitrate", "label": "Video-Bitrate", "type": "text", "default": "10M", "required": True},
+            {"key": "video.maxrate", "label": "maxrate", "type": "text", "default": "10.5M", "required": True},
+            {"key": "video.bufsize", "label": "bufsize", "type": "text", "default": "20M", "required": True},
+            {"key": "video.frame", "label": "Bildgröße", "type": "text", "default": "1920x1080", "required": True},
+            {"key": "video.profile", "label": "H.264-Profil", "type": "select", "options": ["high"], "default": "high", "required": True},
+            {"key": "video.pix_fmt", "label": "Pixelformat", "type": "select", "options": ["yuv420p"], "default": "yuv420p", "required": True},
+            {"key": "video.color", "label": "Farbraum", "type": "select", "options": ["bt709"], "default": "bt709", "required": True},
+            {"key": "video.x264_preset", "label": "x264-Preset", "type": "select",
+             "options": ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"],
+             "default": "medium", "required": True},
+            {"key": "nvenc.preset", "label": "NVENC-Preset", "type": "select",
+             "options": ["p1", "p2", "p3", "p4", "p5", "p6", "p7"], "default": "p5", "required": True},
+            {"key": "nvenc.tune", "label": "NVENC-Tune", "type": "select",
+             "options": ["hq", "ll", "ull"], "default": "hq", "required": True},
+            {"key": "nvenc.rc", "label": "NVENC-Ratensteuerung", "type": "select",
+             "options": ["vbr", "cbr"], "default": "vbr", "required": True},
+            {"key": "audio.codec", "label": "Ton-Codec", "type": "select", "options": ["aac"], "default": "aac", "required": True},
+            {"key": "audio.bitrate", "label": "Ton-Bitrate", "type": "text", "default": "320k", "required": True},
+            {"key": "audio.sample_rate", "label": "Abtastrate", "type": "number", "default": 48000, "required": True},
+            {"key": "audio.layout", "label": "Kanäle", "type": "select", "options": ["stereo"], "default": "stereo", "required": True},
+        ],
+    }],
 }
 
 
@@ -111,13 +134,103 @@ class _ProcessStalled(Exception):
 
 
 # FUNC
-def prepare_job_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
-    """Copy transcode settings and resolve all rendition profiles for the worker job."""
-    prepared = dict(settings)
+_profile_bitrate_pattern = re.compile(r"^[0-9]+(\.[0-9]+)?[kM]?$")
+_profile_frame_pattern = re.compile(r"^([0-9]+)x([0-9]+)$")
+
+
+def _profile_value(values: Mapping[str, Any], key: str) -> tuple[bool, Any]:
+    current: Any = values
+    for part in key.split("."):
+        if not isinstance(current, Mapping) or part not in current:
+            return False, None
+        current = current[part]
+    return True, current
+
+
+def _profile_field_error(field: Mapping[str, Any], present: bool, value: Any) -> str | None:
+    key = field["key"]
+    if field.get("required") and (not present or value is None or value == ""):
+        return "Pflichtwert fehlt"
+    if not present or value is None or value == "":
+        return None
+    field_type = field["type"]
+    if field_type == "select" and value not in field.get("options", []):
+        return "Ungültige Auswahl"
+    if field_type == "number":
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return "Zahl erwartet"
+        try:
+            if not math.isfinite(float(value)) or value <= 0:
+                return "Zahl erwartet"
+        except (OverflowError, ValueError):
+            return "Zahl erwartet"
+    if field_type == "bool" and not isinstance(value, bool):
+        return "Ungültige Auswahl"
+    if key in {"video.bitrate", "video.maxrate", "video.bufsize", "audio.bitrate"}:
+        if not isinstance(value, str) or _profile_bitrate_pattern.fullmatch(value) is None:
+            return "Ungültige Bitrate"
+    if key == "video.frame":
+        match = _profile_frame_pattern.fullmatch(value) if isinstance(value, str) else None
+        if match is None:
+            return "Ungültige Bildgröße"
+        width, height = map(int, match.groups())
+        if not (2 <= width <= 8192 and 2 <= height <= 8192 and width % 2 == 0 and height % 2 == 0):
+            return "Ungültige Bildgröße"
+    return None
+
+
+def validate_profile(kind: str, values: Mapping[str, Any]) -> dict[str, str]:
+    """Validate transcode profile values and return field-specific messages."""
+    if kind != "transcode":
+        return {"": f"Unbekannte Profilart: {kind}"}
+    if not isinstance(values, Mapping):
+        return {"": "Pflichtwert fehlt"}
+    fields = MODULE["profiles"][0]["fields"]
+    for field in fields:
+        present, value = _profile_value(values, field["key"])
+        message = _profile_field_error(field, present, value)
+        if message is not None:
+            return {field["key"]: message}
+    try:
+        check_profile(values, kind)
+    except ValueError as error:
+        message = str(error).removeprefix(f"Profil {kind}: ")
+        if message.startswith(("Eintrag unbekannt:", "Pflichtwert fehlt:")):
+            key = message.split(": ", 1)[1]
+            return {key: message if message.startswith("Eintrag unbekannt:") else "Pflichtwert fehlt"}
+        return {"": message}
+    return {}
+
+def validate_profile_refs(
+    settings: Mapping[str, Any], lookup: Any,
+) -> dict[str, str]:
+    """Validate referenced transcode profiles and their revisions."""
     renditions = settings.get("renditions", defaults["renditions"])
-    profile_names = dict.fromkeys(rendition["profile"] for rendition in renditions)
-    prepared["_profiles"] = {name: load_profile(name) for name in profile_names}
-    return prepared
+    for index, rendition in enumerate(renditions, 1):
+        ref = rendition.get("profile")
+        if ref is None:
+            continue
+        profile = lookup(ref["id"])
+        if profile is None or ref["revision"] not in profile.get("revisions", set()):
+            return {"renditions": f"Rendition {index}: Profil unbekannt"}
+        if profile.get("kind") != "transcode":
+            return {"renditions": f"Rendition {index}: Profil passt nicht zum Baustein"}
+    return {}
+
+
+def prepare_job_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate settings and copy them after checking the server-supplied profile snapshot."""
+    errors = validate_settings(settings)
+    if errors:
+        labels = {"renditions": "Renditions", "target": "Ausgabeordner", "name_pattern": "Dateiname", "encoder": "Encoder"}
+        key = next(iter(errors))
+        raise ValueError(f"{labels.get(key, key)}: {errors[key]}")
+    profiles = settings.get("_profiles")
+    for rendition in settings.get("renditions", defaults["renditions"]):
+        ref = rendition["profile"]
+        if ref is not None and (not isinstance(profiles, Mapping) or ref["id"] not in profiles):
+            raise ValueError(f"Profil fehlt: {ref['id']}")
+    return dict(settings)
 
 
 def validate_settings(settings: Mapping[str, Any]) -> dict[str, str]:
@@ -151,8 +264,10 @@ def validate_settings(settings: Mapping[str, Any]) -> dict[str, str]:
                 break
             names.add(normalized_name)
             profile = rendition.get("profile")
-            if not isinstance(profile, str) or profile not in profile_names():
-                errors["renditions"] = f"Rendition {index}: Profil unbekannt: {profile}"
+            if (not isinstance(profile, Mapping) or not isinstance(profile.get("id"), str) or not profile["id"]
+                    or not isinstance(profile.get("revision"), int) or isinstance(profile.get("revision"), bool)
+                    or profile["revision"] < 1):
+                errors["renditions"] = f"Rendition {index}: Profil fehlt"
                 break
 
     target = settings.get("target", defaults["target"])
@@ -462,10 +577,11 @@ def _file_targets(
         target = target_dir / f"{name}.mp4"
         if target.exists():
             return [], ModuleResult(output="error", log=(f"Datei existiert bereits: {target}",))
-        profile_name = rendition["profile"]
-        if not isinstance(profiles, Mapping) or profile_name not in profiles:
-            return [], ModuleResult(output="error", log=(f"Profil fehlt im Job: {profile_name}",))
-        targets.append((rendition, target, profiles[profile_name]))
+        profile_ref = rendition["profile"]
+        profile_id = profile_ref["id"]
+        if not isinstance(profiles, Mapping) or profile_id not in profiles:
+            return [], ModuleResult(output="error", log=(f"Profil fehlt im Job: {profile_id}",))
+        targets.append((rendition, target, profiles[profile_id]))
     return targets, None
 
 
@@ -510,7 +626,7 @@ def run(job: ModuleJob) -> ModuleResult:
         return ModuleResult(output="rejected", log=(f"Abgelehnt: {error}",))
 
     encoder_name = job.settings.get("encoder", defaults["encoder"])
-    encoder = "cpu" if encoder_name == "CPU" else "nvenc" if _nvenc_available(job, ffmpeg, targets[0][2]) else "cpu"
+    encoder = "cpu" if encoder_name == "CPU" else "nvenc" if _nvenc_available(job, ffmpeg, targets[0][2]["values"]) else "cpu"
     fallback_log: tuple[str, ...] = ()
     part_paths = [Path(f"{target}.part") for _, target, _ in targets]
     renamed: list[Path] = []
@@ -518,7 +634,7 @@ def run(job: ModuleJob) -> ModuleResult:
         while True:
             command = build_command(
                 str(ffmpeg), str(source), media,
-                [(str(part), profile) for part, (_, _, profile) in zip(part_paths, targets)],
+                [(str(part), profile["values"]) for part, (_, _, profile) in zip(part_paths, targets)],
                 encoder,
             )
             try:
@@ -552,10 +668,10 @@ def run(job: ModuleJob) -> ModuleResult:
         SpawnedAsset(
             path=str(target),
             output=rendition["id"],
-            log=(f"Rendition {rendition['name']} aus {source}",),
+            log=(f"Rendition {rendition['name']} ({profile['name']}) aus {source}",),
             metadata={"rendition": rendition["name"]},
         )
-        for rendition, target, _ in targets
+        for rendition, target, profile in targets
     )
     encoder_label = "NVENC" if encoder == "nvenc" else "CPU"
     return ModuleResult(

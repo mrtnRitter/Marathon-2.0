@@ -9,8 +9,9 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 
 from marathon.modules import load_catalog
-from marathon.modules.transcode.plan import load_profile
+from marathon.modules.transcode import prepare_job_settings
 from marathon.server.db.catalog_writes import sync_module_types
+from marathon.server.db.profile_writes import create_profile, update_profile
 from marathon.server.db.workflow_writes import create_workflow, save_graph
 from marathon.server.engine.flow import load_graph
 from marathon.server.engine.jobs import (
@@ -182,7 +183,7 @@ def test_create_job(db_engine):
         "assigned", "worker-1", 1, "copy", 2
     )
     assert (job["settings"], job["created_at"], job["pickup_deadline"]) == (
-        {}, NOW, NOW + timedelta(seconds=15)
+        {"_profiles": {}}, NOW, NOW + timedelta(seconds=15)
     )
     assert _asset_row(db_engine)["step_status"] == "running"
     assert _logs(db_engine, workflow_id) == [{
@@ -191,27 +192,29 @@ def test_create_job(db_engine):
     with db_engine.connect() as connection:
         assert connection.execute(text("SELECT asset_id FROM job_assets WHERE job_id = :id"), {"id": job_id}).scalar_one() == "asset-1"
 
-def test_create_transcode_job_stores_profiles(db_engine):
-    settings = {"renditions": [{"id": "r_one", "name": "One", "profile": "h264_5mbit_1080p"}]}
-    watch = _module("watch", "watchfolder", "Watchfolder")
-    transcode_module = _module("transcode", "transcode", "Transcode")
-    transcode_module["settings"] = settings
-    workflow_id = _workflow(
-        db_engine,
-        [watch, transcode_module],
-        [_connection("watch", "success", "transcode")],
-    )
-    _asset(db_engine, workflow_id, current_module_id="transcode")
-    _worker(db_engine)
-
-    with db_engine.begin() as connection:
-        graph = load_graph(connection, workflow_id)
-        job_id = create_job(connection, "asset-1", graph, "worker-1", NOW, 15)
-
-    assert _job_row(db_engine, job_id)["settings"] == {
-        **settings,
-        "_profiles": {"h264_5mbit_1080p": load_profile("h264_5mbit_1080p")},
+def test_prepare_transcode_job_settings_requires_and_copies_profile_snapshots():
+    settings = {
+        "renditions": [{"id": "r_one", "name": "One", "profile": {"id": "p_one", "revision": 2}}],
+        "target": {"location": "local", "worker_id": "worker-1", "path": "/tmp/proxies"},
+        "name_pattern": "{name}_{rendition}",
+        "encoder": "CPU",
     }
+    with pytest.raises(ValueError, match="Profil fehlt: p_one"):
+        prepare_job_settings(settings)
+
+    with_profiles = {
+        **settings,
+        "_profiles": {"p_one": {"name": "Proxy", "revision": 2, "values": {
+            "container": "mp4", "faststart": True,
+            "video": {"profile": "high", "pix_fmt": "yuv420p", "color": "bt709", "bitrate": "5M",
+                      "maxrate": "5.25M", "bufsize": "10M", "x264_preset": "medium", "frame": "1920x1080"},
+            "nvenc": {"preset": "p5", "tune": "hq", "rc": "vbr"},
+            "audio": {"codec": "aac", "bitrate": "320k", "sample_rate": 48000, "layout": "stereo"},
+        }}}
+    }
+    prepared = prepare_job_settings(with_profiles)
+    assert prepared == with_profiles
+    assert prepared is not with_profiles
 
 
 def test_start_job(db_engine):
@@ -408,3 +411,114 @@ def test_drop_unstarted_job(db_engine):
         "cancelled", "Nicht abgeholt", NOW
     )
     assert (_asset_row(db_engine)["step_status"], _asset_row(db_engine)["attempts"]) == ("waiting", 2)
+
+
+def test_create_transcode_job_resolves_deleted_profile_revision(db_engine):
+    from marathon.server.auth.sessions import AuthUser
+
+    values = {
+        "container": "mp4", "faststart": True,
+        "video": {"profile": "high", "pix_fmt": "yuv420p", "color": "bt709", "bitrate": "5M",
+                  "maxrate": "5.25M", "bufsize": "10M", "x264_preset": "medium", "frame": "1920x1080"},
+        "nvenc": {"preset": "p5", "tune": "hq", "rc": "vbr"},
+        "audio": {"codec": "aac", "bitrate": "320k", "sample_rate": 48000, "layout": "stereo"},
+    }
+    user = AuthUser("profile-owner", "profile-owner@test.local", "Owner", "user", "session")
+    with db_engine.begin() as connection:
+        sync_module_types(connection, load_catalog())
+        connection.execute(text("INSERT INTO users (id, email, display_name, role) VALUES (:id, :email, :name, 'user')"),
+                           {"id": user.id, "email": user.email, "name": user.display_name})
+        profile = create_profile(connection, user, module_type_id="transcode", kind="transcode", name="Proxy", values=values)
+        workflow_id = create_workflow(connection, f"Profile job {uuid4().hex[:8]}", "")
+        module_settings = {
+            "renditions": [{"id": "r_proxy", "name": "Proxy", "profile": {"id": profile["id"], "revision": 1}}],
+            "target": {"location": "local", "worker_id": "worker-1", "path": "/tmp/proxies"},
+            "name_pattern": "{name}_{rendition}", "encoder": "CPU",
+        }
+        save_graph(connection, workflow_id, 1, [{**_module("transcode", "transcode", "Transcode"), "settings": module_settings}], [])
+        connection.execute(text("UPDATE profiles SET deleted_at = now() WHERE id = :id"), {"id": profile["id"]})
+    _asset(db_engine, workflow_id, current_module_id="transcode", from_module_id=None, from_output_id=None)
+    _worker(db_engine)
+    with db_engine.begin() as connection:
+        graph = load_graph(connection, workflow_id)
+        job_id = create_job(connection, "asset-1", graph, "worker-1", NOW, 15)
+    job = _job_row(db_engine, job_id)
+    assert job["settings"]["_profiles"][profile["id"]] == {
+        "name": "Proxy", "revision": 1, "values": values,
+    }
+
+
+def test_create_transcode_job_fails_when_profile_revision_was_purged(db_engine):
+    from marathon.server.auth.sessions import AuthUser
+
+    user = AuthUser("profile-owner", "purged-profile@test.local", "Owner", "user", "session")
+    values = {
+        "container": "mp4", "faststart": True,
+        "video": {"bitrate": "5M", "maxrate": "5.25M", "bufsize": "10M", "frame": "1920x1080",
+                  "profile": "high", "pix_fmt": "yuv420p", "color": "bt709", "x264_preset": "medium"},
+        "nvenc": {"preset": "p5", "tune": "hq", "rc": "vbr"},
+        "audio": {"codec": "aac", "bitrate": "320k", "sample_rate": 48000, "layout": "stereo"},
+    }
+    with db_engine.begin() as connection:
+        sync_module_types(connection, load_catalog())
+        connection.execute(text("INSERT INTO users (id, email, display_name, role) VALUES (:id, :email, '', 'user')"),
+                           {"id": user.id, "email": user.email})
+        profile = create_profile(connection, user, module_type_id="transcode", kind="transcode", name="Purged", values=values)
+        workflow_id = create_workflow(connection, f"Missing profile {uuid4().hex[:8]}", "")
+        settings = {
+            "renditions": [{"id": "r_missing", "name": "Missing", "profile": {"id": profile["id"], "revision": 1}}],
+            "target": {"location": "local", "worker_id": "worker-1", "path": "/tmp/proxies"},
+            "name_pattern": "{name}_{rendition}", "encoder": "CPU",
+        }
+        save_graph(connection, workflow_id, 1, [{**_module("transcode", "transcode", "Transcode"), "settings": settings}], [])
+        connection.execute(text("DELETE FROM profiles WHERE id = :id"), {"id": profile["id"]})
+    _asset(db_engine, workflow_id, current_module_id="transcode", from_module_id=None, from_output_id=None)
+    _worker(db_engine)
+    with db_engine.begin() as connection:
+        graph = load_graph(connection, workflow_id)
+        with pytest.raises(ValueError, match=f"Profil fehlt: {profile['id']}"):
+            create_job(connection, "asset-1", graph, "worker-1", NOW, 15)
+    assert _asset_row(db_engine)["status"] == "failed"
+    assert {"kind": "error", "text": f"Einstellungen für den Job ungültig: Profil fehlt: {profile['id']}"} in _history(db_engine)
+
+def test_create_transcode_job_fails_for_mixed_profile_revisions(db_engine):
+    from marathon.server.auth.sessions import AuthUser
+
+    user = AuthUser("profile-owner", "mixed-profile@test.local", "Owner", "user", "session")
+    values = {
+        "container": "mp4", "faststart": True,
+        "video": {"profile": "high", "pix_fmt": "yuv420p", "color": "bt709", "bitrate": "5M",
+                  "maxrate": "5.25M", "bufsize": "10M", "x264_preset": "medium", "frame": "1920x1080"},
+        "nvenc": {"preset": "p5", "tune": "hq", "rc": "vbr"},
+        "audio": {"codec": "aac", "bitrate": "320k", "sample_rate": 48000, "layout": "stereo"},
+    }
+    with db_engine.begin() as connection:
+        sync_module_types(connection, load_catalog())
+        connection.execute(text("INSERT INTO users (id, email, display_name, role) VALUES (:id, :email, '', 'user')"),
+                           {"id": user.id, "email": user.email})
+        profile = create_profile(
+            connection, user, module_type_id="transcode", kind="transcode", name="Proxy", values=values
+        )
+        update_profile(connection, user, profile["id"], name="Proxy revised", values=values)
+        workflow_id = create_workflow(connection, f"Mixed profiles {uuid4().hex[:8]}", "")
+        settings = {
+            "renditions": [
+                {"id": "r_one", "name": "One", "profile": {"id": profile["id"], "revision": 1}},
+                {"id": "r_two", "name": "Two", "profile": {"id": profile["id"], "revision": 2}},
+            ],
+            "target": {"location": "local", "worker_id": "worker-1", "path": "/tmp/proxies"},
+            "name_pattern": "{name}_{rendition}", "encoder": "CPU",
+        }
+        save_graph(
+            connection, workflow_id, 1,
+            [{**_module("transcode", "transcode", "Transcode"), "settings": settings}], [],
+        )
+    _asset(db_engine, workflow_id, current_module_id="transcode", from_module_id=None, from_output_id=None)
+    _worker(db_engine)
+    with db_engine.begin() as connection:
+        graph = load_graph(connection, workflow_id)
+        with pytest.raises(ValueError, match="Profil Proxy revised: mehrere Stände im Modul"):
+            create_job(connection, "asset-1", graph, "worker-1", NOW, 15)
+    assert _asset_row(db_engine)["status"] == "failed"
+    assert {"kind": "error", "text": "Einstellungen für den Job ungültig: Profil Proxy revised: mehrere Stände im Modul"} in _history(db_engine)
+

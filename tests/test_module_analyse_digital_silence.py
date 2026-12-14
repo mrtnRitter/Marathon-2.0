@@ -97,8 +97,9 @@ def test_digital_silence_runs_through_fake_media_tools_and_reports_failure(tmp_p
     ]}
     probe.configure(monkeypatch, data=probe_data)
     ffmpeg.configure(monkeypatch, pcm=pcm(np.zeros(48000)))
-    settings = {"plan": [{"id": "r_silence", "tool": "digital_silence", "profile": "keine_stille", "must_fail": "Nein"}],
-                "_profiles": {"keine_stille": {"tool": "digital_silence", "threshold": "-60dB", "min_active": "1%", "window": "1s"}}}
+    settings = {"plan": [{"id": "r_silence", "tool": "digital_silence", "profile": {"id": "p_silence", "revision": 1}, "must_fail": "Nein"}],
+                "_profiles": {"p_silence": {"name": "Keine Stille", "revision": 1,
+                "values": {"tool": "digital_silence", "threshold": "-60dB", "min_active": "1%", "window": "1s"}}}}
     job = ModuleJob(str(source), settings, threading.Event(), tool_path=lambda _: tools_dir)
     result = analyse_run(job)
     assert result.output == "failed"

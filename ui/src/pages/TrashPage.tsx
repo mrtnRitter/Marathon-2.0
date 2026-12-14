@@ -7,6 +7,7 @@ import { notify } from '../components/Toast'
 import { get_trash, purge_trash_item, restore_trash_item } from '../data/api'
 import type { TrashItem } from '../data/types'
 import { use_data } from '../data/use_data'
+import { trash_item_type_label, trash_purge_confirmation } from '../lib/trash'
 import { format_datetime } from '../lib/format'
 
 const item_key = (item: TrashItem) => `${item.type}:${item.id}`
@@ -68,9 +69,10 @@ export function TrashPage() {
 
   const columns: Column<TrashItem>[] = [
     { key: 'name', label: 'Name' },
+    { key: 'type', label: 'Art', render: item => trash_item_type_label(item.type) },
     { key: 'owner', label: 'Besitzer' },
     { key: 'deleted_at', label: 'Gelöscht am', render: item => format_datetime(item.deleted_at), sort_value: item => Date.parse(item.deleted_at) },
-    { key: 'purge_at', label: 'Endgültig gelöscht am', render: item => format_datetime(item.purge_at), sort_value: item => Date.parse(item.purge_at) },
+    { key: 'purge_at', label: 'Wird endgültig gelöscht am', render: item => format_datetime(item.purge_at), sort_value: item => Date.parse(item.purge_at) },
     {
       key: 'actions', label: 'Aktionen',
       render: item => <div style={{ display: 'flex', gap: 4 }}>
@@ -84,15 +86,13 @@ export function TrashPage() {
     { label: 'Wiederherstellen', icon: 'undo', on_click: () => { void restore(selected_items) }, disabled: !valid_selection || busy },
     { label: 'Endgültig löschen', icon: 'trash', danger: true, on_click: () => request_purge(selected_items), disabled: !valid_selection || busy },
   ]
-  const purge_confirmation = purge_targets.length === 1
-    ? `„${purge_targets[0].name}“ wird endgültig gelöscht, mit allen Assets, Jobs und Logs. Das lässt sich nicht rückgängig machen.`
-    : `${purge_targets.length} Einträge werden endgültig gelöscht, mit allen Assets, Jobs und Logs. Das lässt sich nicht rückgängig machen.`
+  const purge_confirmation = trash_purge_confirmation(purge_targets)
 
   return (
     <>
       <PageHeader title="Papierkorb" actions={actions} />
       <div className="page-content">
-        <p>Gelöschte Workflows lassen sich 30 Tage lang wiederherstellen. Danach werden sie endgültig gelöscht.</p>
+        <p>Gelöschte Einträge lassen sich 30 Tage lang wiederherstellen. Danach werden sie endgültig gelöscht.</p>
         <DataTable columns={columns} rows={data ?? []} row_key={item_key} selected={selected}
           on_selection_change={set_selected} loading={loading} empty_text="Der Papierkorb ist leer" />
       </div>

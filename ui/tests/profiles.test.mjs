@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { accept_profile_update, choose_profile, column_profile_kind, default_profile_values, get_path, module_profile_refs, profile_hints, profile_name_taken, profile_options, profile_share_label, set_path } from '../src/lib/profiles.ts'
+
+const profile_kind = {
+  kind: 'transcode',
+  label: 'Transcode-Profil',
+  fields: [
+    { key: 'container', label: 'Container', type: 'select', default: 'mp4', required: true },
+    { key: 'video.bitrate', label: 'Bitrate', type: 'text', default: '10M', required: true },
+    { key: 'faststart', label: 'Faststart', type: 'bool', default: true, required: true },
+    { key: 'audio.codec', label: 'Codec', type: 'text' },
+  ],
+}
+
+const profiles = [
+  { id: 'p1', kind: 'transcode', name: 'Proxy' },
+  { id: 'p2', kind: 'stream_specs', name: 'Proxy' },
+]
+
+test('get_path reads dotted keys and returns undefined for missing paths', () => {
+  assert.equal(get_path({ video: { bitrate: '10M' } }, 'video.bitrate'), '10M')
+  assert.equal(get_path({ video: {} }, 'video.bitrate'), undefined)
+  assert.equal(get_path({}, 'video.bitrate'), undefined)
+})
+
+test('set_path creates nested records without changing sibling values or the input', () => {
+  const values = { video: { codec: 'h264' }, container: 'mp4' }
+  const updated = set_path(values, 'video.bitrate', '10M')
+  assert.deepEqual(updated, { video: { codec: 'h264', bitrate: '10M' }, container: 'mp4' })
+  assert.deepEqual(values, { video: { codec: 'h264' }, container: 'mp4' })
+})
+
+test('default_profile_values keeps defaults and omits empty optional fields', () => {
+  assert.deepEqual(default_profile_values(profile_kind), {
+    container: 'mp4', video: { bitrate: '10M' }, faststart: true,
+  })
+})
+
+test('profile_name_taken trims and compares names case-insensitively within the same kind', () => {
+  assert.equal(profile_name_taken(profiles, 'transcode', '  pRoXy '), true)
+  assert.equal(profile_name_taken(profiles, 'stream_specs', 'proxy'), true)
+  assert.equal(profile_name_taken(profiles, 'audible_sound', 'Proxy'), false)
+  assert.equal(profile_name_taken(profiles, 'transcode', 'Proxy', 'p1'), false)
+})
+
+test('profile_share_label shows the shared label or an en dash', () => {
+  assert.equal(profile_share_label({ shared: 'Alle' }), 'Alle')
+  assert.equal(profile_share_label({ shared: '2 Nutzer' }), '2 Nutzer')
+  assert.equal(profile_share_label({ shared: null }), '–')
+})
+
+
+const module_type = {
+  id: 'module-1',
+  settings: [
+    { key: 'renditions', type: 'rows', columns: [
+      { key: 'name', type: 'text' },
+      { key: 'profile', type: 'profile', profile_kind: 'transcode' },
+    ] },
+    { key: 'checks', type: 'rows', columns: [
+      { key: 'tool', type: 'select' },
+      { key: 'profile', type: 'profile', profile_kind_from: 'tool' },
+    ] },
+  ],
+}
+
+test('column_profile_kind reads a fixed kind or derives it from the row', () => {
+  assert.equal(column_profile_kind({ type: 'profile', profile_kind: 'transcode' }, {}), 'transcode')
+  assert.equal(column_profile_kind({ type: 'profile', profile_kind_from: 'tool' }, { tool: 'stream_specs' }), 'stream_specs')
+  assert.equal(column_profile_kind({ type: 'profile', profile_kind_from: 'tool' }, { tool: '' }), null)
+  assert.equal(column_profile_kind({ type: 'text' }, {}), null)
+})
+
+test('profile_options sorts usable profiles and retains a referenced unavailable profile', () => {
+  const usable = [
+    { id: 'z', kind: 'transcode', name: 'Zulu', revision: 2 },
+    { id: 'a', kind: 'transcode', name: 'alpha', revision: 4 },
+    { id: 'other', kind: 'stream_specs', name: 'Other', revision: 1 },
+  ]
+  const current = { id: 'old', revision: 3 }
+  const refs = { old: { name: 'Legacy proxy', kind: 'transcode', module_type_id: 'module-1', current_revision: 5, deleted: true } }
+  const options = profile_options(usable, 'transcode', current, refs)
+  assert.deepEqual(options.map(option => option.label), ['Kein Profil', 'alpha', 'Zulu', 'Legacy proxy'])
+  assert.deepEqual(options.at(-1).reference, current)
+  assert.equal(options.at(-1).profile, null)
+})
+
+test('module_profile_refs collects unique references from profile columns', () => {
+  const settings = {
+    renditions: [
+      { name: 'Proxy', profile: { id: 'p1', revision: 2 } },
+      { name: 'Master', profile: { id: 'p1', revision: 2 } },
+      { name: 'No profile', profile: null },
+    ],
+    checks: [{ tool: 'stream_specs', profile: { id: 'p2', revision: 1 } }],
+  }
+  assert.deepEqual(module_profile_refs(module_type, settings), [
+    { id: 'p1', revision: 2 }, { id: 'p2', revision: 1 },
+  ])
+})
+
+test('choose_profile reuses a module revision and otherwise selects the current revision', () => {
+  const settings = { renditions: [{ name: 'Proxy', profile: { id: 'p1', revision: 2 } }, { name: 'Other', profile: null }] }
+  const profile = { id: 'p1', kind: 'transcode', name: 'Proxy', revision: 5 }
+  assert.deepEqual(choose_profile(settings, 'renditions', 1, profile, module_type), {
+    renditions: [settings.renditions[0], { name: 'Other', profile: { id: 'p1', revision: 2 } }],
+  })
+  assert.deepEqual(choose_profile(settings, 'renditions', 1, { ...profile, id: 'p2' }, module_type).renditions[1].profile, { id: 'p2', revision: 5 })
+  assert.equal(choose_profile(settings, 'renditions', 0, null, module_type).renditions[0].profile, null)
+})
+
+test('accept_profile_update advances every matching reference without mutating settings', () => {
+  const settings = {
+    renditions: [
+      { profile: { id: 'p1', revision: 2 } },
+      { profile: { id: 'p1', revision: 3 } },
+      { profile: { id: 'p2', revision: 1 } },
+    ],
+    checks: [{ tool: 'stream_specs', profile: { id: 'p1', revision: 1 } }],
+  }
+  const updated = accept_profile_update(settings, module_type, 'p1', 5)
+  assert.deepEqual(updated.renditions.map(row => row.profile), [
+    { id: 'p1', revision: 5 }, { id: 'p1', revision: 5 }, { id: 'p2', revision: 1 },
+  ])
+  assert.deepEqual(updated.checks[0].profile, { id: 'p1', revision: 5 })
+  assert.deepEqual(settings.renditions[0].profile, { id: 'p1', revision: 2 })
+  assert.deepEqual(settings.checks[0].profile, { id: 'p1', revision: 1 })
+})
+
+test('profile_hints distinguishes changed and deleted profile references', () => {
+  const refs = [{ id: 'p1', revision: 2 }, { id: 'p2', revision: 4 }, { id: 'p3', revision: 1 }]
+  const info = {
+    p1: { name: 'Proxy', current_revision: 3, deleted: false },
+    p2: { name: 'Old checks', current_revision: 4, deleted: true },
+    p3: { name: 'Current', current_revision: 1, deleted: false },
+  }
+  assert.deepEqual(profile_hints(refs, info), [
+    { id: 'p1', text: 'Profil „Proxy“ wurde geändert.', can_accept: true },
+    { id: 'p2', text: 'Profil „Old checks“ wurde gelöscht.', can_accept: false },
+  ])
+})

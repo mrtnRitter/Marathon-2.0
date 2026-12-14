@@ -13,10 +13,11 @@ from sqlalchemy import Text, bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.engine import Connection
 
-from marathon.modules import catalog_module, prepare_job_settings
+from marathon.modules import catalog_module, prepare_job_settings, profile_refs
 from marathon.modules._job import ModuleJob, ModuleResult
 
 from marathon.common.path_ref import path_location
+from marathon.server.db.profile_writes import resolve_job_profiles
 from marathon.server.engine.flow import (
     Graph,
     asset_file_path,
@@ -631,7 +632,11 @@ def create_batch_job(
         raise LookupError(f"Worker nicht gefunden: {worker_id}")
 
     try:
-        settings = prepare_job_settings(module.type_id, module.settings)
+        settings = dict(module.settings)
+        settings["_profiles"] = resolve_job_profiles(
+            connection, profile_refs(module.type_id, settings)
+        )
+        settings = prepare_job_settings(module.type_id, settings)
     except Exception as error:
         message = f"Einstellungen für den Job ungültig: {error}"
         for asset_id in asset_ids:

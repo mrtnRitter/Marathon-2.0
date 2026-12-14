@@ -4,18 +4,25 @@ import { Icon } from '../components/Icon'
 import { PageHeader } from '../components/PageHeader'
 import { RowsField } from '../components/RowsField'
 import { PresetPanel } from '../features/presets/PresetPanel'
-import { get_module_types, get_preset_shares, list_presets } from '../data/api'
+import { ProfilePanel } from '../features/profiles/ProfilePanel'
+import { get_module_types, get_profile_refs, get_preset_shares, list_presets, list_profiles } from '../data/api'
 import { use_auth_user } from '../data/auth'
-import type { AccessShares, FieldValue, ModuleSetting, ModuleType, Preset } from '../data/types'
+import type { AccessShares, FieldValue, ModuleSetting, ModuleType, Preset, Profile } from '../data/types'
 import { use_data } from '../data/use_data'
 import { format_datetime } from '../lib/format'
 import { group_module_presets, preset_display_name, preset_share_label } from '../lib/module_presets'
+import { module_profile_refs, profile_share_label } from '../lib/profiles'
 import { to_path_ref } from '../lib/path_ref'
 import '../components/FormField.css'
 import '../components/DataTable.css'
 import './ModulesPage.css'
 
 function ReadOnlySettings({ module_type, preset }: { module_type: ModuleType; preset: Preset }) {
+  const has_profiles = Boolean(module_type.profiles?.length)
+  const references = module_profile_refs(module_type, preset.settings)
+  const reference_ids = references.map(reference => reference.id)
+  const reference_key = JSON.stringify(reference_ids)
+  const { data: refs } = use_data(() => has_profiles && reference_ids.length ? get_profile_refs(reference_ids) : Promise.resolve({}), [module_type.id, has_profiles, reference_key], { live: ['profiles', 'object_shares'] })
   const visible_settings = module_type.settings.filter(setting => !preset.hidden_keys.includes(setting.key))
   if (visible_settings.length === 0) return <div className="data-table-empty">Keine sichtbaren Einstellungen</div>
 
@@ -26,13 +33,52 @@ function ReadOnlySettings({ module_type, preset }: { module_type: ModuleType; pr
         {visible_settings.map((setting: ModuleSetting) => {
           const value: FieldValue | undefined = preset.settings[setting.key] ?? setting.default
           if (setting.type === 'rows') {
-            return <RowsField key={setting.key} setting={setting} value={value} read_only on_change={() => {}} />
+            return <RowsField key={setting.key} setting={setting} value={value} read_only refs={refs} on_change={() => {}} />
           }
           const display_spec = setting.type === 'path' ? { ...setting, type: 'text' as const } : setting
           const display_value = setting.type === 'path' && value !== undefined ? to_path_ref(value).path : value
           return <FormField key={setting.key} spec={display_spec} value={display_value} disabled on_change={() => {}} />
         })}
       </div>
+    </section>
+  )
+}
+
+function ProfilesSection({ module_type, profiles, on_create, on_open }: {
+  module_type: ModuleType
+  profiles: Profile[]
+  on_create: () => void
+  on_open: (profile: Profile) => void
+}) {
+  const profile_kinds = module_type.profiles ?? []
+  if (profile_kinds.length === 0) return null
+  const multiple_kinds = profile_kinds.length > 1
+  const kind_labels = new Map(profile_kinds.map(kind => [kind.kind, kind.label]))
+
+  return (
+    <section className="modules-section">
+      <div className="modules-section-heading">
+        <h3>Profile</h3>
+        <button type="button" className="button button-primary" onClick={on_create}>
+          <Icon name="plus" size={14} /><span>Neues Profil</span>
+        </button>
+      </div>
+      <div className="data-table-frame"><div className="data-table-wrap">
+        <table className="data-table">
+          <thead><tr><th>Name</th>{multiple_kinds && <th>Art</th>}<th>Besitzer</th><th>Freigabe</th><th>Stand</th><th>Geändert</th></tr></thead>
+          <tbody>{profiles.map(profile => (
+            <tr key={profile.id} className="modules-profile-row" onClick={() => on_open(profile)}>
+              <td><button type="button" className="modules-preset-link" onClick={() => on_open(profile)}>{profile.name}</button></td>
+              {multiple_kinds && <td>{kind_labels.get(profile.kind) ?? profile.kind}</td>}
+              <td>{profile.owner?.display_name || profile.owner?.email || 'Admin'}</td>
+              <td>{profile_share_label(profile)}</td>
+              <td>{profile.revision}</td>
+              <td>{format_datetime(profile.updated_at)}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+        {profiles.length === 0 && <div className="data-table-empty">Noch keine Profile</div>}
+      </div></div>
     </section>
   )
 }
@@ -44,6 +90,7 @@ export function ModulesPage() {
   const [selected_module_id, set_selected_module_id] = useState<string | null>(null)
   const [selected_preset_id, set_selected_preset_id] = useState<string | null>(null)
   const [panel_state, set_panel_state] = useState<{ module_type: ModuleType; preset: Preset | null } | null>(null)
+  const [profile_panel_state, set_profile_panel_state] = useState<{ module_type: ModuleType; profile: Profile | null } | null>(null)
 
   const module_types = module_state.data ?? []
   const presets = presets_state.data ?? []
@@ -57,6 +104,10 @@ export function ModulesPage() {
     : selected_user_preset ? visible_modules.find(module => module.module_type.id === selected_user_preset.module_type.id) ?? null : null
   const selected_module = selected_module_entry?.module_type ?? null
   const selected_module_presets = selected_module_entry?.presets ?? []
+  const has_selected_profiles = Boolean(selected_module?.profiles?.length)
+  const profiles_state = use_data(() => has_selected_profiles && selected_module ? list_profiles(selected_module.id) : Promise.resolve([]), [selected_module?.id, has_selected_profiles], { live: ['profiles', 'object_shares'] })
+  const profiles = profiles_state.data ?? []
+  const selected_module_profiles = profiles.filter(profile => profile.module_type_id === selected_module?.id)
   const selected_preset_key = selected_module_presets.map(preset => preset.id).join('\0')
   const shares_state = use_data<Record<string, AccessShares>>(
     async () => {
@@ -68,8 +119,8 @@ export function ModulesPage() {
     { live: ['presets', 'object_shares'] },
   )
 
-  const loading = (module_state.loading && !module_state.data) || (presets_state.loading && !presets_state.data)
-  const error = module_state.error ?? presets_state.error
+  const loading = (module_state.loading && !module_state.data) || (presets_state.loading && !presets_state.data) || (profiles_state.loading && !profiles_state.data)
+  const error = module_state.error ?? presets_state.error ?? profiles_state.error
 
   return (
     <>
@@ -136,6 +187,12 @@ export function ModulesPage() {
                     {!presets_state.loading && selected_module_presets.length === 0 && <div className="data-table-empty">Noch keine Presets</div>}
                   </div></div>
                 </section>
+                <ProfilesSection
+                  module_type={selected_module}
+                  profiles={selected_module_profiles}
+                  on_create={() => set_profile_panel_state({ module_type: selected_module, profile: null })}
+                  on_open={profile => set_profile_panel_state({ module_type: selected_module, profile })}
+                />
               </section>
             )}
             {selected_module && !is_admin && selected_user_preset && (
@@ -150,6 +207,12 @@ export function ModulesPage() {
                   {selected_user_preset.preset.description && <p>{selected_user_preset.preset.description}</p>}
                   <ReadOnlySettings module_type={selected_module} preset={selected_user_preset.preset} />
                 </section>
+                <ProfilesSection
+                  module_type={selected_module}
+                  profiles={selected_module_profiles}
+                  on_create={() => set_profile_panel_state({ module_type: selected_module, profile: null })}
+                  on_open={profile => set_profile_panel_state({ module_type: selected_module, profile })}
+                />
               </section>
             )}
             {!is_admin && user_presets.length === 0 && <div className="data-table-empty">Keine freigegebenen Presets</div>}
@@ -159,6 +222,9 @@ export function ModulesPage() {
       {is_admin && panel_state && <PresetPanel key={`${panel_state.module_type.id}-${panel_state.preset?.id ?? 'new'}`}
         module_type={panel_state.module_type} preset={panel_state.preset} on_close={() => set_panel_state(null)}
         on_changed={() => { presets_state.reload(); shares_state.reload() }} />}
+      {profile_panel_state && <ProfilePanel key={`${profile_panel_state.module_type.id}-${profile_panel_state.profile?.id ?? 'new'}`}
+        module_type={profile_panel_state.module_type} profile={profile_panel_state.profile} profiles={profiles}
+        on_close={() => set_profile_panel_state(null)} on_changed={() => profiles_state.reload()} />}
     </>
   )
 }

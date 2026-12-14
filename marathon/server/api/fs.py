@@ -11,9 +11,10 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.engine import Engine
 
+from marathon.common.share_login import ShareLoginDenied, ShareLoginFailed, ensure_login
 from marathon.modules.watchfolder.rules import validate_path
 from marathon.server.api.deps import get_engine
-from marathon.server.db.settings_writes import get_file_servers
+from marathon.server.db.settings_writes import get_file_servers, get_share_credentials
 
 
 # CONFIG
@@ -194,12 +195,38 @@ def get_entries(
     host, components = parsed_path
     with engine.connect() as connection:
         servers = get_file_servers(connection)
+        credentials = get_share_credentials(connection)
     if host.casefold() not in {server["address"].casefold() for server in servers}:
         raise HTTPException(status_code=422, detail=_invalid_server_path)
     if any(component.rstrip(" .") in {"", ".", ".."} for component in components):
         raise HTTPException(status_code=422, detail=_invalid_server_path)
     if os_name != "nt":
         raise HTTPException(status_code=422, detail=_non_windows_server)
+
+    credential = credentials.get(host.casefold())
+    if credential is not None:
+        try:
+            ensure_login(host, credential["username"], credential["password"])
+        except ShareLoginDenied as error:
+            raise HTTPException(
+                status_code=403, detail=f"Kein Zugriff auf {normalized_path}"
+            ) from error
+        except ShareLoginFailed as error:
+            if error.error_number in {995, 1460}:
+                status_code = 504
+                detail = (
+                    f"Ordner antwortet nicht: {normalized_path}"
+                    if components
+                    else f"Rechner antwortet nicht: {normalized_path}"
+                )
+            else:
+                status_code = 502
+                detail = (
+                    f"Ordner nicht lesbar: {normalized_path}"
+                    if components
+                    else f"Freigaben nicht lesbar: {normalized_path}"
+                )
+            raise HTTPException(status_code=status_code, detail=detail) from error
 
     if components:
         validation_error = validate_path(normalized_path)

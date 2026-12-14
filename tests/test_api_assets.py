@@ -208,7 +208,7 @@ def test_asset_detail_returns_analyse_reports_newest_first(api_client, db_engine
     older_report = {
         "passed": False,
         "checks": [{
-            "tool": "stream_specs", "profile": "video_1080p_10mbit",
+            "tool": "stream_specs", "profile": "Video 1080p",
             "status": "nicht bestanden",
             "failures": [{
                 "criterion": "width", "expected": "1920", "actual": "1280",
@@ -220,7 +220,7 @@ def test_asset_detail_returns_analyse_reports_newest_first(api_client, db_engine
     newer_report = {
         "passed": True,
         "checks": [{
-            "tool": "digital_silence", "profile": "keine_stille",
+            "tool": "digital_silence", "profile": "Digitale Stille",
             "status": "bestanden", "failures": [], "info": ["neuere Prüfung"],
         }],
     }

@@ -1,13 +1,14 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
+import { useContext, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { FormField, FormSection } from '../../components/FormField'
 import { Icon } from '../../components/Icon'
 import { RowsField } from '../../components/RowsField'
-import { ApiError, get_preset_revision, list_presets } from '../../data/api'
+import { ApiError, get_profile_refs, get_preset_revision, list_presets, list_profiles } from '../../data/api'
 import { use_auth_user } from '../../data/auth'
 import { use_data } from '../../data/use_data'
-import type { FieldValue, PresetRevision, WorkflowModule } from '../../data/types'
+import type { FieldValue, PresetRevision, ProfileRef, WorkflowModule } from '../../data/types'
 import { parse_extensions, setting_errors } from '../../lib/module_settings'
 import { module_outputs } from '../../lib/module_outputs'
+import { accept_profile_update, choose_profile, module_profile_refs, profile_hints } from '../../lib/profiles'
 import { check_messages, local_paths, path_hint } from '../../lib/local_hints'
 import { to_path_ref } from '../../lib/path_ref'
 import { LocalHintsContext } from './ModuleNode'
@@ -56,8 +57,7 @@ function PresetSettingIndicator({ icon }: { icon: 'lock' | 'eye-off' }) {
 }
 
 /** Settings form generated from the module type description. */
-export function ModuleSettingsForm({ data, on_change, read_only = false, width }: { data: ModuleNodeData; on_change?: (module: WorkflowModule) => void; read_only?: boolean; width?: number }) {
-  const description_ref = useRef<HTMLTextAreaElement>(null)
+export function ModuleSettingsForm({ data, on_change, read_only = false }: { data: ModuleNodeData; on_change?: (module: WorkflowModule) => void; read_only?: boolean }) {
   const module_ref = useRef(data.module)
   module_ref.current = data.module
   const [focus_key, set_focus_key] = useState<string | null>(null)
@@ -69,18 +69,18 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, width }
   const user = use_auth_user()
   const is_admin = user?.role === 'admin'
   const { data: presets } = use_data(() => on_change ? list_presets(data.module.type_id) : Promise.resolve([]), [data.module.type_id, Boolean(on_change)], { live: ['presets', 'object_shares'] })
+  const has_profiles = Boolean(data.module_type.profiles?.length)
+  const { data: available_profiles } = use_data(() => has_profiles ? list_profiles(data.module.type_id) : Promise.resolve([]), [data.module.type_id, has_profiles], { live: ['profiles', 'object_shares'] })
+  const profile_references = module_profile_refs(data.module_type, data.module.settings)
+  const profile_reference_ids = profile_references.map(reference => reference.id)
+  const profile_reference_key = JSON.stringify(profile_reference_ids)
+  const { data: profile_ref_info } = use_data<Record<string, ProfileRef>>(() => has_profiles && profile_reference_ids.length ? get_profile_refs(profile_reference_ids) : Promise.resolve({}), [data.module.type_id, has_profiles, profile_reference_key], { live: ['profiles', 'object_shares'] })
   const current_preset_ref = preset_ref(data.module.settings)
   const graph_preset = data.module.preset as GraphPresetInfo | null | undefined
   const preset_key = current_preset_ref ? JSON.stringify([current_preset_ref.id, current_preset_ref.revision]) : 'none'
   const graph_locked_key = [...(graph_preset?.locked_keys ?? []), ...(graph_preset?.hidden_keys ?? [])].join('\0')
   const graph_preset_key = JSON.stringify([graph_preset?.id ?? null, graph_preset?.revision ?? null, graph_locked_key, graph_preset?.deleted ?? false])
 
-  useLayoutEffect(() => {
-    const element = description_ref.current
-    if (!element) return
-    element.style.height = 'auto'
-    element.style.height = `${element.scrollHeight}px`
-  }, [data.module.description, width])
 
   useEffect(() => {
     if (!current_preset_ref) {
@@ -120,8 +120,14 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, width }
     const selected = presets?.find(preset => preset.id === preset_id)
     if (!selected && !is_admin) return
     const settings = selected ? apply_preset(data.module.settings, selected) : remove_preset(data.module.settings)
-    on_change({ ...data.module, settings })
+    on_change({
+      ...data.module,
+      name: selected?.name ?? data.module_type.name,
+      description: selected?.description ?? data.module_type.description,
+      settings,
+    })
   }
+  const preset_selection_locked = Boolean(current_preset_ref && lock_keys_known && stored_locked_keys.includes('_preset'))
   const matching_graph_preset = current_preset_ref
     && data.module.preset?.id === current_preset_ref.id
     && data.module.preset.revision === current_preset_ref.revision
@@ -141,8 +147,10 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, width }
       const current_module = module_ref.current
       const current_reference = preset_ref(current_module.settings)
       if (!current_reference || current_reference.id !== reference.id || current_reference.revision !== reference.revision) return
+      const updated_preset = presets?.find(preset => preset.id === reference.id)
       on_change?.({
         ...current_module,
+        ...(updated_preset ? { name: updated_preset.name, description: updated_preset.description } : {}),
         settings: apply_preset_update(current_module.settings, old_revision.settings, new_revision.settings, new_revision.locked_keys, new_revision.revision, new_revision.hidden_keys ?? []),
       })
     } catch (error) {
@@ -155,7 +163,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, width }
 
   return (
     <div className={`module-settings-form${read_only ? ' read-only' : ''}`}>
-      <p className="muted">{data.module_type.description}</p>
+      <p className="muted">{data.module.description}</p>
       {path_hints.length > 0 && <div className="module-settings-local-hints" role="status">
         {path_hints.map(({ key, hint }, index) => {
           const action = hint.action
@@ -166,41 +174,16 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, width }
           </div>
         })}
       </div>}
-      <FormSection title="Allgemein">
-        <div onBlur={read_only ? undefined : () => {
-          if (!data.module.name.trim()) on_change?.({ ...data.module, name: data.module_type.name })
-        }}>
-          <FormField
-            spec={{ key: 'module_name', label: 'Name', type: 'text' }}
-            value={data.module.name}
-            disabled={read_only}
-            on_change={value => { if (!read_only) on_change?.({ ...data.module, name: String(value) }) }}
-          />
-        </div>
-        <div className="form-field">
-          <label htmlFor="field-module_description" className="form-field-label">Beschreibung</label>
-          <div className="form-field-control">
-            <textarea
-              ref={description_ref}
-              id="field-module_description"
-              className="input module-settings-description"
-              rows={1}
-              value={data.module.description ?? ''}
-              disabled={read_only}
-              onChange={event => { if (!read_only) on_change?.({ ...data.module, description: event.target.value }) }}
-            />
-          </div>
-        </div>
-      </FormSection>
       <FormSection title={`Einstellungen · ${data.module_type.name}`}>
         {on_change && data.module_type.settings.length > 0 && <div className="form-field">
           <label htmlFor="module-preset" className="form-field-label">Preset</label>
           <div className="form-field-control">
-            <select id="module-preset" className="input" value={current_preset_ref?.id ?? ''} disabled={read_only || !presets}
+            <select id="module-preset" className="input" value={current_preset_ref?.id ?? ''} disabled={read_only || !presets || !lock_keys_known || preset_selection_locked}
               onChange={event => apply_selected_preset(event.target.value)}>
               {preset_options.map(option => <option key={option.preset?.id ?? 'none'} value={option.preset?.id ?? ''}>{option.label}</option>)}
               {graph_preset?.deleted && current_preset_ref && !presets?.some(preset => preset.id === current_preset_ref.id) && <option value={current_preset_ref.id}>{graph_preset.name}</option>}
             </select>
+            {preset_selection_locked && <span className="form-field-help module-preset-setting-status"><Icon name="lock" size={14} />Gesperrt</span>}
           </div>
         </div>}
         {graph_preset?.deleted && current_preset_ref && <div className="module-settings-local-hints" role="status">
@@ -222,18 +205,40 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, width }
             {lock_keys_known && display.icon && <PresetSettingIndicator icon={display.icon} />}
             {lock_keys_known ? display.hint : 'Einstellungen konnten nicht geladen werden.'}
           </span>
-          if (spec.type === 'rows') return (
-            <div key={spec.key}>
-              <RowsField
-                setting={spec}
-                value={data.module.settings[spec.key]}
-                read_only={read_only || is_locked}
-                error={errors[spec.key]}
-                on_change={value => update_settings(spec.key, value)}
-              />
-              {status}
-            </div>
-          )
+          if (spec.type === 'rows') {
+            const setting_refs = module_profile_refs({ ...data.module_type, settings: [spec] }, data.module.settings)
+            const setting_hints = profile_hints(setting_refs, profile_ref_info ?? {})
+            return (
+              <div key={spec.key}>
+                <RowsField
+                  setting={spec}
+                  value={data.module.settings[spec.key]}
+                  read_only={read_only || is_locked}
+                  error={errors[spec.key]}
+                  profiles={available_profiles}
+                  refs={profile_ref_info}
+                  on_profile_change={on_change ? (row_index, profile) => {
+                    on_change({ ...data.module, settings: choose_profile(data.module.settings, spec.key, row_index, profile, data.module_type) })
+                  } : undefined}
+                  on_change={value => update_settings(spec.key, value)}
+                />
+                {setting_hints.length > 0 && <div className="module-settings-local-hints" role="status">
+                  {setting_hints.map(hint => {
+                    const current_revision = profile_ref_info?.[hint.id]?.current_revision
+                    const can_accept = hint.can_accept && current_revision !== undefined && !read_only && !is_locked && Boolean(on_change)
+                    return <div className="module-settings-local-hint" key={hint.id}>
+                      <span>{hint.text}</span>
+                      {can_accept && <button type="button" className="button" onClick={() => on_change?.({
+                        ...data.module,
+                        settings: accept_profile_update(data.module.settings, data.module_type, hint.id, current_revision),
+                      })}>Übernehmen</button>}
+                    </div>
+                  })}
+                </div>}
+                {status}
+              </div>
+            )
+          }
           const current_path = spec.type === 'path' ? to_path_ref(data.module.settings[spec.key]).path : null
           const check = current_path === null ? undefined : local_hints?.checks.find(item =>
             item.module_id === data.module.id && item.key === spec.key && item.path === current_path,
@@ -284,9 +289,11 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, width }
         module_type={data.module_type}
         presets={presets ?? []}
         on_close={() => set_save_preset_open(false)}
-        on_saved={reference => on_change?.({
+        on_saved={preset => on_change?.({
           ...module_ref.current,
-          settings: { ...module_ref.current.settings, _preset: reference },
+          name: preset.name,
+          description: preset.description,
+          settings: { ...module_ref.current.settings, _preset: { id: preset.id, revision: preset.revision } },
         })}
       />}
     </div>
@@ -327,11 +334,11 @@ export function ModuleSettingsPanel({ data, on_change, read_only = false, width,
       />
       <header className="module-settings-header">
         <span className="module-node-icon"><Icon name={data.module_type.icon} size={14} /></span>
-        <span>{data.module.name}</span>
+        <span>{data.module.name} · {data.module_type.name}</span>
         {read_only && <Icon name="lock" size={14} />}
       </header>
       <div className="module-settings-body">
-        <ModuleSettingsForm data={data} on_change={on_change} read_only={read_only} width={width} />
+        <ModuleSettingsForm data={data} on_change={on_change} read_only={read_only} />
       </div>
     </aside>
   )

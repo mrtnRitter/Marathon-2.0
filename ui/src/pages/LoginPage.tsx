@@ -50,13 +50,13 @@ export function LoginPage() {
     navigate(login_destination(location.search), { replace: true })
   }
 
-  const sign_in = async (event: FormEvent, confirm: () => Promise<AuthUser>) => {
+  const sign_in = async (event: FormEvent, verify_code: () => Promise<AuthUser>) => {
     event.preventDefault()
     if (!/^\d{6}$/.test(code)) return
     set_error('')
     set_submitting(true)
     try {
-      complete_sign_in(await confirm())
+      complete_sign_in(await verify_code())
     } catch (reason) {
       set_error(get_error_detail(reason))
     } finally {

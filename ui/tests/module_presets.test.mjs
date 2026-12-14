@@ -23,8 +23,8 @@ test('module presets group by category and sort modules and presets deterministi
   assert.deepEqual(groups[1].modules[0].presets.map(preset => preset.id), ['standard', 'z', 'a', 'b'])
 })
 
-test('standard preset uses the module name for users', () => {
-  assert.equal(preset_display_name({ name: 'Standard', is_standard: true }, 'Transcode'), 'Transcode')
+test('preset display names always use the stored name', () => {
+  assert.equal(preset_display_name({ name: 'Standard', is_standard: true }, 'Transcode'), 'Standard')
   assert.equal(preset_display_name({ name: 'Proxy', is_standard: false }, 'Transcode'), 'Proxy')
 })
 

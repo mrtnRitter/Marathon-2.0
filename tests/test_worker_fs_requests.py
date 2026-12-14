@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from marathon.worker import fs_listing
+from marathon.common.share_login import ShareLoginDenied, ShareLoginFailed
 import marathon.worker.runtime as worker_runtime
 from marathon.worker.runtime import WorkerRuntime
 
@@ -592,3 +593,85 @@ def test_stop_during_listing_wait_suppresses_post_and_releases_slot(
     _wait_for_fs_listing_threads()
     assert posts == []
     assert slots.release_count == 1
+
+
+
+@pytest.mark.parametrize(
+    ("purpose", "login_error", "expected"),
+    [
+        ("listing", ShareLoginDenied("srv"), "denied"),
+        ("listing", ShareLoginFailed("srv", 1460), "unreadable"),
+        ("share_check", ShareLoginDenied("srv"), "denied"),
+        ("share_check", ShareLoginFailed("srv", 1460), "unreadable"),
+    ],
+)
+def test_share_login_error_precedes_fs_access(
+    purpose: str,
+    login_error: Exception,
+    expected: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    finished = threading.Event()
+    calls: list[tuple[str, str, str, threading.Event | None]] = []
+    posts: list[dict[str, Any]] = []
+    runtime = _runtime()
+
+    def ensure_login(server: str, username: str, password: str, *, stop=None) -> None:
+        calls.append((server, username, password, stop))
+        raise login_error
+
+    monkeypatch.setattr(worker_runtime, "ensure_login", ensure_login)
+    monkeypatch.setattr(fs_listing, "list_local", lambda *_: pytest.fail("listing started before login"))
+    monkeypatch.setattr(fs_listing, "check_folder", lambda *_: pytest.fail("share check started before login"))
+    runtime._post = lambda _path, payload, _timeout: posts.append(dict(payload)) or finished.set() or (200, {})
+
+    runtime._handle_poll({"fs": [{
+        "id": "req", "path": r"\\srv\media", "include_files": False, "purpose": purpose,
+        "credentials": [{"server": "srv", "username": "alice", "password": "fs-secret"}],
+    }]}, threading.Event())
+    _wait(finished)
+
+    assert len(calls) == 1
+    assert calls[0][:3] == ("srv", "alice", "fs-secret")
+    assert calls[0][3] is not None
+    assert posts == [{"error": expected}]
+
+
+def test_stop_during_share_login_suppresses_fs_access_and_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+    posts: list[dict[str, Any]] = []
+    listing_calls: list[str] = []
+    runtime = _runtime()
+    stop = threading.Event()
+    processor = runtime._process_fs_request
+
+    def ensure_login(*_args: Any, **_kwargs: Any) -> None:
+        entered.set()
+        assert release.wait(3), "Test hat die Anmeldung nicht freigegeben"
+
+    def list_local(path: str, _include_files: bool) -> dict[str, Any]:
+        listing_calls.append(path)
+        return {}
+
+    def tracked_process(*args: Any) -> None:
+        try:
+            processor(*args)
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(worker_runtime, "ensure_login", ensure_login)
+    monkeypatch.setattr(fs_listing, "list_local", list_local)
+    monkeypatch.setattr(runtime, "_process_fs_request", tracked_process)
+    runtime._post = lambda _path, payload, _timeout: posts.append(dict(payload)) or (200, {})
+    runtime._handle_poll({"fs": [{
+        "id": "req", "path": r"\\srv\media", "include_files": True,
+        "credentials": [{"server": "srv", "username": "alice", "password": "fs-secret"}],
+    }]}, stop)
+    assert entered.wait(1)
+    stop.set()
+    release.set()
+    _wait(finished)
+    assert listing_calls == []
+    assert posts == []

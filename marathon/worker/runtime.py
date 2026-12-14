@@ -21,6 +21,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from marathon.common.folder_scan import FileStat, FolderUnavailable, ScanStopped, WatchSettings, iter_folder
+from marathon.common.share_login import ShareLoginDenied, ShareLoginFailed, ensure_login
 from marathon.common.version import app_version
 from marathon.worker import fs_listing
 
@@ -64,6 +65,22 @@ taskkill_timeout_s = 5.0
 def _unused_module_resolver(_module_id: str) -> None:
     """Keep the legacy resolver callback inert; modules execute in the host."""
     return None
+
+
+def _ensure_share_logins(credentials: object, stop: threading.Event) -> None:
+    """Authenticate file servers without passing credentials to module hosts."""
+    if not isinstance(credentials, list):
+        return
+    for credential in credentials:
+        if stop.is_set():
+            return
+        if not isinstance(credential, Mapping):
+            continue
+        server = credential.get("server")
+        username = credential.get("username")
+        password = credential.get("password")
+        if all(isinstance(value, str) for value in (server, username, password)):
+            ensure_login(server, username, password, stop=stop)
 
 
 @dataclass
@@ -505,6 +522,7 @@ class WorkerRuntime:
         self._notify_status(preserve=True)
         type_id = str(offered.get("type_id", ""))
         settings = offered.get("settings") or {}
+        credentials = offered.get("credentials", [])
         state.threads = [
             threading.Thread(
                 target=self._run_asset,
@@ -515,6 +533,7 @@ class WorkerRuntime:
                     str(asset.get("path", "")),
                     settings,
                     asset.get("metadata") or {},
+                    credentials,
                 ),
                 name=f"marathon-asset-{job_id}-{asset['id']}",
                 daemon=True,
@@ -847,9 +866,29 @@ class WorkerRuntime:
         asset_path: str,
         settings: Mapping[str, Any],
         metadata: Mapping[str, Any],
+        credentials: object = None,
     ) -> None:
         try:
-            payload = self._job_result(type_id, asset_path, settings, state.stop, metadata, state, asset_id)
+            try:
+                _ensure_share_logins(credentials, state.stop)
+            except ShareLoginDenied as error:
+                payload = (
+                    {"worker_id": self.worker_id, "outcome": "cancelled"}
+                    if state.stop.is_set()
+                    else {"worker_id": self.worker_id, "outcome": "error", "error": str(error)}
+                )
+            except ShareLoginFailed as error:
+                payload = (
+                    {"worker_id": self.worker_id, "outcome": "cancelled"}
+                    if state.stop.is_set()
+                    else {"worker_id": self.worker_id, "outcome": "error", "error": str(error), "retry": True}
+                )
+            else:
+                payload = (
+                    {"worker_id": self.worker_id, "outcome": "cancelled"}
+                    if state.stop.is_set()
+                    else self._job_result(type_id, asset_path, settings, state.stop, metadata, state, asset_id)
+                )
             self._send_result(state, asset_id, payload)
         finally:
             job_finished = False
@@ -870,6 +909,7 @@ class WorkerRuntime:
         stop: threading.Event,
         has_slot: bool,
         purpose: Any = None,
+        credentials: object = None,
     ) -> None:
         if not has_slot:
             if stop.is_set():
@@ -884,38 +924,51 @@ class WorkerRuntime:
         try:
             if stop.is_set():
                 return
-            listing_result: list[tuple[bool, Any]] = []
-
-            listing_done = threading.Event()
-
-            def list_directory() -> None:
-                try:
-                    if purpose == "share_check":
-                        fs_listing.check_folder(path)
-                        listing_result.append((True, {"ok": True}))
-                    else:
-                        listing_result.append((True, fs_listing.list_local(path, include_files)))
-                except BaseException as error:
-                    listing_result.append((False, error))
-                finally:
-                    listing_done.set()
-
-            listing_thread = threading.Thread(
-                target=list_directory,
-                name="marathon-worker-fs-listing",
-                daemon=True,
-            )
-            listing_thread.start()
-            deadline = time.monotonic() + fs_listing_slot_timeout_s
-            while not listing_done.is_set() and not stop.is_set():
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    break
-                stop.wait(min(0.05, remaining))
-            if stop.is_set() or not listing_done.is_set():
+            try:
+                _ensure_share_logins(credentials, stop)
+            except ShareLoginDenied:
+                if stop.is_set():
+                    return
+                payload = {"error": "denied"}
+            except ShareLoginFailed as error:
+                if stop.is_set():
+                    return
+                payload = {"error": fs_listing.error_kind(error)}
+            if stop.is_set():
                 return
-            succeeded, value = listing_result[0]
-            payload = {"result": value} if succeeded else {"error": fs_listing.error_kind(value)}
+
+            if payload is None:
+                listing_result: list[tuple[bool, Any]] = []
+                listing_done = threading.Event()
+
+                def list_directory() -> None:
+                    try:
+                        if purpose == "share_check":
+                            fs_listing.check_folder(path)
+                            listing_result.append((True, {"ok": True}))
+                        else:
+                            listing_result.append((True, fs_listing.list_local(path, include_files)))
+                    except BaseException as error:
+                        listing_result.append((False, error))
+                    finally:
+                        listing_done.set()
+
+                listing_thread = threading.Thread(
+                    target=list_directory,
+                    name="marathon-worker-fs-listing",
+                    daemon=True,
+                )
+                listing_thread.start()
+                deadline = time.monotonic() + fs_listing_slot_timeout_s
+                while not listing_done.is_set() and not stop.is_set():
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    stop.wait(min(0.05, remaining))
+                if stop.is_set() or not listing_done.is_set():
+                    return
+                succeeded, value = listing_result[0]
+                payload = {"result": value} if succeeded else {"error": fs_listing.error_kind(value)}
         except BaseException as error:
             payload = {"error": fs_listing.error_kind(error)}
         finally:
@@ -933,6 +986,7 @@ class WorkerRuntime:
         path = request.get("path")
         include_files = request.get("include_files")
         purpose = request.get("purpose")
+        credentials = request.get("credentials", [])
         if not isinstance(request_id, str) or not isinstance(path, str) or not isinstance(include_files, bool):
             return
         if stop.is_set():
@@ -940,7 +994,7 @@ class WorkerRuntime:
         has_slot = self._fs_listing_semaphore.acquire(blocking=False)
         thread = threading.Thread(
             target=self._process_fs_request,
-            args=(request_id, path, include_files, stop, has_slot, purpose),
+            args=(request_id, path, include_files, stop, has_slot, purpose, credentials),
             name="marathon-worker-fs",
             daemon=True,
         )
@@ -961,6 +1015,7 @@ class WorkerRuntime:
         heartbeat_s: int,
         stop: threading.Event,
         has_slot: bool,
+        credentials: object = None,
     ) -> None:
         scan_cancel = threading.Event()
         listing_done = threading.Event()
@@ -1094,6 +1149,15 @@ class WorkerRuntime:
         try:
             if stop.is_set():
                 return
+            if has_slot:
+                try:
+                    _ensure_share_logins(credentials, stop)
+                except (ShareLoginDenied, ShareLoginFailed) as error:
+                    if not stop.is_set():
+                        send_payload("error", {"error": str(error)})
+                    return
+                if stop.is_set():
+                    return
             if not has_slot:
                 if not send_payload("error", {
                     "error": f"Ordner antwortet nicht: {path} (vorherige Prüfung läuft noch)"
@@ -1147,6 +1211,7 @@ class WorkerRuntime:
         exclude = request.get("exclude")
         page_files = request.get("page_files")
         heartbeat_s = request.get("heartbeat_s")
+        credentials = request.get("credentials", [])
         if (
             not isinstance(request_id, str) or not request_id
             or not isinstance(path, str) or not path
@@ -1168,7 +1233,7 @@ class WorkerRuntime:
         has_slot = self._scan_semaphore.acquire(blocking=False)
         thread = threading.Thread(
             target=self._process_scan_request,
-            args=(request_id, path, recursive, include, exclude, page_files, heartbeat_s, stop, has_slot),
+            args=(request_id, path, recursive, include, exclude, page_files, heartbeat_s, stop, has_slot, credentials),
             name="marathon-worker-scan",
             daemon=True,
         )

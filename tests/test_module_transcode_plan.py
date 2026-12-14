@@ -5,49 +5,24 @@ import pytest
 from marathon.modules.transcode import plan
 
 
-PROFILE_NAMES = [
-    "h264_10mbit_1080p",
-    "h264_1_5mbit_1080p_vbr",
-    "h264_5mbit_1080p",
-]
-
-
-def test_profiles_and_values():
-    assert plan.profile_names() == PROFILE_NAMES
-    profiles = {name: plan.load_profile(name) for name in PROFILE_NAMES}
-    assert profiles[PROFILE_NAMES[0]] == {
-        "container": "mp4",
-        "faststart": True,
-        "video": {
-            "profile": "high", "pix_fmt": "yuv420p", "color": "bt709",
-            "bitrate": "10M", "maxrate": "10.5M", "bufsize": "20M",
-            "x264_preset": "medium", "frame": "1920x1080",
-        },
+def _profile_values(bitrate="10M", maxrate="10.5M", bufsize="20M"):
+    return {
+        "container": "mp4", "faststart": True,
+        "video": {"profile": "high", "pix_fmt": "yuv420p", "color": "bt709", "bitrate": bitrate,
+                  "maxrate": maxrate, "bufsize": bufsize, "x264_preset": "medium", "frame": "1920x1080"},
         "nvenc": {"preset": "p5", "tune": "hq", "rc": "vbr"},
         "audio": {"codec": "aac", "bitrate": "320k", "sample_rate": 48000, "layout": "stereo"},
     }
-    assert profiles[PROFILE_NAMES[1]]["video"]["bitrate"] == "1.5M"
-    assert profiles[PROFILE_NAMES[1]]["video"]["maxrate"] == "3M"
-    assert profiles[PROFILE_NAMES[1]]["video"]["bufsize"] == "3M"
-    assert profiles[PROFILE_NAMES[2]]["video"]["bitrate"] == "5M"
-    assert profiles[PROFILE_NAMES[2]]["video"]["maxrate"] == "5.25M"
-    assert profiles[PROFILE_NAMES[2]]["video"]["bufsize"] == "10M"
 
 
-def test_load_profile_rejects_unknown_name():
-    with pytest.raises(ValueError, match=r"Profil missing: "):
-        plan.load_profile("missing")
-
-
-def test_load_profile_rejects_unknown_keys_and_missing_required(tmp_path, monkeypatch):
-    monkeypatch.setattr(plan, "profiles_dir", tmp_path)
-    (tmp_path / "extra.toml").write_text('container = "mp4"\nunknown = true\n', encoding="utf-8")
-    with pytest.raises(ValueError, match=r"Profil extra: "):
-        plan.load_profile("extra")
-    (tmp_path / "missing.toml").write_text('container = "mp4"\n', encoding="utf-8")
-    with pytest.raises(ValueError, match=r"Profil missing: "):
-        plan.load_profile("missing")
-
+def test_check_profile_returns_values_and_rejects_unknown_or_missing_fields():
+    values = _profile_values()
+    assert plan.check_profile(values, "Proxy") == values
+    with pytest.raises(ValueError, match=r"Profil Proxy: Eintrag unbekannt: unknown"):
+        plan.check_profile(values | {"unknown": True}, "Proxy")
+    incomplete = {**values, "video": {"profile": "high"}}
+    with pytest.raises(ValueError, match=r"Profil Proxy: Pflichtwert fehlt: video"):
+        plan.check_profile(incomplete, "Proxy")
 
 def probe(streams, duration="12.5", format_tags=None):
     return {
@@ -129,7 +104,7 @@ def test_downmix_unknown_layout_falls_back_and_normalizes():
 
 def test_build_command_cpu_has_one_input_and_three_outputs():
     media = plan.MediaInfo(1920, 1080, Fraction(1), "tt", 12.5, ((1, "mono"),) * 8, "01:02:03;04")
-    profiles = [plan.load_profile(name) for name in PROFILE_NAMES]
+    profiles = [_profile_values(), _profile_values("1.5M", "3M", "3M"), _profile_values("5M", "5.25M", "10M")]
     args = plan.build_command("ffmpeg", "master.mxf", media, [(f"out{i}.mp4.part", profile) for i, profile in enumerate(profiles)], "cpu")
     assert args[:2] == ["ffmpeg", "-hide_banner"]
     assert args.count("-i") == 1 and args[args.index("-i") + 1] == "master.mxf"
@@ -148,7 +123,7 @@ def test_build_command_cpu_has_one_input_and_three_outputs():
 
 def test_build_command_nvenc_progressive_and_invalid_timecode():
     media = plan.MediaInfo(1920, 1080, Fraction(1), "progressive", 2.0, (), "not-a-timecode")
-    profiles = [plan.load_profile(name) for name in PROFILE_NAMES]
+    profiles = [_profile_values(), _profile_values("1.5M", "3M", "3M"), _profile_values("5M", "5.25M", "10M")]
     args = plan.build_command("ffmpeg", "source.mov", media, [(f"rendition{i}.part", profile) for i, profile in enumerate(profiles)], "nvenc")
     assert "split=3" in args[args.index("-filter_complex") + 1]
     assert "bwdif=" not in args[args.index("-filter_complex") + 1]
@@ -165,14 +140,14 @@ def test_build_command_nvenc_progressive_and_invalid_timecode():
 
 def test_build_command_timecode_must_match_ffmpeg_form():
     media = plan.MediaInfo(720, 576, Fraction(16, 15), None, 3.0, ((2, "stereo"),), "1:2:3:4")
-    args = plan.build_command("ffmpeg", "pal.mov", media, [("out.part", plan.load_profile(PROFILE_NAMES[0]))], "cpu")
+    args = plan.build_command("ffmpeg", "pal.mov", media, [("out.part", _profile_values())], "cpu")
     assert "-timecode" not in args
     graph = args[args.index("-filter_complex") + 1]
     assert "amerge=" not in graph
 
 
 def test_nvenc_probe_command_uses_profile_encoder_settings():
-    args = plan.nvenc_probe_command("ffmpeg", plan.load_profile(PROFILE_NAMES[0]))
+    args = plan.nvenc_probe_command("ffmpeg", _profile_values())
     assert args[0] == "ffmpeg" and "color=c=black:s=1920x1080:r=25" in args
     assert "h264_nvenc" in args and "-frames:v" in args and "-an" in args
     assert args[-2:] == ["-f", "null"] or args[-3:] == ["-f", "null", "-"]

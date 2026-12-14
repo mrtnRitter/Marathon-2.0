@@ -7,11 +7,13 @@ from types import ModuleType
 from typing import Any
 from uuid import uuid4
 
+from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
-from marathon.modules import catalog_module
+from marathon.modules import catalog_module, validate_module_profile_refs
 from marathon.server.auth.sessions import AuthUser
+from marathon.server.db.profile_writes import profile_lookup
 
 
 # CONFIG
@@ -32,8 +34,14 @@ class PresetForbidden(PermissionError):
     """Raised when the user cannot manage presets."""
 
 
-class PresetConflict(RuntimeError):
-    """Raised when a preset action conflicts with a standard preset."""
+class PresetConflict(HTTPException):
+    """Raised when a preset action conflicts with another active object."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(status_code=409, detail=detail)
+
+    def __str__(self) -> str:
+        return str(self.detail)
 
 
 # FUNC
@@ -56,6 +64,49 @@ def _validate_metadata(name: str, description: str) -> tuple[str, str]:
     return cleaned_name, cleaned_description
 
 
+def _lock_preset_display_names(connection: Connection) -> None:
+    """Serialize preset name checks and writes across the workspace."""
+    connection.execute(text("SET LOCAL lock_timeout = '10s'"))
+    connection.execute(text("SELECT pg_advisory_xact_lock(842672415)"))
+
+
+def _display_name_taken(
+    connection: Connection,
+    name: str,
+    preset_id: str | None = None,
+    standard_module_type_id: str | None = None,
+) -> bool:
+    """Check a trimmed, case-folded display name against active presets and module names."""
+    name_key = name.strip().casefold()
+    rows = connection.execute(text(
+        "SELECT preset.id, preset.name, preset.is_standard FROM presets AS preset "
+        "WHERE preset.deleted_at IS NULL"
+    )).mappings()
+    for row in rows:
+        if row["id"] == preset_id:
+            continue
+        existing_name = row["name"]
+        if existing_name.strip().casefold() == name_key:
+            return True
+
+    module_rows = connection.execute(text("SELECT id, name FROM module_types")).mappings()
+    return any(
+        row["id"] != standard_module_type_id and row["name"].strip().casefold() == name_key
+        for row in module_rows
+    )
+
+
+def _validate_display_name(
+    connection: Connection,
+    name: str,
+    preset_id: str | None = None,
+    standard_module_type_id: str | None = None,
+) -> None:
+    """Reject a display name that is already used by a preset or module type."""
+    if _display_name_taken(connection, name, preset_id, standard_module_type_id):
+        raise PresetValidationError(f"Name bereits vergeben: {name}")
+
+
 def _module_descriptor(connection: Connection, module_type_id: str) -> tuple[ModuleType, str]:
     """Return a known module descriptor and its persisted display name."""
     module = catalog_module(module_type_id)
@@ -69,6 +120,7 @@ def _module_descriptor(connection: Connection, module_type_id: str) -> tuple[Mod
 
 
 def _normalize_module_values(
+    connection: Connection,
     module: ModuleType,
     settings: Mapping[str, Any] | None,
     locked_keys: Sequence[str] | None,
@@ -97,12 +149,24 @@ def _normalize_module_values(
                 if key in errors:
                     raise PresetValidationError(f"{labels[key]}: {errors[key]}")
 
-    for key in (*supplied_locks, *supplied_hidden):
+    profile_errors = validate_module_profile_refs(module.MODULE["id"], complete_settings, profile_lookup(connection))
+    if profile_errors:
+        labels = {spec["key"]: spec.get("label", spec["key"]) for spec in setting_specs}
+        for key in setting_order:
+            if key in profile_errors:
+                raise PresetValidationError(f"{labels[key]}: {profile_errors[key]}")
+
+    for key in supplied_locks:
+        if key != "_preset" and key not in known_keys:
+            raise PresetValidationError(f"Unbekannte Einstellung: {key}")
+    for key in supplied_hidden:
         if key not in known_keys:
             raise PresetValidationError(f"Unbekannte Einstellung: {key}")
     requested_locks = set(supplied_locks)
     requested_hidden = set(supplied_hidden)
-    ordered_locks = [key for key in setting_order if key in requested_locks]
+    ordered_locks = (["_preset"] if "_preset" in requested_locks else []) + [
+        key for key in setting_order if key in requested_locks
+    ]
     ordered_hidden = [key for key in setting_order if key in requested_hidden]
     return complete_settings, ordered_locks, ordered_hidden
 
@@ -222,11 +286,11 @@ def create_preset(
         raise PresetValidationError("Baustein fehlt")
 
     descriptor, module_type_name = _module_descriptor(connection, module_type_id)
+    _lock_preset_display_names(connection)
+    _validate_display_name(connection, cleaned_name)
     complete_settings, ordered_locks, ordered_hidden = _normalize_module_values(
-        descriptor, settings, locked_keys, hidden_keys,
+        connection, descriptor, settings, locked_keys, hidden_keys,
     )
-    if cleaned_name.casefold() == "standard" and _standard_exists(connection, module_type_id):
-        raise PresetConflict("Baustein hat bereits ein Standard-Preset")
 
     preset_id = "ps-" + uuid4().hex[:12]
     row = connection.execute(
@@ -269,6 +333,35 @@ def create_preset(
     })
 
 
+def _update_current_workflow_modules(
+    connection: Connection,
+    preset_id: str,
+    name: str,
+    description: str,
+) -> None:
+    """Update current graph modules carrying a preset without creating a version."""
+    connection.execute(
+        text(
+            "SELECT workflow.id FROM workflows AS workflow "
+            "JOIN workflow_modules AS module ON module.workflow_id = workflow.id "
+            "AND module.version = workflow.current_version "
+            "WHERE module.settings->'_preset'->>'id' = :preset_id FOR UPDATE OF workflow"
+        ),
+        {"preset_id": preset_id},
+    ).scalars().all()
+    updated_modules = connection.execute(
+        text(
+            "UPDATE workflow_modules AS module SET name = :name, description = :description "
+            "FROM workflows AS workflow WHERE workflow.id = module.workflow_id "
+            "AND workflow.current_version = module.version "
+            "AND module.settings->'_preset'->>'id' = :preset_id"
+        ),
+        {"name": name, "description": description, "preset_id": preset_id},
+    )
+    if updated_modules.rowcount:
+        connection.execute(text("SELECT pg_notify('marathon_changes', 'workflows')"))
+
+
 def update_preset(
     connection: Connection,
     user: AuthUser,
@@ -283,6 +376,7 @@ def update_preset(
     """Update a preset and append its next immutable revision."""
     _require_admin(user)
     cleaned_name, cleaned_description = _validate_metadata(name, description)
+    _lock_preset_display_names(connection)
     rows = _preset_rows(connection, user, preset_id=preset_id, include_hidden=True, lock=True)
     if not rows:
         raise PresetNotFound("Preset nicht gefunden")
@@ -303,19 +397,17 @@ def update_preset(
         complete_settings, ordered_locks, ordered_hidden = {}, [], []
     else:
         complete_settings, ordered_locks, ordered_hidden = _normalize_module_values(
-            descriptor, settings, locked_keys, hidden_keys,
+            connection, descriptor, settings, locked_keys, hidden_keys,
         )
 
-    if row["is_standard"]:
-        if cleaned_name != "Standard":
-            raise PresetValidationError("„Standard“ lässt sich nicht umbenennen")
-        if ordered_locks or ordered_hidden:
-            raise PresetValidationError("Im Preset „Standard“ sind alle Einstellungen frei")
-    elif cleaned_name.casefold() == "standard" and current_module_type_id and _standard_exists(
-        connection, current_module_type_id,
-    ):
-        raise PresetConflict("Baustein hat bereits ein Standard-Preset")
+    if row["is_standard"] and cleaned_name != row["name"]:
+        raise PresetValidationError("Standard-Presets lassen sich nicht umbenennen")
 
+    display_name = cleaned_name
+    _validate_display_name(
+        connection, display_name, preset_id,
+        current_module_type_id if row["is_standard"] else None,
+    )
     revision = row["revision"] + 1
     updated = connection.execute(
         text(
@@ -349,6 +441,8 @@ def update_preset(
             "hidden_keys": json.dumps(ordered_hidden),
         },
     )
+    if cleaned_name != row["name"] or cleaned_description != row["description"]:
+        _update_current_workflow_modules(connection, preset_id, display_name, cleaned_description)
     return _preset_entry({
         **dict(updated),
         "module_type_name": module_type_name,
@@ -365,7 +459,7 @@ def delete_preset(connection: Connection, user: AuthUser, preset_id: str) -> Non
     if not rows:
         raise PresetNotFound("Preset nicht gefunden")
     if rows[0]["is_standard"]:
-        raise PresetConflict("„Standard“ lässt sich nicht löschen")
+        raise PresetConflict("Standard-Presets lassen sich nicht löschen")
     connection.execute(
         text("UPDATE presets SET deleted_at = now(), updated_at = now() WHERE id = :preset_id"),
         {"preset_id": preset_id},

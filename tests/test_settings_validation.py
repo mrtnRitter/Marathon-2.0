@@ -95,7 +95,7 @@ def test_save_settings_rejects_invalid_allowed_domain(db_engine):
 def test_saves_missing_path_with_issue(api_client, locked_workflow):
     workflow_id, response = _save_watchfolder_settings(api_client, {"path": ""}, locked_workflow)
     assert response.status_code == 200, response.json()
-    assert api_client.get(f"/api/v1/workflows/{workflow_id}").json()["issues"] == ["Eingang"]
+    assert api_client.get(f"/api/v1/workflows/{workflow_id}").json()["issues"] == ["Watchfolder"]
 
 
 def test_saves_extension_conflict_with_issue(api_client, locked_workflow):
@@ -103,13 +103,13 @@ def test_saves_extension_conflict_with_issue(api_client, locked_workflow):
         api_client, {"path": "/mnt/in", "include": ".mxf", "exclude": ".MXF"}, locked_workflow
     )
     assert response.status_code == 200, response.json()
-    assert api_client.get(f"/api/v1/workflows/{workflow_id}").json()["issues"] == ["Eingang"]
+    assert api_client.get(f"/api/v1/workflows/{workflow_id}").json()["issues"] == ["Watchfolder"]
 
 
 def test_saves_wait_below_minimum_with_issue(api_client, locked_workflow):
     workflow_id, response = _save_watchfolder_settings(api_client, {"path": "/mnt/in", "wait_s": 4}, locked_workflow)
     assert response.status_code == 200, response.json()
-    assert api_client.get(f"/api/v1/workflows/{workflow_id}").json()["issues"] == ["Eingang"]
+    assert api_client.get(f"/api/v1/workflows/{workflow_id}").json()["issues"] == ["Watchfolder"]
 
 
 def test_accepts_valid_settings(api_client, locked_workflow):

@@ -2,7 +2,7 @@ import { get_local_presence_headers } from './local_worker'
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
 import { activity_query, default_activity_windows, type ActivityWindows } from '../lib/activity_rates'
-import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreCheck, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, PathMapping, Preset, PresetRevision, FieldValue, ReprocessResult, Settings, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, WorkerPathMappings, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
+import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreCheck, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, PathMapping, Preset, PresetRevision, Profile, ProfileRef, FieldValue, ReprocessResult, Settings, SettingsInput, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, WorkerPathMappings, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
 
 export type LocalPathCheck = { module_id: string; key: string; path: string; status: 'ok' | 'missing' | 'error'; message: string | null }
 export type BindLocalWorkerResult = { graph: WorkflowGraph; checks: LocalPathCheck[] }
@@ -10,12 +10,14 @@ export type BindLocalWorkerResult = { graph: WorkflowGraph; checks: LocalPathChe
 export class ApiError extends Error {
   readonly status: number
   readonly detail: string
+  readonly errors: Record<string, string>
 
-  constructor(status: number, detail: string) {
+  constructor(status: number, detail: string, errors: Record<string, string> = {}) {
     super(detail)
     this.name = 'ApiError'
     this.status = status
     this.detail = detail
+    this.errors = errors
   }
 }
 
@@ -53,12 +55,16 @@ async function request<T>(path: string, options: { method?: 'GET' | 'POST' | 'PU
   if (response.status === 204) return null
   if (!response.ok) {
     let detail = response.statusText
+    let errors: Record<string, string> = {}
     try {
-      const response_body = await response.json() as { detail?: unknown }
+      const response_body = await response.json() as { detail?: unknown; errors?: unknown }
       if (typeof response_body.detail === 'string') detail = response_body.detail
+      if (response_body.errors && typeof response_body.errors === 'object' && !Array.isArray(response_body.errors)) {
+        errors = Object.fromEntries(Object.entries(response_body.errors).filter((item): item is [string, string] => typeof item[1] === 'string'))
+      }
     } catch {}
     if (!quiet && !should_redirect_to_login) notify(detail)
-    throw new ApiError(response.status, detail)
+    throw new ApiError(response.status, detail, errors)
   }
   return await response.json() as T
 }
@@ -252,6 +258,33 @@ export const list_presets = (module_type_id?: string): Promise<Preset[]> => {
 
 export const get_presets = (): Promise<Preset[]> => list_presets()
 
+export const list_profiles = (module_type_id?: string): Promise<Profile[]> => {
+  const query = module_type_id === undefined ? '' : `?module_type_id=${encodeURIComponent(module_type_id)}`
+  return request<{ profiles: Profile[] }>(`/profiles${query}`).then(data => data!.profiles)
+}
+
+export const get_profile_refs = async (ids: string[]): Promise<Record<string, ProfileRef>> => {
+  if (ids.length === 0) return {}
+  const query = new URLSearchParams({ ids: ids.join(',') })
+  return request<{ refs: Record<string, ProfileRef> }>(`/profiles/refs?${query}`).then(data => data!.refs)
+}
+
+export type CreateProfileInput = { module_type_id: string; kind: string; name: string; values: Record<string, unknown> }
+export type UpdateProfileInput = { name: string; values: Record<string, unknown> }
+
+export const create_profile = (body: CreateProfileInput): Promise<Profile> =>
+  request<Profile>('/profiles', { method: 'POST', body, quiet: true }).then(data => data!)
+
+export const update_profile = (id: string, body: UpdateProfileInput): Promise<Profile> =>
+  request<Profile>(`/profiles/${encodeURIComponent(id)}`, { method: 'PUT', body, quiet: true }).then(data => data!)
+
+export const delete_profile = async (id: string): Promise<void> => {
+  await request<null>(`/profiles/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export const get_profile_revision = (id: string, revision: number): Promise<{ profile_id: string; revision: number; name: string; values: Record<string, unknown> }> =>
+  request<{ profile_id: string; revision: number; name: string; values: Record<string, unknown> }>(`/profiles/${encodeURIComponent(id)}/revisions/${revision}`).then(data => data!)
+
 export const get_preset_shares = (id: string): Promise<AccessShares> => get_access_shares('preset', id)
 
 export const set_preset_shares = (id: string, shares: { user_id: string | null; access: 'use' }[]): Promise<AccessShares> =>
@@ -348,7 +381,7 @@ export const client_download_url = `${api_base}/client/download`
 
 export const get_settings = (): Promise<Settings> => request<Settings>('/settings').then(data => data!)
 
-export const save_settings = (input: Settings): Promise<Settings> =>
+export const save_settings = (input: SettingsInput): Promise<Settings> =>
   request<Settings>('/settings', { method: 'PUT', body: input }).then(data => data!)
 
 export const get_smtp_settings = (): Promise<SmtpSettings> =>

@@ -22,10 +22,6 @@ function _compare_presets(left: Preset, right: Preset): number {
     || _compare_text(left.id, right.id)
 }
 
-function _preset_display_name(preset: Preset, module_name: string): string {
-  return preset.is_standard ? module_name : preset.name
-}
-
 export interface ModulePaletteEntry {
   category: string
   label: string
@@ -37,6 +33,7 @@ export interface ModulePaletteDragData {
   module_type_id: string
   module_name: string
   preset: Pick<Preset, 'id' | 'module_type_id' | 'revision' | 'settings'> | null
+  module_description: string
 }
 
 export function module_palette_entries(module_types: ModuleType[], presets: Preset[]): ModulePaletteEntry[] {
@@ -47,7 +44,7 @@ export function module_palette_entries(module_types: ModuleType[], presets: Pres
     return presets
       .filter(preset => preset.module_type_id === module_type.id)
       .sort(_compare_presets)
-      .map(preset => ({ category, label: _preset_display_name(preset, module_type.name), module_type, preset }))
+      .map(preset => ({ category, label: preset.name, module_type, preset }))
   })
 }
 
@@ -56,6 +53,7 @@ export function module_palette_drag_data(entry: ModulePaletteEntry): string {
   return JSON.stringify({
     module_type_id: entry.module_type.id,
     module_name: entry.label,
+    module_description: preset?.description ?? entry.module_type.description,
     preset: preset ? { id: preset.id, module_type_id: preset.module_type_id, revision: preset.revision, settings: preset.settings } : null,
   })
 }
@@ -63,13 +61,14 @@ export function module_palette_drag_data(entry: ModulePaletteEntry): string {
 export function parse_module_palette_drag_data(value: string): ModulePaletteDragData | null {
   try {
     const data = JSON.parse(value) as Partial<ModulePaletteDragData>
-    if (typeof data.module_type_id !== 'string' || data.module_type_id.length === 0 || typeof data.module_name !== 'string') return null
-    if (data.preset === null || data.preset === undefined) return { module_type_id: data.module_type_id, module_name: data.module_name, preset: null }
+    if (typeof data.module_type_id !== 'string' || data.module_type_id.length === 0 || typeof data.module_name !== 'string'
+      || typeof data.module_description !== 'string') return null
+    if (data.preset === null || data.preset === undefined) return { module_type_id: data.module_type_id, module_name: data.module_name, module_description: data.module_description, preset: null }
     if (typeof data.preset.id !== 'string' || !Number.isInteger(data.preset.revision)
       || (data.preset.module_type_id !== null && typeof data.preset.module_type_id !== 'string')
       || (data.preset.module_type_id !== null && data.preset.module_type_id !== data.module_type_id)
       || typeof data.preset.settings !== 'object' || data.preset.settings === null || Array.isArray(data.preset.settings)) return null
-    return { module_type_id: data.module_type_id, module_name: data.module_name, preset: data.preset as ModulePaletteDragData['preset'] }
+    return { module_type_id: data.module_type_id, module_name: data.module_name, module_description: data.module_description, preset: data.preset as ModulePaletteDragData['preset'] }
   } catch {
     return null
   }
@@ -81,7 +80,7 @@ export function module_preset_options(
   is_admin: boolean,
 ): { preset: Preset | null; label: string }[] {
   const sorted_presets = presets.filter(preset => preset.module_type_id === module_type.id).sort(_compare_presets)
-  const options = sorted_presets.map(preset => ({ preset, label: _preset_display_name(preset, module_type.name) }))
+  const options = sorted_presets.map(preset => ({ preset, label: preset.name }))
   return is_admin ? [{ preset: null, label: 'Kein Preset' }, ...options] : options
 }
 
@@ -91,6 +90,25 @@ export function validate_preset_input(name: string, description: string): { name
   if (trimmed_name.length > 100) return { name: 'Name ist zu lang (max. 100 Zeichen)' }
   if (description.trim().length > 2000) return { description: 'Beschreibung ist zu lang (max. 2000 Zeichen)' }
   return {}
+}
+
+
+export function preset_name_error(
+  name: string,
+  presets: Pick<Preset, 'id' | 'name'>[],
+  module_types: Pick<ModuleType, 'id' | 'name'>[],
+  current_preset?: Pick<Preset, 'id' | 'module_type_id' | 'is_standard'> | null,
+): string | null {
+  const trimmed_name = name.trim()
+  if (!trimmed_name) return null
+  const normalized_name = _casefold(trimmed_name)
+  const conflicts_with_preset = presets.some(preset => preset.id !== current_preset?.id
+    && _casefold(preset.name.trim()) === normalized_name)
+  const conflicts_with_module_type = module_types.some(module_type =>
+    _casefold(module_type.name.trim()) === normalized_name
+      && !(current_preset?.is_standard && current_preset.module_type_id === module_type.id),
+  )
+  return conflicts_with_preset || conflicts_with_module_type ? `Name bereits vergeben: ${trimmed_name}` : null
 }
 
 export function apply_preset(settings: Record<string, FieldValue>, preset: Preset): Record<string, FieldValue> {

@@ -256,10 +256,11 @@ def test_stream_specs_runs_through_fake_ffprobe_and_reports_result(tmp_path, mon
          "field_order": "progressive", "r_frame_rate": "25/1", "duration": "1"},
     ]}
     probe.configure(monkeypatch, data=data)
-    settings = {"plan": [{"id": "r_one", "tool": "stream_specs", "profile": "video_1080p_10mbit", "must_fail": "Nein"}],
-                "_profiles": {"video_1080p_10mbit": {"tool": "stream_specs", "stream": "video", "codec": "h264",
+    settings = {"plan": [{"id": "r_one", "tool": "stream_specs", "profile": {"id": "p_video", "revision": 1}, "must_fail": "Nein"}],
+                "_profiles": {"p_video": {"name": "Video 1080p", "revision": 1,
+                "values": {"tool": "stream_specs", "stream": "video", "codec": "h264",
                 "width": 1920, "height": 1080, "scan": "progressive", "fps": [24, 25],
-                "bitrate": {"min": "9M", "max": "11M"}, "bitrate_source": "file"}}}
+                "bitrate": {"min": "9M", "max": "11M"}, "bitrate_source": "file"}}}}
     job = ModuleJob(str(source), settings, threading.Event(), tool_path=lambda _: tools_dir)
     result = analyse_run(job)
     assert result.output == "passed"

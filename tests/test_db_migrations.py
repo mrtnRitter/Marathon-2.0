@@ -30,7 +30,7 @@ table_names = {
     "edit_locks", "object_events",
     "worker_ephemeral_tokens", "worker_control_sessions", "worker_fs_requests", "worker_scan_requests", "presets",
     "worker_path_mappings", "worker_share_reachability",
-    "preset_revisions", "job_progress", "migration_0007_renamed_presets",
+    "preset_revisions", "profile_revisions", "profiles", "job_progress", "migration_0007_renamed_presets",
 }
 
 
@@ -50,8 +50,8 @@ def test_initial_upgrade_creates_exact_tables(db_engine):
 
 
 def test_upgrade_is_idempotent(db_engine):
-    assert upgrade_database(db_engine) == "0010"
-    assert upgrade_database(db_engine) == "0010"
+    assert upgrade_database(db_engine) == "0011"
+    assert upgrade_database(db_engine) == "0011"
 
 
 def test_engine_columns_exist(db_engine):
@@ -463,7 +463,7 @@ def test_cli_upgrades_test_database(tmp_path, pg_server, capsys):
     captured = capsys.readouterr()
 
     assert result == 0
-    assert "Revision 0010" in captured.out
+    assert "Revision 0011" in captured.out
     assert captured.err == ""
     assert password not in captured.out + captured.err
 

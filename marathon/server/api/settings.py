@@ -22,6 +22,8 @@ class FileServerInput(BaseModel):
 
     name: str
     address: str
+    username: str | None = None
+    password: str | None = None
 
 
 class FolderDialogInput(BaseModel):
@@ -91,7 +93,7 @@ def put_settings(
         with engine.begin() as connection:
             return save_settings(
                 connection,
-                [server.model_dump() for server in payload.folder_dialog.servers],
+                [server.model_dump(exclude_unset=True) for server in payload.folder_dialog.servers],
                 public_url=payload.proxy.public_url,
                 builtin=payload.proxy.builtin,
                 trusted_proxies=payload.proxy.trusted_proxies,

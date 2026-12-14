@@ -13,13 +13,11 @@ export function normalize_preset_setting_lists(
   setting_order: string[],
   locked_keys: string[],
   hidden_keys: string[],
-  is_standard = false,
 ): PresetSettingLists {
-  if (is_standard) return { locked_keys: [], hidden_keys: [] }
-  const hidden = new Set(hidden_keys)
+  const hidden = new Set(hidden_keys.filter(key => key !== '_preset'))
   const locked = new Set([...locked_keys, ...hidden_keys])
   return {
-    locked_keys: setting_order.filter(key => locked.has(key)),
+    locked_keys: [...(locked.has('_preset') ? ['_preset'] : []), ...setting_order.filter(key => locked.has(key))],
     hidden_keys: setting_order.filter(key => hidden.has(key)),
   }
 }
@@ -28,12 +26,11 @@ export function preset_setting_flags(
   key: string,
   locked_keys: string[],
   hidden_keys: string[],
-  is_standard = false,
 ): PresetSettingFlags {
-  const hidden = !is_standard && hidden_keys.includes(key)
+  const hidden = hidden_keys.includes(key)
   return {
-    show_controls: !is_standard,
-    locked: !is_standard && (hidden || locked_keys.includes(key)),
+    show_controls: true,
+    locked: hidden || locked_keys.includes(key),
     hidden,
   }
 }
@@ -45,13 +42,17 @@ export function update_preset_setting(
   key: string,
   control: 'lock' | 'eye',
   enabled: boolean,
-  is_standard = false,
 ): PresetSettingLists {
-  const current = normalize_preset_setting_lists(setting_order, locked_keys, hidden_keys, is_standard)
-  if (is_standard || !setting_order.includes(key)) return current
+  const current = normalize_preset_setting_lists(setting_order, locked_keys, hidden_keys)
+  if ((key !== '_preset' && !setting_order.includes(key)) || (key === '_preset' && control === 'eye')) return current
 
   const locked = new Set(current.locked_keys)
   const hidden = new Set(current.hidden_keys)
+  if (key === '_preset') {
+    if (enabled) locked.add(key)
+    else locked.delete(key)
+    return normalize_preset_setting_lists(setting_order, [...locked], [...hidden])
+  }
   if (control === 'eye') {
     if (enabled) {
       hidden.add(key)

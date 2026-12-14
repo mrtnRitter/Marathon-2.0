@@ -8,11 +8,13 @@ from fastapi.testclient import TestClient
 
 from sqlalchemy import text
 
-from auth_helpers import create_users, sign_in
+from auth_helpers import create_users, edit_lock_headers, sign_in
 from marathon.server.api.deps import current_user
 from marathon.server.app import create_app
 from marathon.server.auth.codes import create_admin_code
 from marathon.server.auth.sessions import AuthUser
+from marathon.modules import load_catalog
+from marathon.server.db.catalog_writes import sync_module_types
 
 
 # FIXTURES
@@ -118,7 +120,7 @@ def test_presets_sorted_by_casefolded_name_and_id(preset_api):
     _, client, db_engine, _, _, _ = preset_api
     created = [
         client.post("/api/v1/presets", json={"name": name, "module_type_id": "wait"}).json()
-        for name in ("zeta", "Alpha", "ALPHA", "beta")
+        for name in ("zeta", "Alpha", "beta", "gamma")
     ]
     all_presets = _without_standard_presets(
         db_engine, client.get("/api/v1/presets", params={"module_type_id": "wait"}).json()["presets"],
@@ -391,10 +393,10 @@ def test_hidden_keys_standard_rules_and_revision_history(preset_api):
 
     standards = client.get("/api/v1/presets", params={"module_type_id": "wait"}).json()["presets"]
     standard = next(item for item in standards if item["is_standard"])
-    assert standard["name"] == "Standard"
+    assert standard["name"] == "Warten"
     assert standards[0]["id"] == standard["id"]
     standard_body = {
-        "name": "Standard", "description": "", "settings": {"wait_s": 45},
+        "name": "Warten", "description": "", "settings": {"wait_s": 45},
         "locked_keys": [], "hidden_keys": [],
     }
     changed = client.put(f"/api/v1/presets/{standard['id']}", json=standard_body)
@@ -402,22 +404,26 @@ def test_hidden_keys_standard_rules_and_revision_history(preset_api):
     assert changed.json()["settings"] == {"wait_s": 45}
 
     renamed = client.put(f"/api/v1/presets/{standard['id']}", json={**standard_body, "name": "Other"})
-    assert (renamed.status_code, renamed.json()) == (422, {"detail": "„Standard“ lässt sich nicht umbenennen"})
-    locked = client.put(f"/api/v1/presets/{standard['id']}", json={**standard_body, "locked_keys": ["wait_s"]})
-    assert (locked.status_code, locked.json()) == (
-        422, {"detail": "Im Preset „Standard“ sind alle Einstellungen frei"},
+    assert (renamed.status_code, renamed.json()) == (
+        422, {"detail": "Standard-Presets lassen sich nicht umbenennen"},
     )
+    locked = client.put(f"/api/v1/presets/{standard['id']}", json={
+        **standard_body, "locked_keys": ["_preset", "wait_s"],
+    })
+    assert locked.status_code == 200, locked.text
+    assert locked.json()["locked_keys"] == ["_preset", "wait_s"]
     hidden = client.put(f"/api/v1/presets/{standard['id']}", json={**standard_body, "hidden_keys": ["wait_s"]})
-    assert (hidden.status_code, hidden.json()) == (
-        422, {"detail": "Im Preset „Standard“ sind alle Einstellungen frei"},
-    )
+    assert hidden.status_code == 200, hidden.text
+    assert hidden.json()["hidden_keys"] == ["wait_s"]
     deleted = client.delete(f"/api/v1/presets/{standard['id']}")
-    assert (deleted.status_code, deleted.json()) == (409, {"detail": "„Standard“ lässt sich nicht löschen"})
+    assert (deleted.status_code, deleted.json()) == (
+        409, {"detail": "Standard-Presets lassen sich nicht löschen"},
+    )
     duplicate = client.post("/api/v1/presets", json={
-        "name": "Standard", "module_type_id": "wait", "settings": {"wait_s": 30},
+        "name": "Warten", "module_type_id": "wait", "settings": {"wait_s": 30},
     })
     assert (duplicate.status_code, duplicate.json()) == (
-        409, {"detail": "Baustein hat bereits ein Standard-Preset"},
+        422, {"detail": "Name bereits vergeben: Warten"},
     )
 
 
@@ -591,3 +597,142 @@ def test_preset_descriptions_preserve_whitespace_and_count_raw_length(preset_api
     })
     assert updated.status_code == 200, updated.text
     assert updated.json()["description"] == "  keep updated  "
+
+
+
+def test_preset_display_names_are_unique_across_modules_and_module_names(preset_api):
+    _, client, _, _, _, _ = preset_api
+    watch_settings = {
+        "path": r"\\server\share", "include": ".mov", "exclude": ".tmp",
+        "wait_s": 30, "recursive": False,
+    }
+    first = client.post("/api/v1/presets", json={
+        "name": "Casefold name", "module_type_id": "wait",
+    })
+    assert first.status_code == 201, first.text
+
+    duplicate = client.post("/api/v1/presets", json={
+        "name": "  CASEFOLD NAME  ", "module_type_id": "watchfolder", "settings": watch_settings,
+    })
+    assert (duplicate.status_code, duplicate.json()) == (
+        422, {"detail": "Name bereits vergeben: CASEFOLD NAME"},
+    )
+
+    module_name = client.post("/api/v1/presets", json={
+        "name": "Warten", "module_type_id": "watchfolder", "settings": watch_settings,
+    })
+    assert (module_name.status_code, module_name.json()) == (
+        422, {"detail": "Name bereits vergeben: Warten"},
+    )
+
+    second = client.post("/api/v1/presets", json={
+        "name": "Another preset", "module_type_id": "watchfolder", "settings": watch_settings,
+    })
+    assert second.status_code == 201, second.text
+    updated = client.put(f"/api/v1/presets/{second.json()['id']}", json={
+        "name": " casefold NAME ", "description": "", "settings": second.json()["settings"],
+        "locked_keys": [], "hidden_keys": [],
+    })
+    assert (updated.status_code, updated.json()) == (
+        422, {"detail": "Name bereits vergeben: casefold NAME"},
+    )
+
+
+def test_preset_selection_cannot_be_hidden(preset_api):
+    _, client, _, _, _, _ = preset_api
+    response = client.post("/api/v1/presets", json={
+        "name": "Hidden selector", "module_type_id": "wait", "hidden_keys": ["_preset"],
+    })
+    assert (response.status_code, response.json()) == (
+        422, {"detail": "Unbekannte Einstellung: _preset"},
+    )
+
+
+
+
+def test_sync_renames_standard_presets_and_updates_current_modules(preset_api):
+    _, client, db_engine, _, _, _ = preset_api
+    specs = load_catalog()
+    wait_standard = next(item for item in client.get(
+        "/api/v1/presets", params={"module_type_id": "wait"},
+    ).json()["presets"] if item["is_standard"])
+    workflow_response = client.post("/api/v1/workflows", json={"name": "Sync standard preset"})
+    assert workflow_response.status_code == 201, workflow_response.text
+    workflow = workflow_response.json()
+    headers = edit_lock_headers(client, "workflow", workflow["id"])
+    saved = client.put(f"/api/v1/workflows/{workflow['id']}/graph", json={
+        "base_version": workflow["version"],
+        "modules": [{
+            "id": "wait-module", "type_id": "wait", "name": "Ignored name",
+            "description": "Ignored description", "position": {"x": 1, "y": 2},
+            "settings": {"_preset": {"id": wait_standard["id"], "revision": wait_standard["revision"]},
+                         **wait_standard["settings"]},
+        }],
+        "connections": [],
+    }, headers=headers)
+    assert saved.status_code == 200, saved.text
+    version = saved.json()["version"]
+
+    with db_engine.begin() as connection:
+        revision = connection.execute(
+            text("SELECT revision FROM presets WHERE id = :id"), {"id": wait_standard["id"]},
+        ).scalar_one()
+        connection.execute(
+            text("UPDATE presets SET name = 'Standard', description = '' WHERE id = :id"),
+            {"id": wait_standard["id"]},
+        )
+        connection.execute(
+            text("UPDATE workflow_modules SET name = 'Standard' WHERE workflow_id = :workflow_id "
+                 "AND version = :version AND id = 'wait-module'"),
+            {"workflow_id": workflow["id"], "version": version},
+        )
+        sync_module_types(connection, specs)
+        standard = connection.execute(
+            text("SELECT name, description, revision FROM presets WHERE id = :id"),
+            {"id": wait_standard["id"]},
+        ).mappings().one()
+        sync_module_types(connection, specs)
+        standard_after_resync = connection.execute(
+            text("SELECT name, description, revision FROM presets WHERE id = :id"),
+            {"id": wait_standard["id"]},
+        ).mappings().one()
+        copy_standard = connection.execute(
+            text("SELECT preset.name FROM presets AS preset JOIN module_types AS module "
+                 "ON module.id = preset.module_type_id WHERE module.name = 'Kopieren' AND preset.is_standard"),
+        ).scalar_one()
+        assert standard_after_resync == standard
+        assert standard["name"] == "Warten"
+        assert standard["revision"] == revision
+        assert standard["description"] == connection.execute(
+            text("SELECT description FROM module_types WHERE id = 'wait'")
+        ).scalar_one()
+        assert copy_standard == "Kopieren"
+
+    graph = client.get(f"/api/v1/workflows/{workflow['id']}/graph")
+    assert graph.status_code == 200, graph.text
+    assert graph.json()["version"] == version
+    assert graph.json()["modules"][0]["name"] == "Warten"
+    assert graph.json()["modules"][0]["description"] == standard["description"]
+
+
+def test_restoring_preset_with_taken_display_name_returns_conflict(preset_api):
+    _, client, _, _, _, _ = preset_api
+    created = client.post("/api/v1/presets", json={
+        "name": "Reused preset name", "module_type_id": "wait",
+    })
+    assert created.status_code == 201, created.text
+    preset = created.json()
+    deleted = client.delete(f"/api/v1/presets/{preset['id']}")
+    assert deleted.status_code == 204, deleted.text
+    replacement = client.post("/api/v1/presets", json={
+        "name": "Reused preset name", "module_type_id": "watchfolder",
+        "settings": {
+            "path": r"\\server\share", "include": ".mov", "exclude": ".tmp",
+            "wait_s": 30, "recursive": False,
+        },
+    })
+    assert replacement.status_code == 201, replacement.text
+    restored = client.post(f"/api/v1/trash/preset/{preset['id']}/restore")
+    assert (restored.status_code, restored.json()) == (
+        409, {"detail": "Name bereits vergeben: Reused preset name"},
+    )

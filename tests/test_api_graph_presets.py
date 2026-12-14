@@ -341,16 +341,28 @@ def test_non_admin_may_keep_unchanged_unpreset_module_but_not_edit_it(preset_api
         f"/api/v1/workflows/{workflow['id']}/graph", json=changed, headers=user_headers,
     )
     assert rejected.status_code == 422
-    assert rejected.json() == {"detail": "Modul ohne Preset: Ordner"}
+    assert rejected.json() == {"detail": "Modul ohne Preset: Watchfolder"}
 
 
 def test_non_admin_may_move_only_preset_original_block_layout(preset_api):
     app, client, _engine, _admin, _owner, guest = preset_api
+    profile_response = client.post("/api/v1/profiles", json={
+        "module_type_id": "transcode", "kind": "transcode", "name": "Layout profile",
+        "values": {
+            "container": "mp4", "faststart": True,
+            "video": {"bitrate": "10M", "maxrate": "10.5M", "bufsize": "20M", "frame": "1920x1080",
+                      "profile": "high", "pix_fmt": "yuv420p", "color": "bt709", "x264_preset": "medium"},
+            "nvenc": {"preset": "p5", "tune": "hq", "rc": "vbr"},
+            "audio": {"codec": "aac", "bitrate": "320k", "sample_rate": 48000, "layout": "stereo"},
+        },
+    })
+    assert profile_response.status_code == 201, profile_response.text
+    profile_id = profile_response.json()["id"]
     preset_response = client.post("/api/v1/presets", json={
         "name": "Transcode layout",
         "module_type_id": "transcode",
         "settings": {
-            "renditions": [{"id": "r_proxy", "name": "Proxy", "profile": "h264_5mbit_1080p"}],
+            "renditions": [{"id": "r_proxy", "name": "Proxy", "profile": {"id": profile_id, "revision": 1}}],
             "target": "\\\\server\\share",
             "name_pattern": "{name}_{rendition}",
             "encoder": "Automatisch",
@@ -538,3 +550,84 @@ def test_non_admin_may_add_module_without_settings_without_preset(preset_api):
 
     assert response.status_code == 200, response.text
     assert response.json()["modules"][0]["settings"] == {}
+
+
+
+def test_graph_uses_preset_name_and_description_and_tracks_renames(preset_api):
+    _, client, db_engine, _, _, _ = preset_api
+    preset = client.post("/api/v1/presets", json={
+        "name": "Original module name", "description": "Original module description",
+        "module_type_id": "watchfolder",
+        "settings": {
+            "path": "\\\\server\\share", "include": ".mov", "exclude": ".tmp",
+            "wait_s": 30, "recursive": False,
+        },
+    }).json()
+    workflow, headers = _create_workflow(client, "Preset module metadata")
+    settings = _module_settings(
+        {"id": preset["id"], "revision": 1}, path="\\\\server\\share",
+        include=".mov", exclude=".tmp", wait_s=30, recursive=False,
+    )
+    saved = client.put(
+        f"/api/v1/workflows/{workflow['id']}/graph",
+        json=_graph_body(workflow, settings, include_plain_module=True), headers=headers,
+    )
+    assert saved.status_code == 200, saved.text
+    modules = {module["id"]: module for module in saved.json()["modules"]}
+    assert modules["watch"]["name"] == "Original module name"
+    assert modules["watch"]["description"] == "Original module description"
+    with db_engine.connect() as connection:
+        module_type = connection.execute(
+            text("SELECT name, description FROM module_types WHERE id = 'watchfolder'")
+        ).mappings().one()
+    assert modules["plain"]["name"] == module_type["name"]
+    assert modules["plain"]["description"] == module_type["description"]
+    saved_version = saved.json()["version"]
+
+    renamed = client.put(f"/api/v1/presets/{preset['id']}", json={
+        "name": "Renamed module", "description": "Updated module description",
+        "settings": preset["settings"], "locked_keys": [], "hidden_keys": [],
+    })
+    assert renamed.status_code == 200, renamed.text
+    graph = client.get(f"/api/v1/workflows/{workflow['id']}/graph")
+    assert graph.status_code == 200, graph.text
+    modules = {module["id"]: module for module in graph.json()["modules"]}
+    assert modules["watch"]["name"] == "Renamed module"
+    assert modules["watch"]["description"] == "Updated module description"
+    assert graph.json()["version"] == saved_version
+
+
+def test_graph_rejects_changing_a_locked_preset_selection(preset_api):
+    _, client, _, _, _, _ = preset_api
+    original = _create_watch_preset(client, "Locked selection")
+    locked = client.put(f"/api/v1/presets/{original['id']}", json={
+        "name": original["name"], "description": "", "settings": original["settings"],
+        "locked_keys": ["_preset"], "hidden_keys": [],
+    })
+    assert locked.status_code == 200, locked.text
+    replacement = _create_watch_preset(client, "Replacement selection")
+    workflow, headers = _create_workflow(client, "Locked preset selection")
+
+    initial = client.put(
+        f"/api/v1/workflows/{workflow['id']}/graph",
+        json=_graph_body(workflow, _module_settings(
+            {"id": original["id"], "revision": locked.json()["revision"]},
+            path="\\\\server\\share", include=".mov", exclude=".tmp",
+            wait_s=30, recursive=False,
+        )),
+        headers=headers,
+    )
+    assert initial.status_code == 200, initial.text
+    current = initial.json()
+    changed = client.put(
+        f"/api/v1/workflows/{workflow['id']}/graph",
+        json=_graph_body(current, _module_settings(
+            {"id": replacement["id"], "revision": replacement["revision"]},
+            path="\\\\server\\share", include=".mov", exclude=".tmp",
+            wait_s=30, recursive=False,
+        )),
+        headers=headers,
+    )
+    assert (changed.status_code, changed.json()) == (
+        422, {"detail": "Preset ist gesperrt: Locked selection"},
+    )

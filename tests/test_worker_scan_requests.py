@@ -9,6 +9,7 @@ import pytest
 
 import marathon.worker.runtime as worker_runtime
 from marathon.common.folder_scan import FileStat, FolderUnavailable, ScanStopped
+from marathon.common.share_login import ShareLoginDenied, ShareLoginFailed
 from marathon.worker.runtime import WorkerRuntime
 from worker_runtime_helpers import WorkerTestServer, start_runtime, stop_runtime, wait_until
 
@@ -432,3 +433,58 @@ def test_duplicate_id_and_malformed_entries_are_ignored(monkeypatch: pytest.Monk
     finally:
         stop.set()
         wait_finished(runtime, "scan-1")
+
+
+
+@pytest.mark.parametrize(
+    "login_error",
+    [ShareLoginDenied("srv"), ShareLoginFailed("srv", 1460)],
+)
+def test_share_login_error_prevents_watchfolder_scan(
+    monkeypatch: pytest.MonkeyPatch,
+    login_error: Exception,
+) -> None:
+    runtime = make_runtime()
+    posts = install_posts(runtime, monkeypatch)
+    login_calls: list[tuple[str, str, str]] = []
+
+    def ensure_login(server: str, username: str, password: str, **_kwargs: Any) -> None:
+        login_calls.append((server, username, password))
+        raise login_error
+
+    monkeypatch.setattr(worker_runtime, "ensure_login", ensure_login)
+    monkeypatch.setattr(worker_runtime, "iter_folder", lambda *_: pytest.fail("scan started before login"))
+    runtime._handle_poll({"scan": [scan_request(credentials=[{
+        "server": "srv", "username": "alice", "password": "scan-secret",
+    }])]}, threading.Event())
+    wait_finished(runtime, "scan-1")
+
+    assert login_calls == [("srv", "alice", "scan-secret")]
+    assert scan_posts(posts, "scan-1")[0][1] == {"error": str(login_error)}
+
+
+def test_stop_during_share_login_suppresses_watchfolder_scan(monkeypatch: pytest.MonkeyPatch) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+    runtime = make_runtime()
+    posts = install_posts(runtime, monkeypatch)
+    stop = threading.Event()
+    listing_calls: list[str] = []
+
+    def ensure_login(*_args: Any, **_kwargs: Any) -> None:
+        entered.set()
+        assert release.wait(3), "Test hat die Anmeldung nicht freigegeben"
+
+    monkeypatch.setattr(worker_runtime, "ensure_login", ensure_login)
+    monkeypatch.setattr(worker_runtime, "iter_folder", lambda settings, _stop: listing_calls.append(settings.path) or iter(()))
+    try:
+        runtime._handle_poll({"scan": [scan_request(credentials=[{
+            "server": "srv", "username": "alice", "password": "scan-secret",
+        }])]}, stop)
+        assert entered.wait(1)
+        stop.set()
+    finally:
+        release.set()
+    wait_finished(runtime, "scan-1")
+    assert listing_calls == []
+    assert posts == []

@@ -4,15 +4,10 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
-from pathlib import Path
 import re
-import tomllib
 from typing import Any
 
 from marathon.common.version import app_name, app_version
-
-# CONFIG
-profiles_dir: Path = Path(__file__).with_name("profiles")
 
 # FUNC
 class Rejected(Exception):
@@ -32,17 +27,9 @@ class MediaInfo:
     timecode: str | None
 
 
-def profile_names() -> list[str]:
-    """Return available profile names in alphabetical order."""
-    return sorted(path.stem for path in profiles_dir.glob("*.toml") if path.is_file())
-
-
-def load_profile(name: str) -> dict:
-    """Load one profile and reject unknown or incomplete schema entries."""
+def check_profile(values: Mapping[str, Any], name: str) -> dict[str, Any]:
+    """Validate one transcode profile's TOML-shaped mapping without I/O."""
     prefix = f"Profil {name}: "
-    path = profiles_dir / f"{name}.toml"
-    if Path(name).name != name or path not in profiles_dir.glob("*.toml"):
-        raise ValueError(prefix + "Datei unbekannt")
     required = {
         "": {"container", "faststart"},
         "video": {"profile", "pix_fmt", "color", "bitrate", "maxrate", "bufsize", "x264_preset", "frame"},
@@ -51,14 +38,11 @@ def load_profile(name: str) -> dict:
     }
     allowed = {
         "": {"container", "faststart", "video", "nvenc", "audio"},
-        "video": required["video"],
-        "nvenc": required["nvenc"],
-        "audio": required["audio"],
+        "video": required["video"], "nvenc": required["nvenc"], "audio": required["audio"],
     }
-    try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as exc:
-        raise ValueError(prefix + f"Datei ungültig: {exc}") from exc
+    if not isinstance(values, Mapping):
+        raise ValueError(prefix + "Pflichtwert fehlt: Profil")
+    data = dict(values)
     for section, required_keys in required.items():
         table = data if not section else data.get(section)
         if not isinstance(table, Mapping):
@@ -72,7 +56,6 @@ def load_profile(name: str) -> dict:
             key = sorted(missing)[0]
             raise ValueError(prefix + f"Pflichtwert fehlt: {section + '.' if section else ''}{key}")
     return data
-
 
 def _positive_float(value: Any) -> float | None:
     try:

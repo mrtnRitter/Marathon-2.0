@@ -6,9 +6,10 @@ import { PageHeader } from '../components/PageHeader'
 import { SlidePanel } from '../components/SlidePanel'
 import { notify } from '../components/Toast'
 import { cancel_update, get_settings, get_smtp_settings, get_update, restart_server, save_settings, save_smtp_settings, send_smtp_test, upload_update } from '../data/api'
-import type { Settings, SmtpEncryption, SmtpSettingsInput, UpdateStatus } from '../data/types'
+import type { FileServerSettings, Settings, SettingsInput, SmtpEncryption, SmtpSettingsInput, UpdateStatus } from '../data/types'
 import { format_proxy_addresses, parse_proxy_addresses } from '../lib/proxy_settings'
-import { can_add_server, clean_servers } from '../lib/file_servers'
+import { can_add_server } from '../lib/file_servers'
+import { build_file_server_settings } from '../lib/file_server_credentials'
 import { use_auth_user } from '../data/auth'
 import { BackupSection } from '../features/settings/BackupSection'
 import { RestorePanel } from '../features/settings/RestorePanel'
@@ -18,11 +19,13 @@ import type { ToolbarAction } from '../components/Toolbar'
 import './SettingsPage.css'
 
 
+type FileServerRow = FileServerSettings & { key: number; password: string; clear_password: boolean }
+
 export function SettingsPage() {
   const user = use_auth_user()
   const location = useLocation()
   const server_row_key = useRef(0)
-  const [servers, set_servers] = useState<{ key: number; name: string; address: string }[]>([])
+  const [servers, set_servers] = useState<FileServerRow[]>([])
   const [public_url, set_public_url] = useState('')
   const [builtin, set_builtin] = useState(true)
   const [trusted_text, set_trusted_text] = useState('')
@@ -58,7 +61,7 @@ export function SettingsPage() {
       try {
         const [settings, smtp_settings] = await Promise.all([get_settings(), get_smtp_settings()])
         if (active) {
-          set_servers(settings.folder_dialog.servers.map(server => ({ ...server, key: server_row_key.current++ })))
+          set_servers(settings.folder_dialog.servers.map(server => ({ ...server, key: server_row_key.current++, password: '', clear_password: false })))
           set_public_url(settings.proxy.public_url)
           set_builtin(settings.proxy.builtin)
           set_trusted_text(format_proxy_addresses(settings.proxy.trusted_proxies))
@@ -202,11 +205,13 @@ export function SettingsPage() {
   const save = async () => {
     set_saving(true)
     try {
-      const settings: Settings = await save_settings({
-        folder_dialog: { servers: clean_servers(servers) },
+      const input: SettingsInput = {
+        folder_dialog: { servers: build_file_server_settings(servers) },
         proxy: { public_url, builtin, trusted_proxies: parse_proxy_addresses(trusted_text) },
         auth: { allowed_domains: parse_proxy_addresses(allowed_domains_text) },
-      })
+      }
+      const settings: Settings = await save_settings(input)
+      set_servers(settings.folder_dialog.servers.map(server => ({ ...server, key: server_row_key.current++, password: '', clear_password: false })))
       const smtp_settings = await save_smtp_settings({
         host: smtp_host,
         port: smtp_port,
@@ -217,7 +222,6 @@ export function SettingsPage() {
         password: smtp_password === '' ? null : smtp_password,
       } satisfies SmtpSettingsInput)
       if (is_admin) await backup.save_settings()
-      set_servers(settings.folder_dialog.servers.map(server => ({ ...server, key: server_row_key.current++ })))
       set_public_url(settings.proxy.public_url)
       set_builtin(settings.proxy.builtin)
       set_trusted_text(format_proxy_addresses(settings.proxy.trusted_proxies))
@@ -245,7 +249,7 @@ export function SettingsPage() {
     { label: 'Update einspielen', icon: 'upload', on_click: () => set_update_panel_open(true) },
   )
   actions.push(
-    { label: 'Server neu starten', icon: 'server', danger: true, on_click: () => set_restart_panel_open(true), disabled },
+    { label: 'Server neu starten', icon: 'server', on_click: () => set_restart_panel_open(true), disabled },
     { label: 'Speichern', icon: 'save', primary: true, on_click: () => { void save() }, disabled },
   )
 
@@ -268,6 +272,8 @@ export function SettingsPage() {
                 <div className="settings-server-grid settings-server-header" aria-hidden="true">
                   <span>Name</span>
                   <span>Adresse</span>
+                  <span>Benutzername</span>
+                  <span>Passwort</span>
                   <span />
                 </div>
                 {servers.map((server, index) => <div className="settings-server-grid" key={server.key}>
@@ -288,6 +294,32 @@ export function SettingsPage() {
                     disabled={disabled}
                     onChange={event => set_servers(rows => rows.map((row, row_index) => row_index === index ? { ...row, address: event.target.value } : row))}
                   />
+                  <input
+                    className="input"
+                    type="text"
+                    aria-label="Benutzername"
+                    value={server.username}
+                    disabled={disabled}
+                    onChange={event => set_servers(rows => rows.map((row, row_index) => row_index === index ? { ...row, username: event.target.value } : row))}
+                  />
+                  <div className="settings-server-password">
+                    <input
+                      className="input"
+                      type="password"
+                      aria-label="Passwort"
+                      autoComplete="new-password"
+                      placeholder={server.has_password && !server.clear_password ? 'gespeichert' : undefined}
+                      value={server.password}
+                      disabled={disabled}
+                      onChange={event => set_servers(rows => rows.map((row, row_index) => row_index === index ? { ...row, password: event.target.value, clear_password: false } : row))}
+                    />
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={disabled || !server.has_password || server.clear_password}
+                      onClick={() => set_servers(rows => rows.map((row, row_index) => row_index === index ? { ...row, password: '', clear_password: true } : row))}
+                    >Passwort löschen</button>
+                  </div>
                   <button
                     type="button"
                     className="button"
@@ -300,9 +332,9 @@ export function SettingsPage() {
                 type="button"
                 className="button"
                 disabled={disabled || !can_add_server(servers.length)}
-                onClick={() => set_servers(rows => [...rows, { key: server_row_key.current++, name: '', address: '' }])}
+                onClick={() => set_servers(rows => [...rows, { key: server_row_key.current++, name: '', address: '', username: '', has_password: false, password: '', clear_password: false }])}
               ><Icon name="plus" /> Dateiserver hinzufügen</button>
-              <div className="form-field-help">Server, deren Freigaben der Datei-Dialog zeigt. Im Dialog erscheint nur der Name.</div>
+              <div className="form-field-help">Server, deren Freigaben der Datei-Dialog zeigt. Im Dialog erscheint nur der Name. Zugangsdaten gelten für Windows-Server und -Worker.</div>
             </FormSection>
             <FormSection title="Proxy & HTTPS">
               <div className="form-field">

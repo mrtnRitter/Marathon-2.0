@@ -3,13 +3,10 @@
 # IMPORTS
 from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
-import tomllib
 from typing import Any
 
 
 # CONFIG
-profiles_dir = Path(__file__).with_name("profiles")
 profile_tools = {"stream_specs", "digital_silence", "audible_sound", "sound_quality"}
 
 
@@ -23,23 +20,31 @@ class CheckResult:
 
 
 # FUNC
-def profile_names() -> list[str]:
-    """Return available analysis profile names in alphabetical order."""
-    return sorted(path.stem for path in profiles_dir.glob("*.toml") if path.is_file())
+def _parse_fps(value: Any) -> list[int | float]:
+    """Parse the profile's comma-separated frame rates into numeric values."""
+    values = value.split(",") if isinstance(value, str) else value if isinstance(value, list) else None
+    if not values:
+        raise ValueError("Ungültiger Wert")
+    parsed: list[int | float] = []
+    for item in values:
+        if isinstance(item, bool) or not isinstance(item, (str, int, float)):
+            raise ValueError("Ungültiger Wert")
+        try:
+            number = float(item.strip() if isinstance(item, str) else item)
+        except (ValueError, OverflowError):
+            raise ValueError("Ungültiger Wert") from None
+        if not number == number or abs(number) == float("inf"):
+            raise ValueError("Ungültiger Wert")
+        parsed.append(int(number) if number.is_integer() else number)
+    return parsed
 
 
-def load_profile(name: str) -> dict[str, Any]:
-    """Load a profile and validate its tool-specific required and allowed fields."""
+def check_profile(values: Mapping[str, Any], name: str) -> dict[str, Any]:
+    """Validate one analysis profile's tool-specific mapping without I/O."""
     prefix = f"Profil {name}: "
-    if not isinstance(name, str) or Path(name).name != name:
-        raise ValueError(prefix + "Datei unbekannt")
-    path = profiles_dir / f"{name}.toml"
-    if not path.is_file():
-        raise ValueError(prefix + "Datei unbekannt")
-    try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as error:
-        raise ValueError(prefix + f"Datei ungültig: {error}") from error
+    if not isinstance(values, Mapping):
+        raise ValueError(prefix + "Prüftool unbekannt: None")
+    data = dict(values)
     tool = data.get("tool")
     if not isinstance(tool, str) or tool not in profile_tools:
         raise ValueError(prefix + f"Prüftool unbekannt: {tool}")
@@ -56,9 +61,7 @@ def load_profile(name: str) -> dict[str, Any]:
         required = {"tool", "threshold", "min_dynamics", "min_active", "window"}
         allowed = required
     else:
-        required = {
-            "tool", "threshold", "min_dynamics", "window", "min_high", "max_loudness", "max_true_peak",
-        }
+        required = {"tool", "threshold", "min_dynamics", "window", "min_high", "max_loudness", "max_true_peak"}
         allowed = required
     unknown = set(data) - allowed
     if unknown:
@@ -69,15 +72,14 @@ def load_profile(name: str) -> dict[str, Any]:
         key = sorted(missing)[0]
         raise ValueError(prefix + f"Pflichtwert fehlt: {key}")
     if tool == "stream_specs":
-        if not isinstance(data["stream"], str) or data["stream"] not in {"video", "audio"}:
-            raise ValueError(prefix + "stream muss video oder audio sein")
-        source = data.get("bitrate_source", "file")
-        if not isinstance(source, str) or source not in {"file", "measured"}:
-            raise ValueError(prefix + "bitrate_source muss file oder measured sein")
         if not set(data) - {"tool", "stream", "bitrate_source"}:
             raise ValueError(prefix + "keine Kriterien angegeben")
+        if "fps" in data:
+            try:
+                data["fps"] = _parse_fps(data["fps"])
+            except ValueError:
+                raise ValueError(prefix + "fps: Ungültiger Wert") from None
     return data
-
 
 def check_record(tool: str, profile: str, must_fail: bool, result: CheckResult) -> dict[str, Any]:
     """Apply the expected-failure rule and return one report check."""

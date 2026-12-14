@@ -13,17 +13,27 @@ import time
 import pytest
 
 import marathon.modules.transcode as transcode
-from marathon.modules import load_catalog
+from marathon.modules import load_catalog, profile_refs
 from marathon.modules._job import JobStopped, ModuleJob, RetryableError
 
 
 # FUNC
+def _profile_values(bitrate="10M", maxrate="10.5M", bufsize="20M"):
+    return {
+        "container": "mp4", "faststart": True,
+        "video": {"profile": "high", "pix_fmt": "yuv420p", "color": "bt709", "bitrate": bitrate,
+                  "maxrate": maxrate, "bufsize": bufsize, "x264_preset": "medium", "frame": "1920x1080"},
+        "nvenc": {"preset": "p5", "tune": "hq", "rc": "vbr"},
+        "audio": {"codec": "aac", "bitrate": "320k", "sample_rate": 48000, "layout": "stereo"},
+    }
+
+
 def _settings(target_dir: Path, *, encoder: str = "CPU") -> dict:
     return {
         "renditions": [
-            {"id": "r_10", "name": "10 Mbit", "profile": "h264_10mbit_1080p"},
-            {"id": "r_5", "name": "5 Mbit", "profile": "h264_5mbit_1080p"},
-            {"id": "r_1_5", "name": "1.5 Mbit VBR", "profile": "h264_1_5mbit_1080p_vbr"},
+            {"id": "r_10", "name": "10 Mbit", "profile": {"id": "p10", "revision": 1}},
+            {"id": "r_5", "name": "5 Mbit", "profile": {"id": "p5", "revision": 1}},
+            {"id": "r_1_5", "name": "1.5 Mbit VBR", "profile": {"id": "p15", "revision": 1}},
         ],
         "target": {"location": "local", "worker_id": "wrk_1", "path": str(target_dir)},
         "name_pattern": "{name}_{rendition}",
@@ -34,7 +44,12 @@ def _settings(target_dir: Path, *, encoder: str = "CPU") -> dict:
 def _job(
     source: Path, settings: dict, tools_dir: Path, stop: threading.Event | None = None, on_progress=None
 ) -> ModuleJob:
-    job_settings = settings if "_profiles" in settings else transcode.prepare_job_settings(settings)
+    job_settings = dict(settings)
+    job_settings.setdefault("_profiles", {
+        "p10": {"name": "Proxy 10 Mbit", "revision": 1, "values": _profile_values()},
+        "p5": {"name": "Proxy 5 Mbit", "revision": 1, "values": _profile_values("5M", "5.25M", "10M")},
+        "p15": {"name": "Proxy 1.5 Mbit VBR", "revision": 1, "values": _profile_values("1.5M", "3M", "3M")},
+    })
     return ModuleJob(
         str(source), job_settings, stop or threading.Event(),
         tool_path=lambda name: tools_dir,
@@ -100,15 +115,15 @@ def _source(tmp_path: Path) -> Path:
 
 # TESTS
 def test_prepare_job_settings_includes_profile_values():
-    settings = {"renditions": [{"id": "r_one", "name": "One", "profile": "h264_5mbit_1080p"}]}
-
-    prepared = transcode.prepare_job_settings(settings)
-
-    assert prepared == {
-        **settings,
-        "_profiles": {"h264_5mbit_1080p": transcode.load_profile("h264_5mbit_1080p")},
+    settings = {
+        "renditions": [{"id": "r_one", "name": "One", "profile": {"id": "p5", "revision": 1}}],
+        "target": {"location": "local", "worker_id": "wrk_1", "path": "/tmp/proxies"},
+        "name_pattern": "{name}_{rendition}", "encoder": "CPU",
+        "_profiles": {"p5": {"name": "Proxy", "revision": 1, "values": _profile_values("5M", "5.25M", "10M")}},
     }
-    assert "_profiles" not in settings
+    prepared = transcode.prepare_job_settings(settings)
+    assert prepared == settings
+    assert prepared is not settings
 
 
 def test_transcode_is_catalogued_with_dynamic_outputs():
@@ -125,8 +140,28 @@ def test_transcode_is_catalogued_with_dynamic_outputs():
     assert rendition_setting["add_label"] == "Rendition hinzufügen"
     assert rendition_setting["columns"] == [
         {"key": "name", "label": "Name", "type": "text"},
-        {"key": "profile", "label": "Profil", "type": "select", "options": transcode.profile_names()},
+        {"key": "profile", "label": "Profil", "type": "profile", "profile_kind": "transcode"},
     ]
+
+
+
+def test_profile_refs_and_profile_reference_validation():
+    settings = {"renditions": [
+        {"id": "r_one", "profile": {"id": "p1", "revision": 1}},
+        {"id": "r_two", "profile": {"id": "p2", "revision": 3}},
+        {"id": "r_three", "profile": {"id": "p1", "revision": 1}},
+        {"id": "r_four", "profile": {"id": "p3", "revision": True}},
+    ]}
+    assert profile_refs("transcode", settings) == [
+        {"id": "p1", "revision": 1}, {"id": "p2", "revision": 3},
+    ]
+    assert transcode.validate_profile_refs(settings, lambda _: None) == {
+        "renditions": "Rendition 1: Profil unbekannt",
+    }
+    lookup = lambda profile_id: {"kind": "analyse", "revisions": {1}} if profile_id == "p1" else None
+    assert transcode.validate_profile_refs(settings, lookup) == {
+        "renditions": "Rendition 1: Profil passt nicht zum Baustein",
+    }
 
 
 def test_validate_settings_reports_specified_errors(tmp_path):
@@ -143,15 +178,55 @@ def test_validate_settings_reports_specified_errors(tmp_path):
     }
     base = _settings(tmp_path)
     base["renditions"] = [
-        {"id": "r_one", "name": "Proxy", "profile": "h264_10mbit_1080p"},
-        {"id": "r_two", "name": "proxy", "profile": "h264_5mbit_1080p"},
+        {"id": "r_one", "name": "Proxy", "profile": {"id": "p10", "revision": 1}},
+        {"id": "r_two", "name": "proxy", "profile": {"id": "p5", "revision": 1}},
     ]
     assert transcode.validate_settings(base) == {"renditions": "Rendition 2: Name doppelt: proxy"}
     base["renditions"] = [{"id": "r_one", "name": "Proxy", "profile": "missing"}]
-    assert transcode.validate_settings(base) == {"renditions": "Rendition 1: Profil unbekannt: missing"}
-    base["renditions"] = [{"id": "r_one", "name": "Proxy", "profile": "h264_10mbit_1080p"}]
+    assert transcode.validate_settings(base) == {"renditions": "Rendition 1: Profil fehlt"}
+    base["renditions"] = [{"id": "r_one", "name": "Proxy", "profile": None}]
+    assert transcode.validate_settings(base) == {"renditions": "Rendition 1: Profil fehlt"}
+    base["renditions"] = [{"id": "r_one", "name": "Proxy", "profile": {"id": "p10", "revision": 1}}]
     base["name_pattern"] = "bad/name"
     assert transcode.validate_settings(base) == {"name_pattern": "Ungültiges Zeichen: /"}
+
+
+
+def _set_nested(values, key, value):
+    parts = key.split(".")
+    target = values
+    for part in parts[:-1]:
+        target = target[part]
+    target[parts[-1]] = value
+
+
+@pytest.mark.parametrize("key", ["video.bitrate", "video.maxrate", "video.bufsize", "audio.bitrate"])
+def test_validate_profile_rejects_invalid_bitrate_values(key):
+    values = _profile_values()
+    _set_nested(values, key, "10 MB")
+    assert transcode.validate_profile("transcode", values) == {key: "Ungültige Bitrate"}
+
+
+@pytest.mark.parametrize("frame", ["1921x1080", "1x1080", "8194x1080", "1920-by-1080"])
+def test_validate_profile_rejects_invalid_frame_sizes(frame):
+    values = _profile_values()
+    values["video"]["frame"] = frame
+    assert transcode.validate_profile("transcode", values) == {"video.frame": "Ungültige Bildgröße"}
+
+
+def test_validate_profile_checks_field_types_and_required_values():
+    values = _profile_values()
+    values["container"] = "mkv"
+    assert transcode.validate_profile("transcode", values) == {"container": "Ungültige Auswahl"}
+    values = _profile_values()
+    values["audio"]["sample_rate"] = 0
+    assert transcode.validate_profile("transcode", values) == {"audio.sample_rate": "Zahl erwartet"}
+    values = _profile_values()
+    values["faststart"] = "true"
+    assert transcode.validate_profile("transcode", values) == {"faststart": "Ungültige Auswahl"}
+    values = _profile_values()
+    values["video"]["frame"] = ""
+    assert transcode.validate_profile("transcode", values) == {"video.frame": "Pflichtwert fehlt"}
 
 
 def test_run_creates_all_proxy_assets_in_one_pass(tmp_path, monkeypatch):
@@ -161,7 +236,6 @@ def test_run_creates_all_proxy_assets_in_one_pass(tmp_path, monkeypatch):
     target_dir.mkdir()
 
     job = _job(source, _settings(target_dir), tools_dir)
-    monkeypatch.setattr(transcode, "load_profile", lambda name: pytest.fail(f"unexpected profile load: {name}"))
 
     result = transcode.run(job)
 
@@ -174,7 +248,8 @@ def test_run_creates_all_proxy_assets_in_one_pass(tmp_path, monkeypatch):
         {"rendition": "10 Mbit"}, {"rendition": "5 Mbit"}, {"rendition": "1.5 Mbit VBR"},
     ]
     assert all(Path(asset.path).read_bytes() == b"encoded" for asset in result.spawned)
-    assert all(asset.log == (f"Rendition {row['name']} aus {source}",) for asset, row in zip(result.spawned, _settings(target_dir)["renditions"]))
+    assert all(asset.log == (f"Rendition {row['name']} (Proxy {row['name']}) aus {source}",)
+               for asset, row in zip(result.spawned, _settings(target_dir)["renditions"]))
     assert not list(target_dir.glob("*.part"))
     assert source.exists()
 
@@ -210,12 +285,11 @@ def test_run_returns_error_when_job_profiles_are_missing(tmp_path, monkeypatch):
     source = _source(tmp_path)
     settings = _settings(tmp_path)
     job = ModuleJob(str(source), settings, threading.Event())
-    monkeypatch.setattr(transcode, "load_profile", lambda name: pytest.fail(f"unexpected profile load: {name}"))
 
     result = transcode.run(job)
 
     assert result.output == "error"
-    assert result.log == ("Profil fehlt im Job: h264_10mbit_1080p",)
+    assert result.log == ("Profil fehlt im Job: p10",)
 
 
 def test_existing_target_returns_error_without_running_ffmpeg(tmp_path, monkeypatch):

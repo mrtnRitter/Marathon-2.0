@@ -137,7 +137,7 @@ def test_start_and_duplicate_reject_persisted_worker_conflict(api_client, db_eng
     started = api_client.put(f"/api/v1/workflows/{workflow['id']}/active", json={"active": True})
     assert started.status_code == 409
     assert started.json()["detail"] == (
-        "Workflow kann nicht gestartet werden. Einstellungen prüfen: Copy, Watch"
+        "Workflow kann nicht gestartet werden. Einstellungen prüfen: Kopieren, Watchfolder"
     )
 
     duplicate = api_client.post(f"/api/v1/workflows/{workflow['id']}/duplicate")

@@ -20,15 +20,15 @@ test('a hidden setting cannot be unlocked', () => {
   })
 })
 
-test('standard presets have no lock or eye controls', () => {
-  assert.deepEqual(preset_setting_flags('first', ['first'], ['first'], true), {
-    show_controls: false,
-    locked: false,
-    hidden: false,
+test('standard presets allow lock and eye controls', () => {
+  assert.deepEqual(preset_setting_flags('first', ['first'], ['first']), {
+    show_controls: true,
+    locked: true,
+    hidden: true,
   })
-  assert.deepEqual(normalize_preset_setting_lists(['first'], ['first'], ['first'], true), {
-    locked_keys: [],
-    hidden_keys: [],
+  assert.deepEqual(normalize_preset_setting_lists(['first'], ['first'], ['first']), {
+    locked_keys: ['first'],
+    hidden_keys: ['first'],
   })
 })
 
@@ -36,4 +36,16 @@ test('locked and hidden lists follow module setting order', () => {
   assert.deepEqual(normalize_preset_setting_lists(
     ['first', 'second', 'third'], ['third', 'first'], ['second'],
   ), { locked_keys: ['first', 'second', 'third'], hidden_keys: ['second'] })
+})
+
+
+test('preset selection lock is first and cannot be hidden', () => {
+  assert.deepEqual(normalize_preset_setting_lists(['first', 'second'], ['second', '_preset'], ['first', '_preset']), {
+    locked_keys: ['_preset', 'first', 'second'],
+    hidden_keys: ['first'],
+  })
+  assert.deepEqual(update_preset_setting(['first'], ['first'], [], '_preset', 'lock', true), {
+    locked_keys: ['_preset', 'first'],
+    hidden_keys: [],
+  })
 })

@@ -29,6 +29,7 @@ Jeder Befehl läuft unter 170 s.
 .tools/node/bin/node ui/node_modules/typescript/bin/tsc -p ui/tsconfig.json  # Typecheck der Oberfläche
 ```
 
+- Die Gesamtsuite dauert länger als 170 s; Co-Agenten führen sie deshalb in Gruppen aus (z. B. `tests/test_[a]*.py`, `tests/test_[b-d]*.py` …).
 - Die Datenbank-Tests starten eigene PostgreSQL-Server aus `.tools/postgres`; `tests/conftest.py` migriert je Sitzung eine Vorlage-Datenbank und legt je Test eine Kopie an (`CREATE DATABASE … TEMPLATE …`).
 - `-p no:cacheprovider` hält Test-Caches aus dem Repo.
 - Ein neuer Test nur je Vertragspunkt oder behobenem Fehler. Jeder Bericht nennt die Änderung der Testzahl (`Tests ±n`).
@@ -63,6 +64,7 @@ marathon/common/marathon.ico Symbol für Prod-Installer und Tray
 marathon/common/local_bridge.py Port und Origin-Vergleich
 marathon/common/folder_scan.py Watchfolder-Ordner in begrenzten Seiten scannen
 marathon/common/worker_paths.py Netzwerkfreigaben und workerbezogene Pfadzuordnungen
+marathon/common/share_login.py Windows-Anmeldung an Dateiservern
 marathon/prod/                setup.py, linux.py, windows.py, tray.py, bundle.py
 marathon.cmd                  Windows-Befehle für Marathon
 marathon/packaging.py       Update-Pakete (Signatur und Prüfung)
@@ -72,8 +74,8 @@ marathon/restore.py         Backup einspielen (nur Standardbibliothek; python -m
 marathon/modules/           Bausteine (je Ordner ein Modultyp; _job.py Ausführungsvertrag, _files.py Datei-Helfer)
 marathon/modules/_pattern.py  Muster-Helfer für Dateinamen, Pfade und Metadaten
 marathon/modules/set_metadata/ Metadaten setzen
-marathon/modules/analyse/    Analyse; plan.py, media.py, profiles/
-marathon/modules/transcode/   Transcode; plan.py und profiles/
+marathon/modules/analyse/    Analyse; plan.py, media.py
+marathon/modules/transcode/   Transcode; plan.py
 marathon/modules/collect/     Sammelpunkt in der Engine
 marathon/modules/delete/ Baustein Löschen
 marathon/worker/            Worker-Laufzeit (python -m marathon.worker)
@@ -93,6 +95,9 @@ marathon/server/db/worker_scan_requests.py Scan-Anfragen an Worker
   backup.py                 Backup-Lauf, BackupRunner
   restore_prepare.py        Einspielen vorbereiten, Start nach dem Einspielen
   api/                      Router unter /api/v1 (Registrierung in api/__init__.py); api/update.py = Updates, api/backup.py = Backup und Einspielen
+marathon/server/api/profiles.py Profile-API unter /api/v1
+marathon/server/db/profile_writes.py Profile und Profilstände schreiben
+marathon/server/db/migrations/versions/0011_profiles.py Profile und Profilstände
   auth/                     Anmeldung, Codes, Sitzungen
   db/                       Abfragen und Schreibzugriffe; object_access.py = Freigaben, edit_locks.py = Sperren; dump.py = Datenbank-Export/-Import (python -m marathon.server.db export|import)
   db/share_checks.py       Freigabeprüfungen je Worker und Gültigkeitsdauer
@@ -114,6 +119,7 @@ marathon/server/engine/share_reach.py Freigabezugriff je Worker für Jobs und Sc
 marathon/server/engine/path_translation.py Plattformbezogene Pfadzuordnungen anwenden
 ui/src/                     app/ (Rahmen, navigation.ts, routes.tsx), components/, data/ (api.ts, types.ts, live.ts),
 ui/src/components/RowsField.tsx Zeilenfeld für Moduleinstellungen
+ui/src/components/ConfirmDialog.tsx Bestätigungsdialog für Rückfragen
 ui/src/lib/local_worker.ts und ui/src/data/local_worker.ts Erkennung im Browser
 ui/src/lib/users.ts         Anzeigename und Löschregeln der Nutzerseite
 ui/src/lib/workflow_filter.ts Filterleiste der Workflow-Liste
@@ -122,7 +128,11 @@ ui/src/lib/module_outputs.ts Dynamische Ausgänge aus Moduleinstellungen
 ui/src/lib/local_hints.ts    Rechner-Hinweise und Startwahl
 ui/src/lib/worker_path_mappings.ts Pfadzuordnungen von Netzwerkfreigaben bearbeiten
 ui/src/pages/WorkerPresencePage.tsx /worker-presence
-ui/src/pages/ModulesPage.tsx Adminseite für bausteinbezogene Presets
+ui/src/pages/ModulesPage.tsx Adminseite für bausteinbezogene Presets und Profile
+ui/src/features/profiles/ProfilePanel.tsx Profile anlegen und bearbeiten
+ui/src/lib/profiles.ts Profilbezüge und Profilregeln
+ui/src/lib/file_server_credentials.ts Dateiserver-Zugangsdaten verwalten
+ui/src/lib/trash.ts Papierkorb-Logik
                             lib/ (reine Logik; Tests unter ui/tests), pages/, features/, theme/
 ui/src/features/workflow-editor/SavePresetPanel.tsx Preset im Workflow-Modul speichern
 ui/src/features/workflow-editor/edge_bridges.ts Bögen an Linienkreuzungen (Geometrie, Registry)
@@ -145,12 +155,14 @@ docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (
 | Einrichten, Bauen, Starten | `test_build_*.py`, `test_run*.py` |
 | Dev/Prod und Updates | `test_packaging.py`, `test_updater.py`, `test_api_update.py`, `test_update_waiter.py`, `test_dev_role.py`, `test_build_update_package.py`, `test_update_e2e.py` |
 | Prod-Installer | `test_prod_bundle.py`, `test_prod_linux.py`, `test_prod_setup.py`, `test_prod_tray.py`, `test_prod_windows.py`, `test_build_install.py`, `test_run_service.py` |
+| Dateiserver-Zugangsdaten | `tests/test_share_login.py`, `ui/tests/file_server_credentials.test.mjs` |
 | Konfiguration, Einstellungen, Mail, Proxy | `test_server_config.py`, `test_settings_validation.py`, `test_api_settings.py`, `test_api_smtp_settings.py`, `test_mail.py`, `test_proxy.py`, `test_app_proxy.py` |
-| Datenbank, Migrationen, Live-Kanal | `test_db_migrations.py`, `test_migration_0004.py`, `test_migration_0005.py`, `test_migration_0006.py`, `test_migration_0007.py`, `test_migration_0008.py`, `test_migration_0009.py`, `test_migration_0010.py`, `test_db_detail_progress.py`, `test_db_seed.py`, `test_db_dump.py`, `test_live.py`, `test_live_notify.py` |
+| Datenbank, Migrationen, Live-Kanal | `test_db_migrations.py`, `test_migration_0004.py`, `test_migration_0005.py`, `test_migration_0006.py`, `test_migration_0007.py`, `test_migration_0008.py`, `test_migration_0009.py`, `test_migration_0010.py`, `test_migration_0011.py`, `test_db_detail_progress.py`, `test_db_seed.py`, `test_db_dump.py`, `test_live.py`, `test_live_notify.py` |
 | Zugang, Nutzer | `test_api_auth.py`, `test_api_admin_code.py`, `test_auth_*.py`, `test_api_users.py` |
 | Freigaben, Besitz, Sperren | `test_share_checks.py`, `test_share_reach.py`, `test_object_access.py`, `test_api_object_access.py`, `test_api_access.py`, `test_api_workflow_access.py`, `test_edit_locks.py`, `test_read_access.py` |
+| Profile | `tests/test_api_profiles.py`, `tests/test_profile_writes.py`, `ui/tests/profiles.test.mjs` |
 | Workflows, Assets, Reports | `test_api_workflows.py`, `test_api_activity_progress.py`, `test_api_workflow_progress.py`, `test_api_workflow_graph.py`, `test_api_workflow_schedule.py`, `test_api_read.py`, `test_api_detail.py`, `test_api_assets.py`, `test_api_events.py`, `test_api_report.py`, `test_api_presets.py`, `test_api_graph_presets.py`, `test_presets_schema.py`, `test_report_csv.py`, `test_workflow_issues.py`, `test_workflow_engine_control.py`, `test_workflow_pause.py`, `test_workflow_stop.py`, `test_api_workflow_stop.py`, `test_history_module_id.py` |
-| Papierkorb | `test_api_trash.py`, `test_trash_*.py` |
+| Papierkorb | `test_api_trash.py`, `test_trash_*.py`, `ui/tests/trash.test.mjs` |
 | Engine, Zeitsteuerung | `test_engine_*.py`, `test_engine_result_metadata.py`, `test_engine_dynamic_outputs.py`, `test_engine_instant.py`, `test_engine_collect.py`, `test_app_engine_lifespan.py`, `test_schedule*.py`, `test_scheduler.py` |
 | Bausteine, Watchfolder, Release A | `test_module_*.py`, `test_module_pattern.py`, `test_module_set_metadata.py`, `test_module_transcode.py`, `test_module_transcode_plan.py`, `test_module_delete.py`, `test_watchfolder_*.py`, `test_watch_writes.py`, `test_release_a_e2e.py` |
 | Bausteine, Pfade | `test_path_ref.py`, `test_path_translation.py`, `test_worker_paths.py` |

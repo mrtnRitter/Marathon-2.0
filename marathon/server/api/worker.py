@@ -285,7 +285,7 @@ def post_worker_fs_result(
     fields = payload.model_fields_set
     if fields == {"result"} and isinstance(payload.result, dict):
         result, error = payload.result, None
-    elif fields == {"error"} and payload.error in fs_error_kinds:
+    elif fields == {"error"} and payload.error in (*fs_error_kinds, "denied"):
         result, error = None, payload.error
     else:
         raise HTTPException(status_code=422, detail="Ungültiges Anfrageergebnis")
