@@ -26,7 +26,12 @@ Jede Verbindung enthält `source_module_id`, `source_output_id` und `target_modu
 
 ## Aktivität, Assets und erneute Verarbeitung
 
-`GET /api/v1/workflows/{id}/modules/{module_id}/activity` liefert `{jobs, assets, workers, logs}` für das Modul; Assets mit `done` oder `failed` erscheinen darin nur, wenn `updated_at >= counters_since` (ohne `counters_since` alle). Logs sind die neuesten 500 Warnungen und Fehler, in Zeitreihenfolge aufsteigend; Felder: Zeit, Stufe, Asset (Name oder –), Worker (Name oder –) und Text. Ohne solche Einträge zeigt die Oberfläche „Keine Vorkommnisse“.
+`GET /api/v1/workflows/{id}/modules/{module_id}/activity` liefert `{jobs, assets, workers, logs}` für das Modul. Jeder Teil hat ein eigenes Zeitfenster: `jobs_window`, `assets_window`, `workers_window`, `logs_window` (je `start|day|hour|minute`); fehlt einer, gilt `window` (Standard `start`). Fensterbeginn: `start` = `workflows.counters_since` (ohne: kein Beginn, alles zählt), `day` 24 h, `hour` 60 min, `minute` 60 s vor jetzt.
+
+- **Assets** (Fenster `assets_window`): Assets mit `current_module_id` = Modul; `done` und `failed` nur mit `updated_at >=` Fensterbeginn, alle übrigen immer.
+- **Jobs** (Fenster `jobs_window`): Jobs dieses Moduls zu den Assets nach der Asset-Regel in diesem Fenster; beendete Jobs (`succeeded`, `failed`, `cancelled`, `interrupted`) nur mit `COALESCE(job.finished_at, job.created_at) >=` Fensterbeginn, alle übrigen immer.
+- **Worker** (Fenster `workers_window`): die Worker der Jobs, die die Job-Regel in diesem Fenster ergibt; `avg_rate` im selben Fenster ([progress.md](progress.md)).
+- **Logs** (Fenster `logs_window`): die neuesten 500 Warnungen und Fehler mit `ts >=` Fensterbeginn, in Zeitreihenfolge aufsteigend; Felder: Zeit, Stufe, Asset (Name oder –), Worker (Name oder –) und Text. Ohne solche Einträge zeigt die Oberfläche „Keine Vorkommnisse“.
 
 `GET /api/v1/assets` akzeptiert optional `workflow_id` und `status` (`pending`, `in_progress`, `done`, `failed`, `on_hold`, `cancelled`) und liefert nur Assets zugänglicher Workflows. `GET /api/v1/assets/{id}` liefert die Asset-Details einschließlich Metadaten, Zeitstrahl und Logs. Die Zeitleiste verwendet je Ergebnis die `output_id` aus `job_assets`.
 

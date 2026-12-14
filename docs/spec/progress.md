@@ -25,8 +25,8 @@ Release B, Teil B3. Optional, gedrosselt und entkoppelt: Fortschritt hält weder
 
 ## Tempo in den Moduldetails
 
-`GET …/modules/{module_id}/activity?window=start|day|hour|minute` (Standard `start`):
+`GET …/modules/{module_id}/activity` mit den Zeitfenstern je Teil (`jobs_window`, `assets_window`, `workers_window`, `logs_window`, sonst `window`, Standard `start`; [workflows.md](workflows.md)):
 
 - `jobs`: zusätzlich `rate`, `unit` (laufend: aktuelle Meldung; beendet: Mittelwert der `job_assets.rate`).
 - `assets`: zusätzlich `rate`, `unit` des letzten Ergebnisses an diesem Modul.
-- `workers`: zusätzlich `avg_rate`, `unit` = Mittelwert von `job_assets.rate` der Jobs dieses Workers an diesem Modul im Fenster: `start` ab `counters_since` (ohne: alle), `day` 24 h, `hour` 60 min, `minute` 60 s.
+- `workers`: zusätzlich `avg_rate`, `unit` = Mittelwert von `job_assets.rate` der Jobs dieses Workers an diesem Modul im Fenster `workers_window`: `start` ab `counters_since` (ohne: alle), `day` 24 h, `hour` 60 min, `minute` 60 s.

@@ -32,18 +32,21 @@ Nutzt Hauptmenüleiste, Filterleiste und Haupttabelle aus Teil 2.
 #### Workflow-Editor
 
 - [ ] Editor: eine Hauptmenüleiste mit „Überwachen“, „Bearbeiten“, „Module“, „Assets“, „Verwerfen“, „Speichern“ statt drei Leisten, damit weniger Höhe verloren geht (Martin)
+  - **E41** Moduswahl, Hinweise, „Verwerfen“ und „Speichern“ nur im Reiter „Module“; „Pause“/„Starten“ und „Stopp“ stehen am Ende derselben Leiste
 - [ ] Ein Klick auf einen Baustein in der linken Seitenleiste fügt ihn der Editorfläche hinzu; Drag & Drop bleibt (Martin)
   - **E34** Der Baustein erscheint in der Mitte des sichtbaren Bereichs, bei Überdeckung versetzt
 - [ ] Kreuzen sich Verbindungslinien, macht die obere einen Bogen über die untere; der Bogen wird laufend neu berechnet und wandert mit den Linien mit (Martin)
-  - **E35** Oben liegt die später angelegte Verbindung
+  - **E35** Den Bogen macht immer der waagrechte Abschnitt über den senkrechten (geändert: Die Datenbank speichert keine Anlagereihenfolge der Verbindungen, Bögen würden nach dem Speichern sonst die Seite wechseln)
 - [ ] Der Hinweis „React Flow“ unten rechts entfällt (Martin)
-  - **E36** Die MIT-Lizenz erlaubt das (`proOptions.hideAttribution`); der Lizenztext bleibt in der ausgelieferten Oberfläche
+  - **E36** Die MIT-Lizenz erlaubt das (`proOptions.hideAttribution`); der Lizenztext bleibt in der ausgelieferten Oberfläche (`licenses/xyflow-react.txt`)
 - [ ] Mindest-Zoomstufe: drei Zoomschritte weiter heraus als heute (Martin)
   - **E37** Ein Schritt = Faktor 1,2 wie die Zoom-Schaltflächen
 - [ ] Überwachen: Die rechte Seitenleiste ist nur so breit, wie die Reiter (Jobs … Einstellungen) es brauchen (Martin)
 - [ ] Überwachen: Je Reiter (Jobs, Assets, Worker, Logs) eine Filterleiste mit „Seit Start“ und „Letzter Tag“, „Letzte Stunde“, „Letzte Minute“; die Wahl gilt je Reiter und kann je Reiter verschieden sein, z. B. Logs „Seit Start“, Assets „Letzte Minute“ (Martin)
   - **E38** Die Wahl wird je Reiter im Browser gespeichert, Standard „Seit Start“; ersetzt die Auswahl im Reiter „Worker“ (Release B, B3)
+  - **E42** Offene Assets und Jobs erscheinen immer, beendete nur im Zeitraum; Logs nach Zeit; „Seit Start“ = seit dem letzten Stopp (`counters_since`); die Filterleiste zeigt keine Zähler
 - [ ] Assets des Workflows: „Hinzufügen“ und „Import“ entfallen, beide sind ohne Funktion; Assets kommen künftig über ein Modul oder die Workflow-Ansicht (Martin)
+  - **E43** Gilt auch für die Seite „Assets“, beide nutzen dieselbe Liste
 
 #### Teilen (Workflows und Module)
 
@@ -53,8 +56,9 @@ Nutzt Hauptmenüleiste, Filterleiste und Haupttabelle aus Teil 2.
   - Darunter eine Tabelle der Nutzer mit den Stufen als Icons: Ein Klick auf ein Icon ändert die Stufe des Nutzers, „×“ entfernt alle seine Berechtigungen und den Nutzer aus der Tabelle (Martin)
   - Fester Eintrag oben: „Alle“ mit den Stufen und „×“; „×“ entfernt die Berechtigungen aller Nutzer am Workflow; der Eintrag „Alle“ bleibt stehen, ohne gewählte Stufe (Martin)
   - Darunter ein Freitextfeld für Name oder E-Mail weiterer Nutzer: Beim Tippen erscheint eine Vorschlagsliste, Tab wechselt reihum durch die Einträge, Enter fügt hinzu
-  - **E39** Module (Presets) bieten nur die Stufe „Verwendung“, wie bisher
+  - **E39** Module (Presets) bieten nur die Stufe „Verwendung“, wie bisher, ohne Besitzer und Verlauf
   - **E40** Die Besitzerwahl für Admins bleibt als Zeile über der Filterleiste; „Verlauf“ (Protokoll von Besitzerwechseln, Freigabeänderungen und Admin-Eingriffen, sichtbar für Besitzer) wird ein eigener Eintrag der Filterleiste
+  - **E44** Änderungen gelten erst mit „Speichern“; ein hinzugefügter Nutzer erhält die Stufe des gewählten Filters, bei „Alle“ die niedrigste Stufe
 
 ### Release Profile & Presets
 

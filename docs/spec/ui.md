@@ -16,7 +16,7 @@ Auf allen Seiten stehen links die Hauptnavigation, oben die Hauptmenüleiste (`P
 
 ## Workflow-Editor
 
-Der Editor wechselt zwischen „Überwachen“ und „Bearbeiten“. Im Modus „Bearbeiten“ zeigt die Palette alle Bausteine aus `GET /api/v1/module-types`, gruppiert nach Kategorie. Ein Klick auf die Kategorie-Überschrift (mit Pfeil `chevron-down` bzw. `chevron-right`) klappt sie auf oder zu; anfangs sind alle aufgeklappt. Die zugeklappten Kategorien stehen als JSON-Liste in `localStorage` unter `marathon.palette.collapsed`. Bei einem Suchbegriff sind alle Kategorien mit Treffern aufgeklappt, ohne den gespeicherten Zustand zu ändern; Nutzer mit Workflow-Recht `view` können den Workflow ansehen, `use` erlaubt Ausführung und `edit` das Bearbeiten und Speichern. Ein Teilen-Dialog wird ausschließlich für Workflows angeboten.
+Der Editor wechselt zwischen „Überwachen“ und „Bearbeiten“. Im Modus „Bearbeiten“ zeigt die Palette alle Bausteine aus `GET /api/v1/module-types`, gruppiert nach Kategorie. Ein Klick auf die Kategorie-Überschrift (mit Pfeil `chevron-down` bzw. `chevron-right`) klappt sie auf oder zu; anfangs sind alle aufgeklappt. Die zugeklappten Kategorien stehen als JSON-Liste in `localStorage` unter `marathon.palette.collapsed`. Bei einem Suchbegriff sind alle Kategorien mit Treffern aufgeklappt, ohne den gespeicherten Zustand zu ändern; Nutzer mit Workflow-Recht `view` können den Workflow ansehen, `use` erlaubt Ausführung und `edit` das Bearbeiten und Speichern.
 
 Ist ein Modultyp im aktuellen Katalog nicht bekannt, zeigt der Editor das Icon `workflow` und die Beschreibung „Unbekannter Modultyp“.
 
@@ -24,9 +24,28 @@ Beim Speichern eines vorgeschlagenen Graphen ruft die Oberfläche die Auswirkung
 
 Workflow-Steuerung in der Workflow-Liste (Zeile und Kopfleiste für die Auswahl), in der Workflow-Ansicht und in den Workflow-Zeilen des Dashboards: eine Schaltfläche „Pause“ (Symbol `pause`) bei „aktiv“, sonst „Starten“ (Symbol `play`, auch bei „Wird pausiert“ zum Fortsetzen), daneben „Stopp“ (Symbol `stop-red`, rot und mittig), aktiv bei „aktiv“, „Wird pausiert“ und „pausiert“. Betrifft der Stopp Assets (Summe aus `asset_counts.pending`, `in_progress` und `on_hold` über die Auswahl), öffnet sich das Seitenpanel „Workflow stoppen?“ (bei mehreren „Workflows stoppen?“) mit „{n} Assets werden sofort abgebrochen und müssen dem Workflow neu zugeführt werden.“ (bei 1: „1 Asset wird sofort abgebrochen und muss dem Workflow neu zugeführt werden.“) sowie „Abbrechen“ und „Stoppen“ (rot); ohne betroffene Assets wird sofort gestoppt. Status: „aktiv“, „Wird pausiert“, „pausiert“, „gestoppt“. Meldungen: „Workflow gestartet“, „Workflow wird pausiert“ (Antwort mit `pausing`) bzw. „Workflow pausiert“, „Workflow gestoppt“; bei mehreren „{n} Workflows gestartet“, „{n} Workflows pausiert“, „{n} Workflows gestoppt“. Der Asset-Status `cancelled` heißt „Abgebrochen“.
 
-Im Modus „Überwachen“ zeigt ein reguläres Modul die Zähler „wartet“, „läuft“, „erledigt“ und „Fehler“. Das Warten-Modul zeigt dieselben Zähler; ein Asset in der Wartezeit zählt als „läuft“. Das Watchfolder-Modul zeigt „neu“ (Assets des zuletzt abgeschlossenen und des laufenden Scans) und „erfasst“; mit dem nächsten Scan wechseln die neuen zu „erfasst“. Die Asset-Zeitleiste zeigt je Asset den Ausgang aus `job_assets.output_id`.
+Im Modus „Überwachen“ zeigt ein reguläres Modul die Zähler „wartet“, „läuft“, „erledigt“ und „Fehler“. Das Warten-Modul zeigt dieselben Zähler; ein Asset in der Wartezeit zählt als „läuft“. Das Watchfolder-Modul zeigt „neu“ (Assets des zuletzt abgeschlossenen und des laufenden Scans) und „erfasst“; mit dem nächsten Scan wechseln die neuen zu „erfasst“. Die Asset-Zeitleiste zeigt je Asset den Ausgang aus `job_assets.output_id`. Die Asset-Liste (Workflow-Reiter „Assets“ und Seite „Assets“) hat keine Aktionen „Hinzufügen“ und „Import“; Assets kommen über Module.
 
 Das Modul-Log hat die Reiterbezeichnung „Logs“. Es zeigt die neuesten 500 Warnungen und Fehler des Moduls einschließlich Jobs in aufsteigender Zeitreihenfolge: Zeit, Stufe, Asset-Name oder „–“, Worker-Name oder „–“ und Text. Ohne Einträge erscheint „Keine Vorkommnisse“. Die Liste nutzt die verfügbare Höhe des Seitenpanels. Einstellungen sind im Modus „Überwachen“ schreibgeschützt und ausgegraut. Verbindungslinien beginnen und enden am äußeren Rand der Kreise, auch beim Ziehen.
+
+### Hauptmenüleiste der Workflow-Ansicht (Release UI-Überarbeitung 3)
+
+Die Workflow-Ansicht hat genau eine Hauptmenüleiste (`PageHeader`); eigene Leisten für die Reiter und für den Editor gibt es nicht. Links stehen Breadcrumb „Workflows / {Name}“ und Titel mit Problemhinweis und Status. Rechts folgen in dieser Reihenfolge:
+
+1. „Überwachen“ und „Bearbeiten“ (Moduswahl; ohne Stufe `edit` nur „Überwachen“),
+2. die Reiter „Module“ und „Assets“ (mit Zähler),
+3. „{n} Module · {m} Verbindungen“ und die Hinweise „ungespeichert“ und „Einstellungen prüfen: {Namen}“,
+4. „Verwerfen“ und „Speichern“ (nur im Modus „Bearbeiten“ mit gehaltener Bearbeitungssperre),
+5. „Pause“ bzw. „Starten“ und „Stopp“ (ab Stufe `use`).
+
+Moduswahl, Hinweise, „Verwerfen“ und „Speichern“ erscheinen nur im Reiter „Module“. Der Hinweis zum lokalen Rechner und „Wird gerade bearbeitet von {name}“ bleiben Hinweiszeilen unter der Leiste. Ob ungespeicherte Änderungen vorliegen, meldet der Editor der Workflow-Ansicht direkt (`on_dirty_change`), nicht über die Anzeige.
+
+### Bausteine einfügen, Linien und Zoom (Release UI-Überarbeitung 3)
+
+- **Klick in der Palette:** Ein Klick auf einen Eintrag fügt den Baustein so ein, dass seine Mitte (Standardgröße 240 × 120) in der Mitte des sichtbaren Bereichs der Editorfläche liegt. Überdeckt er dort ein anderes Element der Fläche, rückt er um je 30 px nach rechts und unten, höchstens 20-mal; danach bleibt die letzte Lage. Ziehen und Ablegen bleibt. Der Hinweis unter der Palette lautet „Klick oder Ziehen = hinzufügen · Klick auf Modul = Einstellungen · Rahmen = auswählen · Entf = löschen“.
+- **Bögen an Kreuzungen:** Kreuzt ein waagrechter gerader Abschnitt einer Verbindungslinie einen senkrechten geraden Abschnitt einer anderen, macht der waagrechte einen Bogen (Radius 6 px) nach oben über den senkrechten. Liegen Kreuzungen auf einem Abschnitt näher als 12 px beieinander, entsteht ein gemeinsamer Bogen. Kreuzungen näher als 11 px an einem Ende des waagrechten Abschnitts erhalten keinen Bogen. Die Bögen werden bei jeder Änderung der Linien neu berechnet, auch beim Ziehen. Die festen Linien zu Block „Original“ und Ausgangs-Knoten nehmen nicht teil.
+- **Hinweis „React Flow“:** entfällt (`proOptions.hideAttribution`); der MIT-Lizenztext von `@xyflow/react` liegt der ausgelieferten Oberfläche unter `licenses/xyflow-react.txt` bei.
+- **Zoom:** von `0.3 / 1.2 ** 3` (≈ 0,174, drei Schritte der Zoom-Schaltflächen weiter heraus als bisher 0,3) bis 1,6.
 
 ### Darstellung: Block „Original“ und Ausgangs-Knoten (Release B, B2)
 
@@ -43,15 +62,29 @@ Im Modus „Überwachen“ lädt der Editor einmal je Sekunde `GET …/progress`
 
 - Der Kopfbereich des Moduls (Icon, Name, Art) wird von links nach Anteil `done` gefüllt, im Blau der aktiven Verarbeitung, stark gedämpft im Hintergrund; ohne `done` keine Füllung.
 - Rechts im Kopfbereich eine kleine Zahl im ausgegrauten Grau der Oberfläche: bei Jobs umschaltbar per Klick zwischen Tempo („{v} MB/s“ mit einer Nachkommastelle, „{v} fps“ ganzzahlig, „{v}x“ mit einer Nachkommastelle), Restzeit („ETA m:ss“, ab einer Stunde „ETA h:mm:ss“) und Prozent („{n} %“); Wahl je Modul im Browser gespeichert. Warten: Restzeit „{n} s“ bzw. „m:ss“. Scan: Laufzeit „{n} s“. Ohne Wert keine Zahl.
-- Moduldetails: Reiter „Jobs“, „Assets“ und „Worker“ zeigen zusätzlich die Spalte „Tempo“; bei „Worker“ mit der Auswahl „Seit Start“, „Tag“, „Stunde“, „Minute“ (Standard „Seit Start“).
+- Moduldetails: Reiter „Jobs“, „Assets“ und „Worker“ zeigen zusätzlich die Spalte „Tempo“.
+
+### Moduldetails: Breite und Zeitraum (Release UI-Überarbeitung 3)
+
+- Das Seitenpanel der Moduldetails ist so breit, wie die Reiterzeile („Jobs“ … „Einstellungen“) samt Innenabstand es braucht, mindestens 320 px. Tabellen, Logs und Einstellungen verbreitern es nicht; sie scrollen bei Bedarf waagrecht. Ein langer Modulname im Titel wird mit „…“ gekürzt.
+- In den Reitern „Jobs“, „Assets“, „Worker“ und „Logs“ steht über der Liste eine kompakte Filterleiste (`StatusTabs`, ohne Zähler) mit „Seit Start“, „Letzter Tag“, „Letzte Stunde“ und „Letzte Minute“. Die Wahl gilt je Reiter und für alle Module; sie steht in `localStorage` unter `marathon.module_activity.windows` als JSON `{"jobs", "assets", "workers", "logs"}` mit den Werten `start`, `day`, `hour`, `minute` (Standard und bei fehlenden oder ungültigen Werten `start`). Die Zähler an den Reitern zählen die gefilterten Listen. Die frühere Auswahl „Zeitraum“ im Reiter „Worker“ entfällt. Regeln des Zeitraums: [workflows.md](workflows.md).
 
 ## Freigaben und Sperren
 
 Stufentexte: `view` „Ansicht“, `use` „Verwendung“, `edit` „Bearbeitung“, `owner` „Besitzer“. Die zentrale Prüfung `has_access(access, minimum)` dient der Freigabeprüfung.
 
-Der Workflow-Teilen-Dialog hat den Titel „Teilen“. Admins können unter „Besitzer“ „Admin“ oder einen Nutzer auswählen. Der Schalter „Teilen“ aus schaltet alle Freigaben ab; eingeschaltet werden „Alle“ und einzelne Nutzer angeboten. Die Nutzerliste hat den Filter „Nach E-Mail filtern“ und die Stufen „–“, „Zur Ansicht“, „Zur Verwendung“ und „Zur Bearbeitung“. Der Abschnitt „Verlauf“ zeigt Zeit, Wer und Text; leer erscheint „Keine Einträge“.
-
 Der Wechsel in „Bearbeiten“ erwirbt eine Bearbeitungssperre, sendet Lebenszeichen und gibt sie beim Verlassen frei. Bei `409` bleibt die Ansicht schreibgeschützt und zeigt „Wird gerade bearbeitet von {name}“. Admins erhalten die Aktion „Sperre aufheben“ mit der Rückfrage „Bearbeitungssperre von {name} aufheben? Nicht gespeicherte Änderungen gehen dort verloren.“ Wird die Sperre verloren oder schlägt ein Speichern mit diesem Konflikt fehl, wechselt die Ansicht in den schreibgeschützten Zustand und zeigt die Meldung an.
+
+### Teilen-Dialog (Release UI-Überarbeitung 3)
+
+Workflows (Workflow-Liste, „Teilen“) und Presets (Preset-Panel, „Teilen“) nutzen denselben Dialog `ShareDialog`: Seitenpanel „Teilen“ mit „Abbrechen“ und „Speichern“. Änderungen gelten erst mit „Speichern“ (`PUT …/shares`; bei Admins vorher `PUT …/owner`, wenn der Besitzer geändert wurde). Ob geteilt ist, ergibt sich allein aus den Freigaben; einen Schalter „Teilen“ gibt es nicht.
+
+- **Stufen:** Workflow „Zur Ansicht“ (`view`, Icon `eye`), „Zur Verwendung“ (`use`, Icon `play`), „Zur Bearbeitung“ (`edit`, Icon `pencil`); Preset nur „Zur Verwendung“.
+- **Besitzer:** nur bei Workflows und nur für Admins die Zeile „Besitzer“ über der Filterleiste mit „Admin“ und den Nutzern des Verzeichnisses.
+- **Filterleiste** (`StatusTabs`, kompakt, mit Zählern): „Alle“ (Zahl der Nutzer in der Tabelle), dann je angebotener Stufe ihr Kurztext „Ansicht“, „Verwendung“, „Bearbeitung“ (Zahl der Nutzer mit dieser Stufe), bei Workflows zuletzt „Verlauf“ (Zahl der Einträge). Standard „Alle“. Presets haben keinen „Verlauf“ ([access.md](access.md)).
+- **Tabelle:** fester erster Eintrag „Alle“ (unabhängig vom Filter), darunter die Nutzer mit Freigabe, gefiltert nach der gewählten Stufe; zuerst die geladenen in der Reihenfolge der API, neu hinzugefügte am Ende. Je Nutzer Anzeigename (Name, sonst E-Mail) und darunter die E-Mail. Der gewählte Besitzer erscheint nicht. Je Zeile die Icons der angebotenen Stufen (Tooltip und `aria-label` = Stufentext, gewählte Stufe hervorgehoben und `aria-pressed`) und „×“ (Icon `close`). Ein Klick auf ein Icon setzt diese Stufe. „×“ an einem Nutzer (Tooltip „Freigabe entfernen“) entfernt seine Freigabe und die Zeile. „×“ an „Alle“ (Tooltip „Alle Freigaben entfernen“) entfernt die Freigabe für „Alle“ und die Freigaben aller Nutzer; die Zeile „Alle“ bleibt ohne gewählte Stufe.
+- **Hinzufügen:** unter der Tabelle das Feld mit Platzhalter und `aria-label` „Name oder E-Mail hinzufügen“. Beim Tippen erscheinen bis zu 8 Vorschläge aus dem Nutzerverzeichnis, deren Anzeigename oder E-Mail den Text enthält (ohne Groß-/Kleinschreibung), ohne den Besitzer und ohne Nutzer der Tabelle; ohne Treffer „Keine Treffer“. Tab markiert den nächsten Vorschlag, Umschalt+Tab den vorigen, jeweils reihum; Enter fügt den markierten hinzu (ohne Markierung den ersten) und leert das Feld; Escape schließt nur die Vorschläge; ein Klick auf einen Vorschlag fügt ihn hinzu. Ein hinzugefügter Nutzer erhält die Stufe des gewählten Filters, bei „Alle“ die niedrigste angebotene Stufe.
+- **Verlauf:** Der Filter „Verlauf“ zeigt statt Tabelle und Feld die Tabelle „Zeit“, „Wer“, „Text“; leer erscheint „Keine Einträge“.
 
 ## Verwaltung und Einstellungen
 
