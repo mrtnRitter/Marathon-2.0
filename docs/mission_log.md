@@ -216,3 +216,15 @@ Niedrige Priorität, ganz hinten (F1).
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
+. Einstellungen: Server neu starten nicht rot, sondern wie restlichen Buttons
+. alle Browsermeldungen sollen zu Pop-Ups werden
+. Credentials für Netzwerkshares: wo sind diese heute gespeichert? Wir ändern das auf Eingabe im UI und Speicherung in DB
+. zoon 3 stufen herauszoomen als näheste Ansicht
+. modul log - seiten fenster geht auf voll bildschirmbreite
+. modul überwachen einstellung: seitenfenster zu breit (breite vom seitenfenster bei jobs, assets, worker ist gut - bitte diese breite einheitlich verwnden)
+. nutzer -> Details: die Details sollen wieder in der Liste unter dem Eintrag, auf dessen "Details" man geklickt hat, erscheinen, nicht im Seiten popup - dazu: das Wort "Details" als Button im Stil von "Alle abmelden"
+. icons "keine neuen Jobs" und "Job abbrechen" unklar - lieber: ">|" für "keine neuen Jobs" (im stinne von stoppen, stoppen-symbol bei Medienwiedergabe) und "x" für Jobs abbrechen. Das x in rot.
+. workflow menüleiste unklar: Überwachen und Bearbeiten gehören zu Module, Assets ist eine ganz andere Ansicht, starten, stoppen gehören zum workflow
+    . bitte vorschlag für logische sortierung
+    . überwachen und bearbeiten funktioniern als umschalter (aktiv ist gelb hinterlegt) module und assets als tabs (akitv hat roten balken), dazu starten/stoppen als nordale buttons - das sind 3 konzepte, erscheint mir eins zu viel
+. module filter "seit start", ... - bitte unsere Farben verwenden, jetzt haben alle filter die gleich farbe
