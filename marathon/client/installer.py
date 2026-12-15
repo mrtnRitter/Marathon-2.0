@@ -93,6 +93,90 @@ def is_installation_process_running(base: Path) -> bool:
     return False
 
 
+def stop_installation_processes(base: Path, timeout_s: float = 10) -> bool:
+    """Stop processes from the installation folder within a bounded time."""
+    if os.name != "nt":
+        return True
+
+    import psutil
+
+    base_path = _normalized_path(base)
+    current_exe = _normalized_path(sys.executable)
+    if base_path is None:
+        return False
+
+    own_pid = os.getpid()
+    parent_pid = os.getppid()
+    processes = []
+    for process in psutil.process_iter(["pid", "exe"]):
+        try:
+            process_info = process.info
+        except psutil.NoSuchProcess:
+            continue
+        except psutil.AccessDenied:
+            return False
+        process_pid = process_info.get("pid")
+        executable = process_info.get("exe")
+        executable_path = _normalized_path(executable) if executable else None
+        if executable_path is None or process_pid == own_pid:
+            continue
+        if process_pid == parent_pid and executable_path == current_exe:
+            continue
+        try:
+            if os.path.commonpath((base_path, executable_path)) == base_path:
+                processes.append(process)
+        except ValueError:
+            continue
+
+    if not processes:
+        return True
+
+    timeout = min(max(float(timeout_s), 0.0), 10.0)
+    access_denied = False
+    active = []
+    for process in processes:
+        try:
+            process.terminate()
+        except psutil.NoSuchProcess:
+            continue
+        except psutil.AccessDenied:
+            access_denied = True
+        active.append(process)
+
+    if not active:
+        return not access_denied
+
+    try:
+        _gone, alive = psutil.wait_procs(active, timeout=timeout)
+    except psutil.NoSuchProcess:
+        alive = []
+    except psutil.AccessDenied:
+        alive = active
+        access_denied = True
+
+    kill_pending = []
+    for process in alive:
+        try:
+            process.kill()
+        except psutil.NoSuchProcess:
+            continue
+        except psutil.AccessDenied:
+            access_denied = True
+        kill_pending.append(process)
+
+    if not kill_pending:
+        return not access_denied
+
+    try:
+        _gone, still_alive = psutil.wait_procs(kill_pending, timeout=5)
+    except psutil.NoSuchProcess:
+        still_alive = []
+    except psutil.AccessDenied:
+        still_alive = kill_pending
+        access_denied = True
+    return not still_alive and not access_denied
+
+
 def _checked_pid(pid: int) -> str:
     if type(pid) is not int or pid <= 0:
         raise ValueError("Prozess-ID muss eine positive Ganzzahl sein")
@@ -169,7 +253,7 @@ def install(
 
         if bootstrap.root_ca_pem and ops.confirm(
             "Marathon-Worker installieren",
-            "Stammzertifikat von Marathon installieren? Nötig, wenn Marathon den mitgelieferten Proxy nutzt. Browser vertrauen dem Server dann ohne Warnung.",
+            "Stammzertifikat von Marathon installieren?",
         ):
             certificate_path = None
             try:
@@ -222,11 +306,9 @@ def uninstall(
     is_running: Callable[[], bool],
     root_ca_pem: str = "",
 ) -> int:
-    """Remove the current user's client registration and schedule its files for deletion."""
-    if is_running() or is_installation_process_running(base):
-        ops.message(display_name, _running_message)
-        return 1
-    if not ops.confirm("Marathon-Worker entfernen", "Marathon-Worker von diesem Rechner entfernen?"):
+    """Stop installation processes, remove user registration, and schedule files for deletion."""
+    if not stop_installation_processes(base):
+        ops.message(display_name, "Marathon-Worker ließ sich nicht beenden. Bitte den Vorgang erneut starten.")
         return 1
 
     thumbprint = None
@@ -242,12 +324,8 @@ def uninstall(
         except ValueError:
             pass
 
-    if thumbprint is not None and ops.confirm(
-        "Marathon-Worker entfernen",
-        "Stammzertifikat von Marathon ebenfalls entfernen?",
-    ):
-        if not ops.remove_root_cert(thumbprint):
-            ops.message(display_name, "Stammzertifikat konnte nicht entfernt werden.")
+    if thumbprint is not None and not ops.remove_root_cert(thumbprint):
+        ops.message(display_name, "Stammzertifikat konnte nicht entfernt werden.")
 
     ops.set_run_entry(app_key, None)
     ops.set_uninstall_entry(app_key, None)

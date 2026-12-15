@@ -2,7 +2,7 @@ import { get_local_presence_headers } from './local_worker'
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
 import { activity_query, default_activity_windows, type ActivityWindows } from '../lib/activity_rates'
-import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreCheck, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, PathMapping, Preset, PresetRevision, Profile, ProfileRef, FieldValue, ReprocessResult, Settings, SettingsInput, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, WorkerPathMappings, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
+import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreCheck, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, PathMapping, Preset, PresetRevision, Profile, ProfileRef, FieldValue, ReprocessResult, Settings, SettingsInput, FileServerCheckInput, FileServerCheckResult, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, WorkerPathMappings, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
 
 export type LocalPathCheck = { module_id: string; key: string; path: string; status: 'ok' | 'missing' | 'error'; message: string | null }
 export type BindLocalWorkerResult = { graph: WorkflowGraph; checks: LocalPathCheck[] }
@@ -383,6 +383,15 @@ export const get_settings = (): Promise<Settings> => request<Settings>('/setting
 
 export const save_settings = (input: SettingsInput): Promise<Settings> =>
   request<Settings>('/settings', { method: 'PUT', body: input }).then(data => data!)
+
+export async function check_file_server(input: FileServerCheckInput, signal?: AbortSignal): Promise<FileServerCheckResult> {
+  try {
+    const result = await request<FileServerCheckResult>('/settings/file-servers/check', { method: 'POST', body: input, quiet: true, signal })
+    return result ?? { reachable: false, detail: 'Prüfung fehlgeschlagen' }
+  } catch (error) {
+    return { reachable: false, detail: error instanceof ApiError ? error.detail : 'Prüfung fehlgeschlagen' }
+  }
+}
 
 export const get_smtp_settings = (): Promise<SmtpSettings> =>
   request<SmtpSettings>('/settings/smtp').then(data => data!)

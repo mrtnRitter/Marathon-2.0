@@ -8,16 +8,13 @@
 .share-dialog-level.button, .share-dialog-remove.button { min-width: 34px; min-height: 34px; padding: var(--space-1); justify-content: center; }
 .share-dialog-level.active { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
 .share-dialog-remove { color: var(--text-muted); }
+.share-dialog-remove-all { color: var(--status-failed); }
 .share-dialog-add { position: relative; margin-top: var(--space-4); }
 .share-dialog-add > .input { width: 100%; }
 .share-dialog-suggestions { position: absolute; z-index: 5; top: calc(100% + var(--space-1)); right: 0; left: 0; max-height: 240px; overflow-y: auto; background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-md); }
 .share-dialog-suggestion { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3); cursor: pointer; }
 .share-dialog-suggestion:hover, .share-dialog-suggestion.active { background: var(--bg-hover); }
 .share-dialog-suggestion-empty { padding: var(--space-2) var(--space-3); color: var(--text-muted); }
-.share-dialog-history { margin-top: var(--space-4); overflow-x: auto; }
-.share-dialog-history table { width: 100%; border-collapse: collapse; text-align: left; }
-.share-dialog-history th, .share-dialog-history td { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); vertical-align: top; }
-.share-dialog-history th:first-child, .share-dialog-history td:first-child { white-space: nowrap; }
 @media (max-width: 620px) {
   .share-dialog-user { grid-template-columns: 1fr; gap: var(--space-2); }
   .share-dialog-user-actions { justify-content: space-between; }

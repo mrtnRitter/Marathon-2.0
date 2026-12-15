@@ -8,6 +8,10 @@ import {
   stop_confirm_text,
   stop_panel_title,
   workflow_action_message,
+  workflow_cancel_action_icon,
+  workflow_cancel_action_label,
+  workflow_cancel_back_label,
+  workflow_cancel_confirm_label,
 } from '../src/lib/workflow_control.ts'
 
 const workflow = (overrides = {}) => ({
@@ -35,10 +39,15 @@ test('open_asset_count sums pending, in-progress, and on-hold assets', () => {
   assert.equal(open_asset_count([]), 0)
 })
 
-test('stop_panel_title uses singular and plural wording', () => {
-  assert.equal(stop_panel_title(1), 'Workflow stoppen?')
-  assert.equal(stop_panel_title(0), 'Workflows stoppen?')
-  assert.equal(stop_panel_title(2), 'Workflows stoppen?')
+test('workflow cancellation action and confirmation use singular and plural wording', () => {
+  assert.equal(workflow_cancel_action_label, 'Abbrechen')
+  assert.equal(workflow_cancel_action_icon, 'jobs-cancel-red')
+  assert.equal(workflow_cancel_back_label, 'Zurück')
+  assert.equal(workflow_cancel_confirm_label(1), 'Workflow abbrechen')
+  assert.equal(workflow_cancel_confirm_label(2), 'Workflows abbrechen')
+  assert.equal(stop_panel_title(1), 'Workflow abbrechen?')
+  assert.equal(stop_panel_title(0), 'Workflows abbrechen?')
+  assert.equal(stop_panel_title(2), 'Workflows abbrechen?')
 })
 
 test('stop_confirm_text explains immediate cancellation in singular and plural', () => {
@@ -54,6 +63,6 @@ test('workflow_action_message uses requested start, pause, and stop wording', ()
   assert.equal(workflow_action_message('pause', 1, true), 'Workflow wird pausiert')
   assert.equal(workflow_action_message('pause', 3), '3 Workflows pausiert')
   assert.equal(workflow_action_message('pause', 3, true), '3 Workflows pausiert')
-  assert.equal(workflow_action_message('stop', 1), 'Workflow gestoppt')
-  assert.equal(workflow_action_message('stop', 2), '2 Workflows gestoppt')
+  assert.equal(workflow_action_message('stop', 1), 'Workflow abgebrochen')
+  assert.equal(workflow_action_message('stop', 2), '2 Workflows abgebrochen')
 })

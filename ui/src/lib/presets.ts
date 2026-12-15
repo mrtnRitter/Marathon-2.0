@@ -1,4 +1,4 @@
-import type { FieldValue, ModuleSetting, ModuleType, Preset } from '../data/types'
+import type { FieldValue, ModuleSetting, ModuleType, Preset, WorkflowModule } from '../data/types'
 
 
 
@@ -77,11 +77,27 @@ export function parse_module_palette_drag_data(value: string): ModulePaletteDrag
 export function module_preset_options(
   presets: Preset[],
   module_type: ModuleType,
-  is_admin: boolean,
-): { preset: Preset | null; label: string }[] {
-  const sorted_presets = presets.filter(preset => preset.module_type_id === module_type.id).sort(_compare_presets)
-  const options = sorted_presets.map(preset => ({ preset, label: preset.name }))
-  return is_admin ? [{ preset: null, label: 'Kein Preset' }, ...options] : options
+): { preset: Preset; label: string }[] {
+  return presets.filter(preset => preset.module_type_id === module_type.id)
+    .sort(_compare_presets)
+    .map(preset => ({ preset, label: preset.name }))
+}
+
+type WorkflowPresetInfo = NonNullable<WorkflowModule['preset']> & { deleted?: boolean }
+
+export function changed_preset_module_names(modules: WorkflowModule[]): string[] {
+  return modules.flatMap(module => {
+    const preset = module.preset as WorkflowPresetInfo | null | undefined
+    return preset && !preset.deleted && preset.current_revision > preset.revision ? [module.name] : []
+  })
+}
+
+export function merge_preset_info(local_modules: WorkflowModule[], fetched_modules: WorkflowModule[]): WorkflowModule[] {
+  const fetched_by_id = new Map(fetched_modules.map(module => [module.id, module]))
+  return local_modules.map(module => {
+    const fetched_module = fetched_by_id.get(module.id)
+    return fetched_module ? { ...module, preset: fetched_module.preset } : module
+  })
 }
 
 export function validate_preset_input(name: string, description: string): { name?: string; description?: string } {

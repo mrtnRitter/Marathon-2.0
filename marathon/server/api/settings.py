@@ -1,17 +1,26 @@
 """Application settings endpoints."""
 
-from fastapi import APIRouter, Depends, HTTPException
+# IMPORTS
+import os
+import socket
+from threading import Event, Thread
+from time import monotonic
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, StrictBool, StrictInt
 from sqlalchemy.engine import Connection, Engine
 
+from marathon.server.api import fs as fs_api
 from marathon.server.api.deps import get_engine, require_admin
 from marathon.server.config import email_error, normalize_email
 from marathon.server import mail
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.settings_writes import (
     SettingsValidationError,
+    _username_pattern,
     get_settings,
     get_smtp_config,
+    get_share_credentials,
     save_settings,
     save_smtp_config,
 )
@@ -72,9 +81,13 @@ class SmtpTestInput(BaseModel):
     address: str
 
 
+# CONFIG
 router = APIRouter(tags=["settings"])
+os_name = os.name
+file_server_check_timeout_s = 10.0
 
 
+# ROUTES
 @router.get("/settings")
 def read_settings(engine: Engine = Depends(get_engine)) -> dict:
     """Return the saved application settings."""
@@ -101,6 +114,107 @@ def put_settings(
             )
     except SettingsValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class FileServerCheckInput(BaseModel):
+    """Credentials and address for a temporary file-server check."""
+
+    address: str
+    username: str = ""
+    password: str | None = None
+    stored_address: str | None = None
+
+
+@router.post("/settings/file-servers/check")
+def check_file_server(
+    payload: FileServerCheckInput,
+    request: Request,
+    _admin: AuthUser = Depends(require_admin),
+    engine: Engine = Depends(get_engine),
+) -> dict[str, bool | str]:
+    """Check a file server without saving credentials or settings."""
+    address = payload.address
+    if (
+        not address
+        or len(address) > 255
+        or any(character in "\\/" or character.isspace() for character in address)
+    ):
+        raise HTTPException(status_code=422, detail="Adresse ungültig")
+
+    username = payload.username.strip()
+    if username and (len(username) > 256 or not _username_pattern.fullmatch(username)):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Dateiserver {address}: Benutzername ungültig",
+        )
+
+    password = payload.password or ""
+    if (
+        payload.password is None
+        and username
+        and payload.stored_address
+        and address.casefold() == payload.stored_address.casefold()
+    ):
+        with engine.connect() as connection:
+            credentials = get_share_credentials(connection)
+        password = credentials.get(payload.stored_address.casefold(), {}).get("password", "")
+
+    stop_event = Event()
+    completed = Event()
+    deadline = monotonic() + file_server_check_timeout_s
+    result: dict[str, bool | str] = {}
+
+    def check() -> None:
+        if stop_event.is_set():
+            return
+        try:
+            if os_name == "nt":
+                if username:
+                    fs_api.ensure_login(
+                        address,
+                        username,
+                        password,
+                        timeout_s=10,
+                        stop=stop_event,
+                    )
+                shares, _ = fs_api.list_host_shares(address)
+                count = len(shares)
+                detail = f"{count} Freigabe" if count == 1 else f"{count} Freigaben"
+            else:
+                with socket.create_connection(
+                    (address, 445), timeout=file_server_check_timeout_s
+                ):
+                    pass
+                detail = "Netzwerk erreichbar"
+            checked: dict[str, bool | str] = {"reachable": True, "detail": detail}
+        except Exception as error:
+            detail = str(error).strip() or "Rechner antwortet nicht"
+            if password:
+                detail = detail.replace(password, "[redacted]")
+            checked = {"reachable": False, "detail": detail}
+
+        finished_at = monotonic()
+        if not stop_event.is_set() and finished_at <= deadline:
+            result.update(checked)
+            completed.set()
+
+    try:
+        Thread(target=check, name="marathon-file-server-check", daemon=True).start()
+    except (RuntimeError, OSError):
+        stop_event.set()
+        return {"reachable": False, "detail": "Rechner antwortet nicht"}
+
+    shutdown_event = request.app.state.shutdown_event
+    while True:
+        if shutdown_event.is_set():
+            stop_event.set()
+            return {"reachable": False, "detail": "Rechner antwortet nicht"}
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            stop_event.set()
+            return {"reachable": False, "detail": "Rechner antwortet nicht"}
+        if completed.wait(min(remaining, 0.05)):
+            return result
 
 
 @router.get("/settings/smtp")

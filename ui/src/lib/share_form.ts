@@ -1,7 +1,7 @@
 import type { ObjectType, UserDirectoryEntry } from '../data/types'
 
 export type ShareLevel = 'view' | 'use' | 'edit'
-export type ShareFilter = 'all' | ShareLevel | 'history'
+export type ShareFilter = 'all' | ShareLevel
 
 const level_labels: Record<ShareLevel, string> = { view: 'Ansicht', use: 'Verwendung', edit: 'Bearbeitung' }
 
@@ -29,7 +29,6 @@ export function share_filter_items(
   user_order: readonly string[],
   user_access: Readonly<Record<string, ShareLevel>>,
   owner_id: string | null,
-  history_count: number | null,
 ): { id: ShareFilter; label: string; color: string; count: number }[] {
   const users = visible_share_users(user_order, user_access, 'all', owner_id)
   const items: { id: ShareFilter; label: string; color: string; count: number }[] = [
@@ -41,7 +40,6 @@ export function share_filter_items(
       count: users.filter(user_id => user_access[user_id] === level).length,
     })),
   ]
-  if (history_count !== null) items.push({ id: 'history', label: 'Verlauf', color: 'var(--text-muted)', count: history_count })
   return items
 }
 
@@ -51,7 +49,6 @@ export function visible_share_users(
   filter: ShareFilter,
   owner_id: string | null,
 ): string[] {
-  if (filter === 'history') return []
   return user_order.filter(user_id =>
     user_id !== owner_id && Boolean(user_access[user_id])
       && (filter === 'all' || user_access[user_id] === filter),

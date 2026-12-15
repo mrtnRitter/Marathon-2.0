@@ -109,6 +109,15 @@ def _module_descriptor(connection: Connection, module_type_id: str) -> tuple[Mod
     return module, row["name"]
 
 
+def _is_empty_setting_value(value: Any) -> bool:
+    """Return whether a setting value is absent or an empty JSON value."""
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    return isinstance(value, (list, Mapping)) and not value
+
+
 def _normalize_module_values(
     connection: Connection,
     module: ModuleType,
@@ -136,14 +145,14 @@ def _normalize_module_values(
         if isinstance(errors, Mapping) and errors:
             labels = {spec["key"]: spec.get("label", spec["key"]) for spec in setting_specs}
             for key in setting_order:
-                if key in errors:
+                if key in errors and not _is_empty_setting_value(supplied_settings.get(key)):
                     raise PresetValidationError(f"{labels[key]}: {errors[key]}")
 
     profile_errors = validate_module_profile_refs(module.MODULE["id"], complete_settings, profile_lookup(connection))
     if profile_errors:
         labels = {spec["key"]: spec.get("label", spec["key"]) for spec in setting_specs}
         for key in setting_order:
-            if key in profile_errors:
+            if key in profile_errors and not _is_empty_setting_value(supplied_settings.get(key)):
                 raise PresetValidationError(f"{labels[key]}: {profile_errors[key]}")
 
     for key in supplied_locks:

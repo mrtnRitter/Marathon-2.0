@@ -15,6 +15,13 @@ export function view_nodes(nodes: ModuleFlowNode[], editing: boolean): ModuleFlo
   return editing ? nodes : nodes.map(node => node.draggable === false ? node : { ...node, draggable: false })
 }
 
+export function carry_node_selection<T extends { id: string; selected?: boolean }>(previous_nodes: T[], next_nodes: T[]): T[] {
+  const previous_selection = new Map(previous_nodes.map(node => [node.id, node.selected]))
+  return next_nodes.map(node => previous_selection.has(node.id)
+    ? { ...node, selected: previous_selection.get(node.id) } as T
+    : node)
+}
+
 export function lock_targets(nodes: ModuleFlowNode[], module_id: string): { ids: string[]; locked: boolean } {
   const module_node = nodes.find(node => node.id === module_id)
   if (!module_node) return { ids: [], locked: false }

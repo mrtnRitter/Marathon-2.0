@@ -31,6 +31,11 @@ export const can_delete = (worker: Worker): boolean =>
 export const worker_toggle_action = (worker: Worker): 'pause' | 'start' =>
   worker.status === 'ready' ? 'pause' : 'start'
 
+export const worker_stop_confirm_text = (count: number): string =>
+  count === 1
+    ? '1 laufender Job wird sofort abgebrochen; das Asset kehrt zum letzten fertigen Ausgang zurück.'
+    : `${count} laufende Jobs werden sofort abgebrochen; die Assets kehren zum letzten fertigen Ausgang zurück.`
+
 export const worker_action_message = (action: 'start' | 'pause' | 'stop', count: number): string => {
   if (action === 'start') return count === 1 ? 'Worker gestartet' : `${count} Worker gestartet`
   if (action === 'pause') return count === 1 ? 'Worker nimmt keine neuen Jobs an' : `${count} Worker nehmen keine neuen Jobs an`

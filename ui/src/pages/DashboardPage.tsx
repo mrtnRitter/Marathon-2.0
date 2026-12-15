@@ -11,7 +11,7 @@ import { StatusTabs } from '../components/StatusTabs'
 import { Button } from '../components/Toolbar'
 import { get_dashboard } from '../data/api'
 import { set_workflows_active, stop_workflows } from '../lib/workflows'
-import { can_pause_workflow, can_start_workflow, can_stop_workflow, open_asset_count, stop_confirm_text, stop_panel_title } from '../lib/workflow_control'
+import { can_pause_workflow, can_start_workflow, can_stop_workflow, open_asset_count, stop_confirm_text, stop_panel_title, workflow_cancel_action_icon, workflow_cancel_action_label, workflow_cancel_back_label, workflow_cancel_confirm_label } from '../lib/workflow_control'
 import { has_access } from '../lib/access'
 import type { Worker, Workflow } from '../data/types'
 import { use_data } from '../data/use_data'
@@ -64,13 +64,13 @@ function WorkflowRow({ workflow, on_changed }: { workflow: Workflow; on_changed:
           {can_pause_workflow(workflow)
             ? <button type="button" className="button" title="Pause" aria-label="Pause" disabled={busy || stopping} onClick={() => { void toggle() }}><Icon name="pause" size={14} /></button>
             : can_start_workflow(workflow) && <button type="button" className="button" title="Starten" aria-label="Starten" disabled={busy || stopping} onClick={() => { void toggle() }}><Icon name="play" size={14} /></button>}
-          <button type="button" className="button" title="Stopp" aria-label="Stopp" disabled={!can_stop_workflow(workflow) || busy || stopping} onClick={request_stop}><Icon name="stop-red" size={14} /></button>
+          <button type="button" className="button" title={workflow_cancel_action_label} aria-label={workflow_cancel_action_label} disabled={!can_stop_workflow(workflow) || busy || stopping} onClick={request_stop}><Icon name={workflow_cancel_action_icon} size={14} /></button>
         </>}
         <Button label="Assets" icon="files" on_click={() => open('assets')} />
-        <SlidePanel open={stop_panel_open} title={stop_panel_title(1)} icon="stop"
+        <SlidePanel open={stop_panel_open} title={stop_panel_title(1)} icon={workflow_cancel_action_icon}
           on_close={() => { if (!stopping) set_stop_panel_open(false) }} actions={[
-            { label: 'Abbrechen', icon: 'close', on_click: () => set_stop_panel_open(false), disabled: stopping },
-            { label: 'Stoppen', icon: 'stop', danger: true, on_click: () => { void run_stop() }, disabled: stopping },
+            { label: workflow_cancel_back_label, icon: 'close', on_click: () => set_stop_panel_open(false), disabled: stopping },
+            { label: workflow_cancel_confirm_label(1), icon: workflow_cancel_action_icon, danger: true, on_click: () => { void run_stop() }, disabled: stopping },
           ]}>
           <p>{stop_confirm_text(open_asset_count([workflow]))}</p>
         </SlidePanel>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AvailabilityEditor } from '../components/AvailabilityEditor'
 import { DataTable, type Column } from '../components/DataTable'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormField, FormSection } from '../components/FormField'
 import { Icon } from '../components/Icon'
 import { PageHeader } from '../components/PageHeader'
@@ -16,7 +17,7 @@ import type { WorkerDisplayStatus } from '../lib/worker_actions'
 import { use_data } from '../data/use_data'
 import { use_server_connected } from '../data/use_connection'
 import { format_datetime, format_relative } from '../lib/format'
-import { can_delete, can_start, can_stop_drain, can_stop_now, worker_action_message, worker_display_order, worker_display_status, worker_status_title, worker_toggle_action } from '../lib/worker_actions'
+import { can_delete, can_start, can_stop_drain, can_stop_now, worker_action_message, worker_display_order, worker_display_status, worker_status_title, worker_stop_confirm_text, worker_toggle_action } from '../lib/worker_actions'
 import { shown_skills } from '../lib/skills'
 import { clean_path_mappings, path_mappings_changed, platform_label, remove_path_mapping, update_path_mapping, uses_path_mappings } from '../lib/worker_path_mappings'
 import { worker_display_meta } from '../theme/status'
@@ -61,6 +62,7 @@ export function WorkersPage() {
   const [panel_read_only, set_panel_read_only] = useState(false)
   const [removal_workers, set_removal_workers] = useState<Worker[] | null>(null)
   const [removing, set_removing] = useState(false)
+  const [stop_confirmation, set_stop_confirmation] = useState<{ workers: Worker[]; running_jobs: number; single_worker: boolean } | null>(null)
   const workers = data?.[0]
   const module_types = data?.[1] ?? []
   const selected_workers = workers?.filter(worker => selected.includes(worker.id)) ?? []
@@ -126,8 +128,12 @@ export function WorkersPage() {
     }
   }
 
-  const run_worker_action = async (worker: Worker, action: WorkerAction) => {
+  const run_worker_action = async (worker: Worker, action: WorkerAction, confirmed = false) => {
     if (!is_admin || !action_allowed[action](worker) || busy_ids.includes(worker.id)) return
+    if (action === 'stop_now' && !confirmed && worker.running_jobs > 0) {
+      set_stop_confirmation({ workers: [worker], running_jobs: worker.running_jobs, single_worker: true })
+      return
+    }
     set_busy_ids(ids => [...ids, worker.id])
     try {
       await perform_action(action, worker.id)
@@ -141,10 +147,17 @@ export function WorkersPage() {
     }
   }
 
-  const run_selected_action = async (action: WorkerAction) => {
+  const run_selected_action = async (action: WorkerAction, targets = selected_workers, confirmed = false) => {
     if (!is_admin || acting) return
-    const eligible = selected_workers.filter(worker => action_allowed[action](worker) && !busy_ids.includes(worker.id))
+    const eligible = targets.filter(worker => action_allowed[action](worker) && !busy_ids.includes(worker.id))
     if (!eligible.length) return
+    if (action === 'stop_now' && !confirmed) {
+      const running_jobs = eligible.reduce((sum, worker) => sum + worker.running_jobs, 0)
+      if (running_jobs > 0) {
+        set_stop_confirmation({ workers: eligible, running_jobs, single_worker: false })
+        return
+      }
+    }
     set_acting(true)
     let completed = 0
     try {
@@ -164,6 +177,18 @@ export function WorkersPage() {
       if (action === 'approve') notify(completed === 1 ? 'Worker zugelassen' : `${completed} Worker zugelassen`)
       else notify(worker_action_message(worker_message_action[action], completed))
     }
+  }
+
+  const confirm_stop_now = () => {
+    const confirmation = stop_confirmation
+    if (!confirmation) return
+    set_stop_confirmation(null)
+    if (confirmation.single_worker) {
+      const [worker] = confirmation.workers
+      if (worker) void run_worker_action(worker, 'stop_now', true)
+      return
+    }
+    void run_selected_action('stop_now', confirmation.workers, true)
   }
 
   const open_removal = () => {
@@ -211,19 +236,18 @@ export function WorkersPage() {
   }
 
   const columns = useMemo<Column<Worker>[]>(() => [
-    ...(is_admin ? [{
-      key: 'run', label: '', width: '104px',
-      render: (row: Worker) => {
-        const toggle_action = worker_toggle_action(row)
-        const pause = toggle_action === 'pause'
-        return <div className="toolbar">
+    { key: 'name', label: 'Name', render: row => <strong>{row.name}</strong> },
+    { key: 'status', label: 'Status', render: row => {
+      const toggle_action = worker_toggle_action(row)
+      const pause = toggle_action === 'pause'
+      return <div style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
+        <span title={worker_status_title(row, connected)}><StatusBadge meta={worker_display_meta[worker_display_status(row, connected)]} /></span>
+        {is_admin && <div className="toolbar">
           <button type="button" className="button" title={pause ? 'Keine neuen Jobs' : 'Starten'} aria-label={pause ? 'Keine neuen Jobs' : 'Starten'} disabled={!(pause ? can_stop_drain(row) : can_start(row)) || busy_ids.includes(row.id)} onClick={event => { event.stopPropagation(); void run_worker_action(row, pause ? 'stop_drain' : 'start') }} onDoubleClick={event => event.stopPropagation()}><Icon name={pause ? 'jobs-drain' : 'play'} size={14} /></button>
           <button type="button" className="button" title="Jobs abbrechen" aria-label="Jobs abbrechen" disabled={!can_stop_now(row) || busy_ids.includes(row.id)} onClick={event => { event.stopPropagation(); void run_worker_action(row, 'stop_now') }} onDoubleClick={event => event.stopPropagation()}><Icon name="jobs-cancel-red" size={14} /></button>
-        </div>
-      },
-    }] : []),
-    { key: 'name', label: 'Name', render: row => <strong>{row.name}</strong> },
-    { key: 'status', label: 'Status', render: row => <span title={worker_status_title(row, connected)}><StatusBadge meta={worker_display_meta[worker_display_status(row, connected)]} /></span>, sort_value: row => worker_display_order.indexOf(worker_display_status(row, connected)) },
+        </div>}
+      </div>
+    }, sort_value: row => worker_display_order.indexOf(worker_display_status(row, connected)) },
     { key: 'skills', label: 'Fähigkeiten', render: row => { const skills = shown_skills(row.skills, row.capabilities); return skills.length ? skills.map(id => <span key={id} className="chip">{module_types.find(module => module.id === id)?.name || id}</span>) : <span className="dim">–</span> }, sort_value: row => shown_skills(row.skills, row.capabilities).map(id => module_types.find(module => module.id === id)?.name || id).join(', ') },
     { key: 'running_jobs', label: 'Jobs', render: row => row.running_jobs, sort_value: row => row.running_jobs, align: 'right' },
     { key: 'client_version', label: 'Client-Version' },
@@ -339,6 +363,17 @@ export function WorkersPage() {
           </FormSection>
         )}
       </SlidePanel>
+      <ConfirmDialog
+        open={stop_confirmation !== null}
+        title="Jobs abbrechen?"
+        text={worker_stop_confirm_text(stop_confirmation?.running_jobs ?? 0)}
+        confirm_label="Jobs abbrechen"
+        cancel_label="Zurück"
+        danger
+        busy={acting || Boolean(stop_confirmation?.workers.some(worker => busy_ids.includes(worker.id)))}
+        on_confirm={confirm_stop_now}
+        on_cancel={() => set_stop_confirmation(null)}
+      />
       <SlidePanel open={removal_workers !== null} title="Worker entfernen" icon="trash" on_close={close_removal}
         actions={[
           { label: 'Abbrechen', icon: 'close', on_click: close_removal, disabled: removing },

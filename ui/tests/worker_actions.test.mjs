@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { can_delete, can_start, can_stop_drain, can_stop_now, worker_action_message, worker_display_order, worker_display_status, worker_status_title, worker_toggle_action } from '../src/lib/worker_actions.ts'
+import { can_delete, can_start, can_stop_drain, can_stop_now, worker_action_message, worker_display_order, worker_display_status, worker_status_title, worker_stop_confirm_text, worker_toggle_action } from '../src/lib/worker_actions.ts'
 
 const worker = (overrides = {}) => ({
   id: 'worker-1',
@@ -65,6 +65,11 @@ test('worker_toggle_action switches ready workers to pause and all others to sta
   for (const status of ['draining', 'stopping', 'stopped']) {
     assert.equal(worker_toggle_action(worker({ status })), 'start')
   }
+})
+
+test('worker_stop_confirm_text uses singular and plural job wording', () => {
+  assert.equal(worker_stop_confirm_text(1), '1 laufender Job wird sofort abgebrochen; das Asset kehrt zum letzten fertigen Ausgang zurück.')
+  assert.equal(worker_stop_confirm_text(3), '3 laufende Jobs werden sofort abgebrochen; die Assets kehren zum letzten fertigen Ausgang zurück.')
 })
 
 test('worker_action_message uses singular and plural worker wording', () => {

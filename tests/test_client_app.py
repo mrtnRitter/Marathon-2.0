@@ -289,7 +289,7 @@ def quit_harness(harness, expected=0):
     assert harness.result == expected
 
 
-def test_registration_backoff_and_client_error_notice(tmp_path):
+def test_registration_backoff_and_client_error_notice(tmp_path, caplog):
     outcomes = iter([RuntimeError("offline"), ApiError(403, "not approved"), ("worker_1", "token_1", True)])
     calls = []
 
@@ -305,8 +305,9 @@ def test_registration_backoff_and_client_error_notice(tmp_path):
     wait_runtime(harness)
     assert harness.delays[:2] == [1, 60]
     assert len(calls) == 3
+    assert "Worker-Anmeldung fehlgeschlagen: not approved" in caplog.text
     assert any(
-        state.get("message") == "Anmeldung beim Server fehlgeschlagen: not approved"
+        state.get("message") == "Anmeldung beim Server fehlgeschlagen"
         for state in harness.tray.states
     )
     assert load_credentials(tmp_path) == WorkerCredentials("https://server.example", "worker_1", "token_1")
@@ -524,7 +525,7 @@ def test_temporary_notice_survives_status_expires_and_can_be_replaced(tmp_path, 
     harness.deps.monotonic = lambda: clock[0]
     start_harness(harness)
     runtime = wait_runtime(harness)
-    expected = "Anmeldung beim Server fehlgeschlagen: not approved"
+    expected = "Anmeldung beim Server fehlgeschlagen"
     runtime.callbacks["on_status"]({"connected": True, "status": "ready"})
     assert harness.tray.states[-1]["message"] == expected
 
@@ -560,11 +561,11 @@ def test_shutdown_during_registration_wait_is_cancellable(tmp_path):
 @pytest.mark.parametrize(
     ("rejected", "expected_message"),
     [
-        ("Dev-Server nimmt keine Worker-Clients an", "Anmeldung beim Server fehlgeschlagen: Dev-Server nimmt keine Worker-Clients an"),
+        ("Dev-Server nimmt keine Worker-Clients an", "Anmeldung beim Server fehlgeschlagen"),
         (None, "Laufzeit fehlt"),
     ],
 )
-def test_status_rejection_uses_temporary_tray_notice(tmp_path, rejected, expected_message):
+def test_status_rejection_uses_temporary_tray_notice(tmp_path, rejected, expected_message, caplog):
     harness = Harness(tmp_path)
     start_harness(harness)
     runtime = wait_runtime(harness)
@@ -575,6 +576,8 @@ def test_status_rejection_uses_temporary_tray_notice(tmp_path, rejected, expecte
     runtime.callbacks["on_status"](state)
 
     assert harness.tray.states[-1].get("message") == expected_message
+    if rejected is not None:
+        assert rejected in caplog.text
     quit_harness(harness)
 
 

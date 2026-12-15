@@ -153,6 +153,11 @@ def _list_shares(host: str) -> tuple[list[dict[str, str]], bool]:
     return shares, len(shares) > max_entries
 
 
+def list_host_shares(host: str) -> tuple[list[dict[str, str]], bool]:
+    """Return visible disk shares for a remote host and whether they exceed the response limit."""
+    return _list_shares(host)
+
+
 def _cancel_future(future: Future[Any] | None) -> None:
     """Cancel work that has not started after the request deadline expires."""
     if future is not None:

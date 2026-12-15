@@ -11,7 +11,7 @@ import { set_workflows_active, stop_workflows } from '../lib/workflows'
 import { use_data } from '../data/use_data'
 import { detect_local_worker } from '../data/local_worker'
 import { notify } from '../components/Toast'
-import { can_pause_workflow, can_start_workflow, can_stop_workflow, open_asset_count, stop_confirm_text, stop_panel_title } from '../lib/workflow_control'
+import { can_pause_workflow, can_start_workflow, can_stop_workflow, open_asset_count, stop_confirm_text, stop_panel_title, workflow_cancel_action_icon, workflow_cancel_action_label, workflow_cancel_back_label, workflow_cancel_confirm_label } from '../lib/workflow_control'
 import { active_view, workflow_view_tabs } from '../lib/workflow_view'
 import { AssetList } from '../features/assets/AssetList'
 import { WorkflowCanvas, type EditorHeaderSlots } from '../features/workflow-editor/WorkflowCanvas'
@@ -40,10 +40,12 @@ export function WorkflowDetailPage() {
   const [mode, set_mode] = useState<EditorMode>(location_mode)
   const initialized_workflow_id = useRef(workflow_id)
   const { data: workflow, loading, reload } = use_data(() => get_workflow(workflow_id), [workflow_id], { live: ['workflows', 'assets'] })
-  const { data: editor_data, loading: graph_loading } = use_data(
-    () => Promise.all([get_workflow_graph(workflow_id, { quiet: true }), get_module_types()]),
+  const { data: fetched_graph, loading: graph_loading, reload: reload_graph } = use_data(
+    () => get_workflow_graph(workflow_id, { quiet: true }),
     [workflow_id],
+    { live: ['presets'] },
   )
+  const { data: module_types_data, loading: module_types_loading } = use_data(get_module_types, [])
   const { data: workers_data } = use_data(get_workers, [], { live: ['workers'] })
   const { data: session } = use_data(get_auth_me, [])
   const [busy, set_busy] = useState(false)
@@ -65,8 +67,10 @@ export function WorkflowDetailPage() {
   const current_mode: EditorMode = can_edit ? mode : 'monitor'
   const is_admin = session?.role === 'admin'
   const workers = workers_data ?? []
-  const [loaded_graph, module_types] = editor_data ?? [null, []]
-  const graph = bound_graph ?? loaded_graph
+  const module_types = module_types_data ?? []
+  const editor_loading = graph_loading || module_types_loading
+  const loaded_graph = fetched_graph?.workflow_id === workflow_id ? fetched_graph : null
+  const graph = bound_graph?.workflow_id === workflow_id ? bound_graph : loaded_graph
   const paths = useMemo(() => local_paths(graph?.modules ?? [], module_types), [graph, module_types])
   const hint = workflow_hint(paths, detected, workers, { can_edit, is_admin })
   const stopped = Boolean(workflow && !workflow.active && !workflow.pausing && !workflow.paused)
@@ -106,6 +110,10 @@ export function WorkflowDetailPage() {
     set_bound_graph(null)
     set_checks([])
   }, [workflow_id])
+
+  useEffect(() => {
+    set_bound_graph(null)
+  }, [fetched_graph])
 
   const run_start = async () => {
     if (!workflow || !can_run || busy || stopping) return
@@ -205,8 +213,8 @@ export function WorkflowDetailPage() {
           if (tab !== 'modules') navigate(`/workflows/${workflow_id}/modules`)
         }} items={workflow_view_tabs(can_edit, asset_total)} />}
         actions={can_run && workflow ? [
-          { label: can_pause_workflow(workflow) ? 'Pause' : 'Starten', icon: can_pause_workflow(workflow) ? 'pause' : 'play', on_click: toggle, disabled: busy || stopping || binding || (stopped && (graph_loading || !detection_complete)) },
-          { label: 'Stopp', icon: 'stop-red', on_click: request_stop, disabled: !can_stop_workflow(workflow) || busy || stopping },
+          { label: can_pause_workflow(workflow) ? 'Pause' : 'Starten', icon: can_pause_workflow(workflow) ? 'pause' : 'play', on_click: toggle, disabled: busy || stopping || binding || (stopped && (editor_loading || !detection_complete)) },
+          { label: workflow_cancel_action_label, icon: workflow_cancel_action_icon, on_click: request_stop, disabled: !can_stop_workflow(workflow) || busy || stopping },
         ] : []}
       >
         {tab === 'modules' && <>
@@ -219,13 +227,13 @@ export function WorkflowDetailPage() {
         {hint.action?.kind === 'bind' && <span title={dirty ? 'Erst speichern oder verwerfen' : undefined}><button type="button" className="button" onClick={() => { if (hint.action?.kind === 'bind') void bind_worker(hint.action.worker_id) }} disabled={!can_edit || dirty || binding}>{hint.action.label}</button></span>}
         {hint.action?.kind === 'link' && <a className="button" href={hint.action.href}>{hint.action.label}</a>}
       </div>}
-      {workflow && tab === 'modules' && <div className="page-content flush"><LocalHintsContext.Provider value={hint_context}><WorkflowCanvas key={`${workflow_id}-${canvas_revision}`} workflow_id={workflow_id} mode={current_mode} on_mode_change={set_mode} can_edit={can_edit} on_saved={reload} header_slots={header_slots} on_dirty_change={set_dirty} /></LocalHintsContext.Provider></div>}
+      {workflow && tab === 'modules' && <div className="page-content flush"><LocalHintsContext.Provider value={hint_context}><WorkflowCanvas key={`${workflow_id}-${canvas_revision}`} workflow_id={workflow_id} graph={graph} module_types={module_types} module_types_loaded={module_types_data !== undefined} graph_loading={graph_loading} on_graph_reload={reload_graph} mode={current_mode} on_mode_change={set_mode} can_edit={can_edit} on_saved={reload} header_slots={header_slots} on_dirty_change={set_dirty} /></LocalHintsContext.Provider></div>}
       {workflow && tab === 'assets' && <div className="page-content"><AssetList workflow_id={workflow_id} workflow_access={workflow.access} /></div>}
       {!workflow && !loading && <div className="page-content"><p className="muted">Kein Workflow mit dieser Kennung.</p></div>}
-      <SlidePanel open={stop_panel_open} title={stop_panel_title(1)} icon="stop"
+      <SlidePanel open={stop_panel_open} title={stop_panel_title(1)} icon={workflow_cancel_action_icon}
         on_close={() => { if (!stopping) set_stop_panel_open(false) }} actions={[
-          { label: 'Abbrechen', icon: 'close', on_click: () => set_stop_panel_open(false), disabled: stopping },
-          { label: 'Stoppen', icon: 'stop', danger: true, on_click: () => { void run_stop() }, disabled: stopping },
+          { label: workflow_cancel_back_label, icon: 'close', on_click: () => set_stop_panel_open(false), disabled: stopping },
+          { label: workflow_cancel_confirm_label(1), icon: workflow_cancel_action_icon, danger: true, on_click: () => { void run_stop() }, disabled: stopping },
         ]}>
         <p>{workflow ? stop_confirm_text(open_asset_count([workflow])) : ''}</p>
       </SlidePanel>

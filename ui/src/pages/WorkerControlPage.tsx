@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { AvailabilityEditor } from '../components/AvailabilityEditor'
 import { Icon } from '../components/Icon'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { StatusBadge } from '../components/StatusBadge'
 import { WorkerControlError, exchange_worker_control_token, get_worker_control_self, start_worker_control, stop_drain_worker_control, stop_now_worker_control, update_worker_control_availability, type WorkerControlView } from '../data/worker_control'
 import type { AvailabilityConfig } from '../data/types'
-import { can_start, can_stop_drain, can_stop_now, worker_display_status, worker_status_title, worker_toggle_action } from '../lib/worker_actions'
+import { can_start, can_stop_drain, can_stop_now, worker_display_status, worker_status_title, worker_stop_confirm_text, worker_toggle_action } from '../lib/worker_actions'
 import { worker_display_meta } from '../theme/status'
 import './WorkerControlPage.css'
 
@@ -23,6 +24,7 @@ export function WorkerControlPage() {
   const [busy, set_busy] = useState<Action | null>(null)
   const [error, set_error] = useState<string | null>(null)
   const [saved, set_saved] = useState(false)
+  const [stop_confirmation_jobs, set_stop_confirmation_jobs] = useState<number | null>(null)
   const initial_request = useRef<Promise<WorkerControlView> | null>(null)
   const request_controllers = useRef(new Set<AbortController>())
   const mounted = useRef(false)
@@ -139,6 +141,20 @@ export function WorkerControlPage() {
     }
   }
 
+  const request_stop_now = () => {
+    if (!worker || !can_stop_now(worker) || busy || mutation_in_flight.current) return
+    if (worker.running_jobs > 0) {
+      set_stop_confirmation_jobs(worker.running_jobs)
+      return
+    }
+    void run_action('stop_now')
+  }
+
+  const confirm_stop_now = () => {
+    set_stop_confirmation_jobs(null)
+    void run_action('stop_now')
+  }
+
   const save_availability = async () => {
     if (!availability || busy || mutation_in_flight.current) return
     mutation_in_flight.current = true
@@ -195,7 +211,7 @@ export function WorkerControlPage() {
           {!worker.approved && <p className="worker-control-pending">Dieser Worker wartet auf Freigabe durch einen Administrator</p>}
           <div className="worker-control-actions">
             <button type="button" className="button" title={pause ? 'Keine neuen Jobs' : 'Starten'} aria-label={pause ? 'Keine neuen Jobs' : 'Starten'} disabled={Boolean(busy) || !(pause ? can_stop_drain(worker) : can_start(worker))} onClick={() => { void run_action(pause ? 'stop_drain' : 'start') }}><Icon name={pause ? 'jobs-drain' : 'play'} size={14} /><span>{pause ? 'Keine neuen Jobs' : 'Starten'}</span></button>
-            <button type="button" className="button" title="Jobs abbrechen" aria-label="Jobs abbrechen" disabled={Boolean(busy) || !can_stop_now(worker)} onClick={() => { void run_action('stop_now') }}><Icon name="jobs-cancel-red" size={14} /><span>Jobs abbrechen</span></button>
+            <button type="button" className="button" title="Jobs abbrechen" aria-label="Jobs abbrechen" disabled={Boolean(busy) || !can_stop_now(worker)} onClick={request_stop_now}><Icon name="jobs-cancel-red" size={14} /><span>Jobs abbrechen</span></button>
           </div>
         </section>
 
@@ -217,6 +233,17 @@ export function WorkerControlPage() {
             <button type="button" className="button button-primary" disabled={Boolean(busy) || !availability} onClick={() => { void save_availability() }}><Icon name="save" size={14} /><span>Speichern</span></button>
           </div>
         </section>
+        <ConfirmDialog
+          open={stop_confirmation_jobs !== null}
+          title="Jobs abbrechen?"
+          text={worker_stop_confirm_text(stop_confirmation_jobs ?? 0)}
+          confirm_label="Jobs abbrechen"
+          cancel_label="Zurück"
+          danger
+          busy={busy !== null}
+          on_confirm={confirm_stop_now}
+          on_cancel={() => set_stop_confirmation_jobs(null)}
+        />
       </div>
     </main>
   )

@@ -187,6 +187,32 @@ def test_preset_creation_with_module_defaults_and_without_module(preset_api):
 
     without_module = client.post("/api/v1/presets", json={"name": "Legacy preset"})
     assert (without_module.status_code, without_module.json()) == (422, {"detail": "Baustein fehlt"})
+def test_preset_saves_empty_required_settings_but_rejects_invalid_values(preset_api):
+    _, client, _, _, _, _ = preset_api
+    created = None
+    for index, empty_value in enumerate((None, "", "   ", [], {})):
+        created = client.post("/api/v1/presets", json={
+            "name": f"Empty target {index}", "module_type_id": "copy", "settings": {"target": empty_value},
+        })
+        assert created.status_code == 201, created.text
+    assert created is not None
+    preset_id = created.json()["id"]
+
+    updated = client.put(f"/api/v1/presets/{preset_id}", json={
+        "name": "Empty target", "description": "", "settings": {"target": "   "},
+        "locked_keys": [], "hidden_keys": [],
+    })
+    assert updated.status_code == 200, updated.text
+
+    invalid = client.put(f"/api/v1/presets/{preset_id}", json={
+        "name": "Empty target", "description": "", "settings": {"target": "relative/path"},
+        "locked_keys": [], "hidden_keys": [],
+    })
+    assert (invalid.status_code, invalid.json()) == (
+        422, {"detail": "Zielordner: Pfad muss absolut sein, z. B. D:\\Ingest oder \\\\server\\freigabe"},
+    )
+
+
 def test_preset_api_validation_contract(preset_api):
     _, client, _, _, _, _ = preset_api
     created = client.post("/api/v1/presets", json={"name": "Validation", "module_type_id": "wait"})

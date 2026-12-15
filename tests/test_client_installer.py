@@ -109,7 +109,7 @@ def test_install_creates_files_state_entries_imports_certificate_and_launches(tm
         ),
         (
             "Marathon-Worker installieren",
-            "Stammzertifikat von Marathon installieren? Nötig, wenn Marathon den mitgelieferten Proxy nutzt. Browser vertrauen dem Server dann ohne Warnung.",
+            "Stammzertifikat von Marathon installieren?",
         ),
     ]
     assert (base / "root_ca_thumbprint.txt").read_text(encoding="utf-8") == thumbprint
@@ -173,7 +173,7 @@ def test_install_certificate_opt_out_continues_without_import_or_thumbprint(tmp_
     ops = FakeInstallerOps(confirm_results=[True, False])
 
     assert install(source, Bootstrap("https://server.example", ssl.DER_cert_to_PEM_cert(b"marathon-test"), "1.0.0"), base, ops, lambda: False) == 0
-    assert len(ops.confirmations) == 2
+    assert ops.confirmations[-1] == ("Marathon-Worker installieren", "Stammzertifikat von Marathon installieren?")
     assert ops.imported_paths == []
     assert not (base / "root_ca_thumbprint.txt").exists()
     assert ops.launches
@@ -371,13 +371,9 @@ def test_install_process_check_excludes_self_and_matching_pyinstaller_parent(
     assert installer.is_installation_process_running(base) is False
 
 
-@pytest.mark.parametrize("operation", ["install", "uninstall"])
 @pytest.mark.parametrize("relative_exe", ["MarathonWorker.exe", "versions/1.2.3/MarathonWorker.exe"])
-def test_install_and_uninstall_reject_processes_from_install_dir(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    operation: str,
-    relative_exe: str,
+def test_install_rejects_processes_from_install_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, relative_exe: str
 ) -> None:
     from marathon.client import installer
 
@@ -412,19 +408,12 @@ def test_install_and_uninstall_reject_processes_from_install_dir(
     monkeypatch.setitem(sys.modules, "psutil", fake_psutil)
     monkeypatch.setattr(installer.os, "name", "nt")
     ops = FakeInstallerOps()
+    source = tmp_path / "source.exe"
+    source.write_bytes(b"new-client")
 
-    if operation == "install":
-        source = tmp_path / "source.exe"
-        source.write_bytes(b"new-client")
-        result = installer.install(
-            source,
-            Bootstrap("https://server.example", "", "1.2.3"),
-            base,
-            ops,
-            lambda: False,
-        )
-    else:
-        result = installer.uninstall(base, ops, lambda: False)
+    result = installer.install(
+        source, Bootstrap("https://server.example", "", "1.2.3"), base, ops, lambda: False
+    )
 
     assert result == 1
     assert ops.messages == [("Marathon-Worker", "Marathon-Worker läuft bereits. Bitte im Tray-Menü „Beenden“ wählen und den Vorgang erneut starten.", False)]
@@ -433,19 +422,123 @@ def test_install_and_uninstall_reject_processes_from_install_dir(
     assert ops.launches == []
 
 
+@pytest.mark.parametrize("exit_mode", ["terminate", "kill", "never", "access-denied", "no-such-process"])
+def test_stop_installation_processes_uses_bounded_terminate_and_kill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exit_mode: str
+) -> None:
+    from marathon.client import installer
+
+    class AccessDenied(Exception):
+        pass
+
+    class NoSuchProcess(Exception):
+        pass
+
+    class FakeProcess:
+        def __init__(self, info: dict[str, object]) -> None:
+            self.info = info
+            self.ended = False
+            self.killed = False
+
+        def terminate(self) -> None:
+            if exit_mode == "terminate":
+                self.ended = True
+            elif exit_mode == "access-denied":
+                raise AccessDenied()
+            elif exit_mode == "no-such-process":
+                raise NoSuchProcess()
+
+        def kill(self) -> None:
+            self.killed = True
+            if exit_mode == "kill":
+                self.ended = True
+            elif exit_mode == "access-denied":
+                raise AccessDenied()
+
+    process = FakeProcess({"pid": 981237, "exe": str(tmp_path / "MarathonWorker.exe")})
+    timeouts = []
+
+    def wait_procs(processes, timeout):
+        timeouts.append(timeout)
+        if process.ended:
+            return [process], []
+        return [], list(processes)
+
+    fake_psutil = types.ModuleType("psutil")
+    fake_psutil.AccessDenied = AccessDenied
+    fake_psutil.NoSuchProcess = NoSuchProcess
+    fake_psutil.process_iter = lambda attrs: iter([process])
+    fake_psutil.wait_procs = wait_procs
+    monkeypatch.setitem(sys.modules, "psutil", fake_psutil)
+    monkeypatch.setattr(installer.os, "name", "nt")
+    monkeypatch.setattr(installer.os, "getpid", lambda: 10)
+    monkeypatch.setattr(installer.os, "getppid", lambda: 11)
+    monkeypatch.setattr(installer.sys, "executable", str(tmp_path / "other.exe"))
+
+    result = installer.stop_installation_processes(tmp_path, timeout_s=10)
+
+    assert result is (exit_mode in {"terminate", "kill", "no-such-process"})
+    assert process.killed is (exit_mode in {"kill", "never", "access-denied"})
+    if exit_mode == "terminate":
+        assert timeouts == [10]
+    elif exit_mode == "no-such-process":
+        assert timeouts == []
+    else:
+        assert timeouts == [10, 5]
+
+
+def test_uninstall_process_that_cannot_stop_makes_no_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from marathon.client import installer
+
+    class AccessDenied(Exception):
+        pass
+
+    class NoSuchProcess(Exception):
+        pass
+
+    class FakeProcess:
+        info = {"pid": 981237, "exe": str(tmp_path / "MarathonWorker" / "MarathonWorker.exe")}
+
+        def terminate(self) -> None:
+            pass
+
+        def kill(self) -> None:
+            pass
+
+    process = FakeProcess()
+    fake_psutil = types.ModuleType("psutil")
+    fake_psutil.AccessDenied = AccessDenied
+    fake_psutil.NoSuchProcess = NoSuchProcess
+    fake_psutil.process_iter = lambda attrs: iter([process])
+    fake_psutil.wait_procs = lambda processes, timeout: ([], list(processes))
+    monkeypatch.setitem(sys.modules, "psutil", fake_psutil)
+    monkeypatch.setattr(installer.os, "name", "nt")
+    monkeypatch.setattr(installer.os, "getpid", lambda: 10)
+    monkeypatch.setattr(installer.os, "getppid", lambda: 11)
+    monkeypatch.setattr(installer.sys, "executable", str(tmp_path / "other.exe"))
+    base = tmp_path / "MarathonWorker"
+    save_credentials(base, WorkerCredentials("https://server.example", "worker-1", "secret"))
+    ops = FakeInstallerOps()
+
+    assert installer.uninstall(base, ops, lambda: False) == 1
+    assert ops.messages == [("Marathon-Worker", "Marathon-Worker ließ sich nicht beenden. Bitte den Vorgang erneut starten.", False)]
+    assert ops.confirmations == []
+    assert ops.run_entries == ops.uninstall_entries == ops.scheduled_deletions == []
+    assert (base / "worker.json").exists()
+
+
 def test_uninstall_removes_entries_credentials_and_saved_root_cert(tmp_path: Path) -> None:
     from marathon.client.installer import app_key, uninstall, thumbprint_file
 
     base = tmp_path / "base"
     save_credentials(base, WorkerCredentials("https://server.example", "worker-1", "secret"))
     (base / thumbprint_file).write_text("A" * 40, encoding="utf-8")
-    ops = FakeInstallerOps(confirm_results=[True, True])
+    ops = FakeInstallerOps()
 
     assert uninstall(base, ops, lambda: False) == 0
-    assert ops.confirmations == [
-        ("Marathon-Worker entfernen", "Marathon-Worker von diesem Rechner entfernen?"),
-        ("Marathon-Worker entfernen", "Stammzertifikat von Marathon ebenfalls entfernen?"),
-    ]
+    assert ops.confirmations == []
     assert ops.removed_thumbprints == ["a" * 40]
     assert ops.run_entries == [(app_key, None)]
     assert ops.uninstall_entries == [(app_key, None)]
@@ -467,6 +560,7 @@ def test_uninstall_uses_pem_thumbprint_when_file_is_missing_or_invalid(
         (base / thumbprint_file).write_bytes(b"\xff" * 40)
     ops = FakeInstallerOps(confirm_results=[True, True])
     assert uninstall(base, ops, lambda: False, pem) == 0
+    assert ops.confirmations == []
     assert ops.removed_thumbprints == [hashlib.sha1(b"marathon-test").hexdigest()]
 
 
@@ -475,10 +569,7 @@ def test_uninstall_without_thumbprint_skips_certificate_question(tmp_path: Path)
 
     ops = FakeInstallerOps()
     assert uninstall(tmp_path / "base", ops, lambda: False) == 0
-    assert ops.confirmations == [(
-        "Marathon-Worker entfernen",
-        "Marathon-Worker von diesem Rechner entfernen?",
-    )]
+    assert ops.confirmations == []
     assert ops.removed_thumbprints == []
 
 
@@ -488,7 +579,7 @@ def test_uninstall_root_cert_failure_reports_error_and_continues(tmp_path: Path)
     base = tmp_path / "base"
     base.mkdir()
     (base / thumbprint_file).write_text("b" * 40, encoding="utf-8")
-    ops = FakeInstallerOps(remove_result=False, confirm_results=[True, True])
+    ops = FakeInstallerOps(remove_result=False)
 
     assert uninstall(base, ops, lambda: False) == 0
     assert ops.removed_thumbprints == ["b" * 40]
@@ -496,39 +587,13 @@ def test_uninstall_root_cert_failure_reports_error_and_continues(tmp_path: Path)
     assert ops.scheduled_deletions == [base]
 
 
-def test_uninstall_root_cert_decline_skips_removal_and_continues(tmp_path: Path) -> None:
-    from marathon.client.installer import uninstall, thumbprint_file
-
-    base = tmp_path / "base"
-    base.mkdir()
-    (base / thumbprint_file).write_text("c" * 40, encoding="utf-8")
-    ops = FakeInstallerOps(confirm_results=[True, False])
-
-    assert uninstall(base, ops, lambda: False) == 0
-    assert ops.removed_thumbprints == []
-    assert ops.scheduled_deletions == [base]
-
-
-def test_uninstall_declined_makes_no_changes(tmp_path: Path) -> None:
-    from marathon.client.installer import uninstall
-
-    base = tmp_path / "base"
-    save_credentials(base, WorkerCredentials("https://server.example", "worker-1", "secret"))
-    ops = FakeInstallerOps()
-    ops.confirm_results = [False]
-
-    assert uninstall(base, ops, lambda: False) == 1
-    assert (base / "worker.json").exists()
-    assert ops.run_entries == ops.uninstall_entries == ops.scheduled_deletions == []
-
-
-def test_uninstall_when_client_running_stops_before_confirmation(tmp_path: Path) -> None:
+def test_uninstall_does_not_ask_for_confirmation(tmp_path: Path) -> None:
     from marathon.client.installer import uninstall
 
     ops = FakeInstallerOps()
-    assert uninstall(tmp_path / "base", ops, lambda: True) == 1
-    assert ops.messages[0][1] == "Marathon-Worker läuft bereits. Bitte im Tray-Menü „Beenden“ wählen und den Vorgang erneut starten."
+    assert uninstall(tmp_path / "base", ops, lambda: True) == 0
     assert ops.confirmations == []
+    assert ops.scheduled_deletions == [tmp_path / "base"]
 
 
 def test_module_imports_on_linux_without_calling_windows_ops() -> None:

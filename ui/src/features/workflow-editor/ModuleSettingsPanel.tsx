@@ -14,7 +14,7 @@ import { to_path_ref } from '../../lib/path_ref'
 import { LocalHintsContext } from './ModuleNode'
 import type { ModuleNodeData } from './editor_types'
 import { output_color } from '../../theme/status'
-import { apply_preset, apply_preset_update, preset_ref, preset_setting_display, remove_preset } from '../../lib/presets'
+import { apply_preset, apply_preset_update, preset_ref, preset_setting_display } from '../../lib/presets'
 import { module_preset_options } from '../../lib/presets'
 import { SavePresetPanel } from './SavePresetPanel'
 
@@ -104,7 +104,9 @@ export function ModuleSettingsForm({ data, on_change, read_only = false }: { dat
   const stored_hidden_keys = lock_state?.key === preset_key ? lock_state.hidden_keys ?? [] : []
   const locked_keys = lock_keys_known ? [...stored_locked_keys, ...stored_hidden_keys] : data.module_type.settings.map(spec => spec.key)
   const lock_load_error = lock_state?.key === preset_key ? lock_state.error : null
-  const preset_options = module_preset_options(presets ?? [], data.module_type, Boolean(is_admin))
+  const preset_options = module_preset_options(presets ?? [], data.module_type)
+  const selected_preset_id = current_preset_ref && !graph_preset?.deleted
+    && presets?.some(preset => preset.id === current_preset_ref.id) ? current_preset_ref.id : ''
   const errors = setting_errors(data.module_type, data.module.settings, focus_key)
   const path_hints = local_hints
     ? local_paths([data.module], [data.module_type]).flatMap(path => {
@@ -118,13 +120,12 @@ export function ModuleSettingsForm({ data, on_change, read_only = false }: { dat
   const apply_selected_preset = (preset_id: string) => {
     if (read_only || !on_change) return
     const selected = presets?.find(preset => preset.id === preset_id)
-    if (!selected && !is_admin) return
-    const settings = selected ? apply_preset(data.module.settings, selected) : remove_preset(data.module.settings)
+    if (!selected) return
     on_change({
       ...data.module,
-      name: selected?.name ?? data.module_type.name,
-      description: selected?.description ?? data.module_type.description,
-      settings,
+      name: selected.name,
+      description: selected.description,
+      settings: apply_preset(data.module.settings, selected),
     })
   }
   const preset_selection_locked = Boolean(current_preset_ref && lock_keys_known && stored_locked_keys.includes('_preset'))
@@ -178,10 +179,10 @@ export function ModuleSettingsForm({ data, on_change, read_only = false }: { dat
         {on_change && data.module_type.settings.length > 0 && <div className="form-field">
           <label htmlFor="module-preset" className="form-field-label">Preset</label>
           <div className="form-field-control">
-            <select id="module-preset" className="input" value={current_preset_ref?.id ?? ''} disabled={read_only || !presets || !lock_keys_known || preset_selection_locked}
+            <select id="module-preset" className="input" value={selected_preset_id} disabled={read_only || !presets || !lock_keys_known || preset_selection_locked}
               onChange={event => apply_selected_preset(event.target.value)}>
-              {preset_options.map(option => <option key={option.preset?.id ?? 'none'} value={option.preset?.id ?? ''}>{option.label}</option>)}
-              {graph_preset?.deleted && current_preset_ref && !presets?.some(preset => preset.id === current_preset_ref.id) && <option value={current_preset_ref.id}>{graph_preset.name}</option>}
+              {!selected_preset_id && <option value="" disabled>Preset wählen</option>}
+              {preset_options.map(option => <option key={option.preset.id} value={option.preset.id}>{option.label}</option>)}
             </select>
             {preset_selection_locked && <span className="form-field-help module-preset-setting-status"><Icon name="lock" size={14} />Gesperrt</span>}
           </div>

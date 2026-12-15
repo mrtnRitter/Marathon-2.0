@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { FormSection } from '../components/FormField'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Icon } from '../components/Icon'
 import { PageHeader } from '../components/PageHeader'
+import { StatusBadge } from '../components/StatusBadge'
 import { SlidePanel } from '../components/SlidePanel'
 import { notify } from '../components/Toast'
-import { cancel_update, get_settings, get_smtp_settings, get_update, restart_server, save_settings, save_smtp_settings, send_smtp_test, upload_update } from '../data/api'
-import type { FileServerSettings, Settings, SettingsInput, SmtpEncryption, SmtpSettingsInput, UpdateStatus } from '../data/types'
+import { cancel_update, check_file_server, get_settings, get_smtp_settings, get_update, restart_server, save_settings, save_smtp_settings, send_smtp_test, upload_update } from '../data/api'
+import type { FileServerCheckResult, FileServerSettings, FileServerSettingsInput, Settings, SettingsInput, SmtpEncryption, SmtpSettingsInput, UpdateStatus } from '../data/types'
 import { format_proxy_addresses, parse_proxy_addresses } from '../lib/proxy_settings'
-import { can_add_server } from '../lib/file_servers'
-import { build_file_server_settings } from '../lib/file_server_credentials'
+import { can_add_server, file_server_status, remove_file_server, upsert_file_server } from '../lib/file_servers'
 import { use_auth_user } from '../data/auth'
+import { FileServerPanel } from '../features/settings/FileServerPanel'
 import { BackupSection } from '../features/settings/BackupSection'
 import { RestorePanel } from '../features/settings/RestorePanel'
 import { use_backup } from '../features/settings/use_backup'
@@ -19,13 +21,15 @@ import type { ToolbarAction } from '../components/Toolbar'
 import './SettingsPage.css'
 
 
-type FileServerRow = FileServerSettings & { key: number; password: string; clear_password: boolean }
-
 export function SettingsPage() {
   const user = use_auth_user()
   const location = useLocation()
-  const server_row_key = useRef(0)
-  const [servers, set_servers] = useState<FileServerRow[]>([])
+  const [servers, set_servers] = useState<FileServerSettings[]>([])
+  const [file_server_checks, set_file_server_checks] = useState<Record<string, FileServerCheckResult | 'pending'>>({})
+  const [server_dialog, set_server_dialog] = useState<{ server: FileServerSettings | null } | null>(null)
+  const [server_to_remove, set_server_to_remove] = useState<FileServerSettings | null>(null)
+  const [removing_server, set_removing_server] = useState(false)
+  const server_check_run = useRef(0)
   const [public_url, set_public_url] = useState('')
   const [builtin, set_builtin] = useState(true)
   const [trusted_text, set_trusted_text] = useState('')
@@ -61,7 +65,7 @@ export function SettingsPage() {
       try {
         const [settings, smtp_settings] = await Promise.all([get_settings(), get_smtp_settings()])
         if (active) {
-          set_servers(settings.folder_dialog.servers.map(server => ({ ...server, key: server_row_key.current++, password: '', clear_password: false })))
+          set_servers(settings.folder_dialog.servers)
           set_public_url(settings.proxy.public_url)
           set_builtin(settings.proxy.builtin)
           set_trusted_text(format_proxy_addresses(settings.proxy.trusted_proxies))
@@ -89,6 +93,40 @@ export function SettingsPage() {
     void load_settings()
     return () => { active = false }
   }, [])
+
+  useEffect(() => {
+    const run = ++server_check_run.current
+    if (servers.length === 0) {
+      set_file_server_checks({})
+      return () => {
+        if (server_check_run.current === run) server_check_run.current++
+      }
+    }
+
+    set_file_server_checks(Object.fromEntries(servers.map(server => [server.address, 'pending'])))
+    const controller = new AbortController()
+    const checks = servers.map(async server => ({
+      address: server.address,
+      result: await check_file_server({
+        address: server.address,
+        username: server.username,
+        password: null,
+        stored_address: server.address,
+      }, controller.signal),
+    }))
+    void Promise.all(checks).then(results => {
+      if (server_check_run.current !== run) return
+      set_file_server_checks(Object.fromEntries(results.map(({ address, result }) => [address, result])))
+    }).catch(() => {
+      if (server_check_run.current !== run) return
+      set_file_server_checks(Object.fromEntries(servers.map(server => [server.address, { reachable: false, detail: 'Prüfung fehlgeschlagen' }])))
+    })
+
+    return () => {
+      controller.abort()
+      if (server_check_run.current === run) server_check_run.current++
+    }
+  }, [servers])
 
   useEffect(() => {
     if (loading || !location.hash) return
@@ -206,12 +244,12 @@ export function SettingsPage() {
     set_saving(true)
     try {
       const input: SettingsInput = {
-        folder_dialog: { servers: build_file_server_settings(servers) },
+        folder_dialog: { servers: servers.map(({ name, address, username }) => ({ name, address, username })) },
         proxy: { public_url, builtin, trusted_proxies: parse_proxy_addresses(trusted_text) },
         auth: { allowed_domains: parse_proxy_addresses(allowed_domains_text) },
       }
       const settings: Settings = await save_settings(input)
-      set_servers(settings.folder_dialog.servers.map(server => ({ ...server, key: server_row_key.current++, password: '', clear_password: false })))
+      set_servers(settings.folder_dialog.servers)
       const smtp_settings = await save_smtp_settings({
         host: smtp_host,
         port: smtp_port,
@@ -242,6 +280,37 @@ export function SettingsPage() {
     }
   }
 
+  const persist_file_server_list = async (update: (current: FileServerSettingsInput[]) => FileServerSettingsInput[]) => {
+    const current = await get_settings()
+    const current_servers = current.folder_dialog.servers.map(({ name, address, username }) => ({ name, address, username }))
+    const saved = await save_settings({
+      folder_dialog: { servers: update(current_servers) },
+      proxy: current.proxy,
+      auth: current.auth,
+    })
+    set_servers(saved.folder_dialog.servers)
+  }
+
+  const save_file_server = async (entry: FileServerSettingsInput, original_address: string | null) => {
+    await persist_file_server_list(current => upsert_file_server(current, original_address, entry))
+    set_server_dialog(null)
+    notify('Dateiserver gespeichert')
+  }
+
+  const remove_server = async () => {
+    if (!server_to_remove) return
+    set_removing_server(true)
+    try {
+      await persist_file_server_list(current => remove_file_server(current, server_to_remove.address))
+      set_server_to_remove(null)
+      notify('Dateiserver entfernt')
+    } catch {
+      // The API client already reports the error.
+    } finally {
+      set_removing_server(false)
+    }
+  }
+
   const actions: ToolbarAction[] = []
   if (is_admin) actions.push(
     { label: 'Jetzt sichern', icon: 'save', title: backup.disabled_reason ?? undefined, on_click: () => { void backup.start_backup() }, disabled: disabled || backup.backup_running || backup.disabled_reason !== null },
@@ -268,72 +337,42 @@ export function SettingsPage() {
         <div className="panel settings-panel" aria-busy={disabled}>
           <div className="panel-body">
             <FormSection title="Dateiserver" id="dateiserver">
-              {servers.length > 0 && <>
-                <div className="settings-server-grid settings-server-header" aria-hidden="true">
-                  <span>Name</span>
-                  <span>Adresse</span>
-                  <span>Benutzername</span>
-                  <span>Passwort</span>
-                  <span />
-                </div>
-                {servers.map((server, index) => <div className="settings-server-grid" key={server.key}>
-                  <input
-                    className="input"
-                    type="text"
-                    aria-label="Name"
-                    value={server.name}
-                    disabled={disabled}
-                    onChange={event => set_servers(rows => rows.map((row, row_index) => row_index === index ? { ...row, name: event.target.value } : row))}
-                  />
-                  <input
-                    className="input"
-                    type="text"
-                    aria-label="Adresse"
-                    placeholder="z. B. 192.168.1.10"
-                    value={server.address}
-                    disabled={disabled}
-                    onChange={event => set_servers(rows => rows.map((row, row_index) => row_index === index ? { ...row, address: event.target.value } : row))}
-                  />
-                  <input
-                    className="input"
-                    type="text"
-                    aria-label="Benutzername"
-                    value={server.username}
-                    disabled={disabled}
-                    onChange={event => set_servers(rows => rows.map((row, row_index) => row_index === index ? { ...row, username: event.target.value } : row))}
-                  />
-                  <div className="settings-server-password">
-                    <input
-                      className="input"
-                      type="password"
-                      aria-label="Passwort"
-                      autoComplete="new-password"
-                      placeholder={server.has_password && !server.clear_password ? 'gespeichert' : undefined}
-                      value={server.password}
-                      disabled={disabled}
-                      onChange={event => set_servers(rows => rows.map((row, row_index) => row_index === index ? { ...row, password: event.target.value, clear_password: false } : row))}
-                    />
-                    <button
-                      type="button"
-                      className="button"
-                      disabled={disabled || !server.has_password || server.clear_password}
-                      onClick={() => set_servers(rows => rows.map((row, row_index) => row_index === index ? { ...row, password: '', clear_password: true } : row))}
-                    >Passwort löschen</button>
-                  </div>
-                  <button
-                    type="button"
-                    className="button"
-                    disabled={disabled}
-                    onClick={() => set_servers(rows => rows.filter((_, row_index) => row_index !== index))}
-                  >Entfernen</button>
-                </div>)}
-              </>}
               <button
                 type="button"
                 className="button"
                 disabled={disabled || !can_add_server(servers.length)}
-                onClick={() => set_servers(rows => [...rows, { key: server_row_key.current++, name: '', address: '', username: '', has_password: false, password: '', clear_password: false }])}
+                onClick={() => set_server_dialog({ server: null })}
               ><Icon name="plus" /> Dateiserver hinzufügen</button>
+              <div style={{ overflowX: 'auto', marginTop: 'var(--space-3)' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                  <thead>
+                    <tr>
+                      {['Name', 'Adresse', 'Status', 'Aktionen'].map(label => <th key={label} style={{ padding: 'var(--space-2)', borderBottom: '1px solid var(--border)' }}>{label}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {servers.length === 0
+                      ? <tr><td colSpan={4} style={{ padding: 'var(--space-2)' }}>Keine Dateiserver gespeichert.</td></tr>
+                      : servers.map(server => {
+                        const result = file_server_checks[server.address] ?? null
+                        const status = file_server_status(result)
+                        const color = status.tone === 'success' ? 'var(--status-done)' : status.tone === 'danger' ? 'var(--status-failed)' : 'var(--text-muted)'
+                        const detail = result && result !== 'pending' && !result.reachable ? result.detail : undefined
+                        return <tr key={server.address}>
+                          <td style={{ padding: 'var(--space-2)', borderBottom: '1px solid var(--border)' }}>{server.name}</td>
+                          <td style={{ padding: 'var(--space-2)', borderBottom: '1px solid var(--border)' }}>{server.address}</td>
+                          <td style={{ padding: 'var(--space-2)', borderBottom: '1px solid var(--border)' }} title={detail}><StatusBadge meta={{ label: status.label, color }} /></td>
+                          <td style={{ padding: 'var(--space-2)', borderBottom: '1px solid var(--border)' }}>
+                            <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+                              <button type="button" className="button" disabled={disabled || removing_server} onClick={() => set_server_dialog({ server })}><Icon name="pencil" /> Bearbeiten</button>
+                              <button type="button" className="button" disabled={disabled || removing_server} onClick={() => set_server_to_remove(server)}><Icon name="trash" /> Entfernen</button>
+                            </div>
+                          </td>
+                        </tr>
+                      })}
+                  </tbody>
+                </table>
+              </div>
               <div className="form-field-help">Server, deren Freigaben der Datei-Dialog zeigt. Im Dialog erscheint nur der Name. Zugangsdaten gelten für Windows-Server und -Worker.</div>
             </FormSection>
             <FormSection title="Proxy & HTTPS">
@@ -528,6 +567,22 @@ export function SettingsPage() {
           </div>
         </div>
       </div>
+      <FileServerPanel
+        open={server_dialog !== null}
+        server={server_dialog?.server ?? null}
+        on_close={() => set_server_dialog(null)}
+        on_save={save_file_server}
+      />
+      <ConfirmDialog
+        open={server_to_remove !== null}
+        title="Dateiserver entfernen?"
+        text={server_to_remove ? '„' + server_to_remove.name + '“ wird entfernt. Gespeicherte Zugangsdaten werden gelöscht.' : ''}
+        confirm_label="Entfernen"
+        danger
+        busy={removing_server}
+        on_confirm={() => { void remove_server() }}
+        on_cancel={() => { if (!removing_server) set_server_to_remove(null) }}
+      />
       <SlidePanel open={restart_panel_open} title="Server neu starten?" icon="server"
         on_close={() => set_restart_panel_open(false)} actions={[
           { label: 'Abbrechen', icon: 'close', on_click: () => set_restart_panel_open(false) },

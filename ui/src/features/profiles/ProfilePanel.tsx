@@ -108,7 +108,6 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
 
   const actions = can_edit ? [
     { label: 'Abbrechen', icon: 'close', on_click: close, disabled: saving || deleting },
-    ...(profile ? [{ label: 'Teilen', icon: 'users', on_click: () => set_share_open(true), disabled: saving || deleting }] : []),
     ...(profile ? [{ label: 'Löschen', icon: 'trash', on_click: () => set_delete_confirm_open(true), danger: true, disabled: saving || deleting }] : []),
     { label: profile ? 'Speichern' : 'Anlegen', icon: profile ? 'save' : 'plus', on_click: save, primary: true, disabled: saving || deleting || !name.trim() || Boolean(visible_name_error) || !current_kind },
   ] : [{ label: 'Abbrechen', icon: 'close', on_click: close }]

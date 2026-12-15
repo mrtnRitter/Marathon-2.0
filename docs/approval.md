@@ -108,3 +108,16 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
   - In Linux-Prod eine Freigabe einhängen (z. B. `/mnt/freigabe`) und auf der Worker-Seite beim Server-Worker unter „Pfadzuordnung“ `\\server\freigabe` → `/mnt/freigabe` eintragen. Einen Workflow mit Watchfolder und Kopieren auf dieser Freigabe laufen lassen, danach die Zuordnung wieder entfernen.
   - Erwartet: Mit Zuordnung findet und kopiert der Server-Worker die Dateien; Oberfläche und Log zeigen weiter `\\server\freigabe\…`. Ohne Zuordnung bekommt er keine Jobs dieser Freigabe; erreicht sie kein Worker, warten die Assets, und das Modul-Log nennt einmal „Kein Worker erreicht …“.
   - Worauf achten: Ist der Abschnitt „Pfadzuordnung“ ohne Erklärung verständlich?
+
+- [ ] **Feinschliff UI und Client**
+  - Workflow mit und ohne offene Assets abbrechen → nur bei betroffenen Assets erscheinen „Workflow abbrechen?“/„Workflows abbrechen?“ mit Asset-Text, „Zurück“ und roter Bestätigung; sonst sofortiger Abbruch. Status-Labels, Spaltenfolge und 12-px-Abstand stimmen.
+  - Zoom bis zur kleinsten Stufe setzen → `0.3 / 1.2 ** 2` bleibt die Untergrenze.
+  - Preset während geöffneter Workflow-Ansicht ändern, mit und ohne ungespeicherte Änderungen → Graph bzw. nur Preset-Angaben aktualisieren sich; Auswahl/Inspektion bleiben, neuer Preset-Stand erscheint in beiden Modi in der Aktionsleiste.
+  - Teilen bei Workflow, Preset und Profil öffnen → Einträge und Stufen stimmen, „Verlauf“ fehlt und „×“ bei „Alle“ ist rot.
+  - Worker mit und ohne laufende Jobs abbrechen, Tray testen → „Jobs abbrechen?“ mit passendem Singular-/Pluraltext und „Zurück“/roter Aktion nur bei laufenden Jobs; sonst sofort, Tray ohne Rückfrage. `jobs-drain` ist das Stopp-Quadrat in Textfarbe; Tabellenfolge und 12-px-Abstand stimmen.
+  - Papierkorb mit Fristen heute, morgen und später ansehen → lokale Kalendertage erscheinen als „heute“, „1 Tag“ oder „{n} Tagen“; Eintragsaktionen sind Symbol-Schaltflächen, Hauptmenüleiste bleibt gleich.
+  - Preset mit leeren Pflichtfeldern speichern und danach ein geändertes Preset im Workflow ansehen → Speichern gelingt; F7-Hinweis und Übernehmen verhalten sich wie beschrieben.
+  - Module-Seite mit allen vier Filtern als Admin und Nutzer prüfen → Zähler und Bausteinlinks stimmen (bei „Alle“ alle, sonst nur passende Einträge, auch bei Admins); Standard-Preset nicht auswählbar, Teilen je Zeile, Löschen mit Rückfrage; kein Sammel-Teilen oder „Teilen“ im Panel.
+  - Profil mit Besitzer und Admin prüfen → Auswahl, Teilen je Tabellenzeile, Löschen über Hauptmenü und seitenweite Filter stimmen; „Teilen“ fehlt im Panel.
+  - Dateiserver hinzufügen, prüfen, speichern, bearbeiten und entfernen → Status, Tooltip und 800-ms-Prüfung stimmen; Windows listet Freigaben, andere Systeme prüfen TCP 445, ungültige Adresse liefert 422 „Adresse ungültig“. Speichern geht auch bei Nichterreichbarkeit, Entfernen fragt nach; Hilfetext bleibt unverändert.
+  - Worker-Client installieren und deinstallieren, während er läuft; fehlgeschlagene Anmeldung auslösen → Zertifikatsfrage lautet nur „Stammzertifikat von Marathon installieren?“, laufender Client endet bei Deinstallation ohne Rückfrage und Zertifikat wird entfernt; Hinweis lautet „Anmeldung beim Server fehlgeschlagen“.

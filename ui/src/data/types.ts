@@ -548,6 +548,18 @@ export interface FileServerSettingsInput {
   password?: string
 }
 
+export interface FileServerCheckInput {
+  address: string
+  username: string
+  password: string | null
+  stored_address: string | null
+}
+
+export interface FileServerCheckResult {
+  reachable: boolean
+  detail: string
+}
+
 export interface Settings {
   folder_dialog: { servers: FileServerSettings[] }
   proxy: { public_url: string; builtin: boolean; trusted_proxies: string[] }

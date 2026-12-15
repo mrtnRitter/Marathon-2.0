@@ -7,7 +7,7 @@ import { notify } from '../components/Toast'
 import { get_trash, purge_trash_item, restore_trash_item } from '../data/api'
 import type { TrashItem } from '../data/types'
 import { use_data } from '../data/use_data'
-import { trash_item_type_label, trash_purge_confirmation } from '../lib/trash'
+import { days_until_purge, trash_item_type_label, trash_purge_confirmation } from '../lib/trash'
 import { format_datetime } from '../lib/format'
 
 const item_key = (item: TrashItem) => `${item.type}:${item.id}`
@@ -72,12 +72,12 @@ export function TrashPage() {
     { key: 'type', label: 'Art', render: item => trash_item_type_label(item.type) },
     { key: 'owner', label: 'Besitzer' },
     { key: 'deleted_at', label: 'Gelöscht am', render: item => format_datetime(item.deleted_at), sort_value: item => Date.parse(item.deleted_at) },
-    { key: 'purge_at', label: 'Wird endgültig gelöscht am', render: item => format_datetime(item.purge_at), sort_value: item => Date.parse(item.purge_at) },
+    { key: 'purge_at', label: 'Wird endgültig gelöscht in', render: item => days_until_purge(item.purge_at, new Date()), sort_value: item => Date.parse(item.purge_at) },
     {
       key: 'actions', label: 'Aktionen',
       render: item => <div style={{ display: 'flex', gap: 4 }}>
-        <button type="button" className="button" disabled={busy} onClick={event => { event.stopPropagation(); void restore([item]) }} onDoubleClick={event => event.stopPropagation()}>Wiederherstellen</button>
-        <button type="button" className="button danger" disabled={busy} onClick={event => { event.stopPropagation(); request_purge([item]) }} onDoubleClick={event => event.stopPropagation()}><Icon name="trash" size={14} />Endgültig löschen</button>
+        <button type="button" className="button" title="Wiederherstellen" aria-label="Wiederherstellen" disabled={busy} onClick={event => { event.stopPropagation(); void restore([item]) }} onDoubleClick={event => event.stopPropagation()}><Icon name="restore" size={16} /></button>
+        <button type="button" className="button" title="Endgültig löschen" aria-label="Endgültig löschen" disabled={busy} onClick={event => { event.stopPropagation(); request_purge([item]) }} onDoubleClick={event => event.stopPropagation()}><Icon name="delete-forever" size={16} /></button>
       </div>,
     },
   ]

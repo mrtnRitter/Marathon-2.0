@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { get_access_events, get_access_shares, get_user_directory, set_access_owner, set_access_shares } from '../data/api'
+import { get_access_shares, get_user_directory, set_access_owner, set_access_shares } from '../data/api'
 import type { ObjectType } from '../data/types'
 import { use_auth_user } from '../data/auth'
 import { use_data } from '../data/use_data'
 import { share_options } from '../lib/access'
-import { format_datetime } from '../lib/format'
 import {
   added_level,
   build_shares,
@@ -30,7 +29,6 @@ export function ShareDialog(props: { object_type: ObjectType; object_id: string;
     () => Promise.all([
       get_user_directory(),
       get_access_shares(object_type, object_id),
-      object_type === 'workflow' ? get_access_events(object_type, object_id) : Promise.resolve(null),
     ] as const),
     [object_type, object_id],
   )
@@ -47,8 +45,6 @@ export function ShareDialog(props: { object_type: ObjectType; object_id: string;
   const is_admin = use_auth_user()?.role === 'admin'
   const levels = share_levels_for(object_type)
   const directory = data?.[0] ?? []
-  const events = data?.[2] ?? []
-  const history_count = object_type === 'workflow' ? events.length : null
 
   useEffect(() => {
     if (!data) return
@@ -64,7 +60,7 @@ export function ShareDialog(props: { object_type: ObjectType; object_id: string;
   }, [data])
 
   const visible_users = visible_share_users(user_order, user_access, filter, owner_id || null)
-  const filter_items = share_filter_items(levels, user_order, user_access, owner_id || null, history_count)
+  const filter_items = share_filter_items(levels, user_order, user_access, owner_id || null)
   const excluded_ids = new Set([...user_order, ...(owner_id ? [owner_id] : [])])
   const suggestions = suggestions_open
     ? suggest_users(directory, input_text, excluded_ids)
@@ -120,8 +116,6 @@ export function ShareDialog(props: { object_type: ObjectType; object_id: string;
     }
   }
 
-  const history_view = filter === 'history' && object_type === 'workflow'
-
   return (
     <SlidePanel open title="Teilen" icon="users" on_close={on_close} body_class_name="share-dialog" actions={[
       { label: 'Abbrechen', icon: 'close', on_click: on_close },
@@ -141,21 +135,7 @@ export function ShareDialog(props: { object_type: ObjectType; object_id: string;
 
       <StatusTabs items={filter_items} active={filter} on_change={id => set_filter(id as ShareFilter)} compact />
 
-      {history_view ? (
-        <div className="share-dialog-history">
-          <table>
-            <thead><tr><th>Zeit</th><th>Wer</th><th>Text</th></tr></thead>
-            <tbody>
-              {data && events.length > 0
-                ? events.map((event, index) => (
-                  <tr key={`${event.ts}-${index}`}><td>{format_datetime(event.ts)}</td><td>{event.actor}</td><td>{event.text}</td></tr>
-                ))
-                : data && <tr><td colSpan={3}>Keine Einträge</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <>
+      <>
           <div className="share-dialog-users">
             <div className="share-dialog-user">
               <div className="share-dialog-user-info"><strong>Alle</strong></div>
@@ -179,7 +159,7 @@ export function ShareDialog(props: { object_type: ObjectType; object_id: string;
                 </div>
                 <button
                   type="button"
-                  className="button share-dialog-remove"
+                  className="button share-dialog-remove share-dialog-remove-all"
                   title="Alle Freigaben entfernen"
                   aria-label="Alle Freigaben entfernen"
                   disabled={loading || !data || saving}
@@ -275,8 +255,7 @@ export function ShareDialog(props: { object_type: ObjectType; object_id: string;
               </div>
             )}
           </div>
-        </>
-      )}
+      </>
     </SlidePanel>
   )
 }

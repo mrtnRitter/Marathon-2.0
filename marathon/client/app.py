@@ -468,7 +468,8 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
     def _on_status(state: dict[str, Any]) -> None:
         nonlocal healthy_confirmed
         if state.get("rejected"):
-            _set_notice(f"Anmeldung beim Server fehlgeschlagen: {state['rejected']}")
+            main_log.warning("Anmeldung beim Server fehlgeschlagen: %s", state["rejected"])
+            _set_notice("Anmeldung beim Server fehlgeschlagen")
         if (
             maintenance_requested.is_set()
             and state.get("connected") is True
@@ -660,7 +661,7 @@ def run_client(base: Path, bootstrap: Bootstrap, deps: ClientDeps | None = None)
                 return enrolled, ssl_context
             except ApiError as error:
                 if error.status is not None and 400 <= error.status < 500:
-                    _set_notice(f"Anmeldung beim Server fehlgeschlagen: {error.detail}")
+                    _set_notice("Anmeldung beim Server fehlgeschlagen")
                     delay = _registration_backoff_s[-1]
                     backoff_index = len(_registration_backoff_s) - 1
                 else:

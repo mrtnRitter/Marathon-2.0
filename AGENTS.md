@@ -132,6 +132,8 @@ ui/src/pages/ModulesPage.tsx Adminseite für bausteinbezogene Presets und Profil
 ui/src/features/profiles/ProfilePanel.tsx Profile anlegen und bearbeiten
 ui/src/lib/profiles.ts Profilbezüge und Profilregeln
 ui/src/lib/file_server_credentials.ts Dateiserver-Zugangsdaten verwalten
+ui/src/lib/file_servers.ts         Dateiserverstatus und -änderungen
+ui/src/lib/module_filters.ts       Filter für Presets und Profile
 ui/src/lib/trash.ts Papierkorb-Logik
                             lib/ (reine Logik; Tests unter ui/tests), pages/, features/, theme/
 ui/src/features/workflow-editor/SavePresetPanel.tsx Preset im Workflow-Modul speichern
@@ -141,6 +143,7 @@ ui/src/lib/canvas_placement.ts Einfügelage beim Klick in der Palette
 ui/src/components/ShareDialog.tsx Teilen-Dialog für Workflows und Presets
 ui/public/licenses/          Lizenztexte, die mit der Oberfläche ausgeliefert werden
 ui/src/features/settings/   Abschnitte der Einstellungen
+ui/src/features/settings/FileServerPanel.tsx Dateiserver hinzufügen, bearbeiten und prüfen
 ui/src/features/settings/use_backup.ts Backup-Status, Polling und Aktionen
 ui/src/features/settings/RestorePanel.tsx Panel „Backup einspielen“
 ui/src/features/settings/UpdatePanel.tsx Panel „Update einspielen“
@@ -155,12 +158,12 @@ docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (
 | Einrichten, Bauen, Starten | `test_build_*.py`, `test_run*.py` |
 | Dev/Prod und Updates | `test_packaging.py`, `test_updater.py`, `test_api_update.py`, `test_update_waiter.py`, `test_dev_role.py`, `test_build_update_package.py`, `test_update_e2e.py` |
 | Prod-Installer | `test_prod_bundle.py`, `test_prod_linux.py`, `test_prod_setup.py`, `test_prod_tray.py`, `test_prod_windows.py`, `test_build_install.py`, `test_run_service.py` |
-| Dateiserver-Zugangsdaten | `tests/test_share_login.py`, `ui/tests/file_server_credentials.test.mjs` |
+| Dateiserver-Zugangsdaten | `tests/test_share_login.py`, `tests/test_api_file_server_check.py`, `ui/tests/file_server_credentials.test.mjs`, `ui/tests/file_servers.test.mjs` |
 | Konfiguration, Einstellungen, Mail, Proxy | `test_server_config.py`, `test_settings_validation.py`, `test_api_settings.py`, `test_api_smtp_settings.py`, `test_mail.py`, `test_proxy.py`, `test_app_proxy.py` |
 | Datenbank, Migrationen, Live-Kanal | `test_db_migrations.py`, `test_migration_0004.py`, `test_migration_0005.py`, `test_migration_0006.py`, `test_migration_0007.py`, `test_migration_0008.py`, `test_migration_0009.py`, `test_migration_0010.py`, `test_migration_0011.py`, `test_db_detail_progress.py`, `test_db_seed.py`, `test_db_dump.py`, `test_live.py`, `test_live_notify.py` |
 | Zugang, Nutzer | `test_api_auth.py`, `test_api_admin_code.py`, `test_auth_*.py`, `test_api_users.py` |
 | Freigaben, Besitz, Sperren | `test_share_checks.py`, `test_share_reach.py`, `test_object_access.py`, `test_api_object_access.py`, `test_api_access.py`, `test_api_workflow_access.py`, `test_edit_locks.py`, `test_read_access.py` |
-| Profile | `tests/test_api_profiles.py`, `tests/test_profile_writes.py`, `ui/tests/profiles.test.mjs` |
+| Profile | `tests/test_api_profiles.py`, `tests/test_profile_writes.py`, `ui/tests/profiles.test.mjs`, `ui/tests/module_filters.test.mjs` |
 | Workflows, Assets, Reports | `test_api_workflows.py`, `test_api_activity_progress.py`, `test_api_workflow_progress.py`, `test_api_workflow_graph.py`, `test_api_workflow_schedule.py`, `test_api_read.py`, `test_api_detail.py`, `test_api_assets.py`, `test_api_events.py`, `test_api_report.py`, `test_api_presets.py`, `test_api_graph_presets.py`, `test_presets_schema.py`, `test_report_csv.py`, `test_workflow_issues.py`, `test_workflow_engine_control.py`, `test_workflow_pause.py`, `test_workflow_stop.py`, `test_api_workflow_stop.py`, `test_history_module_id.py` |
 | Papierkorb | `test_api_trash.py`, `test_trash_*.py`, `ui/tests/trash.test.mjs` |
 | Engine, Zeitsteuerung | `test_engine_*.py`, `test_engine_result_metadata.py`, `test_engine_dynamic_outputs.py`, `test_engine_instant.py`, `test_engine_collect.py`, `test_app_engine_lifespan.py`, `test_schedule*.py`, `test_scheduler.py` |

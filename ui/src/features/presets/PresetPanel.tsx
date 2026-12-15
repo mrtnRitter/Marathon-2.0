@@ -22,6 +22,13 @@ interface PresetPanelProps {
   on_changed: () => void
 }
 
+function is_empty_setting_value(value: unknown): boolean {
+  if (value === null || value === undefined) return true
+  if (typeof value === 'string') return !value.trim()
+  if (Array.isArray(value)) return value.length === 0
+  return typeof value === 'object' && Object.keys(value).length === 0
+}
+
 function default_settings(module_type: ModuleType): Record<string, FieldValue> {
   return Object.fromEntries(module_type.settings.map(setting => [
     setting.key,
@@ -100,7 +107,9 @@ export function PresetPanel({ module_type, preset, on_close, on_changed }: Prese
     if (saving) return
     const validation = validate_preset_input(name, description)
     const conflict = validation.name ? null : preset_name_error(name, presets_state.data ?? [], preset)
-    const setting_validation = setting_errors(module_type, settings)
+    const setting_validation = Object.fromEntries(Object.entries(setting_errors(module_type, settings)).filter(
+      ([key]) => !is_empty_setting_value(settings[key]),
+    ))
     set_name_error(conflict ?? validation.name ?? '')
     set_description_error(validation.description ?? '')
     set_server_setting_errors({})
@@ -156,7 +165,6 @@ export function PresetPanel({ module_type, preset, on_close, on_changed }: Prese
   return (
     <>
       <SlidePanel open title={preset?.name ?? 'Neues Preset'} icon="presets" on_close={close} width={650} actions={[
-        ...(preset ? [{ label: 'Teilen', icon: 'users', on_click: () => set_share_open(true), disabled: saving || deleting }] : []),
         ...(preset && !is_standard ? [{ label: 'Löschen', icon: 'trash', danger: true, on_click: () => set_delete_confirm_open(true), disabled: saving || deleting }] : []),
         { label: 'Abbrechen', icon: 'close', on_click: close, disabled: saving || deleting },
         { label: preset ? 'Speichern' : 'Anlegen', icon: preset ? 'save' : 'plus', primary: true, on_click: save, disabled: saving || deleting || !name_check_ready || Boolean(name_conflict) },

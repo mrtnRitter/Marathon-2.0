@@ -24,7 +24,7 @@ import { schedule_error, schedule_label } from '../lib/schedule'
 import { format_datetime } from '../lib/format'
 import { name_taken, set_workflows_active, stop_workflows } from '../lib/workflows'
 import { use_data } from '../data/use_data'
-import { can_pause_workflow, can_start_workflow, can_stop_workflow, open_asset_count, stop_confirm_text, stop_panel_title } from '../lib/workflow_control'
+import { can_pause_workflow, can_start_workflow, can_stop_workflow, open_asset_count, stop_confirm_text, stop_panel_title, workflow_cancel_action_icon, workflow_cancel_action_label, workflow_cancel_back_label, workflow_cancel_confirm_label } from '../lib/workflow_control'
 import { matches_workflow_filter, workflow_filter_items, type WorkflowFilter } from '../lib/workflow_filter'
 import { workflow_state_meta, asset_statuses } from '../theme/status'
 import type { ToolbarAction } from '../components/Toolbar'
@@ -229,24 +229,26 @@ export function WorkflowsPage() {
     if (!failed && deleted > 0) notify(deleted === 1 ? 'Workflow in den Papierkorb verschoben' : `${deleted} Workflows in den Papierkorb verschoben`)
   }
 
-  const run_column: Column<Workflow> = {
-    key: 'run', label: '', width: '100px', sort_value: row => Number(row.active),
-    render: row => can_run_workflow(row) ? <div style={{ display: 'flex', gap: 4 }}>
-      {can_pause_workflow(row)
-        ? <button type="button" className="button" title="Pause" aria-label="Pause" disabled={busy_ids.includes(row.id) || stopping || toggling} onClick={event => { event.stopPropagation(); toggle_active(row) }} onDoubleClick={event => event.stopPropagation()}><Icon name="pause" size={14} /></button>
-        : can_start_workflow(row) && <button type="button" className="button" title="Starten" aria-label="Starten" disabled={busy_ids.includes(row.id) || stopping || toggling} onClick={event => { event.stopPropagation(); toggle_active(row) }} onDoubleClick={event => event.stopPropagation()}><Icon name="play" size={14} /></button>}
-      <button type="button" className="button" title="Stopp" aria-label="Stopp" disabled={!can_stop_workflow(row) || busy_ids.includes(row.id) || stopping || toggling} onClick={event => { event.stopPropagation(); request_stop([row]) }} onDoubleClick={event => event.stopPropagation()}><Icon name="stop-red" size={14} /></button>
-    </div> : null,
-  }
   const columns: Column<Workflow>[] = [
     { key: 'name', label: 'Name', render: row => <><strong>{row.name}</strong><IssueMark issues={row.issues} /></> },
-    { key: 'owner', label: 'Besitzer', render: row => owner_label(row.owner), sort_value: row => owner_label(row.owner) },
-    { key: 'access', label: 'Zugriff', render: row => access_label(row.access), sort_value: row => access_label(row.access) },
-    { key: 'active', label: 'Status', render: row => <StatusBadge meta={workflow_state_meta(row)} />, sort_value: row => Number(row.active) },
-    ...((data?.some(can_run_workflow) ?? false) ? [run_column] : []),
+    {
+      key: 'active', label: 'Status',
+      render: row => <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <StatusBadge meta={workflow_state_meta(row)} />
+        {can_run_workflow(row) && <div style={{ display: 'flex', gap: 4 }}>
+          {can_pause_workflow(row)
+            ? <button type="button" className="button" title="Pause" aria-label="Pause" disabled={busy_ids.includes(row.id) || stopping || toggling} onClick={event => { event.stopPropagation(); toggle_active(row) }} onDoubleClick={event => event.stopPropagation()}><Icon name="pause" size={14} /></button>
+            : can_start_workflow(row) && <button type="button" className="button" title="Starten" aria-label="Starten" disabled={busy_ids.includes(row.id) || stopping || toggling} onClick={event => { event.stopPropagation(); toggle_active(row) }} onDoubleClick={event => event.stopPropagation()}><Icon name="play" size={14} /></button>}
+          <button type="button" className="button" title={workflow_cancel_action_label} aria-label={workflow_cancel_action_label} disabled={!can_stop_workflow(row) || busy_ids.includes(row.id) || stopping || toggling} onClick={event => { event.stopPropagation(); request_stop([row]) }} onDoubleClick={event => event.stopPropagation()}><Icon name={workflow_cancel_action_icon} size={14} /></button>
+        </div>}
+      </div>,
+      sort_value: row => Number(row.active),
+    },
     { key: 'schedule', label: 'Zeitplan', render: row => row.schedule ? <span>{schedule_label(row.schedule)} <span className="dim">· nächster Start {format_datetime(row.schedule.next_run_at)}</span></span> : <span className="dim">–</span>, sort_value: row => row.schedule ? new Date(row.schedule.next_run_at).getTime() : Number.MAX_SAFE_INTEGER },
     { key: 'assets', label: 'Assets', render: row => total(row), sort_value: total, align: 'right' },
     { key: 'distribution', label: 'Verteilung', render: row => <StatusBar counts={row.asset_counts} />, width: '22%' },
+    { key: 'owner', label: 'Besitzer', render: row => owner_label(row.owner), sort_value: row => owner_label(row.owner) },
+    { key: 'access', label: 'Zugriff', render: row => access_label(row.access), sort_value: row => access_label(row.access) },
     { key: 'description', label: 'Beschreibung', render: row => <span className="dim">{row.description}</span> },
   ]
 
@@ -259,7 +261,7 @@ export function WorkflowsPage() {
     { label: 'Duplizieren', icon: 'copy', on_click: duplicate_selected, disabled: selected.length !== 1 || selected_workflows.length !== 1 || !selected_workflows.every(workflow => has_access(workflow.access, 'view')) || duplicating },
     { label: activate ? 'Starten' : 'Pause', icon: activate ? 'play' : 'pause', on_click: toggle_selected, disabled: !selected.length || selected_workflows.length !== selected.length || !selected_workflows.every(can_run_workflow) || toggling || stopping },
     ...(selected.length > 0 && selected_workflows.length === selected.length && selected_workflows.every(can_run_workflow)
-      ? [{ label: 'Stopp', icon: 'stop-red', on_click: () => request_stop(selected_workflows), disabled: !selected_workflows.some(can_stop_workflow) || toggling || stopping }]
+      ? [{ label: workflow_cancel_action_label, icon: workflow_cancel_action_icon, title: workflow_cancel_action_label, on_click: () => request_stop(selected_workflows), disabled: !selected_workflows.some(can_stop_workflow) || toggling || stopping }]
       : []),
     ...(selected.length > 0 && selected_workflows.length === selected.length && selected_workflows.every(can_manage_workflow)
       ? [{ label: 'Löschen', icon: 'trash', on_click: delete_selected }]
@@ -283,10 +285,10 @@ export function WorkflowsPage() {
           </>
         )}
       </div>
-      <SlidePanel open={stop_targets.length > 0} title={stop_panel_title(stop_targets.length)} icon="stop"
+      <SlidePanel open={stop_targets.length > 0} title={stop_panel_title(stop_targets.length)} icon={workflow_cancel_action_icon}
         on_close={() => { if (!stopping) close_stop_panel() }} actions={[
-          { label: 'Abbrechen', icon: 'close', on_click: close_stop_panel, disabled: stopping },
-          { label: 'Stoppen', icon: 'stop', danger: true, on_click: () => { void run_stop(stop_targets) }, disabled: stopping },
+          { label: workflow_cancel_back_label, icon: 'close', on_click: close_stop_panel, disabled: stopping },
+          { label: workflow_cancel_confirm_label(stop_targets.length), icon: workflow_cancel_action_icon, danger: true, on_click: () => { void run_stop(stop_targets) }, disabled: stopping },
         ]}>
         <p>{stop_confirm_text(open_asset_count(stop_targets))}</p>
       </SlidePanel>

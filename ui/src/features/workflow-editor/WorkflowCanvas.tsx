@@ -9,7 +9,7 @@ import { Button } from '../../components/Toolbar'
 import { SlidePanel } from '../../components/SlidePanel'
 import { Icon } from '../../components/Icon'
 import { notify } from '../../components/Toast'
-import { ApiError, get_graph_impact, get_module_types, get_workflow_graph, get_workflow_progress, save_workflow_graph } from '../../data/api'
+import { ApiError, get_graph_impact, get_workflow_graph, get_workflow_progress, save_workflow_graph } from '../../data/api'
 import { create_reload_gate, subscribe_live } from '../../data/live'
 import type { GraphImpact, GraphInput, ModuleType, WorkflowGraph, WorkflowModule } from '../../data/types'
 import { has_setting_errors } from '../../lib/module_settings'
@@ -17,13 +17,12 @@ import { start_progress_polling } from '../../lib/module_progress'
 import { module_outputs, prune_connections } from '../../lib/module_outputs'
 import { impact_lines } from '../../lib/graph_impact'
 import { merge_counters } from './live_counters'
-import { use_data } from '../../data/use_data'
 import { use_edit_lock } from '../../data/use_edit_lock'
 import { EditLockNotice } from '../../components/EditLockNotice'
 import { is_lock_conflict } from '../../lib/access'
 import { lock_held_prefix, type EditLockState } from '../../lib/edit_lock'
 import { EditorActionsContext, EditorModeContext, drag_mime, type EditorMode, type ModuleFlowNode, type ModuleNodeData, ModuleProgressContext, type ModuleProgressContextValue } from './editor_types'
-import { apply_lock, create_decoration_edges, create_decoration_nodes, create_edge, create_node, locked_ids, lock_edges, lock_targets, new_module, route_edges_to_decorations, to_edges, to_graph_input, to_nodes, view_nodes, prune_module_connections, type WorkflowCanvasNode } from './graph_mapping'
+import { apply_lock, carry_node_selection, create_decoration_edges, create_decoration_nodes, create_edge, create_node, locked_ids, lock_edges, lock_targets, new_module, route_edges_to_decorations, to_edges, to_graph_input, to_nodes, view_nodes, prune_module_connections, type WorkflowCanvasNode } from './graph_mapping'
 import { is_valid_connection as check_valid_connection, reconnectable_edge_ids } from './connections'
 import { ModuleActivityPanel } from './ModuleActivityPanel'
 import { ModuleNode } from './ModuleNode'
@@ -31,7 +30,7 @@ import { BridgedEdge, EdgeBridgeProvider } from './BridgedEdge'
 import { OutputDecorationNode, original_decoration_height } from './OutputDecorationNode'
 import { settings_with_decoration_positions, type DecorationLayout } from '../../lib/output_decorations'
 import { ModulePalette } from './ModulePalette'
-import { module_palette_drag_data, new_module_settings, parse_module_palette_drag_data, type ModulePaletteDragData, type ModulePaletteEntry } from '../../lib/presets'
+import { changed_preset_module_names, merge_preset_info, module_palette_drag_data, new_module_settings, parse_module_palette_drag_data, type ModulePaletteDragData, type ModulePaletteEntry } from '../../lib/presets'
 import { insert_position } from '../../lib/canvas_placement'
 import { covered_node_ids, ignore_select_changes, to_flow_rect } from './selection'
 import { ModuleSettingsPanel } from './ModuleSettingsPanel'
@@ -41,7 +40,7 @@ import './editor.css'
 const node_types = { module: ModuleNode, decoration: OutputDecorationNode }
 
 const edge_types = { smoothstep: BridgedEdge }
-const min_zoom = 0.3 / 1.2 ** 3
+const min_zoom = 0.3 / 1.2 ** 2
 const max_zoom = 1.6 / 1.2 ** 3
 const pro_options = { hideAttribution: true }
 
@@ -109,7 +108,7 @@ function merge_live_counters(nodes: ModuleFlowNode[], modules: WorkflowModule[])
 
 export interface EditorHeaderSlots { status: HTMLElement | null; actions: HTMLElement | null }
 
-export function WorkflowCanvas({ workflow_id, mode, on_mode_change, can_edit, on_saved, header_slots, on_dirty_change }: { workflow_id: string; mode: EditorMode; on_mode_change: (mode: EditorMode) => void; can_edit: boolean; on_saved?: () => void; header_slots: EditorHeaderSlots; on_dirty_change?: (dirty: boolean) => void }) {
+export function WorkflowCanvas({ workflow_id, graph, module_types, module_types_loaded, graph_loading, on_graph_reload, mode, on_mode_change, can_edit, on_saved, header_slots, on_dirty_change }: { workflow_id: string; graph: WorkflowGraph | null; module_types: ModuleType[]; module_types_loaded: boolean; graph_loading: boolean; on_graph_reload: () => void; mode: EditorMode; on_mode_change: (mode: EditorMode) => void; can_edit: boolean; on_saved?: () => void; header_slots: EditorHeaderSlots; on_dirty_change?: (dirty: boolean) => void }) {
   const [progress, set_progress] = useState<ModuleProgressContextValue>({ workflow_id, modules: {} })
   const [save_lock_lost, set_save_lock_lost] = useState<EditLockState | null>(null)
   const { state: hook_lock_state, token: hook_lock_token, retry: retry_lock } = use_edit_lock('workflow', workflow_id, can_edit && mode === 'edit')
@@ -146,15 +145,12 @@ export function WorkflowCanvas({ workflow_id, mode, on_mode_change, can_edit, on
     modules: mode === 'monitor' && progress.workflow_id === workflow_id ? progress.modules : {},
   }), [workflow_id, mode, progress])
 
-  const { data, reload } = use_data(() => Promise.all([get_workflow_graph(workflow_id), get_module_types()]), [workflow_id])
-  const handle_saved = useCallback(() => { reload(); on_saved?.() }, [reload, on_saved])
-  if (!data) return <div className="loading">Lade Workflow</div>
-  const [graph, module_types] = data
-  if (!graph) return <div className="loading">Kein Graph für diesen Workflow</div>
+  const handle_saved = useCallback(() => { on_graph_reload(); on_saved?.() }, [on_graph_reload, on_saved])
+  if (!graph || !module_types_loaded) return <div className="loading">{graph_loading || !module_types_loaded ? 'Lade Workflow' : 'Kein Graph für diesen Workflow'}</div>
   return (
     <ModuleProgressContext.Provider value={progress_context_value}>
       <ReactFlowProvider>
-      <MemoizedEditor key={`${workflow_id}-${graph.version}`} graph={graph} module_types={module_types} mode={mode} can_edit={can_edit} lock_state={lock_state} lock_token={lock_token} on_lock_retry={stable_retry_lock} on_lock_lost={set_save_lock_lost} on_mode_change={change_mode} on_saved={handle_saved} on_stale={reload} header_slots={header_slots} on_dirty_change={on_dirty_change} />
+      <MemoizedEditor key={workflow_id} graph={graph} module_types={module_types} mode={mode} can_edit={can_edit} lock_state={lock_state} lock_token={lock_token} on_lock_retry={stable_retry_lock} on_lock_lost={set_save_lock_lost} on_mode_change={change_mode} on_saved={handle_saved} on_stale={on_graph_reload} header_slots={header_slots} on_dirty_change={on_dirty_change} />
       </ReactFlowProvider>
     </ModuleProgressContext.Provider>
   )
@@ -191,6 +187,35 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
   const [pending_graph_input, set_pending_graph_input] = useState<GraphInput | null>(null)
   const [activity_node, set_activity_node] = useState<ModuleNodeData | null>(null)
   const [inspected_id, set_inspected_id] = useState<string | null>(null)
+  const previous_graph_ref = useRef(graph)
+  useEffect(() => {
+    if (previous_graph_ref.current === graph) return
+    previous_graph_ref.current = graph
+    if (dirty) {
+      set_nodes(current_nodes => {
+        const merged_modules = merge_preset_info(current_nodes.map(node => node.data.module), graph.modules)
+        const merged_by_id = new Map(merged_modules.map(module => [module.id, module]))
+        return current_nodes.map(node => {
+          const merged_module = merged_by_id.get(node.id)
+          if (!merged_module || merged_module.preset === node.data.module.preset) return node
+          return { ...node, data: { ...node.data, module: { ...node.data.module, preset: merged_module.preset } } }
+        })
+      })
+      return
+    }
+    const next_nodes = carry_node_selection(nodes, to_nodes(graph, module_types))
+    const next_locked_ids = locked_ids(next_nodes)
+    locked_module_ids.current = next_locked_ids
+    previous_output_ids.current = new Map(next_nodes.map(node => [
+      node.id, module_outputs(node.data.module_type, node.data.module.settings).map(output => output.id),
+    ]))
+    set_nodes(next_nodes)
+    set_edges(lock_edges(to_edges(graph), next_locked_ids))
+    set_inspected_id(current => current && next_nodes.some(node => node.id === current) ? current : null)
+    set_activity_node(current => current
+      ? next_nodes.find(node => node.id === current.module.id)?.data ?? null
+      : null)
+  }, [dirty, graph, module_types, nodes, set_edges, set_nodes])
   const mode_change_from_editor = useRef(false)
   useEffect(() => {
     if (mode_change_from_editor.current) {
@@ -302,6 +327,7 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
       : { ...edge, reconnectable: false }), [canvas_edges, editing, reconnectable_ids])
   const selected_nodes = nodes.filter(node => node.selected)
   const invalid = nodes.filter(node => has_setting_errors(node.data.module_type, node.data.module.settings))
+  const changed_preset_names = changed_preset_module_names(nodes.map(node => node.data.module))
   const inspected_node = nodes.find(node => node.id === inspected_id && node.data.module.locked)
 
   const save_graph_input = async (input: GraphInput) => {
@@ -310,6 +336,7 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
     await save_workflow_graph(graph.workflow_id, input, current_token)
     set_impact(null)
     set_pending_graph_input(null)
+    set_dirty(false)
     notify(invalid.length > 0 ? 'Gespeichert. Einstellungen prüfen – so lässt sich der Workflow nicht starten' : 'Gespeichert')
     on_saved()
   }
@@ -561,10 +588,13 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
             </>,
             header_slots.status,
           )}
-          {header_slots.actions && editing && createPortal(
+          {header_slots.actions && (editing || changed_preset_names.length > 0) && createPortal(
             <>
-              <Button label="Verwerfen" icon="undo" on_click={reset} disabled={!dirty} />
-              <Button label="Speichern" icon="save" primary on_click={save} disabled={!dirty || saving} />
+              {changed_preset_names.length > 0 && <span className="chip">Preset geändert: {changed_preset_names.join(', ')}</span>}
+              {editing && <>
+                <Button label="Verwerfen" icon="undo" on_click={reset} disabled={!dirty} />
+                <Button label="Speichern" icon="save" primary on_click={save} disabled={!dirty || saving} />
+              </>}
             </>,
             header_slots.actions,
           )}

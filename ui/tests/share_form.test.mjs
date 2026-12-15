@@ -37,22 +37,21 @@ test('build_shares omits the owner and users without an access level', () => {
   }, 'owner'), [{ user_id: 'shared_user', access: 'view' }])
 })
 
-test('share_filter_items counts users by access and includes workflow history', () => {
+test('share_filter_items counts users by access without history', () => {
   assert.deepEqual(share_filter_items(levels, ['a', 'b', 'c', 'owner'], {
     a: 'view', b: 'use', c: 'view', owner: 'edit',
-  }, 'owner', 4), [
+  }, 'owner'), [
     { id: 'all', label: 'Alle', color: 'var(--text-muted)', count: 3 },
     { id: 'view', label: 'Ansicht', color: 'var(--accent)', count: 2 },
     { id: 'use', label: 'Verwendung', color: 'var(--accent)', count: 1 },
     { id: 'edit', label: 'Bearbeitung', color: 'var(--accent)', count: 0 },
-    { id: 'history', label: 'Verlauf', color: 'var(--text-muted)', count: 4 },
   ])
 })
 
-test('share_filter_items omits history when unavailable and excludes the owner', () => {
+test('share_filter_items has no history filter and excludes the owner', () => {
   assert.deepEqual(share_filter_items(['use'], ['owner', 'shared'], {
     owner: 'use', shared: 'edit',
-  }, 'owner', null), [
+  }, 'owner'), [
     { id: 'all', label: 'Alle', color: 'var(--text-muted)', count: 1 },
     { id: 'use', label: 'Verwendung', color: 'var(--accent)', count: 0 },
   ])
@@ -63,7 +62,6 @@ test('visible_share_users filters by access and always excludes owner or missing
   const access = { owner: 'view', a: 'view', b: 'use' }
   assert.deepEqual(visible_share_users(order, access, 'all', 'owner'), ['a', 'b'])
   assert.deepEqual(visible_share_users(order, access, 'view', 'owner'), ['a'])
-  assert.deepEqual(visible_share_users(order, access, 'history', 'owner'), [])
 })
 
 test('suggest_users matches display names or email without case sensitivity and limits to eight', () => {
@@ -101,8 +99,7 @@ test('added_level uses a selected level when it is offered', () => {
   assert.equal(added_level('use', ['use']), 'use')
 })
 
-test('added_level falls back to the lowest offered level for history or an unavailable filter', () => {
-  assert.equal(added_level('history', levels), 'view')
+test('added_level falls back to the lowest offered level for an unavailable filter', () => {
   assert.equal(added_level('edit', ['use']), 'use')
 })
 

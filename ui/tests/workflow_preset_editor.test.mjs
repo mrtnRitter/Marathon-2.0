@@ -40,13 +40,10 @@ test('palette has one entry per visible variant and only plain entries for modul
   ])
 })
 
-test('module preset options are scoped to the module and offer no preset only to admins', () => {
+test('module preset options are scoped to the module for every user', () => {
   const presets = [standard, proxy, { ...proxy, id: 'other', module_type_id: 'other-module' }]
-  assert.deepEqual(module_preset_options(presets, module_type, false).map(option => [option.preset?.id, option.label]), [
+  assert.deepEqual(module_preset_options(presets, module_type).map(option => [option.preset.id, option.label]), [
     ['standard', 'Standard'], ['proxy', 'Proxy'],
-  ])
-  assert.deepEqual(module_preset_options(presets, module_type, true).map(option => [option.preset?.id ?? null, option.label]), [
-    [null, 'Kein Preset'], ['standard', 'Standard'], ['proxy', 'Proxy'],
   ])
 })
 
@@ -109,4 +106,69 @@ test('palette drag data retains the selected module and preset variant', () => {
     module_type_id: 'transcode', module_name: 'Proxy',
     preset: { id: 'foreign', module_type_id: 'other-module', revision: 1, settings: {} },
   })), null)
+})
+
+
+const preset_helpers = await import('../src/lib/presets.ts')
+
+const make_workflow_module = (id, name, preset = null) => ({
+  id, type_id: 'transcode', name, description: `${name} description`, position: { x: 1, y: 2 },
+  settings: { quality: 1 }, locked: false,
+  counters: { waiting: 0, running: 0, done: 0, failed: 0, discovered: 0, new: 0 },
+  preset,
+})
+
+test('changed preset names include only non-deleted newer revisions in module order', () => {
+  const modules = [
+    make_workflow_module('one', 'Erstes', { id: 'p1', name: 'Preset 1', revision: 1, current_revision: 2, locked_keys: [] }),
+    make_workflow_module('same', 'Unverändert', { id: 'p2', name: 'Preset 2', revision: 3, current_revision: 3, locked_keys: [] }),
+    make_workflow_module('deleted', 'Gelöscht', { id: 'p3', name: 'Preset 3', revision: 1, current_revision: 4, locked_keys: [], deleted: true }),
+    make_workflow_module('last', 'Drittes', { id: 'p4', name: 'Preset 4', revision: 2, current_revision: 5, locked_keys: [] }),
+  ]
+  assert.equal(typeof preset_helpers.changed_preset_module_names, 'function')
+  assert.deepEqual(preset_helpers.changed_preset_module_names(modules), ['Erstes', 'Drittes'])
+})
+
+test('preset info merge changes only matching modules preset metadata', () => {
+  const local_modules = [
+    make_workflow_module('one', 'Lokaler Name', { id: 'old', name: 'Alt', revision: 1, current_revision: 1, locked_keys: [] }),
+    make_workflow_module('two', 'Lokaler zweiter Name', { id: 'old2', name: 'Alt 2', revision: 2, current_revision: 2, locked_keys: [] }),
+    make_workflow_module('local-only', 'Unberührt'),
+  ]
+  const fetched_modules = [
+    make_workflow_module('one', 'Servername', { id: 'new', name: 'Neu', revision: 1, current_revision: 3, locked_keys: ['quality'] }),
+    make_workflow_module('two', 'Servername 2'),
+    make_workflow_module('server-only', 'Nicht hinzufügen'),
+  ]
+  const merged = typeof preset_helpers.merge_preset_info === 'function'
+    ? preset_helpers.merge_preset_info(local_modules, fetched_modules)
+    : null
+  assert.equal(typeof preset_helpers.merge_preset_info, 'function')
+  assert.deepEqual(merged, [
+    { ...local_modules[0], preset: fetched_modules[0].preset },
+    { ...local_modules[1], preset: fetched_modules[1].preset },
+    local_modules[2],
+  ])
+})
+
+
+const graph_mapping_helpers = await import('../src/features/workflow-editor/graph_mapping.ts')
+
+test('carry_node_selection preserves selection by module id across graph replacement', () => {
+  const previous_nodes = [
+    { id: 'kept-selected', selected: true, data: { label: 'old' } },
+    { id: 'kept-clear', selected: false, data: { label: 'old' } },
+    { id: 'removed', selected: true, data: { label: 'old' } },
+  ]
+  const next_nodes = [
+    { id: 'kept-selected', selected: false, data: { label: 'new' } },
+    { id: 'kept-clear', selected: true, data: { label: 'new' } },
+    { id: 'new', selected: true, data: { label: 'new' } },
+  ]
+  assert.equal(typeof graph_mapping_helpers.carry_node_selection, 'function')
+  assert.deepEqual(graph_mapping_helpers.carry_node_selection(previous_nodes, next_nodes), [
+    { ...next_nodes[0], selected: true },
+    { ...next_nodes[1], selected: false },
+    next_nodes[2],
+  ])
 })
