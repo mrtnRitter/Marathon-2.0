@@ -8,10 +8,12 @@ import os
 import platform
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
 import zipfile
 from collections.abc import Sequence
@@ -47,6 +49,7 @@ caddy_packages = {
     ("win", "x64"): ("windows_amd64.zip", "ad93112d335ee687100c4c9f11bced16ca590377976b7fe7883882b9e797e472"),
 }
 command_timeout = 1800
+_sleep = time.sleep
 pg_maven_url = "https://repo1.maven.org/maven2/io/zonky/test/postgres"
 pg_packages = {
     ("linux", "x64"): ("linux-amd64", "008ee189eaa7ca2b58bd01dd950291e638b998392cf982297acd4779ec898ac1"),
@@ -577,10 +580,60 @@ def _copy_runtime_code(target_dir: Path) -> None:
 
 
 def _remove_runtime_path(path: Path) -> None:
-    if path.is_symlink() or (path.exists() and not path.is_dir()):
-        path.unlink()
-    elif path.exists():
-        shutil.rmtree(path)
+    removal_functions = (os.unlink, os.rmdir, os.remove)
+
+    def handle_rmtree_error(function, failed_path, error):
+        if function not in removal_functions:
+            raise error
+        os.chmod(failed_path, stat.S_IWRITE)
+        function(failed_path)
+
+    def remove_once() -> None:
+        if path.is_symlink() or (path.exists() and not path.is_dir()):
+            path.unlink()
+        elif path.exists():
+            if sys.version_info >= (3, 12):
+                shutil.rmtree(path, onexc=handle_rmtree_error)
+            else:
+                def onerror(function, failed_path, error_info):
+                    if function not in removal_functions:
+                        raise error_info[1]
+                    handle_rmtree_error(function, failed_path, error_info[1])
+
+                shutil.rmtree(path, onerror=onerror)
+
+    for attempt in range(5):
+        try:
+            remove_once()
+            return
+        except OSError:
+            if attempt == 4:
+                raise
+            _sleep(0.1 * (2 ** attempt))
+
+
+def _discard_runtime_path(path: Path) -> bool:
+    try:
+        _remove_runtime_path(path)
+    except OSError as error:
+        try:
+            display_path = path.relative_to(root_dir).as_posix()
+        except ValueError:
+            display_path = path.absolute().as_posix()
+        print(f"  Hinweis: {display_path} ließ sich nicht löschen ({error}); der nächste Build versucht es erneut.")
+        return False
+    return True
+
+
+def _remove_stale_runtime_dirs(target_dir: Path) -> None:
+    parent = target_dir.parent
+    if parent.is_symlink() or not parent.is_dir():
+        return
+
+    prefixes = tuple(f".{target_dir.name}.{kind}-" for kind in ("old", "build", "publish"))
+    for stale_path in parent.iterdir():
+        if stale_path != target_dir and stale_path.name.startswith(prefixes):
+            _discard_runtime_path(stale_path)
 
 
 def _replace_runtime_directory(source_dir: Path, target_dir: Path) -> None:
@@ -597,7 +650,7 @@ def _replace_runtime_directory(source_dir: Path, target_dir: Path) -> None:
             os.replace(backup_dir, target_dir)
         raise
     if moved_previous:
-        _remove_runtime_path(backup_dir)
+        _discard_runtime_path(backup_dir)
 
 
 def build_runtime(target_dir: Path) -> None:
@@ -608,6 +661,7 @@ def build_runtime(target_dir: Path) -> None:
         raise BuildError(f"Dateien fehlen im Repo: {runtime_requirements_file.relative_to(root_dir)}")
 
     target_dir = Path(target_dir)
+    _remove_stale_runtime_dirs(target_dir)
     target_dir.parent.mkdir(parents=True, exist_ok=True)
     temporary_dir = Path(tempfile.mkdtemp(prefix=f".{target_dir.name}.build-", dir=target_dir.parent))
     try:
@@ -634,19 +688,20 @@ def build_runtime(target_dir: Path) -> None:
         )
         _replace_runtime_directory(temporary_dir, target_dir)
     finally:
-        _remove_runtime_path(temporary_dir)
+        _discard_runtime_path(temporary_dir)
 
 
 def publish_runtime(source_dir: Path) -> None:
     """Replace the installed runtime using a complete sibling directory."""
     target_dir = runtime_publish_dir
+    _remove_stale_runtime_dirs(target_dir)
     target_dir.parent.mkdir(parents=True, exist_ok=True)
     temporary_dir = target_dir.with_name(f".{target_dir.name}.publish-{secrets.token_hex(8)}")
     try:
         shutil.copytree(source_dir, temporary_dir, ignore=_ignore_runtime_cache)
         _replace_runtime_directory(temporary_dir, target_dir)
     finally:
-        _remove_runtime_path(temporary_dir)
+        _discard_runtime_path(temporary_dir)
 
 
 # FUNC: worker client
@@ -816,6 +871,7 @@ def build_client(*, strict: bool = False, include_runtime: bool = True) -> None:
         publish_runtime(client_runtime_build_dir)
     publish_client(exe_path)
     write_stamp("client", value)
+    _discard_runtime_path(client_build_dir / "dist")
     print("  Worker-Client bereit: .data/client/MarathonWorker.exe")
 
 

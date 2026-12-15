@@ -239,8 +239,11 @@ def test_client_skipped_when_unchanged(tmp_path, monkeypatch, capsys):
 
     build.build_client()
     pyinstaller_count = sum("PyInstaller" in command for command in commands)
+    (paths.client_build_dir / "dist").mkdir(parents=True, exist_ok=True)
+    (paths.client_build_dir / "dist" / "stale.txt").write_text("keep on skip", encoding="utf-8")
     build.build_client()
 
+    assert (paths.client_build_dir / "dist" / "stale.txt").is_file()
     assert runtime_calls == [paths.client_runtime_build_dir, paths.client_runtime_build_dir]
     assert publish_calls == [paths.client_runtime_build_dir, paths.client_runtime_build_dir]
     assert pyinstaller_count == 1
@@ -303,6 +306,7 @@ def test_client_stamp_is_not_written_when_publication_fails(tmp_path, monkeypatc
         build.build_client()
 
     assert not build.stamp_matches("client", expected_hash)
+    assert (build.client_build_dir / "dist" / "MarathonWorker.exe").is_file()
 
 
 def test_client_hash_ignores_source_enumeration_order(tmp_path, monkeypatch):
@@ -368,3 +372,44 @@ def test_release_version_is_used_for_version_info_and_minimal_manifest(tmp_path,
         "sha256": hashlib.sha256(exe_path.read_bytes()).hexdigest(),
     }
     assert json.loads((package_dir / "client.json").read_text(encoding="utf-8")) == manifest
+
+
+
+def test_client_publishes_exe_when_runtime_backup_cannot_be_deleted(tmp_path, monkeypatch, capsys):
+    paths = _patch_paths(tmp_path, monkeypatch)
+    monkeypatch.setattr(build, "load_server_config", lambda: _config())
+    monkeypatch.setattr(build, "client_build_hash", lambda sign_command: "new-client-hash")
+    exe_path = paths.client_build_dir / "dist" / "MarathonWorker.exe"
+    exe_path.parent.mkdir(parents=True)
+    exe_path.write_bytes(b"new executable")
+    monkeypatch.setattr(build, "_build_client_exe", lambda sign_command, work_dir: exe_path)
+
+    def fake_build_runtime(target):
+        target.mkdir(parents=True)
+        (target / "runtime.json").write_text('{"version":"new"}\n', encoding="utf-8")
+
+    monkeypatch.setattr(build, "build_runtime", fake_build_runtime)
+    old_runtime = paths.runtime_publish_dir
+    old_runtime.mkdir(parents=True)
+    (old_runtime / "runtime.json").write_text('{"version":"old"}\n', encoding="utf-8")
+    original_remove = build._remove_runtime_path
+
+    def block_old_runtime(path):
+        if ".old-" in path.name:
+            raise PermissionError("locked by scanner")
+        return original_remove(path)
+
+    monkeypatch.setattr(build, "_remove_runtime_path", block_old_runtime)
+    monkeypatch.setattr(build, "_sleep", lambda delay: None, raising=False)
+
+    build.build_client(strict=True)
+
+    published_exe = paths.client_package_dir / "MarathonWorker.exe"
+    assert published_exe.read_bytes() == b"new executable"
+    assert json.loads((paths.client_package_dir / "client.json").read_text(encoding="utf-8")) == {
+        "version": build.release_version,
+        "sha256": hashlib.sha256(b"new executable").hexdigest(),
+    }
+    assert build.stamp_matches("client", "new-client-hash")
+    assert not (paths.client_build_dir / "dist").exists()
+    assert "ließ sich nicht löschen (locked by scanner)" in capsys.readouterr().out

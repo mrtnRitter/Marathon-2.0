@@ -1,5 +1,6 @@
 import json
 import os
+import stat
 import sys
 import zipfile
 from pathlib import Path
@@ -106,9 +107,12 @@ def test_publish_runtime_swaps_via_neighbor_directory(tmp_path, monkeypatch):
     (source / "runtime.json").write_text('{"version":"new"}\n', encoding="utf-8")
     target.mkdir(parents=True)
     (target / "runtime.json").write_text('{"version":"old"}\n', encoding="utf-8")
-    stale_neighbor = target.parent / f".{target.name}.publish-abandoned"
-    stale_neighbor.mkdir()
-    (stale_neighbor / "incomplete.txt").write_text("stale", encoding="utf-8")
+    stale_neighbors = []
+    for suffix in ("old-abandoned", "build-abandoned", "publish-abandoned", "foreign"):
+        stale = target.parent / f".{target.name}.{suffix}"
+        stale.mkdir()
+        (stale / "incomplete.txt").write_text("stale", encoding="utf-8")
+        stale_neighbors.append(stale)
     moves = []
     original_replace = os.replace
 
@@ -122,9 +126,69 @@ def test_publish_runtime_swaps_via_neighbor_directory(tmp_path, monkeypatch):
 
     assert json.loads((target / "runtime.json").read_text(encoding="utf-8")) == {"version": "new"}
     assert any(destination == target and source_path.parent == target.parent for source_path, destination in moves)
-    assert [path for path in target.parent.iterdir() if path != target] == [stale_neighbor]
-    assert (stale_neighbor / "incomplete.txt").read_text(encoding="utf-8") == "stale"
+    assert all(not stale.exists() for stale in stale_neighbors[:3])
+    assert [path for path in target.parent.iterdir() if path != target] == [stale_neighbors[3]]
+    assert (stale_neighbors[3] / "incomplete.txt").read_text(encoding="utf-8") == "stale"
     assert (source / "runtime.json").is_file()
+
+
+def test_replace_runtime_keeps_new_target_when_backup_cannot_be_deleted(tmp_path, monkeypatch, capsys):
+    root, _, target, _, _ = _prepare_runtime_repo(tmp_path, monkeypatch)
+    target.mkdir(parents=True)
+    (target / "version.txt").write_text("old", encoding="utf-8")
+    source = tmp_path / "build" / "marathon-runtime"
+    source.mkdir(parents=True)
+    (source / "version.txt").write_text("new", encoding="utf-8")
+    original_remove = build._remove_runtime_path
+    blocked_paths = []
+
+    def block_backup(path):
+        if ".old-" in path.name:
+            blocked_paths.append(path)
+            raise PermissionError("locked by scanner")
+        return original_remove(path)
+
+    monkeypatch.setattr(build, "_remove_runtime_path", block_backup)
+    monkeypatch.setattr(build, "_sleep", lambda delay: None, raising=False)
+
+    build._replace_runtime_directory(source, target)
+
+    assert (target / "version.txt").read_text(encoding="utf-8") == "new"
+    assert len(blocked_paths) == 1
+    assert blocked_paths[0].is_dir()
+    assert f"  Hinweis: {blocked_paths[0].relative_to(root).as_posix()} ließ sich nicht löschen (locked by scanner); der nächste Build versucht es erneut." in capsys.readouterr().out
+
+
+def test_remove_runtime_path_retries_and_clears_readonly_attribute(tmp_path, monkeypatch):
+    target = tmp_path / "runtime"
+    target.mkdir()
+    child = target / "readonly.txt"
+    child.write_text("data", encoding="utf-8")
+    original_unlink = build.os.unlink
+    unlink_calls = 0
+    chmod_calls = []
+    sleep_calls = []
+
+    def flaky_unlink(path, *args, **kwargs):
+        nonlocal unlink_calls
+        unlink_calls += 1
+        if unlink_calls <= 4:
+            raise PermissionError("temporary lock")
+        return original_unlink(path, *args, **kwargs)
+
+    def recording_chmod(path, mode, *args, **kwargs):
+        chmod_calls.append((Path(path), mode))
+
+    monkeypatch.setattr(build.os, "unlink", flaky_unlink)
+    monkeypatch.setattr(build.os, "chmod", recording_chmod)
+    monkeypatch.setattr(build, "_sleep", sleep_calls.append, raising=False)
+
+    build._remove_runtime_path(target)
+
+    assert not target.exists()
+    assert sleep_calls == [0.1, 0.2]
+    assert unlink_calls >= 5
+    assert (child, stat.S_IWRITE) in chmod_calls
 
 
 def test_runtime_archive_download_interruption_leaves_no_partial_cache(tmp_path, monkeypatch):
