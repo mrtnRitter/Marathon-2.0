@@ -2,8 +2,17 @@ Prüfplan Martin
 
 Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. Hier steht nur, was kein Test zeigen kann: Bedienung, Darstellung, Verständlichkeit und Verhalten auf echten Windows-Rechnern. Es gibt keine Klickfolgen. Sieh Dir den Bereich an, wie Du ihn im Alltag nutzen würdest; was anders ist als erwartet, kommt unter „Änderungen Martin“.
 
+- [ ] **Release Profile & Presets**
+  - Vorher: die Ordner `marathon/modules/transcode/profiles/` und `marathon/modules/analyse/profiles/` löschen, `python build.py` ausführen und den Worker-Client neu installieren (Worker im Tray beenden, dann über `/download`; die Version bleibt `2.0.0`). Alte Clients kennen die Zugangsdaten nicht.
+  - Profile: Auf der Seite „Module“ bei „Transcode“ und den Analyse-Bausteinen die Tabelle „Profile“ mit „Neues Profil“ nutzen; als Test-Dummy ein eigenes Profil anlegen und „Zur Verwendung“ teilen. Ein Profil ändern, im Workflow „Übernehmen“ wählen; ein Profil löschen, der Workflow läuft weiter. Bestehende Workflows mit den alten Profilen zeigen „Profil fehlt“, bis ein Profil gewählt ist.
+  - Presets: Ein vergebener Name färbt das Feld schon beim Tippen rot, „Speichern“ ist gesperrt. Am Modul stehen Baustein (z. B. „Kopieren“) und Modulname aus dem Preset. Ein Standard-Preset umbenennen (z. B. „Kopieren“ → „Schneewittchen“): Palette und Module heißen danach so, auch nach einem Neustart; „Löschen“ gibt es beim Standard-Preset nicht. Schloss und Auge auch beim Standard-Preset; die Preset-Auswahl steht als erste Einstellung und lässt sich sperren.
+  - Zugangsdaten: Unter Einstellungen → „Dateiserver“ für einen Windows-Dateiserver „Benutzername“ und „Passwort“ eintragen, für den das Windows-Konto des Workers keine Rechte hat. Datei-Dialog und ein Kopierjob auf einem Windows-Worker greifen damit zu; mit falschem Passwort endet das Asset mit „Anmeldung an {server} fehlgeschlagen: Benutzername oder Passwort falsch“. In `client.log` und im Modul-Log steht kein Passwort.
+  - Workflow-Menüleiste: links die Reiter „Überwachen“, „Bearbeiten“ und „Assets“ (aktiver mit rotem Balken, kein gelber Umschalter); rechts die Hinweise, nur in „Bearbeiten“ „Verwerfen“ und „Speichern“, ganz rechts abgesetzt „Starten“/„Pause“ und „Stopp“. Mit ungespeicherten Änderungen den Reiter wechseln.
+  - Oberfläche: „Server neu starten“ nicht rot; Nutzer-Details klappen unter der Zeile auf; Worker-Symbole „>|“ und rotes „×“; Papierkorb mit Spalte „Art“ und „Wird endgültig gelöscht am“; im Editor drei Zoomstufen weiter heraus; Moduldetails in allen Reitern gleich breit; Zeitfilter in eigenen Farben; Rückfragen als Dialog der Oberfläche statt als Browsermeldung.
+  - Worauf achten: Sind Profil-Maske, Namensfehler und Menüleiste ohne Erklärung verständlich? Ist klar, welcher Baustein hinter einem umbenannten Modul steckt?
+
 - [ ] **Release UI-Überarbeitung 3: Editor & Teilen**
-  - Workflow-Ansicht: genau eine Leiste mit „Überwachen“/„Bearbeiten“, „Module“/„Assets“, Hinweisen, „Verwerfen“/„Speichern“ und „Pause“/„Stopp“; im Reiter „Assets“ fehlen Moduswahl und Speichern. Wie viel Höhe gewinnt die Editorfläche?
+  - Workflow-Ansicht: genau eine Leiste (Aufteilung neu, siehe „Release Profile & Presets“). Wie viel Höhe gewinnt die Editorfläche?
   - Palette: Ein Klick fügt den Baustein in der Mitte ein, weitere Klicks rücken versetzt; Ziehen geht weiter. Der Hinweis unter der Palette ist verständlich.
   - Kreuzende Linien: Bögen sitzen sauber, wandern beim Ziehen mit und stören bei vielen Kreuzungen nicht. Unten rechts fehlt „React Flow“; man kann weiter herauszoomen.
   - Moduldetails: Das Panel ist nur so breit wie die Reiter; breite Tabellen scrollen. Die Filterleiste je Reiter merkt sich die Wahl auch nach dem Neuladen.
@@ -71,7 +80,7 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 - [ ] **P14 Transcode auf einem echten Rechner** – *Muss vor dem Betrieb des Prio-Workflows*
   - ffmpeg und ffprobe nach `.data/client-tools/ffmpeg/` legen (README, „Transcode“). Einen Workflow Watchfolder → Transcode (3 Renditions) → je Rendition Verschieben, „Original“ → Sammelpunkt → Löschen mit echten Mastern laufen lassen: einmal auf dem Server-Worker, einmal auf einem Worker-Client mit NVIDIA-Karte und einmal mit Encoder „CPU“. Dem Worker vorher auf der Worker-Seite die Fähigkeiten „Transcode“ und „Löschen“ geben.
   - Erwartet: Je Master drei MP4 (10, 5, 1.5 Mbit VBR) im Zielordner, der Master ist danach gelöscht. Mit NVIDIA-Karte steht „NVENC“ im Log, sonst „CPU“. Ein beschädigter Master landet ohne Verbindung an „Abgelehnt“ als *Fehlgeschlagen* mit Grund.
-  - Worauf achten: Passen Bild (1920×1080, Balken), Ton (Stereo-Downmix) und Bitraten? Passe die Profile unter `marathon/modules/transcode/profiles/` an.
+  - Worauf achten: Passen Bild (1920×1080, Balken), Ton (Stereo-Downmix) und Bitraten? Passe das Transcode-Profil auf der Seite „Module“ an.
 - [ ] **P15 Seite „Module“, Varianten und Presets** – *Kann, jederzeit*
   - Als Admin unter „Module“ ein Preset „Transcode Proxy“ anlegen, eine Einstellung sperren, eine ausblenden und es mit dem Test-Dummy teilen. Als Test-Dummy die Variante aus der Palette ziehen, eine freie Einstellung ändern und speichern. Danach als Admin das Preset ändern, im Workflow „Übernehmen“ wählen, das Preset löschen und den Workflow erneut speichern.
   - Erwartet: Der Test-Dummy sieht „Transcode Proxy“ und „Transcode“ in der Palette, die gesperrte Einstellung ausgegraut, die ausgeblendete nicht. Ein gelöschtes Preset liegt im Papierkorb; der Workflow behält die Werte und zeigt den Hinweis.
@@ -87,7 +96,7 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 - [ ] **P18 Analyse mit echten Mastern** – *Muss vor dem Betrieb des Prio-Workflows*
   - Einen Workflow mit Analyse-Vorprüfung vor dem Transcode und Analyse je Rendition mit echten Mastern laufen lassen, einmal auf dem Server-Worker und einmal auf einem Worker-Client; einen fehlerhaften Master beilegen.
   - Erwartet: Gute Dateien laufen über „Bestanden“, der fehlerhafte über „Nicht bestanden“; im Asset-Detail steht unter „Prüfberichte“ je Prüfung das Ergebnis.
-  - Worauf achten: Sind die Prüfberichte verständlich? Passen die Grenzwerte der Profile unter `marathon/modules/analyse/profiles/`?
+  - Worauf achten: Sind die Prüfberichte verständlich? Passen die Grenzwerte der Analyse-Profile auf der Seite „Module“?
 - [ ] **P2 Freigaben & Besitz aus Sicht einer zweiten Person** – *Kann, jederzeit*
   - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Palette, Asset-Detail, Bearbeitungssperre, Besitzer; unter „Module“ sieht er nur seine eigenen.
   - Worauf achten: Ist der Teilen-Dialog verständlich? Sind die Sperrhinweise klar?

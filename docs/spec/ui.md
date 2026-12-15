@@ -28,17 +28,14 @@ Im Modus „Überwachen“ zeigt ein reguläres Modul die Zähler „wartet“, 
 
 Das Modul-Log hat die Reiterbezeichnung „Logs“. Es zeigt die neuesten 500 Warnungen und Fehler des Moduls einschließlich Jobs in aufsteigender Zeitreihenfolge: Zeit, Stufe, Asset-Name oder „–“, Worker-Name oder „–“ und Text. Ohne Einträge erscheint „Keine Vorkommnisse“. Die Liste nutzt die verfügbare Höhe des Seitenpanels. Einstellungen sind im Modus „Überwachen“ schreibgeschützt und ausgegraut. Verbindungslinien beginnen und enden am äußeren Rand der Kreise, auch beim Ziehen.
 
-### Hauptmenüleiste der Workflow-Ansicht (Release UI-Überarbeitung 3)
+### Hauptmenüleiste der Workflow-Ansicht (Release Profile & Presets, Martin)
 
-Die Workflow-Ansicht hat genau eine Hauptmenüleiste (`PageHeader`); eigene Leisten für die Reiter und für den Editor gibt es nicht. Links stehen Breadcrumb „Workflows / {Name}“ und Titel mit Problemhinweis und Status. Rechts folgen in dieser Reihenfolge:
+Die Workflow-Ansicht hat genau eine Hauptmenüleiste (`PageHeader`); eigene Leisten für die Reiter und für den Editor gibt es nicht. Zwei Konzepte (Martin):
 
-1. „Überwachen“ und „Bearbeiten“ (Moduswahl; ohne Stufe `edit` nur „Überwachen“),
-2. die Reiter „Module“ und „Assets“ (mit Zähler),
-3. „{n} Module · {m} Verbindungen“ und die Hinweise „ungespeichert“ und „Einstellungen prüfen: {Namen}“,
-4. „Verwerfen“ und „Speichern“ (nur im Modus „Bearbeiten“ mit gehaltener Bearbeitungssperre),
-5. „Pause“ bzw. „Starten“ und „Stopp“ (ab Stufe `use`).
+- **Ansicht**, links direkt nach Breadcrumb „Workflows / {Name}“ und Titel mit Problemhinweis und Status: drei gleichartige Reiter (`Tabs`) „Überwachen“ (Symbol `activity`), „Bearbeiten“ (Symbol `rename`) und „Assets“ (Symbol `files`, mit Zähler); der aktive Reiter trägt den roten Balken der Reiter. Ohne Stufe `edit` fehlt „Bearbeiten“. Der frühere Umschalter „Überwachen“/„Bearbeiten“ entfällt.
+- **Aktionen**, rechts in dieser Reihenfolge: „{n} Module · {m} Verbindungen“ und die Hinweise „ungespeichert“ und „Einstellungen prüfen: {Namen}“ (nur in „Überwachen“ und „Bearbeiten“; „Einstellungen prüfen“ nur in „Bearbeiten“), dann „Verwerfen“ und „Speichern“ (nur in „Bearbeiten“ mit gehaltener Bearbeitungssperre), ganz rechts durch einen senkrechten Trennstrich abgesetzt „Pause“ bzw. „Starten“ und „Stopp“ für den ganzen Workflow (ab Stufe `use`, in allen Reitern).
 
-Moduswahl, Hinweise, „Verwerfen“ und „Speichern“ erscheinen nur im Reiter „Module“. Der Hinweis zum lokalen Rechner und „Wird gerade bearbeitet von {name}“ bleiben Hinweiszeilen unter der Leiste. Ob ungespeicherte Änderungen vorliegen, meldet der Editor der Workflow-Ansicht direkt (`on_dirty_change`), nicht über die Anzeige.
+Adressen: „Überwachen“ und „Bearbeiten“ zeigen den Editor unter `/workflows/{id}/modules`, „Assets“ die Asset-Liste unter `/workflows/{id}/assets`. Der Modus ist Zustand der Workflow-Ansicht (Start wie bisher über `location.state.mode`, ohne Stufe `edit` immer „Überwachen“); der Editor erhält ihn von dort. Ein Doppelklick auf ein Modul in „Überwachen“ wechselt wie bisher nach „Bearbeiten“. Der Wechsel zwischen den Reitern verhält sich bei ungespeicherten Änderungen wie bisher der Moduswechsel bzw. der Reiterwechsel nach „Assets“. Der Hinweis zum lokalen Rechner und „Wird gerade bearbeitet von {name}“ bleiben Hinweiszeilen unter der Leiste. Ob ungespeicherte Änderungen vorliegen, meldet der Editor der Workflow-Ansicht direkt (`on_dirty_change`), nicht über die Anzeige.
 
 ### Bausteine einfügen, Linien und Zoom (Release UI-Überarbeitung 3)
 

@@ -7,7 +7,7 @@ Laufendes Protokoll: Hier planen wir die Releases.
 - Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
 - Prüfpläne für Martin stehen in `docs/approval.md`; alle neuen Prüfpläne kommen dorthin (Martin)
 - Marathon 2.0 assimiliert alle bestehenden Tools (Searcher, Restorer, Transcoder, AQC u. a.) als eigene Module; die Tools und Marathon 1 sind nur Vorlagen, übernommen werden die Erkenntnisse, nicht der Code. Abweichende Ergebnisse sind zulässig, solange Marathon 1 produktiv läuft (Martin; Regel in `docs/spec/index.md`, 1.1)
-- Abgeglichen mit dem Code: 14.12.2026
+- Abgeglichen mit dem Code: 15.12.2026
 
 ---
 
@@ -26,50 +26,13 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 
 ### Release Profile & Presets
 
-Vertrag: [profiles.md](spec/profiles.md), [presets.md](spec/presets.md) (Abschnitt „Release Profile & Presets“), [share-credentials.md](spec/share-credentials.md), [ui.md](spec/ui.md). Taskliste: `.monarch/tasks.md`.
+Vertrag: [profiles.md](spec/profiles.md), [presets.md](spec/presets.md) (Abschnitt „Release Profile & Presets“), [share-credentials.md](spec/share-credentials.md), [ui.md](spec/ui.md). Taskliste: `.monarch/tasks.md`. Profile, Presets, Zugangsdaten und die Korrekturen der Oberfläche sind umgesetzt; Prüfplan in `docs/approval.md`.
 
-#### Profile
-
-- [ ] Profile (Transcode, Analyse) im UI anlegen: Maske je Profilart; die TOML-Profile entfallen ohne Übernahme als Startwerte (Martin)
-  - Profile liegen wie Presets auf der Seite „Module“ beim Baustein; Nutzer legen Profile an, teilen erlaubt nur die Verwendung, kein Weiterteilen (Martin)
-  - Für Bausteine mit Profilen eine zweite Tabelle „Profile“ mit „Neues Profil“ (Martin)
-  - **F13** Änderungen an Profilen wie bei Presets: Stände, Hinweis und „Übernehmen“ (Martin)
-  - **E41** Profilarten: Transcode eine, Analyse eine je Prüftool; Maske = bisherige TOML-Einträge mit deren Prüfregeln; Verweis im Modul über Kennung und Stand
-  - **E42** Ändern, Löschen, Teilen: Besitzer und Admins; Namen eindeutig je Profilart; gelöschte Profile im Papierkorb, Workflows laufen mit ihrem Stand weiter
-  - **E43** Standard-Presets von Transcode und Analyse ohne Profil („Profil fehlt“, bis eins gewählt ist)
-
-#### Presets
-
-- [ ] Name und Beschreibung des Moduls gehören zum Preset: Das Preset-Feld „Name“ ist der Anzeigename des Moduls, ebenso die Beschreibung (Martin)
-  - **F14** Gleiche Namen sind verboten: Das Preset lässt sich mit eindeutiger Meldung nicht speichern, schon das Namensfeld wird rot. Am Modul bleibt der Baustein (z. B. „Kopieren“) sichtbar und unveränderlich, der Modulname (z. B. „Schneewittchen“) kommt aus dem Preset (Martin)
-  - **F15** „Standard“ entfällt: Standard-Presets heißen wie ihr Baustein (Baustein „Kopieren“ → Preset „Kopieren“) und sind standardmäßig aktiv (Martin)
-  - **E44** Eindeutig über alle Bausteine, auch gegen Bausteinnamen; Standard-Presets lassen sich nicht umbenennen; Umbenennen eines Presets ändert die Modulnamen in den Workflows mit
-- [ ] Standard-Presets: Die Sperre der Einstellungen fehlt (Martin)
-  - **E45** Schloss und Auge auch bei Standard-Presets
-- [ ] Die Preset-Auswahl ist Teil der Moduleinstellungen: Sie steht an erster Stelle, lässt sich sperren und ist dann ausgegraut (Martin)
-  - **E46** Gesperrt gilt für alle Nutzer; ein anderes Preset nur über ein neues Modul
-
-#### Zugangsdaten für Dateiserver
-
-- [ ] Zugangsdaten für Netzwerkfreigaben in den Einstellungen eingeben und in der Datenbank speichern (Martin)
-  - Stand bisher: Marathon speichert keine Zugangsdaten; Server und Worker-Clients greifen mit ihrem Windows-Konto zu, Linux über eingehängte Freigaben
-  - **E47** Je Dateiserver (Windows erlaubt je Server nur ein Konto); nur unter Windows; der Worker erhält sie nur mit Job, Ordner- oder Scan-Anfrage, speichert und loggt sie nie (wie E24)
-
-#### Oberfläche (Martin, nach Sichtung des Builds)
-
-- [ ] Einstellungen: „Server neu starten“ nicht rot, sondern wie die übrigen Schaltflächen (Martin)
-- [ ] Alle Browsermeldungen werden zu Dialogen der Oberfläche (Martin)
-  - **E48** Gemeinsamer Bestätigungsdialog; nur beim Schließen oder Neuladen des Tabs bleibt die Browsermeldung (technisch nicht ersetzbar)
-- [ ] Editor: Die nächste Ansicht liegt drei Zoomstufen weiter heraus (Martin)
-  - **E49** Höchster Zoom `1.6 / 1.2 ** 3`, auch für „Einpassen“
-- [ ] Moduldetails: Das Seitenfenster im Reiter „Logs“ geht nicht mehr auf volle Bildschirmbreite; im Reiter „Einstellungen“ nicht breiter; alle Reiter gleich breit wie bei Jobs, Assets, Worker (Martin)
-- [ ] Nutzer: Die Details erscheinen wieder in der Liste unter dem Eintrag, nicht im Seitenpanel; „Details“ als Schaltfläche im Stil von „Alle abmelden“ (Martin)
-- [ ] Worker: Symbol „>|“ für „Keine neuen Jobs“, rotes „×“ für „Jobs abbrechen“ (Martin)
-- [ ] Moduldetails: Filter „Seit Start“ … in unseren Farben statt einer gemeinsamen Farbe (Martin)
-  - **E50** Farbfolge der Filterleiste der Workflow-Liste
-- [ ] Papierkorb: Spalte mit der Art des gelöschten Eintrags (Workflow, Preset, Profil); „Endgültig gelöscht am“ heißt „Wird endgültig gelöscht am“ – es ist das Ende der Aufbewahrungsfrist, danach entfernt der Server den Eintrag selbst (Martin)
 - [ ] Workflow-Menüleiste logisch ordnen: Überwachen und Bearbeiten gehören zu Module, Assets ist eine andere Ansicht, Starten und Stoppen gehören zum Workflow; heute drei Konzepte (Umschalter, Reiter, Schaltflächen) (Martin)
-  - Offen: Vorschlag CodeZilla – Reiter „Überwachen“, „Bearbeiten“, „Assets“ links; rechts Hinweise, im Reiter „Bearbeiten“ „Verwerfen“ und „Speichern“, dann „Starten“/„Pause“ und „Stopp“ (Entscheidung Martin)
+  - **F16** Zwei Konzepte: links die gleichartigen Reiter „Überwachen“, „Bearbeiten“, „Assets“ (aktiver mit rotem Balken, der gelbe Umschalter entfällt); rechts die Hinweise, im Reiter „Bearbeiten“ „Verwerfen“ und „Speichern“, ganz rechts abgesetzt „Starten“/„Pause“ und „Stopp“ für den ganzen Workflow (Martin)
+- [ ] Presets sind Startwerte: Die Presets mit dem Namen des Bausteins sind für alle sicht- und verwendbar und lassen sich anpassen – umbenennen, Einstellungen sperren oder ausblenden; neue Presets lassen sich anlegen (Martin)
+  - **F17** Standard-Presets lassen sich umbenennen (ersetzt den Teil von E44 „Standard-Presets lassen sich nicht umbenennen“) (Martin)
+  - **E51** Standard-Presets bleiben unlöschbar (der Server legt sie sonst beim nächsten Start neu an); Entziehen über die Freigabe „Alle“. Der Start benennt nur noch Presets mit dem alten Namen „Standard“ um. Bausteinnamen bleiben für andere Presets vergeben; das Standard-Preset darf seinen eigenen zurückbekommen
 
 ### Module – übergreifende Entscheidungen
 
