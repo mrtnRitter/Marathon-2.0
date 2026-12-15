@@ -204,3 +204,36 @@ Niedrige Priorität, ganz hinten (F1).
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
+- icon "keine neuen Jobs" ändern wir auf das Stop-Symbol, wie bei Workflow - Farbe weiß, nicht rot
+- mindest zoom wieder eine stufe näher
+- modul preset: "kein Preset" entfernen - ein Modul ohne preset kann nicht exitieren
+- preset darf auch gespeichert werden, wenn felder nicht ausgefüllt sind (beispiel kopieren ohne pfad-feld) - die Prüfung nach Pflichtfeldern entfällt bei Module -> Presets
+- ich konnte nicht sehen, dass ein geänderdes Preset im Workflow zum tragen kommt oder im workflow ein hinweis zum update kommt
+- Dateiserver hinzufügen:
+  - es öffnet sich ein rechtes Seitenmenü für eingange von Name, IP, User, Pass
+  - option, passwort anzuzeigen (augensymbol hinter passwort als umschalter zwischen punkten und klartext)
+  - test im hintergrund, ob freigabe erreichbar ist mit info text in grün oder rot + symbol haken oder x
+  - button speichern - speichern auch möglich, wenn freigabe nicht erreichbar ist
+  - in liste stehen die Dateiserver mit Name, IP, status der erreichbarkeit und button "bearbeiten" und "entfernen" - name und IP sind keine eingabefelder, sondern reiner anzeigetext - status ist grüner oder roter punkt mit "bereit" oder "nicht erreichbar" wie bei Worker-> Status
+- Seite Module:
+  - wir legen oben wieder unseren Hauptfilter hin zur übersicht alle, eigene, geteilt und so weiter (alle ist immer vorausgewählt)
+  - entsprechender filter erstellt sich die liste der module links und die liste der Presets pro modul rechts
+  - obere bereich mit bausteinnamen und begleittext entfällt - dieser begleittext kommt aus dem Preset und braucht es an der Stelle nicht, name von baustein steht in der liste links
+  - tabelle mit presets braucht checkbox für mehrfachauswahl
+  - tabelle mit prestes bekommt button für teilen für jedes Preset und Profil -> damit öffnet sich das Teilenmenü - der Button unter den Preset-Einstellungen entfällt
+  - dazu obere menüleiste für mehrfachauswahl teilen, löschen, neues preset - im stil der anderen seite
+- workflow teien-menü: punkt "verlauf" entfernen + button alle: X rot
+- angleichen status und steuerung workflow und worker in tabelle:
+  - Name, Status (kreis mit text - mit etwas abstand dahinter button für start/pause und abbrechen, zeitplan, assets, verteilung, besiter, zugriff, beschreibung für workflow
+  - Name, Staus (kreis mit text - mit etwas abstand dahinter button für start/stop und abbrehhen), fähigkeiten, jobs, client-version, zuletzt gesehn
+  - button der steuerung: start (playsymbol), pause (pausiert workflow - alle assest verbleiben in ihren modulen - pause-symbol), stop (nur worker: laufende jobs werden beendet, keine neuen angenommen - stopsymbol), abbrechen (aktuelle vorgänge werden sofort abgebrochen, alle asets und jobs sind beendet - rots X - erfordert bestätigung mit angabe der konsequenzen (x assets werden abgebrochen, ...)
+- papierkorp: icons für aktionen wiederherstellen und endgültig löschen in tabelle verwenden statt der ausgeschriebenen bezeichnungen
+- spalte papierkorb "wird endgültig gelöscht am" umbenennen in "wird endgültig gelöscht in" und dann ausrechnen n Tage, oder heute
+
+- client installer, abfrage zertifikat: "... nötig, wenn kein proxy verwendet wird" und weiteren hinweis zur browser-warnmeldung entfernen
+- client deinstalliern: können wir marathon beenden, wenn es bei deinstallierung noch läuft? Dann bitte so umsetzen statt meldung über laufenden prozess zu bringen
+- client deinstallieren: keine Abfrage, ob man wirklich deinstallieren will, zertifikat immer entfernen
+- client: meldung "Anmeldung beim Server fehlgeschlagen ..." verkürzen und bemerkung zum dev-server entfernen
+
+
+
