@@ -89,15 +89,15 @@ test('preset names are unique across active presets regardless of case and surro
     { id: 'other', name: '  Proxy  ', module_type_id: 'two', is_standard: false },
   ]
   const module_types = [{ id: 'one', name: 'Copy' }, { id: 'two', name: 'Transcode' }]
-  assert.equal(preset_name_error('  pRoXy ', presets, module_types), 'Name bereits vergeben: pRoXy')
-  assert.equal(preset_name_error(' cOpY ', presets, module_types), 'Name bereits vergeben: cOpY')
-  assert.equal(preset_name_error('Unique', presets, module_types), null)
+  assert.equal(preset_name_error('  pRoXy ', presets), 'Name bereits vergeben: pRoXy')
+  assert.equal(preset_name_error(' cOpY ', presets), null)
+  assert.equal(preset_name_error('Unique', presets), null)
 })
 
-test('preset name validation excludes the current preset and its own standard module name', () => {
+test('preset name validation ignores module names and excludes the current preset', () => {
   const preset = { id: 'standard-copy', name: 'Copy', module_type_id: 'copy', is_standard: true }
-  const module_types = [{ id: 'copy', name: 'Copy' }, { id: 'transcode', name: 'Transcode' }]
-  assert.equal(preset_name_error('Copy', [preset], module_types, preset), null)
-  assert.equal(preset_name_error('Transcode', [preset], module_types, preset), 'Name bereits vergeben: Transcode')
-  assert.equal(preset_name_error('Copy', [], module_types), 'Name bereits vergeben: Copy')
+  assert.equal(preset_name_error('Copy', [preset], preset), null)
+  assert.equal(preset_name_error('Transcode', [preset], preset), null)
+  assert.equal(preset_name_error('Copy', []), null)
+  assert.equal(preset_name_error('Transcode', [preset, { id: 'other', name: 'Transcode' }], preset), 'Name bereits vergeben: Transcode')
 })

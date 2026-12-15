@@ -172,7 +172,7 @@ docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (
 | Backup, Einspielen | `test_backup_archive.py`, `test_backup_settings.py`, `test_backup_service.py`, `test_backup_e2e.py`, `test_api_backup.py`, `test_restore_prepare.py`, `test_api_restore.py`, `test_restore.py`, `test_run_restore.py` |
 | Datei-Dialog und lokaler Rechner | `test_api_fs.py`, `test_api_local_fs.py`, `test_api_local_worker.py`, `test_api_worker_fs.py`, `test_worker_fs_requests.py`, `test_local_worker_e2e.py`, `test_api_restart.py` |
 | Lokaler Rechner | `test_api_workflow_bind.py`, `test_workflow_local_paths.py`, `test_engine_locality.py` |
-| Oberfläche | `ui/tests/*.test.mjs`, `ui/tests/worker_path_mappings.test.mjs`, `ui/tests/module_outputs.test.mjs`, `ui/tests/path_ref.test.mjs`, `ui/tests/local_hints.test.mjs`, `ui/tests/local_worker.test.mjs`, `ui/tests/workflow_control.test.mjs`, `ui/tests/edge_bridges.test.mjs`, `ui/tests/canvas_placement.test.mjs` (Logik aus `ui/src/lib` und `ui/src/features`) |
+| Oberfläche | `ui/tests/*.test.mjs`, `ui/tests/worker_path_mappings.test.mjs`, `ui/tests/module_outputs.test.mjs`, `ui/tests/path_ref.test.mjs`, `ui/tests/local_hints.test.mjs`, `ui/tests/local_worker.test.mjs`, `ui/tests/workflow_control.test.mjs`, `ui/tests/workflow_view.test.mjs`, `ui/tests/edge_bridges.test.mjs`, `ui/tests/canvas_placement.test.mjs` (Logik aus `ui/src/lib` und `ui/src/features`) |
 
 ## Grenzen
 

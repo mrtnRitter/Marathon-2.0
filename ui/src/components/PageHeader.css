@@ -9,3 +9,7 @@
 .page-header-breadcrumb { font-size: var(--font-size-xs); color: var(--text-dim); }
 .page-header-breadcrumb a { color: var(--text-muted); }
 .page-header-tools { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; justify-content: flex-end; }
+.page-header.workflow-detail-header { justify-content: flex-start; }
+.workflow-detail-header .page-header-navigation { flex: 0 0 auto; }
+.workflow-detail-header .page-header-tools { margin-left: auto; }
+.workflow-detail-header .page-header-tools > .toolbar { border-left: 1px solid var(--border); padding-left: var(--space-3); }

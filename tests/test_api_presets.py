@@ -362,6 +362,67 @@ def test_admin_only_preset_management_and_response_fields(preset_api):
     assert (missing_module.status_code, missing_module.json()) == (422, {"detail": "Baustein fehlt"})
 
 
+
+def test_standard_preset_can_be_renamed_and_keeps_module_name_available(preset_api):
+    _, client, db_engine, _, _, _ = preset_api
+    standard = next(
+        item for item in client.get("/api/v1/presets", params={"module_type_id": "copy"}).json()["presets"]
+        if item["is_standard"]
+    )
+    assert standard["name"] == "Kopieren"
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO workflows (id, name, owner_user_id, current_version) "
+            "VALUES ('standard-rename-flow', 'Standard rename', NULL, 1)"
+        ))
+        connection.execute(text(
+            "INSERT INTO workflow_versions (workflow_id, version) VALUES ('standard-rename-flow', 1)"
+        ))
+        connection.execute(text(
+            "INSERT INTO workflow_modules "
+            "(workflow_id, version, id, type_id, name, position_x, position_y, settings) "
+            "VALUES ('standard-rename-flow', 1, 'copy-module', 'copy', 'Kopieren', 0, 0, CAST(:settings AS jsonb))"
+        ), {"settings": json.dumps({"_preset": {"id": standard["id"], "revision": standard["revision"]}})})
+
+    body = {
+        "name": "Schneewittchen", "description": standard["description"], "settings": {**standard["settings"], "target": r"\\server\share"},
+        "locked_keys": standard["locked_keys"], "hidden_keys": standard["hidden_keys"],
+    }
+    renamed = client.put(f"/api/v1/presets/{standard['id']}", json=body)
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["name"] == "Schneewittchen"
+    assert renamed.json()["revision"] == standard["revision"] + 1
+    with db_engine.connect() as connection:
+        module_name = connection.execute(text(
+            "SELECT name FROM workflow_modules WHERE workflow_id = 'standard-rename-flow' AND version = 1"
+        )).scalar_one()
+    assert module_name == "Schneewittchen"
+
+    base_name = standard["module_type_name"]
+    returned = client.put(f"/api/v1/presets/{standard['id']}", json={**body, "name": base_name})
+    assert returned.status_code == 200, returned.text
+    renamed_again = client.put(f"/api/v1/presets/{standard['id']}", json=body)
+    assert renamed_again.status_code == 200, renamed_again.text
+    other = client.post("/api/v1/presets", json={
+        "name": "Other copy", "module_type_id": "copy", "settings": body["settings"],
+    })
+    assert other.status_code == 201, other.text
+    module_name = client.put(f"/api/v1/presets/{other.json()['id']}", json={
+        "name": base_name, "description": "", "settings": body["settings"], "locked_keys": [], "hidden_keys": [],
+    })
+    assert module_name.status_code == 200, module_name.text
+    conflict = client.put(f"/api/v1/presets/{other.json()['id']}", json={
+        "name": "Schneewittchen", "description": "", "settings": body["settings"], "locked_keys": [], "hidden_keys": [],
+    })
+    assert (conflict.status_code, conflict.json()) == (
+        422, {"detail": "Name bereits vergeben: Schneewittchen"},
+    )
+    deleted = client.delete(f"/api/v1/presets/{standard['id']}")
+    assert (deleted.status_code, deleted.json()) == (
+        409, {"detail": "Standard-Presets lassen sich nicht löschen"},
+    )
+
+
 def test_hidden_keys_standard_rules_and_revision_history(preset_api):
     _, client, _, _, _, _ = preset_api
     created = client.post("/api/v1/presets", json={
@@ -403,10 +464,6 @@ def test_hidden_keys_standard_rules_and_revision_history(preset_api):
     assert changed.status_code == 200, changed.text
     assert changed.json()["settings"] == {"wait_s": 45}
 
-    renamed = client.put(f"/api/v1/presets/{standard['id']}", json={**standard_body, "name": "Other"})
-    assert (renamed.status_code, renamed.json()) == (
-        422, {"detail": "Standard-Presets lassen sich nicht umbenennen"},
-    )
     locked = client.put(f"/api/v1/presets/{standard['id']}", json={
         **standard_body, "locked_keys": ["_preset", "wait_s"],
     })

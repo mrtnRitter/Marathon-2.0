@@ -29,7 +29,7 @@ export function SavePresetPanel({ module, module_type, presets, on_saved, on_clo
   const selected_preset = available_presets.find(preset => preset.id === save_as) ?? null
   const name_check_ready = all_presets_state.data !== undefined && module_types_state.data !== undefined
   const input_name_validation = validate_preset_input(name, description)
-  const name_conflict = input_name_validation.name ? null : preset_name_error(name, all_presets_state.data ?? [], module_types_state.data ?? [], selected_preset)
+  const name_conflict = input_name_validation.name ? null : preset_name_error(name, all_presets_state.data ?? [], selected_preset)
   const displayed_name_error = name_conflict ?? errors.name
   const name_check_error = all_presets_state.error || module_types_state.error ? 'Namensprüfung konnte nicht geladen werden.' : ''
 
@@ -40,7 +40,7 @@ export function SavePresetPanel({ module, module_type, presets, on_saved, on_clo
   const save = async () => {
     if (saving) return
     const validation_errors = validate_preset_input(name, description)
-    const conflict = validation_errors.name ? null : preset_name_error(name, all_presets_state.data ?? [], module_types_state.data ?? [], selected_preset)
+    const conflict = validation_errors.name ? null : preset_name_error(name, all_presets_state.data ?? [], selected_preset)
     set_errors(conflict ? { ...validation_errors, name: conflict } : validation_errors)
     set_form_error(null)
     if (!name_check_ready || conflict || validation_errors.name || validation_errors.description) return

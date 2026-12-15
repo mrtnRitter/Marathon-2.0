@@ -96,19 +96,14 @@ export function validate_preset_input(name: string, description: string): { name
 export function preset_name_error(
   name: string,
   presets: Pick<Preset, 'id' | 'name'>[],
-  module_types: Pick<ModuleType, 'id' | 'name'>[],
-  current_preset?: Pick<Preset, 'id' | 'module_type_id' | 'is_standard'> | null,
+  current_preset?: Pick<Preset, 'id'> | null,
 ): string | null {
   const trimmed_name = name.trim()
   if (!trimmed_name) return null
   const normalized_name = _casefold(trimmed_name)
   const conflicts_with_preset = presets.some(preset => preset.id !== current_preset?.id
     && _casefold(preset.name.trim()) === normalized_name)
-  const conflicts_with_module_type = module_types.some(module_type =>
-    _casefold(module_type.name.trim()) === normalized_name
-      && !(current_preset?.is_standard && current_preset.module_type_id === module_type.id),
-  )
-  return conflicts_with_preset || conflicts_with_module_type ? `Name bereits vergeben: ${trimmed_name}` : null
+  return conflicts_with_preset ? 'Name bereits vergeben: ' + trimmed_name : null
 }
 
 export function apply_preset(settings: Record<string, FieldValue>, preset: Preset): Record<string, FieldValue> {

@@ -74,25 +74,16 @@ def _display_name_taken(
     connection: Connection,
     name: str,
     preset_id: str | None = None,
-    standard_module_type_id: str | None = None,
 ) -> bool:
-    """Check a trimmed, case-folded display name against active presets and module names."""
+    """Check a trimmed, case-folded display name against active presets."""
     name_key = name.strip().casefold()
     rows = connection.execute(text(
-        "SELECT preset.id, preset.name, preset.is_standard FROM presets AS preset "
+        "SELECT preset.id, preset.name FROM presets AS preset "
         "WHERE preset.deleted_at IS NULL"
     )).mappings()
-    for row in rows:
-        if row["id"] == preset_id:
-            continue
-        existing_name = row["name"]
-        if existing_name.strip().casefold() == name_key:
-            return True
-
-    module_rows = connection.execute(text("SELECT id, name FROM module_types")).mappings()
     return any(
-        row["id"] != standard_module_type_id and row["name"].strip().casefold() == name_key
-        for row in module_rows
+        row["id"] != preset_id and row["name"].strip().casefold() == name_key
+        for row in rows
     )
 
 
@@ -100,10 +91,9 @@ def _validate_display_name(
     connection: Connection,
     name: str,
     preset_id: str | None = None,
-    standard_module_type_id: str | None = None,
 ) -> None:
-    """Reject a display name that is already used by a preset or module type."""
-    if _display_name_taken(connection, name, preset_id, standard_module_type_id):
+    """Reject a display name already used by an active preset."""
+    if _display_name_taken(connection, name, preset_id):
         raise PresetValidationError(f"Name bereits vergeben: {name}")
 
 
@@ -400,14 +390,8 @@ def update_preset(
             connection, descriptor, settings, locked_keys, hidden_keys,
         )
 
-    if row["is_standard"] and cleaned_name != row["name"]:
-        raise PresetValidationError("Standard-Presets lassen sich nicht umbenennen")
-
     display_name = cleaned_name
-    _validate_display_name(
-        connection, display_name, preset_id,
-        current_module_type_id if row["is_standard"] else None,
-    )
+    _validate_display_name(connection, display_name, preset_id)
     revision = row["revision"] + 1
     updated = connection.execute(
         text(

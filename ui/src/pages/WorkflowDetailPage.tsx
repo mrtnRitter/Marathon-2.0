@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
 import { IssueMark } from '../components/IssueMark'
@@ -12,6 +12,7 @@ import { use_data } from '../data/use_data'
 import { detect_local_worker } from '../data/local_worker'
 import { notify } from '../components/Toast'
 import { can_pause_workflow, can_start_workflow, can_stop_workflow, open_asset_count, stop_confirm_text, stop_panel_title } from '../lib/workflow_control'
+import { active_view, workflow_view_tabs } from '../lib/workflow_view'
 import { AssetList } from '../features/assets/AssetList'
 import { WorkflowCanvas, type EditorHeaderSlots } from '../features/workflow-editor/WorkflowCanvas'
 import { LocalHintsContext, type LocalHintsContextValue } from '../features/workflow-editor/ModuleNode'
@@ -35,7 +36,9 @@ export function WorkflowDetailPage() {
   const { workflow_id = '', tab = 'modules' } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
-  const initial_mode: EditorMode | undefined = (location.state as { mode?: string } | null)?.mode === 'edit' ? 'edit' : undefined
+  const location_mode: EditorMode = (location.state as { mode?: string } | null)?.mode === 'edit' ? 'edit' : 'monitor'
+  const [mode, set_mode] = useState<EditorMode>(location_mode)
+  const initialized_workflow_id = useRef(workflow_id)
   const { data: workflow, loading, reload } = use_data(() => get_workflow(workflow_id), [workflow_id], { live: ['workflows', 'assets'] })
   const { data: editor_data, loading: graph_loading } = use_data(
     () => Promise.all([get_workflow_graph(workflow_id, { quiet: true }), get_module_types()]),
@@ -49,10 +52,9 @@ export function WorkflowDetailPage() {
   const [start_prompt, set_start_prompt] = useState<StartPrompt | null>(null)
   const [stopping, set_stopping] = useState(false)
   const [dirty, set_dirty] = useState(false)
-  const [mode_slot, set_mode_slot] = useState<HTMLElement | null>(null)
   const [status_slot, set_status_slot] = useState<HTMLElement | null>(null)
   const [actions_slot, set_actions_slot] = useState<HTMLElement | null>(null)
-  const header_slots = useMemo<EditorHeaderSlots>(() => ({ mode: mode_slot, status: status_slot, actions: actions_slot }), [mode_slot, status_slot, actions_slot])
+  const header_slots = useMemo<EditorHeaderSlots>(() => ({ status: status_slot, actions: actions_slot }), [status_slot, actions_slot])
   const [detection_complete, set_detection_complete] = useState(false)
   const [detected, set_detected] = useState<DetectedWorker | undefined>(undefined)
   const [bound_graph, set_bound_graph] = useState<WorkflowGraph | null>(null)
@@ -60,6 +62,7 @@ export function WorkflowDetailPage() {
   const [canvas_revision, set_canvas_revision] = useState(0)
   const can_run = Boolean(workflow && has_access(workflow.access, 'use'))
   const can_edit = Boolean(workflow && has_access(workflow.access, 'edit'))
+  const current_mode: EditorMode = can_edit ? mode : 'monitor'
   const is_admin = session?.role === 'admin'
   const workers = workers_data ?? []
   const [loaded_graph, module_types] = editor_data ?? [null, []]
@@ -67,6 +70,15 @@ export function WorkflowDetailPage() {
   const paths = useMemo(() => local_paths(graph?.modules ?? [], module_types), [graph, module_types])
   const hint = workflow_hint(paths, detected, workers, { can_edit, is_admin })
   const stopped = Boolean(workflow && !workflow.active && !workflow.pausing && !workflow.paused)
+
+  useEffect(() => {
+    if (workflow?.id === workflow_id && initialized_workflow_id.current !== workflow_id) {
+      initialized_workflow_id.current = workflow_id
+      set_mode(location_mode === 'edit' && can_edit ? 'edit' : 'monitor')
+      return
+    }
+    if (workflow?.id === workflow_id && !can_edit) set_mode('monitor')
+  }, [workflow_id, workflow, can_edit, location_mode])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -182,23 +194,32 @@ export function WorkflowDetailPage() {
       <PageHeader
         breadcrumb={<><Link to="/workflows">Workflows</Link> / {workflow?.name ?? workflow_id}</>}
         title={<>{workflow?.name ?? (loading ? '…' : 'Workflow nicht gefunden')}{workflow && <><IssueMark issues={workflow.issues} /><StatusBadge meta={workflow_state_meta(workflow)} /></>}</>}
+        className="workflow-detail-header"
+        nav={<Tabs active={active_view(tab, current_mode)} on_change={view => {
+          if (view === 'assets') {
+            navigate(`/workflows/${workflow_id}/assets`)
+            return
+          }
+          const next_mode: EditorMode = view === 'edit' ? 'edit' : 'monitor'
+          set_mode(next_mode)
+          if (tab !== 'modules') navigate(`/workflows/${workflow_id}/modules`)
+        }} items={workflow_view_tabs(can_edit, asset_total)} />}
         actions={can_run && workflow ? [
           { label: can_pause_workflow(workflow) ? 'Pause' : 'Starten', icon: can_pause_workflow(workflow) ? 'pause' : 'play', on_click: toggle, disabled: busy || stopping || binding || (stopped && (graph_loading || !detection_complete)) },
           { label: 'Stopp', icon: 'stop-red', on_click: request_stop, disabled: !can_stop_workflow(workflow) || busy || stopping },
         ] : []}
       >
-        <span ref={set_mode_slot} className="workflow-header-slot" />
-        <Tabs active={tab} on_change={id => navigate(`/workflows/${workflow_id}/${id}`)}
-          items={[{ id: 'modules', label: 'Module', icon: 'workflow' }, { id: 'assets', label: 'Assets', icon: 'files', count: asset_total }]} />
-        <span ref={set_status_slot} className="workflow-header-slot" />
-        <span ref={set_actions_slot} className="workflow-header-slot" />
+        {tab === 'modules' && <>
+          <span ref={set_status_slot} className="workflow-header-slot" />
+          <span ref={set_actions_slot} className="workflow-header-slot" />
+        </>}
       </PageHeader>
       {hint && <div className="workflow-local-hint-banner" role="status">
         <span>{hint.text}</span>
         {hint.action?.kind === 'bind' && <span title={dirty ? 'Erst speichern oder verwerfen' : undefined}><button type="button" className="button" onClick={() => { if (hint.action?.kind === 'bind') void bind_worker(hint.action.worker_id) }} disabled={!can_edit || dirty || binding}>{hint.action.label}</button></span>}
         {hint.action?.kind === 'link' && <a className="button" href={hint.action.href}>{hint.action.label}</a>}
       </div>}
-      {workflow && tab === 'modules' && <div className="page-content flush"><LocalHintsContext.Provider value={hint_context}><WorkflowCanvas key={`${workflow_id}-${canvas_revision}`} workflow_id={workflow_id} initial_mode={can_edit ? initial_mode : 'monitor'} can_edit={can_edit} on_saved={reload} header_slots={header_slots} on_dirty_change={set_dirty} /></LocalHintsContext.Provider></div>}
+      {workflow && tab === 'modules' && <div className="page-content flush"><LocalHintsContext.Provider value={hint_context}><WorkflowCanvas key={`${workflow_id}-${canvas_revision}`} workflow_id={workflow_id} mode={current_mode} on_mode_change={set_mode} can_edit={can_edit} on_saved={reload} header_slots={header_slots} on_dirty_change={set_dirty} /></LocalHintsContext.Provider></div>}
       {workflow && tab === 'assets' && <div className="page-content"><AssetList workflow_id={workflow_id} workflow_access={workflow.access} /></div>}
       {!workflow && !loading && <div className="page-content"><p className="muted">Kein Workflow mit dieser Kennung.</p></div>}
       <SlidePanel open={stop_panel_open} title={stop_panel_title(1)} icon="stop"

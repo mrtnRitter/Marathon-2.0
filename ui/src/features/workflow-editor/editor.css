@@ -4,10 +4,6 @@
 .chip.unsaved { color: var(--status-on-hold); border-color: var(--status-on-hold); }
 .chip.invalid { color: var(--status-failed); border-color: var(--status-failed); }
 
-.mode-switch { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; }
-.mode-switch button { padding: 4px var(--space-3); background: var(--bg-panel-raised); border: none; color: var(--text-muted); cursor: pointer; }
-.mode-switch button + button { border-left: 1px solid var(--border-strong); }
-.mode-switch button.active { background: var(--accent); color: var(--text-inverse); font-weight: 500; }
 
 /* React Flow theme mapped to our tokens */
 .workflow-editor .react-flow {

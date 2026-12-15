@@ -107,10 +107,9 @@ function merge_live_counters(nodes: ModuleFlowNode[], modules: WorkflowModule[])
   return changed ? merged_nodes : null
 }
 
-export interface EditorHeaderSlots { mode: HTMLElement | null; status: HTMLElement | null; actions: HTMLElement | null }
+export interface EditorHeaderSlots { status: HTMLElement | null; actions: HTMLElement | null }
 
-export function WorkflowCanvas({ workflow_id, initial_mode, can_edit, on_saved, header_slots, on_dirty_change }: { workflow_id: string; initial_mode?: EditorMode; can_edit: boolean; on_saved?: () => void; header_slots: EditorHeaderSlots; on_dirty_change?: (dirty: boolean) => void }) {
-  const [mode, set_mode] = useState<EditorMode>(can_edit ? initial_mode ?? 'monitor' : 'monitor')
+export function WorkflowCanvas({ workflow_id, mode, on_mode_change, can_edit, on_saved, header_slots, on_dirty_change }: { workflow_id: string; mode: EditorMode; on_mode_change: (mode: EditorMode) => void; can_edit: boolean; on_saved?: () => void; header_slots: EditorHeaderSlots; on_dirty_change?: (dirty: boolean) => void }) {
   const [progress, set_progress] = useState<ModuleProgressContextValue>({ workflow_id, modules: {} })
   const [save_lock_lost, set_save_lock_lost] = useState<EditLockState | null>(null)
   const { state: hook_lock_state, token: hook_lock_token, retry: retry_lock } = use_edit_lock('workflow', workflow_id, can_edit && mode === 'edit')
@@ -119,12 +118,13 @@ export function WorkflowCanvas({ workflow_id, initial_mode, can_edit, on_saved, 
   const stable_retry_lock = useCallback(() => retry_lock_ref.current(), [])
   const lock_state = save_lock_lost ?? hook_lock_state
   const lock_token = save_lock_lost ? null : hook_lock_token
-  const change_mode = useCallback((next_mode: EditorMode) => {
-    if (next_mode === 'edit' && mode !== 'edit') set_save_lock_lost(null)
-    set_progress({ workflow_id, modules: {} })
-    set_mode(next_mode)
-  }, [mode, workflow_id])
-  useEffect(() => { if (!can_edit) set_mode('monitor') }, [can_edit])
+  const change_mode = useCallback((next_mode: EditorMode) => on_mode_change(next_mode), [on_mode_change])
+  const previous_mode = useRef(mode)
+  useEffect(() => {
+    if (previous_mode.current === mode) return
+    previous_mode.current = mode
+    if (mode === 'edit') set_save_lock_lost(null)
+  }, [mode])
   useEffect(() => {
     set_progress({ workflow_id, modules: {} })
     if (mode !== 'monitor') return
@@ -191,6 +191,15 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
   const [pending_graph_input, set_pending_graph_input] = useState<GraphInput | null>(null)
   const [activity_node, set_activity_node] = useState<ModuleNodeData | null>(null)
   const [inspected_id, set_inspected_id] = useState<string | null>(null)
+  const mode_change_from_editor = useRef(false)
+  useEffect(() => {
+    if (mode_change_from_editor.current) {
+      mode_change_from_editor.current = false
+      return
+    }
+    set_inspected_id(null)
+    set_activity_node(null)
+  }, [mode])
   const { screenToFlowPosition } = useReactFlow()
   const canvas_ref = useRef<HTMLDivElement>(null)
   const store = useStoreApi<WorkflowCanvasNode, Edge>()
@@ -528,6 +537,7 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
     const module_node = module_for_node(node)
     if (!module_node || editing || !can_edit) return
     set_activity_node(null)
+    if (mode !== 'edit') mode_change_from_editor.current = true
     on_mode_change('edit')
     if (module_node.data.module.locked) {
       set_nodes(current => current.map(item => item.selected ? { ...item, selected: false } : item))
@@ -543,16 +553,6 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
       <EditorModeContext.Provider value={mode}>
         <div className="workflow-editor">
           {mode === 'edit' && <EditLockNotice object_type="workflow" object_id={graph.workflow_id} state={lock_state} on_retry={on_lock_retry} />}
-          {header_slots.mode && createPortal(
-            <div className="mode-switch" role="tablist">
-              {(can_edit ? ['monitor', 'edit'] as const : ['monitor'] as const).map(item => (
-                <button key={item} type="button" role="tab" aria-selected={mode === item} className={mode === item ? 'active' : undefined} onClick={() => { on_mode_change(item); set_inspected_id(null); set_activity_node(null) }}>
-                  {item === 'monitor' ? 'Überwachen' : 'Bearbeiten'}
-                </button>
-              ))}
-            </div>,
-            header_slots.mode,
-          )}
           {header_slots.status && createPortal(
             <>
               <span className="dim">{nodes.length} Module · {edges.length} Verbindungen</span>

@@ -391,6 +391,34 @@ def test_sync_new_worker_skills_and_standard_presets(db_engine):
     ]
 
 
+
+def test_sync_preserves_custom_standard_preset_name_and_migrates_legacy_name(db_engine):
+    spec = {
+        **_spec("sync-standard", 1),
+        "name": "Bausteinname",
+        "settings": [{"key": "enabled", "label": "Enabled", "default": True}],
+    }
+    with db_engine.begin() as connection:
+        assert sync_module_types(connection, [spec]) == 1
+        connection.execute(text(
+            "UPDATE presets SET name = 'Schneewittchen' WHERE module_type_id = 'sync-standard' AND is_standard"
+        ))
+        sync_module_types(connection, [spec])
+        preserved_name = connection.execute(text(
+            "SELECT name FROM presets WHERE module_type_id = 'sync-standard' AND is_standard"
+        )).scalar_one()
+        connection.execute(text(
+            "UPDATE presets SET name = '  StAnDaRd  ' WHERE module_type_id = 'sync-standard' AND is_standard"
+        ))
+        sync_module_types(connection, [spec])
+        migrated_name = connection.execute(text(
+            "SELECT name FROM presets WHERE module_type_id = 'sync-standard' AND is_standard"
+        )).scalar_one()
+
+    assert preserved_name == "Schneewittchen"
+    assert migrated_name == "Bausteinname"
+
+
 def _worker_spec(type_id: str, sort_order: int, execution: str = "worker") -> dict[str, Any]:
     return {**_spec(type_id, sort_order), "execution": execution}
 

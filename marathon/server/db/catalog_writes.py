@@ -53,17 +53,20 @@ def _ensure_standard_preset(connection: Connection, spec: dict[str, Any]) -> Non
         ).mappings().one_or_none()
         if existing is None:
             return
+        synchronized_name = (
+            spec["name"] if existing["name"].strip().casefold() == "standard" else existing["name"]
+        )
         synchronized_description = existing["description"] or description
-        if existing["name"] != spec["name"] or existing["description"] != synchronized_description:
+        if existing["name"] != synchronized_name or existing["description"] != synchronized_description:
             connection.execute(
                 text(
                     "UPDATE presets SET name = :name, description = :description, updated_at = now() "
                     "WHERE id = :preset_id"
                 ),
-                {"preset_id": existing["id"], "name": spec["name"], "description": synchronized_description},
+                {"preset_id": existing["id"], "name": synchronized_name, "description": synchronized_description},
             )
             _update_current_workflow_modules(
-                connection, existing["id"], spec["name"], synchronized_description,
+                connection, existing["id"], synchronized_name, synchronized_description,
             )
         return
 

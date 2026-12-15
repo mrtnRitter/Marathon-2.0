@@ -13,7 +13,7 @@ Laufendes Protokoll: Hier planen wir die Releases.
 
 ## Fahrplan
 
-1. **Profile & Presets**
+1. **Profile & Presets** – umgesetzt, Abnahme über `docs/approval.md`
 2. **Module:** Modul für Modul in der Reihenfolge unter „Geplant“
 
 Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht sich jedes Modul an, Detailänderungen folgen später (Martin).
@@ -26,14 +26,7 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 
 ### Release Profile & Presets
 
-Vertrag: [profiles.md](spec/profiles.md), [presets.md](spec/presets.md) (Abschnitt „Release Profile & Presets“), [share-credentials.md](spec/share-credentials.md), [ui.md](spec/ui.md). Taskliste: `.monarch/tasks.md`. Profile, Presets, Zugangsdaten und die Korrekturen der Oberfläche sind umgesetzt; Prüfplan in `docs/approval.md`.
-
-- [ ] Workflow-Menüleiste logisch ordnen: Überwachen und Bearbeiten gehören zu Module, Assets ist eine andere Ansicht, Starten und Stoppen gehören zum Workflow; heute drei Konzepte (Umschalter, Reiter, Schaltflächen) (Martin)
-  - **F16** Zwei Konzepte: links die gleichartigen Reiter „Überwachen“, „Bearbeiten“, „Assets“ (aktiver mit rotem Balken, der gelbe Umschalter entfällt); rechts die Hinweise, im Reiter „Bearbeiten“ „Verwerfen“ und „Speichern“, ganz rechts abgesetzt „Starten“/„Pause“ und „Stopp“ für den ganzen Workflow (Martin)
-- [ ] Presets sind Startwerte: Die Presets mit dem Namen des Bausteins sind für alle sicht- und verwendbar und lassen sich anpassen – umbenennen, Einstellungen sperren oder ausblenden; neue Presets lassen sich anlegen (Martin)
-  - **F17** Standard-Presets lassen sich umbenennen (ersetzt den Teil von E44 „Standard-Presets lassen sich nicht umbenennen“) (Martin)
-  - **E51** Standard-Presets bleiben unlöschbar (der Server legt sie sonst beim nächsten Start neu an); Entziehen über die Freigabe „Alle“. Der Start benennt nur noch Presets mit dem alten Namen „Standard“ um
-  - **F18** Preset-Namen sind frei wählbar, nur doppelte Preset-Namen sind verboten; Bausteinnamen sind nicht reserviert. Baustein + Preset = Modul; der Bausteinname ist nicht änderbar, der Modulname kommt aus dem Preset (Martin)
+Umgesetzt: Profile, Presets (Startwerte, freie Namen, F17, F18), Zugangsdaten für Dateiserver, Korrekturen der Oberfläche und die Workflow-Menüleiste (F16). Vertrag: [profiles.md](spec/profiles.md), [presets.md](spec/presets.md), [share-credentials.md](spec/share-credentials.md), [ui.md](spec/ui.md). Abnahme durch Martin über den Prüfplan in `docs/approval.md`.
 
 ### Module – übergreifende Entscheidungen
 

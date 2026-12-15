@@ -56,7 +56,7 @@ export function PresetPanel({ module_type, preset, on_close, on_changed }: Prese
   const profile_refs_state = use_data<Record<string, ProfileRef>>(() => has_profiles && profile_reference_ids.length ? get_profile_refs(profile_reference_ids) : Promise.resolve({}), [module_type.id, has_profiles, profile_reference_key], { live: ['profiles', 'object_shares'] })
   const name_check_ready = presets_state.data !== undefined && module_types_state.data !== undefined
   const input_name_validation = validate_preset_input(name, description)
-  const name_conflict = input_name_validation.name ? null : preset_name_error(name, presets_state.data ?? [], module_types_state.data ?? [], preset)
+  const name_conflict = input_name_validation.name ? null : preset_name_error(name, presets_state.data ?? [], preset)
   const displayed_name_error = name_conflict ?? name_error
   const name_check_error = presets_state.error || module_types_state.error ? 'Namensprüfung konnte nicht geladen werden.' : ''
   const preset_locked = locked_keys.includes('_preset')
@@ -99,7 +99,7 @@ export function PresetPanel({ module_type, preset, on_close, on_changed }: Prese
   const save = async () => {
     if (saving) return
     const validation = validate_preset_input(name, description)
-    const conflict = validation.name ? null : preset_name_error(name, presets_state.data ?? [], module_types_state.data ?? [], preset)
+    const conflict = validation.name ? null : preset_name_error(name, presets_state.data ?? [], preset)
     const setting_validation = setting_errors(module_type, settings)
     set_name_error(conflict ?? validation.name ?? '')
     set_description_error(validation.description ?? '')
@@ -167,7 +167,7 @@ export function PresetPanel({ module_type, preset, on_close, on_changed }: Prese
           <label htmlFor="module-preset-name" className="form-field-label">Name</label>
           <div className="form-field-control">
             <input id="module-preset-name" className={`input${displayed_name_error ? ' input-error' : ''}`} value={name}
-              disabled={saving || deleting || is_standard} aria-invalid={Boolean(displayed_name_error) || undefined}
+              disabled={saving || deleting} aria-invalid={Boolean(displayed_name_error) || undefined}
               aria-describedby={displayed_name_error ? 'module-preset-name-error' : undefined}
               onChange={event => { set_name(event.target.value); set_name_error(''); set_form_error('') }} />
             {displayed_name_error && <div id="module-preset-name-error" className="form-field-error" role="alert">{displayed_name_error}</div>}
