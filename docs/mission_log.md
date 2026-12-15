@@ -32,7 +32,8 @@ Vertrag: [profiles.md](spec/profiles.md), [presets.md](spec/presets.md) (Abschni
   - **F16** Zwei Konzepte: links die gleichartigen Reiter „Überwachen“, „Bearbeiten“, „Assets“ (aktiver mit rotem Balken, der gelbe Umschalter entfällt); rechts die Hinweise, im Reiter „Bearbeiten“ „Verwerfen“ und „Speichern“, ganz rechts abgesetzt „Starten“/„Pause“ und „Stopp“ für den ganzen Workflow (Martin)
 - [ ] Presets sind Startwerte: Die Presets mit dem Namen des Bausteins sind für alle sicht- und verwendbar und lassen sich anpassen – umbenennen, Einstellungen sperren oder ausblenden; neue Presets lassen sich anlegen (Martin)
   - **F17** Standard-Presets lassen sich umbenennen (ersetzt den Teil von E44 „Standard-Presets lassen sich nicht umbenennen“) (Martin)
-  - **E51** Standard-Presets bleiben unlöschbar (der Server legt sie sonst beim nächsten Start neu an); Entziehen über die Freigabe „Alle“. Der Start benennt nur noch Presets mit dem alten Namen „Standard“ um. Bausteinnamen bleiben für andere Presets vergeben; das Standard-Preset darf seinen eigenen zurückbekommen
+  - **E51** Standard-Presets bleiben unlöschbar (der Server legt sie sonst beim nächsten Start neu an); Entziehen über die Freigabe „Alle“. Der Start benennt nur noch Presets mit dem alten Namen „Standard“ um
+  - **F18** Preset-Namen sind frei wählbar, nur doppelte Preset-Namen sind verboten; Bausteinnamen sind nicht reserviert. Baustein + Preset = Modul; der Bausteinname ist nicht änderbar, der Modulname kommt aus dem Preset (Martin)
 
 ### Module – übergreifende Entscheidungen
 

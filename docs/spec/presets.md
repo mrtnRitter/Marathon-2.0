@@ -73,7 +73,7 @@ Prüfungen (Reihenfolge, wörtliche Texte; bestehende Fälle aus Release A bleib
 
 ## Abnahmekriterien
 
-- Ein Admin benennt das Standard-Preset „Kopieren“ in „Schneewittchen“ um: Palette und alle Module mit diesem Preset heißen „Schneewittchen“, der Baustein „Kopieren“ bleibt sichtbar; nach einem Neustart heißt es weiter „Schneewittchen“; „Kopieren“ ist für andere Presets vergeben, das Standard-Preset darf den Namen zurückbekommen.
+- Ein Admin benennt das Standard-Preset „Kopieren“ in „Schneewittchen“ um: Palette und alle Module mit diesem Preset heißen „Schneewittchen“, der Baustein „Kopieren“ bleibt sichtbar; nach einem Neustart heißt es weiter „Schneewittchen“; danach darf ein anderes Preset „Kopieren“ heißen, ein zweites „Schneewittchen“ nicht.
 - Ein Admin legt für „Transcode“ ein Preset „Transcode Proxy“ an, sperrt eine Einstellung, blendet eine aus und teilt es mit dem Test-Dummy. Der Test-Dummy sieht in der Palette „Transcode Proxy“ (und „Transcode“, solange das Standard-Preset „Transcode“ für „Alle“ frei ist), sieht die gesperrte Einstellung ausgegraut, die ausgeblendete nicht; Speichern überschreibt manipulierte Werte beider.
 - Nimmt der Admin die Freigabe des Standard-Presets „Transcode“ zurück, sieht der Test-Dummy „Transcode“ nicht mehr und kann kein Modul ohne Preset anlegen; bestehende Module bleiben speicherbar.
 - Ein gelöschtes Preset liegt im Papierkorb; Workflows damit lassen sich weiter speichern und zeigen den Hinweis.
@@ -83,9 +83,9 @@ Prüfungen (Reihenfolge, wörtliche Texte; bestehende Fälle aus Release A bleib
 ### Namen (Martin)
 
 - Standard-Presets heißen beim Anlegen wie ihr Baustein: `sync_module_types()` legt neue mit dem Bausteinnamen an und benennt nur Standard-Presets mit dem alten Namen „Standard“ (getrimmt, `casefold()`) in den Bausteinnamen um (idempotent, ohne neuen Stand). Andere Namen bleiben, auch wenn sie vom Bausteinnamen abweichen. Neue Standard-Presets sind für „Alle“ freigegeben und damit standardmäßig aktiv (Martin).
-- Admins dürfen Standard-Presets umbenennen (Martin); das Umbenennen ändert die Module wie bei jedem Preset (siehe unten). Der eigene Bausteinname bleibt für das Standard-Preset erlaubt, für alle anderen Presets ist jeder Bausteinname vergeben.
-- Der **Anzeigename** eines Presets ist sein Name. Namen sind eindeutig über alle nicht gelöschten Presets aller Bausteine (getrimmt, `casefold()`); ein neuer Name darf auch keinem Bausteinnamen gleichen. Verstoß bei `POST`/`PUT`: `422` „Name bereits vergeben: {name}“; Wiederherstellen aus dem Papierkorb bei vergebenem Namen: `409` mit demselben Text.
-- Preset-Panel und „Als Preset speichern“: Das Feld „Name“ wird schon beim Tippen rot mit „Name bereits vergeben: {name}“ (Prüfung gegen die geladene Preset-Liste und die Bausteinnamen; maßgeblich bleibt die Prüfung des Servers, deren Fehler am Feld erscheint); „Anlegen“/„Speichern“ ist dann gesperrt.
+- Admins dürfen Standard-Presets umbenennen (Martin); das Umbenennen ändert die Module wie bei jedem Preset (siehe unten).
+- Der **Anzeigename** eines Presets ist sein Name. Namen sind frei wählbar und eindeutig über alle nicht gelöschten Presets aller Bausteine (getrimmt, `casefold()`); Bausteinnamen sind nicht reserviert (Martin). Marathon unterscheidet Module über Baustein + Preset; der Bausteinname ist nicht änderbar. Verstoß bei `POST`/`PUT`: `422` „Name bereits vergeben: {name}“; Wiederherstellen aus dem Papierkorb bei vergebenem Namen: `409` mit demselben Text.
+- Preset-Panel und „Als Preset speichern“: Das Feld „Name“ wird schon beim Tippen rot mit „Name bereits vergeben: {name}“ (Prüfung gegen die geladene Preset-Liste; maßgeblich bleibt die Prüfung des Servers, deren Fehler am Feld erscheint); „Anlegen“/„Speichern“ ist dann gesperrt.
 
 ### Name und Beschreibung des Moduls (Martin)
 
