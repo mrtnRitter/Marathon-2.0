@@ -24,9 +24,6 @@ Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht 
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt. Entscheidungen: F = Martin, E = CodeZilla.
 
-### Release Profile & Presets
-
-Umgesetzt: Profile, Presets (Startwerte, freie Namen, F17, F18), Zugangsdaten für Dateiserver, Korrekturen der Oberfläche und die Workflow-Menüleiste (F16). Vertrag: [profiles.md](spec/profiles.md), [presets.md](spec/presets.md), [share-credentials.md](spec/share-credentials.md), [ui.md](spec/ui.md). Abnahme durch Martin über den Prüfplan in `docs/approval.md`.
 
 ### Module – übergreifende Entscheidungen
 
