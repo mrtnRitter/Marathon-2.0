@@ -7,7 +7,7 @@ Laufendes Protokoll: Hier planen wir die Releases.
 - Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
 - Prüfpläne für Martin stehen in `docs/approval.md`; alle neuen Prüfpläne kommen dorthin (Martin)
 - Marathon 2.0 assimiliert alle bestehenden Tools (Searcher, Restorer, Transcoder, AQC u. a.) als eigene Module; die Tools und Marathon 1 sind nur Vorlagen, übernommen werden die Erkenntnisse, nicht der Code. Abweichende Ergebnisse sind zulässig, solange Marathon 1 produktiv läuft (Martin; Regel in `docs/spec/index.md`, 1.1)
-- Abgeglichen mit dem Code: 15.12.2026
+- Abgeglichen mit dem Code: 16.12.2026
 
 ---
 
@@ -24,6 +24,26 @@ Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht 
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt. Entscheidungen: F = Martin, E = CodeZilla.
 
+
+### Release Dateiserver-Zugang & Feinschliff (in Umsetzung)
+
+Gesammelter Release aus der Klärung vom 16.12.2026 (Martin). Vertrag: `docs/spec/share-credentials.md`, `path-mapping.md`, `prod-installer.md`, `backup.md`, `file-dialog.md`, `ui.md`, `presets.md`, `worker-client.md`, `runtime.md`.
+
+- [ ] Build: Umbenennen beim Austausch der Worker-Laufzeit mit bis zu 5 Versuchen (Martin)
+- [ ] Windows: Anmeldung am Dateiserver bei „bereits mit anderem Konto verbunden“ (1219) reparieren (Martin)
+  - **E32** Nur `\\server\IPC$` trennen und einmal neu anmelden; Laufwerke bleiben unberührt; bleibt 1219, gilt das als Fehler mit klarer Meldung statt als Erfolg
+- [ ] Linux-Server: Freigaben über die Oberfläche einhängen, für Datei-Dialog, Backup und Server-Worker; ohne Eingriff ins Betriebssystem (Martin)
+  - **F13** Fälle: Server Windows/Worker Windows, Server Linux/Worker Windows, Server Linux/Server-Worker Linux; weitere Linux-Worker gibt es vorerst nicht (Martin)
+  - **F14** Der Installer bezieht `cifs-utils` selbst über den Paketmanager der Distribution; ohne Internet meldet er am Ende, was fehlt; Nachinstallieren genügt (Martin)
+  - **E33** Root-Helfer `/usr/local/libexec/marathon-mount` mit sudoers-Regel nur für diesen Helfer; Einhängepunkte `/mnt/marathon/<adresse>/<freigabe>`; unter Linux sind Zugangsdaten Pflicht
+  - **E34** `smbclient` (bzw. `samba-client`) kommt mit, damit der Datei-Dialog unter Linux Freigaben auflisten kann; ein mitgeliefertes Ersatzpaket entfällt
+  - **E35** Der Linux-Server-Worker erhält Zugangsdaten wie Windows-Worker und eine automatische Pfadzuordnung; gespeicherte Zuordnungen haben Vorrang
+- [ ] Workflow-Editor: Linien immer unter den Modulen, Module in der Reihenfolge des Hinzufügens; Auswählen hebt kein Modul an (Martin)
+- [ ] Worker-Client: keine Abschlussmeldung „… wurde entfernt“ nach der Deinstallation (Martin)
+- [ ] Preset-Panel: Schaltfläche „Löschen“ entfällt; Löschen nur über die Seite „Module“ (Martin)
+- [ ] Teilen: Symbol für „Zur Verwendung“ wird `mouse-pointer-click` (Martin)
+- [ ] Teilen bei Presets und Profilen: Verhalten bleibt, nur die Filterleiste entfällt (Martin)
+- Erledigt in der Klärung: Zoom des Workflow-Editors stellt Martin selbst ein (jetzt `0.3` bis `1.3`)
 
 ### Module – übergreifende Entscheidungen
 

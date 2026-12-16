@@ -65,9 +65,24 @@ Aufruf: `sudo sh marathon-prod-<version>-linux-x64.run`.
 2. Entpackt nach `/opt/marathon-setup.XXXXXX` und Python nach `.tools/python` darin, startet die Ersteinrichtung mit diesem Python. Der temporäre Ordner wird bei Abbruch oder Fehler entfernt.
 3. Legt den Systemnutzer `marathon` an, falls er fehlt (Home `/opt/marathon`, ohne Home-Ordner, Shell `/usr/sbin/nologin`), verschiebt den Ordner nach `/opt/marathon`, setzt den Besitz `marathon:marathon` und führt `build.py --install` als `marathon` aus.
 4. Schreibt `/etc/systemd/system/marathon.service` (`0644`) und `/usr/local/bin/marathon` (`0755`), dann `systemctl daemon-reload` und `systemctl enable --now marathon`.
-5. Wartet bis zu 120 s auf `GET http://<server.host>:<server.port>/api/v1/health` (`127.0.0.1` bei leerem Host, `0.0.0.0` oder `::`; alle 2 s, je 3 s Zeitlimit). Erfolg: „Marathon läuft: {public_url}“ und „Admin-Code: sudo marathon admin-code“. Sonst „Dienst gestartet, aber noch nicht erreichbar – sudo marathon logs“, ohne Rückbau.
+5. Freigaben vorbereiten (Release Dateiserver-Zugang & Feinschliff, unten „Freigaben unter Linux“).
+6. Wartet bis zu 120 s auf `GET http://<server.host>:<server.port>/api/v1/health` (`127.0.0.1` bei leerem Host, `0.0.0.0` oder `::`; alle 2 s, je 3 s Zeitlimit). Erfolg: „Marathon läuft: {public_url}“ und „Admin-Code: sudo marathon admin-code“. Sonst „Dienst gestartet, aber noch nicht erreichbar – sudo marathon logs“, ohne Rückbau.
 
-Rückbau in umgekehrter Reihenfolge, nur für tatsächlich Ausgeführtes (auch bei Strg+C): Dienst deaktivieren und stoppen, Unit und Befehl entfernen, `systemctl daemon-reload`, `/opt/marathon` entfernen, den Nutzer `marathon` nur entfernen, wenn der Installer ihn angelegt hat.
+Rückbau in umgekehrter Reihenfolge, nur für tatsächlich Ausgeführtes (auch bei Strg+C): Dienst deaktivieren und stoppen, Helfer und sudoers-Datei entfernen, `/mnt/marathon` entfernen, wenn der Installer es angelegt hat und es leer ist, Unit und Befehl entfernen, `systemctl daemon-reload`, `/opt/marathon` entfernen, den Nutzer `marathon` nur entfernen, wenn der Installer ihn angelegt hat.
+
+### Freigaben unter Linux
+
+Schritt 5 der Einrichtung, nach dem Start des Dienstes, als root ([share-credentials.md](share-credentials.md), „Linux: Einhängen“):
+
+1. Schreibt den Helfer `/usr/local/libexec/marathon-mount` (`root:root`, `0755`) und legt `/mnt/marathon` an (`root:root`, `0755`), falls es fehlt.
+2. Schreibt `/etc/sudoers.d/marathon` zuerst als temporäre Datei, prüft sie mit `visudo -cf <datei>` und benennt sie dann um (`0440`). Fehlt `visudo` oder scheitert die Prüfung, entfällt die Datei; der Hinweis am Ende nennt „sudo fehlt“. Ein Fehler beim Schreiben des Helfers oder der sudoers-Datei ist ein Installationsfehler mit Rückbau.
+3. Pakete: Sind `mount.cifs` (in `PATH`, `/sbin` oder `/usr/sbin`) und `smbclient` vorhanden, entfällt der Schritt. Sonst bestimmt der Installer die Distribution aus `/etc/os-release` (`ID`, dann `ID_LIKE`):
+   - `debian`, `ubuntu`: `env DEBIAN_FRONTEND=noninteractive apt-get update`, dann `env DEBIAN_FRONTEND=noninteractive apt-get install -y cifs-utils smbclient`
+   - `fedora`, `rhel`, `centos`, `rocky`, `almalinux`: `dnf install -y cifs-utils samba-client`
+   - `suse`, `opensuse`, `sles`: `zypper --non-interactive install cifs-utils samba-client`
+   Zeitlimit je Befehl 600 s. Ein Fehler (z. B. ohne Internet) oder eine unbekannte Distribution bricht die Installation nicht ab und löst keinen Rückbau aus. Installierte Pakete werden beim Rückbau nicht entfernt.
+4. Hinweis am Ende, nach der Meldung aus Schritt 6 (auch bei „Dienst gestartet, aber noch nicht erreichbar …“), nur wenn danach noch etwas fehlt: „Hinweis: {liste} fehlt – Freigaben der Dateiserver sind erst danach erreichbar. Nachinstallieren: {befehl}“. `{liste}` sind die fehlenden Paketnamen der Distribution, mit „ und “ verbunden („cifs-utils und smbclient“); `{befehl}` ist der Installationsbefehl aus Schritt 3 nur mit diesen Paketen, z. B. `sudo apt-get install cifs-utils smbclient`; bei unbekannter Distribution „mit dem Paketmanager der Distribution: cifs-utils, smbclient (bzw. samba-client)“. Fehlt nur die sudoers-Datei: „Hinweis: sudo fehlt – Freigaben der Dateiserver lassen sich erst danach einhängen. sudo installieren und die Einrichtung erneut ausführen.“
+5. Nach dem Nachinstallieren ist nichts weiter einzurichten: Marathon prüft bei jedem Zugriff und braucht keinen Neustart.
 
 ### Dienst
 

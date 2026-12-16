@@ -69,3 +69,13 @@ Nicht übersetzbare Pfade (Linux ohne Zuordnung) gehen nie hinaus, weil die Zute
 - Linux-Worker ohne Zuordnung erhält keinen Job mit `\\srv\media\…`; ein Windows-Worker, der die Freigabe erreicht, übernimmt ihn.
 - Ohne Ergebnis wartet das Asset, bis die Prüfung antwortet; nach 10 s ohne Antwort gilt der Worker 300 s lang als nicht erreichend.
 - Eine Änderung der Zuordnung verwirft die Ergebnisse dieses Workers; bei laufenden Jobs oder Scans wird sie mit `409` abgelehnt.
+
+## Automatische Zuordnung (Linux-Server)
+
+Release Dateiserver-Zugang & Feinschliff. Nur für den Worker `server-worker` mit Plattform `Linux` ([share-credentials.md](share-credentials.md), „Linux: Einhängen“).
+
+- `auto_mappings(worker_id, platform) -> list[PathMapping]` in `marathon/common/worker_paths.py` liefert für diesen Worker `[PathMapping("*", "/mnt/marathon")]`, sonst `[]`. `worker_path_context` und `load_reach_context` (Erreichbarkeit, Zuteilung, Scan-Wahl) hängen sie an die gespeicherten Zuordnungen an. Sie steht nie in der Datenbank und erscheint nicht in `GET …/path-mappings`.
+- `to_worker_path`: Zuerst gilt eine gespeicherte Zuordnung der Freigabe (Vergleich `share_key`); sonst mit Zuordnung `"*"`: `<local>/<server>/<freigabe>` + Rest mit `\` → `/` (Server und Freigabe in der Schreibweise des Pfads).
+- `from_worker_path`: Zuerst gespeicherte Zuordnungen wie bisher; sonst mit Zuordnung `"*"` für Pfade `<local>/<server>/<freigabe>[/…]`: `\\<server>\<freigabe>` + Rest mit `/` → `\`. Pfade mit weniger Bestandteilen bleiben unverändert.
+- Eine gespeicherte Zuordnung `share = "*"` ist weiter unzulässig („Freigabe muss die Form \\server\freigabe haben: *“).
+- Abnahme: Der Linux-Server-Worker ohne gespeicherte Zuordnung erhält `/mnt/marathon/srv/media/in/a.mxf` für `\\srv\media\in\a.mxf`; sein Ergebnis `/mnt/marathon/srv/media/out/a.mxf` wird als `\\srv\media\out\a.mxf` gespeichert; eine gespeicherte Zuordnung `\\srv\media` → `/data/media` hat Vorrang.
