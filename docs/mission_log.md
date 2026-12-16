@@ -222,6 +222,11 @@ Niedrige Priorität, ganz hinten (F1).
 - [ ] Papierkorb auch für Nutzer, aber nur mit deren Elementen; der Papierkorb des Admins zeigt alles (Martin)
   - Stand: Seite und Schnittstelle des Papierkorbs sind nur für Admins freigegeben
 
+### Dateiserver
+
+- [ ] Datei-Dialog unter Windows: Die Anmeldung an den Dateiserver liegt außerhalb des Zeitlimits von 10 s; ein hängender Server lässt den Dialog länger warten (bestand schon vor dem Release Dateiserver-Zugang & Feinschliff)
+- [ ] Datei-Dialog unter Linux: Eine fehlende Freigabe meldet „nicht lesbar“ (502) statt „nicht gefunden“ (404), weil der Helfer „nicht gefunden“ und „nicht erreichbar“ nicht unterscheidet
+
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
