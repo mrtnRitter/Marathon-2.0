@@ -12,6 +12,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 
 from marathon.common.availability import default_availability
+from marathon.common.share_mount import local_share_path
 from marathon.server import config as server_config
 from marathon.server.config import EngineConfig
 from marathon.server.proxy import proxy_settings
@@ -720,3 +721,58 @@ def test_poll_credentials_are_scoped_to_windows_jobs_and_requests(api_client, db
     assert all("credentials" not in item for item in linux.json()["scan"])
     assert "credentials" not in no_credentials.json()["jobs"][0]
     assert "poll-secret" not in caplog.text
+
+
+
+@pytest.mark.parametrize(("job_path", "server", "share", "relative_path"), [
+    (r"\\srv\media\in\a.mxf", "srv", "media", "in/a.mxf"),
+    (r"\\SRV\Media\a.mxf", "SRV", "Media", "a.mxf"),
+])
+def test_poll_linux_server_worker_mount_credentials(api_client, db_engine, caplog, job_path, server, share, relative_path):
+    worker_id = "server-worker"
+    _, workflow_id, asset_id = _job(db_engine, worker_id, status="assigned")
+    created_at = datetime.now(timezone.utc)
+    mount_path = "/mnt/marathon/srv/media"
+    with db_engine.begin() as connection:
+        connection.execute(text("UPDATE workers SET platform = 'Linux' WHERE id = 'server-worker'"))
+        upsert_setting = text(
+            "INSERT INTO settings (key, value) VALUES (:key, :value) "
+            "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"
+        ).bindparams(bindparam("value", type_=JSONB))
+        connection.execute(upsert_setting, [
+            {"key": "folder_dialog.servers", "value": [{"name": "Media", "address": "srv"}]},
+            {"key": "folder_dialog.credentials", "value": {"srv": {"username": "alice", "password": "mount-secret"}}},
+        ])
+        connection.execute(
+            text("UPDATE assets SET metadata = :metadata WHERE id = :asset_id").bindparams(
+                bindparam("metadata", type_=JSONB)
+            ),
+            {"metadata": {"path": job_path}, "asset_id": asset_id},
+        )
+        request_share_check(connection, worker_id, r"\\srv\media", mount_path, created_at)
+        create_fs_request(connection, worker_id, "/data/local", True, created_at)
+        create_scan_request(connection, worker_id, workflow_id, "watch", "Watch", created_at, {
+            "path": {"location": "network", "path": r"\\srv\media\watch"},
+            "include": "mxf", "exclude": "tmp", "wait_s": 5, "recursive": True,
+        }, created_at)
+
+    with caplog.at_level(logging.DEBUG):
+        response = api_client.post(
+            "/api/v1/worker/poll", headers=_headers(worker_id),
+            json={"worker_id": worker_id, "availability_revision": 0},
+        )
+
+    assert response.status_code == 200
+    payload = response.json()
+    expected = [{"server": "srv", "username": "alice", "password": "mount-secret", "shares": ["media"]}]
+    [job] = payload["jobs"]
+    assert job["assets"][0]["path"] == f"{local_share_path(server, share)}/{relative_path}"
+    assert job["credentials"] == [{**expected[0], "server": server, "shares": [share]}]
+    fs_by_path = {entry["path"]: entry for entry in payload["fs"]}
+    assert fs_by_path[mount_path]["purpose"] == "share_check"
+    assert fs_by_path[mount_path]["credentials"] == expected
+    assert "credentials" not in fs_by_path["/data/local"]
+    [scan] = payload["scan"]
+    assert scan["path"] == f"{mount_path}/watch"
+    assert scan["credentials"] == expected
+    assert "mount-secret" not in caplog.text

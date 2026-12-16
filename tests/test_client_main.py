@@ -20,7 +20,7 @@ class FakeOps:
         self.messages.append((title, text, error))
 
 
-def test_uninstall_closes_log_and_shows_message_before_scheduling_delete(tmp_path, monkeypatch):
+def test_uninstall_closes_log_before_scheduling_delete(tmp_path, monkeypatch):
     events = []
     log_handlers = []
     original_configure = client_main._configure_logging
@@ -34,11 +34,6 @@ def test_uninstall_closes_log_and_shows_message_before_scheduling_delete(tmp_pat
 
         def set_uninstall_entry(self, key, values):
             pass
-
-        def message(self, title, text, error=False):
-            if text == "Marathon-Worker wurde entfernt.":
-                assert log_handlers and log_handlers[0].stream is None
-                events.append("message")
 
         def schedule_delete(self, path):
             assert log_handlers and log_handlers[0].stream is None
@@ -61,7 +56,8 @@ def test_uninstall_closes_log_and_shows_message_before_scheduling_delete(tmp_pat
     monkeypatch.setattr(client_main, "_tagged_bootstrap", lambda executable: None)
 
     assert client_main.main(["--uninstall"]) == 0
-    assert events == ["message", "schedule"]
+    assert events == ["schedule"]
+    assert ops.messages == []
 
 
 def test_development_requires_run_or_uninstall(tmp_path, monkeypatch, capsys):

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import {
   added_level,
   build_shares,
   cycle_index,
   share_filter_items,
+  share_filter_visible,
   share_levels_for,
   save_share_changes,
   suggest_users,
@@ -142,4 +144,14 @@ test('save_share_changes propagates share errors after owner succeeds', async ()
     set_shares: async value => { calls.push(['shares', value]); throw error },
   }, { change_owner: true, owner_id: 'owner_a', shares: [] }), error)
   assert.deepEqual(calls, [['owner', 'owner_a'], ['shares', []]])
+})
+
+test('share filters are visible only with multiple levels', () => {
+  assert.equal(share_filter_visible(['use']), false)
+  assert.equal(share_filter_visible(['view', 'use', 'edit']), true)
+})
+
+test('preset panel contains no unreachable share dialog', () => {
+  const panel = readFileSync(new URL('../src/features/presets/PresetPanel.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(panel, /\b(?:ShareDialog|share_open|set_share_open)\b/)
 })

@@ -10,6 +10,7 @@ import {
   cycle_index,
   save_share_changes,
   share_filter_items,
+  share_filter_visible,
   share_levels_for,
   suggest_users,
   visible_share_users,
@@ -21,7 +22,7 @@ import { SlidePanel } from './SlidePanel'
 import { StatusTabs } from './StatusTabs'
 import './ShareDialog.css'
 
-const level_icons: Record<ShareLevel, string> = { view: 'eye', use: 'play', edit: 'pencil' }
+const level_icons: Record<ShareLevel, string> = { view: 'eye', use: 'mouse-pointer-click', edit: 'pencil' }
 
 export function ShareDialog(props: { object_type: ObjectType; object_id: string; on_close: () => void; on_changed: () => void }) {
   const { object_type, object_id, on_close, on_changed } = props
@@ -32,7 +33,7 @@ export function ShareDialog(props: { object_type: ObjectType; object_id: string;
     ] as const),
     [object_type, object_id],
   )
-  const [filter, set_filter] = useState<ShareFilter>('all')
+  const [selected_filter, set_filter] = useState<ShareFilter>('all')
   const [all_access, set_all_access] = useState<ShareLevel | ''>('')
   const [user_order, set_user_order] = useState<string[]>([])
   const [user_access, set_user_access] = useState<Record<string, ShareLevel>>({})
@@ -44,6 +45,8 @@ export function ShareDialog(props: { object_type: ObjectType; object_id: string;
   const saved_owner_id = useRef<string | null>(null)
   const is_admin = use_auth_user()?.role === 'admin'
   const levels = share_levels_for(object_type)
+  const show_filter = share_filter_visible(levels)
+  const filter = show_filter ? selected_filter : 'all'
   const directory = data?.[0] ?? []
 
   useEffect(() => {
@@ -60,7 +63,6 @@ export function ShareDialog(props: { object_type: ObjectType; object_id: string;
   }, [data])
 
   const visible_users = visible_share_users(user_order, user_access, filter, owner_id || null)
-  const filter_items = share_filter_items(levels, user_order, user_access, owner_id || null)
   const excluded_ids = new Set([...user_order, ...(owner_id ? [owner_id] : [])])
   const suggestions = suggestions_open
     ? suggest_users(directory, input_text, excluded_ids)
@@ -133,7 +135,8 @@ export function ShareDialog(props: { object_type: ObjectType; object_id: string;
         </div>
       )}
 
-      <StatusTabs items={filter_items} active={filter} on_change={id => set_filter(id as ShareFilter)} compact />
+      {show_filter && <StatusTabs items={share_filter_items(levels, user_order, user_access, owner_id || null)}
+        active={filter} on_change={id => set_filter(id as ShareFilter)} compact />}
 
       <>
           <div className="share-dialog-users">

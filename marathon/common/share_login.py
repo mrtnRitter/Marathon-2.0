@@ -1,10 +1,10 @@
 """Windows network-share authentication for the current process."""
 
 # IMPORTS
+from contextlib import suppress
 import ctypes
-from ctypes import POINTER, Structure, byref, c_uint, c_ulong, c_wchar_p
+from ctypes import POINTER, Structure, byref, c_int, c_uint, c_ulong, c_wchar_p
 from hashlib import sha256
-import logging
 import os
 import threading
 from time import monotonic
@@ -16,6 +16,7 @@ _connect_temporary = 0x00000004
 _resource_type_disk = 1
 _timeout_error = 1460
 _stopped_error = 995
+_credential_conflict_error = 1219
 
 
 # STATIC
@@ -33,15 +34,19 @@ class _NetResourceW(Structure):
 
 
 if os.name == "nt":
-    WNetAddConnection2W = ctypes.WinDLL("mpr", use_last_error=True).WNetAddConnection2W
+    _mpr = ctypes.WinDLL("mpr", use_last_error=True)
+    WNetAddConnection2W = _mpr.WNetAddConnection2W
     WNetAddConnection2W.argtypes = [POINTER(_NetResourceW), c_wchar_p, c_wchar_p, c_ulong]
     WNetAddConnection2W.restype = c_uint
+    WNetCancelConnection2W = _mpr.WNetCancelConnection2W
+    WNetCancelConnection2W.argtypes = [c_wchar_p, c_ulong, c_int]
+    WNetCancelConnection2W.restype = c_uint
 else:
     WNetAddConnection2W = None
+    WNetCancelConnection2W = None
 
 _cache_lock = threading.Lock()
 _successful_logins: set[tuple[str, str, str]] = set()
-_warned_servers: set[str] = set()
 
 
 # EXCEPTIONS
@@ -57,7 +62,11 @@ class ShareLoginFailed(Exception):
 
     def __init__(self, server: str, error_number: int):
         self.error_number = error_number
-        super().__init__(f"Anmeldung an {server} nicht möglich: {error_number}")
+        reason = (
+            "Windows ist bereits mit einem anderen Konto verbunden"
+            if error_number == _credential_conflict_error else error_number
+        )
+        super().__init__(f"Anmeldung an {server} nicht möglich: {reason}")
 
 
 # FUNC
@@ -75,7 +84,14 @@ def _connect(server: str, username: str, password: str) -> int:
     resource = _NetResourceW()
     resource.dwType = _resource_type_disk
     resource.lpRemoteName = remote_name
-    return int(WNetAddConnection2W(byref(resource), username, password, _connect_temporary))
+    return int(WNetAddConnection2W(byref(resource), password, username, _connect_temporary))
+
+
+def _cancel(server: str) -> int:
+    """Cancel only the server IPC connection, without forcing it closed."""
+    if WNetCancelConnection2W is None:
+        raise OSError(1, "Windows network API unavailable")
+    return int(WNetCancelConnection2W(f"\\\\{server}\\IPC$", 0, False))
 
 
 def _login_key(server: str, username: str, password: str) -> tuple[str, str, str]:
@@ -101,9 +117,21 @@ def ensure_login(
     result: dict[str, int | float] = {}
     completed = threading.Event()
 
+    def abort_error() -> int:
+        if stop is not None and stop.is_set():
+            return _stopped_error
+        return _timeout_error if monotonic() >= deadline else 0
+
     def connect() -> None:
         try:
-            result["error_number"] = _connect(server, username, password)
+            error_number = _connect(server, username, password)
+            if error_number == _credential_conflict_error:
+                error_number = abort_error()
+                if not error_number:
+                    with suppress(Exception):
+                        _cancel(server)
+                    error_number = abort_error() or _connect(server, username, password)
+            result["error_number"] = error_number
         except Exception as error:
             result["error_number"] = _error_number(error)
         finally:
@@ -130,17 +158,8 @@ def ensure_login(
 
     if error_number in {1326, 86}:
         raise ShareLoginDenied(server)
-    if error_number not in {0, 1219}:
+    if error_number != 0:
         raise ShareLoginFailed(server, error_number)
 
-    warn = False
     with _cache_lock:
         _successful_logins.add(key)
-        server_key = server.casefold()
-        if error_number == 1219 and server_key not in _warned_servers:
-            _warned_servers.add(server_key)
-            warn = True
-    if warn:
-        logging.getLogger(__name__).warning(
-            "Anmeldung an %s: bereits mit anderem Konto verbunden", server
-        )

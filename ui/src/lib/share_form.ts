@@ -24,6 +24,10 @@ export function build_shares(
   return shares
 }
 
+export function share_filter_visible(levels: readonly ShareLevel[]): boolean {
+  return levels.length > 1
+}
+
 export function share_filter_items(
   levels: readonly ShareLevel[],
   user_order: readonly string[],

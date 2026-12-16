@@ -5,11 +5,13 @@ import importlib
 import socket
 import threading
 import time
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
 
 from auth_helpers import sign_in
+from marathon.common.share_mount import ShareMountUnavailable
 from marathon.server.app import create_app
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.api import deps
@@ -48,10 +50,18 @@ def test_file_server_check_is_admin_only(api_client, monkeypatch):
     assert response.json()["detail"] == "Nur für Admins"
 
 
-@pytest.mark.parametrize("address", ["", " ", " fileserver ", "host name", "host/name", "host\\name", "x" * 256])
-def test_file_server_check_rejects_invalid_address(api_client, address):
+@pytest.mark.parametrize("address", ["", " ", "host name", "host/name", "host\\name", "host#", "a" * 254, "a" * 255, "x" * 256])
+def test_file_server_check_rejects_invalid_address(api_client, monkeypatch, address):
+    """Reject invalid addresses before any network operation."""
+    unexpected_call = Mock(side_effect=AssertionError("network call"))
+    monkeypatch.setattr(socket, "create_connection", unexpected_call)
+    monkeypatch.setattr(settings_api, "list_shares", unexpected_call)
+    monkeypatch.setattr(fs_api, "ensure_login", unexpected_call)
+    monkeypatch.setattr(fs_api, "list_host_shares", unexpected_call)
+
     response = check(api_client, address=address)
 
+    unexpected_call.assert_not_called()
     assert response.status_code == 422
     assert response.json()["detail"] == "Adresse ungültig"
 
@@ -63,7 +73,9 @@ def test_file_server_check_rejects_invalid_username(api_client):
     assert response.json()["detail"] == "Dateiserver fileserver: Benutzername ungültig"
 
 
-def test_file_server_check_linux_success(api_client, monkeypatch):
+@pytest.mark.parametrize("address", ["fileserver", "srv-01.example.local", " srv-01.example.local "])
+def test_file_server_check_linux_success(api_client, monkeypatch, address):
+    """Send a valid trimmed address to the connection check."""
     class Connection:
         def __enter__(self):
             return self
@@ -71,17 +83,19 @@ def test_file_server_check_linux_success(api_client, monkeypatch):
         def __exit__(self, *args):
             return False
 
-    monkeypatch.setattr(settings_api, "os_name", "posix", raising=False)
-    monkeypatch.setattr(socket, "create_connection", lambda address, timeout: Connection())
+    monkeypatch.setattr(settings_api, "os_name", "linux", raising=False)
+    connect = Mock(return_value=Connection())
+    monkeypatch.setattr(socket, "create_connection", connect)
 
-    response = check(api_client, address="fileserver")
+    response = check(api_client, address=address)
 
     assert response.status_code == 200
     assert response.json() == {"reachable": True, "detail": "Netzwerk erreichbar"}
+    connect.assert_called_once_with((address.strip(), 445), timeout=settings_api.file_server_check_timeout_s)
 
 
 def test_file_server_check_linux_connection_error(api_client, monkeypatch):
-    monkeypatch.setattr(settings_api, "os_name", "posix", raising=False)
+    monkeypatch.setattr(settings_api, "os_name", "linux", raising=False)
     monkeypatch.setattr(
         socket,
         "create_connection",
@@ -97,7 +111,7 @@ def test_file_server_check_linux_connection_error(api_client, monkeypatch):
 
 def test_file_server_check_linux_timeout_returns_promptly(api_client, monkeypatch):
     release = threading.Event()
-    monkeypatch.setattr(settings_api, "os_name", "posix", raising=False)
+    monkeypatch.setattr(settings_api, "os_name", "linux", raising=False)
     monkeypatch.setattr(settings_api, "file_server_check_timeout_s", 0.05, raising=False)
 
     def hang(*args, **kwargs):
@@ -148,7 +162,7 @@ def test_file_server_check_stops_when_server_shuts_down(api_client, monkeypatch)
     started_work = threading.Event()
     release = threading.Event()
     result = []
-    monkeypatch.setattr(settings_api, "os_name", "posix", raising=False)
+    monkeypatch.setattr(settings_api, "os_name", "linux", raising=False)
 
     def hang(*args, **kwargs):
         started_work.set()
@@ -264,3 +278,83 @@ def test_file_server_check_does_not_send_saved_password_to_edited_address(api_cl
     assert response.status_code == 200
     assert calls == [("other-fileserver", "alice", "")]
     assert "secret-value" not in response.text
+
+
+@pytest.mark.parametrize(("shares", "detail"), [(["Media"], "1 Freigabe"), (["Media", "Archive"], "2 Freigaben")])
+def test_credentialed_linux_check_lists_shares(api_client, monkeypatch, shares, detail):
+    monkeypatch.setattr(settings_api, "os_name", "linux")
+
+    def list_shares(address, username, password, *, timeout_s, stop):
+        assert (address, username, password) == ("fileserver", "alice", "secret-value")
+        assert timeout_s == 10
+        assert not stop.is_set()
+        return shares
+
+    monkeypatch.setattr(settings_api, "list_shares", list_shares, raising=False)
+    monkeypatch.setattr(socket, "create_connection", lambda *a, **kw: pytest.fail("unexpected TCP check"))
+    response = check(api_client, address="fileserver", username="alice", password="secret-value")
+
+    assert response.status_code == 200
+    assert response.json() == {"reachable": True, "detail": detail}
+
+
+def test_credentialed_linux_check_falls_back_without_smbclient(api_client, monkeypatch):
+    from contextlib import nullcontext
+
+    monkeypatch.setattr(settings_api, "os_name", "linux")
+    calls = []
+
+    def list_shares(host, *args, **kwargs):
+        calls.append("smbclient")
+        raise ShareMountUnavailable(host, "smbclient fehlt")
+
+    def connect(address, *, timeout):
+        assert address == ("fileserver", 445)
+        assert 0 < timeout <= 10
+        calls.append("tcp")
+        return nullcontext()
+
+    monkeypatch.setattr(settings_api, "list_shares", list_shares, raising=False)
+    monkeypatch.setattr(socket, "create_connection", connect)
+    response = check(api_client, address="fileserver", username="alice", password="secret-value")
+
+    assert response.status_code == 200
+    assert response.json() == {"reachable": True, "detail": "Netzwerk erreichbar · smbclient fehlt"}
+    assert calls == ["smbclient", "tcp"]
+
+
+def test_credentialed_linux_check_redacts_errors_without_falling_back(api_client, monkeypatch):
+    monkeypatch.setattr(settings_api, "os_name", "linux")
+
+    def list_shares(host, username, password, **kwargs):
+        raise OSError(f"Zugriff verweigert: {password}")
+
+    monkeypatch.setattr(settings_api, "list_shares", list_shares, raising=False)
+    monkeypatch.setattr(socket, "create_connection", lambda *a, **kw: pytest.fail("unexpected TCP check"))
+    response = check(api_client, address="fileserver", username="alice", password="secret-value")
+
+    assert response.status_code == 200
+    assert response.json() == {"reachable": False, "detail": "Zugriff verweigert: [redacted]"}
+
+
+def test_credentialed_linux_check_passes_shutdown_to_share_listing(api_client, monkeypatch):
+    stopped = threading.Event()
+    monkeypatch.setattr(settings_api, "os_name", "linux")
+
+    def list_shares(host, *args, stop, **kwargs):
+        api_client.app.state.shutdown_event.set()
+        if stop.wait(1.5):
+            stopped.set()
+        return ["Late"]
+
+    def connect(*args, **kwargs):
+        raise OSError("unexpected TCP check")
+
+    monkeypatch.setattr(settings_api, "list_shares", list_shares, raising=False)
+    monkeypatch.setattr(socket, "create_connection", connect)
+    started = time.monotonic()
+    response = check(api_client, address="fileserver", username="alice", password="secret-value")
+
+    assert time.monotonic() - started < 0.8
+    assert response.json() == {"reachable": False, "detail": "Rechner antwortet nicht"}
+    assert stopped.wait(0.5)

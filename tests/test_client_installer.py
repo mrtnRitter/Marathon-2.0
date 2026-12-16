@@ -544,7 +544,7 @@ def test_uninstall_removes_entries_credentials_and_saved_root_cert(tmp_path: Pat
     assert ops.uninstall_entries == [(app_key, None)]
     assert not (base / "worker.json").exists()
     assert ops.scheduled_deletions == [base]
-    assert ops.messages[-1] == ("Marathon-Worker", "Marathon-Worker wurde entfernt.", False)
+    assert ops.messages == []
 
 
 @pytest.mark.parametrize("invalid_file", [False, True])
@@ -583,7 +583,7 @@ def test_uninstall_root_cert_failure_reports_error_and_continues(tmp_path: Path)
 
     assert uninstall(base, ops, lambda: False) == 0
     assert ops.removed_thumbprints == ["b" * 40]
-    assert ("Marathon-Worker", "Stammzertifikat konnte nicht entfernt werden.", False) in ops.messages
+    assert ops.messages == [("Marathon-Worker", "Stammzertifikat konnte nicht entfernt werden.", False)]
     assert ops.scheduled_deletions == [base]
 
 

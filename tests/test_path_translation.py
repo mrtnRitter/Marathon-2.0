@@ -2,6 +2,10 @@
 
 from copy import deepcopy
 
+import pytest
+from sqlalchemy import text
+
+from api_worker_helpers import _worker
 from marathon.common.worker_paths import PathMapping
 
 
@@ -68,3 +72,32 @@ def test_worker_path_to_unc_preserves_none_and_windows_paths():
     assert worker_path_to_unc("/mnt/media/out/a.mxf", "Linux", mapping) == r"\\srv\media\out\a.mxf"
     assert worker_path_to_unc("/local/a.mxf", "Linux", mapping) == "/local/a.mxf"
     assert worker_path_to_unc("/mnt/media/out/a.mxf", "Windows", mapping) == "/mnt/media/out/a.mxf"
+
+
+@pytest.mark.parametrize(
+    ("worker_id", "platform", "automatic"),
+    [("server-worker", "Linux", True), ("server-worker", "Windows", False), ("worker-linux", "Linux", False)],
+)
+def test_worker_path_context_appends_automatic_mapping_only_for_linux_server_worker(
+    db_engine, worker_id, platform, automatic,
+):
+    from marathon.server.engine.path_translation import worker_path_context
+
+    _worker(db_engine, worker_id)
+    share = r"\\srv\media"
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE workers SET platform = :platform WHERE id = :worker_id"),
+            {"platform": platform, "worker_id": worker_id},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO worker_path_mappings (worker_id, share, share_key, local, position) "
+                "VALUES (:worker_id, :share, :share, '/data/media', 0)"
+            ),
+            {"worker_id": worker_id, "share": share},
+        )
+        expected = [PathMapping(share, "/data/media")]
+        if automatic:
+            expected.append(PathMapping("*", "/mnt/marathon"))
+        assert worker_path_context(connection, worker_id) == (platform, expected)

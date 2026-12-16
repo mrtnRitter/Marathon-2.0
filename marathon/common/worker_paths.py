@@ -7,6 +7,7 @@ import re
 
 
 # CONFIG
+auto_mount_root = "/mnt/marathon"
 _SHARE_PATTERN = re.compile(r"^\\\\[^\\]+\\[^\\]+$")
 
 
@@ -41,6 +42,13 @@ def uses_mappings(platform: str) -> bool:
     return platform != "Windows"
 
 
+def auto_mappings(worker_id: str, platform: str) -> list[PathMapping]:
+    """Return the built-in mount mapping for the Linux server worker only."""
+    if worker_id == "server-worker" and platform == "Linux":
+        return [PathMapping("*", auto_mount_root)]
+    return []
+
+
 def to_worker_path(path: str, platform: str, mappings: Sequence[PathMapping]) -> str | None:
     """Translate a UNC path for a worker, or return None when unmapped."""
     share = share_root(path)
@@ -50,9 +58,14 @@ def to_worker_path(path: str, platform: str, mappings: Sequence[PathMapping]) ->
     normalized_path = path.strip()
     parts = [part for part in re.split(r"[\\/]", normalized_path[2:]) if part]
     rest = parts[2:]
+    automatic = None
     for mapping in mappings:
-        if share_key(mapping.share) == share_key(share):
+        if mapping.share == "*":
+            automatic = mapping
+        elif share_key(mapping.share) == share_key(share):
             return mapping.local if not rest else mapping.local + "/" + "/".join(rest)
+    if automatic is not None:
+        return automatic.local + "/" + "/".join(parts)
     return None
 
 
@@ -61,13 +74,23 @@ def from_worker_path(path: str, platform: str, mappings: Sequence[PathMapping]) 
     if not uses_mappings(platform):
         return path
 
+    automatic = None
     for mapping in mappings:
+        if mapping.share == "*":
+            automatic = mapping
+            continue
         if path == mapping.local:
             return mapping.share
         prefix = f"{mapping.local}/"
         if path.startswith(prefix):
             rest = path[len(prefix):].rstrip("/").replace("/", "\\")
             return mapping.share if not rest else mapping.share + "\\" + rest
+    if automatic is not None:
+        prefix = f"{automatic.local}/"
+        if path.startswith(prefix):
+            parts = path[len(prefix):].rstrip("/").split("/", 2)
+            if len(parts) >= 2 and parts[0] and parts[1]:
+                return "\\\\" + "\\".join(parts).replace("/", "\\")
     return path
 
 

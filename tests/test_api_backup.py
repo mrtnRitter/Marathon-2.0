@@ -75,9 +75,9 @@ def test_put_settings_validates_before_saving_and_checks_directory(backup_app, d
         checked_transaction_state = []
         check_backup_dir = backup_settings.check_backup_dir
 
-        def check_outside_transaction(path):
+        def check_outside_transaction(path, *, engine):
             checked_transaction_state.append(db_engine.pool.checkedout())
-            check_backup_dir(path)
+            check_backup_dir(path, engine=engine)
 
         monkeypatch.setattr(backup_settings, "check_backup_dir", check_outside_transaction)
         invalid_values = [

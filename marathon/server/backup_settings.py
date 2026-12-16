@@ -12,10 +12,12 @@ from typing import Any
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.engine import Connection
+from sqlalchemy.engine import Connection, Engine
 
+from marathon.common.share_login import ShareLoginDenied, ShareLoginFailed
 from marathon.server.config import data_dir
 from marathon.server.schedule import ScheduleError, normalize_interval
+from marathon.server.share_access import server_share_path
 
 
 # CONFIG
@@ -111,14 +113,17 @@ def _write_test_file(test_file: Path) -> None:
                 pass
 
 
-def check_backup_dir(path: str, timeout_s: float = 10.0) -> None:
-    """Verify a backup directory by creating and removing a file within a deadline."""
-    test_file = Path(path) / f".marathon-write-test-{secrets.token_hex(8)}"
+def check_backup_dir(path: str, timeout_s: float = 10.0, engine: Engine | None = None) -> None:
+    """Resolve an optional share and create and remove a probe within one deadline."""
+    probe_name = f".marathon-write-test-{secrets.token_hex(8)}"
     errors: list[Exception] = []
+    stop = threading.Event()
 
     def write_probe() -> None:
         try:
-            _write_test_file(test_file)
+            resolved = path if engine is None else server_share_path(engine, path, timeout_s=timeout_s, stop=stop)
+            if not stop.is_set():
+                _write_test_file(Path(resolved) / probe_name)
         except Exception as error:
             errors.append(error)
 
@@ -126,10 +131,15 @@ def check_backup_dir(path: str, timeout_s: float = 10.0) -> None:
     worker.start()
     worker.join(timeout_s)
     if worker.is_alive():
+        stop.set()
         raise BackupSettingsError(f"Backup-Ordner antwortet nicht: {path}")
     if errors:
         error = errors[0]
-        if isinstance(error, OSError):
+        if (isinstance(error, ShareLoginFailed) and error.error_number in (995, 1460)) or (
+            isinstance(error, OSError) and getattr(error, "winerror", None) in (995, 1460)
+        ):
+            raise BackupSettingsError(f"Backup-Ordner antwortet nicht: {path}") from error
+        if isinstance(error, (OSError, ShareLoginDenied, ShareLoginFailed)):
             raise BackupSettingsError(f"Backup-Ordner: kein Schreibzugriff auf {path}") from error
         raise error
 

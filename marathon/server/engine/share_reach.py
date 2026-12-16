@@ -12,6 +12,7 @@ from sqlalchemy.engine import Connection
 from marathon.common.path_ref import PathRef
 from marathon.common.worker_paths import (
     PathMapping,
+    auto_mappings,
     share_key,
     share_root,
     to_worker_path,
@@ -50,6 +51,10 @@ def load_reach_context(connection: Connection, now: datetime) -> ReachContext:
     mappings: dict[str, list[PathMapping]] = {}
     for row in mapping_rows:
         mappings.setdefault(row["worker_id"], []).append(PathMapping(row["share"], row["local"]))
+    for worker_id, platform in platforms.items():
+        automatic = auto_mappings(worker_id, platform)
+        if automatic:
+            mappings.setdefault(worker_id, []).extend(automatic)
     return ReachContext(
         platforms=platforms,
         mappings=mappings,

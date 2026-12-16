@@ -16,10 +16,12 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from marathon.backup_archive import BackupArchiveError, BackupStopped, check_password, extract_backup, read_header
+from marathon.common.share_login import ShareLoginDenied, ShareLoginFailed
 from marathon.common.version import app_name, app_version
 from marathon.packaging import _version_tuple
 from marathon.server.backup import BackupRunner
 from marathon.server.config import data_dir
+from marathon.server.share_access import server_share_path
 from marathon.server import updates
 from marathon.updater import _atomic_json, _remove_path
 
@@ -74,8 +76,9 @@ def _has_newer_restore_result(directory: Path, state: dict[str, Any]) -> bool:
         return False
 
 
-def _run_bounded(function: Callable[[], _T], timeout_s: float) -> _T:
-    if timeout_s <= 0:
+def _run_bounded(function: Callable[[], _T], deadline: float, stop: threading.Event) -> _T:
+    if deadline <= time.monotonic():
+        stop.set()
         raise _ReadTimeout
     result: list[_T] = []
     errors: list[Exception] = []
@@ -88,8 +91,9 @@ def _run_bounded(function: Callable[[], _T], timeout_s: float) -> _T:
 
     thread = threading.Thread(target=run, name="marathon-restore-read", daemon=True)
     thread.start()
-    thread.join(timeout_s)
+    thread.join(max(0.0, deadline - time.monotonic()))
     if thread.is_alive():
+        stop.set()
         raise _ReadTimeout
     if errors:
         raise errors[0]
@@ -218,17 +222,30 @@ class RestorePreparer:
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
 
-    def check_file(self, path: str) -> dict[str, Any]:
-        """Read a backup header and validate its role and version without changing state."""
-        backup_path = Path(path)
+    def _read_header(self, path: str, deadline: float, stop: threading.Event) -> tuple[Path, dict[str, Any]]:
+        def resolve_and_read() -> tuple[Path, dict[str, Any]]:
+            engine = self._engine_provider()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or stop.is_set():
+                stop.set()
+                raise _ReadTimeout
+            backup_path = Path(server_share_path(engine, path, timeout_s=remaining, stop=stop))
+            if deadline <= time.monotonic() or stop.is_set():
+                stop.set()
+                raise _ReadTimeout
+            return backup_path, _archive_call(backup_path, read_header)
+
         try:
-            header = _run_bounded(
-                lambda: _archive_call(backup_path, read_header), self._read_timeout_s
-            )
-        except (_ReadTimeout, OSError):
+            return _run_bounded(resolve_and_read, deadline, stop)
+        except (_ReadTimeout, OSError, ShareLoginDenied, ShareLoginFailed):
             raise RestoreInputError(f"Backup-Datei nicht lesbar: {path}") from None
         except BackupArchiveError as error:
             raise RestoreInputError(str(error)) from error
+
+    def check_file(self, path: str) -> dict[str, Any]:
+        """Read a backup header and validate its role and version without changing state."""
+        deadline = time.monotonic() + self._read_timeout_s
+        _, header = self._read_header(path, deadline, threading.Event())
         _check_role(header["role"], self._role)
         _check_version(header["version"], self._installed_version)
         return {name: header[name] for name in ("encrypted", "role", "version", "created_at")}
@@ -258,19 +275,9 @@ class RestorePreparer:
                 if not restore_settings and not restore_data:
                     raise RestoreInputError("Bitte „Einstellungen“ oder „Daten“ wählen")
 
-                backup_path = Path(path)
                 read_deadline = time.monotonic() + self._read_timeout_s
-                try:
-                    header = _run_bounded(
-                        lambda: _archive_call(backup_path, read_header),
-                        max(0.0, read_deadline - time.monotonic()),
-                    )
-                except _ReadTimeout:
-                    raise RestoreInputError(f"Backup-Datei nicht lesbar: {path}") from None
-                except OSError:
-                    raise RestoreInputError(f"Backup-Datei nicht lesbar: {path}") from None
-                except BackupArchiveError as error:
-                    raise RestoreInputError(str(error)) from error
+                read_stop = threading.Event()
+                backup_path, header = self._read_header(path, read_deadline, read_stop)
 
                 _check_role(header["role"], self._role)
                 _check_version(header["version"], self._installed_version)
@@ -278,7 +285,8 @@ class RestorePreparer:
                     try:
                         _run_bounded(
                             lambda: _archive_call(backup_path, check_password, password),
-                            max(0.0, read_deadline - time.monotonic()),
+                            read_deadline,
+                            read_stop,
                         )
                     except (_ReadTimeout, OSError):
                         raise RestoreInputError(f"Backup-Datei nicht lesbar: {path}") from None
@@ -369,7 +377,10 @@ class RestorePreparer:
         except BackupStopped:
             message = "Einspielen fehlgeschlagen: abgebrochen"
         except Exception as error:
-            message = f"Einspielen fehlgeschlagen: {error}"
+            detail = str(error)
+            if isinstance(error, OSError) and error.filename == str(backup_path):
+                detail = detail.replace(repr(error.filename), repr(path_text))
+            message = f"Einspielen fehlgeschlagen: {detail}"
 
         try:
             for cleanup_path in (staged_part, staged):

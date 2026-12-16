@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from marathon.prod import linux
+
 from marathon.prod.linux import (
     already_installed_text,
     cli_text,
@@ -16,6 +18,8 @@ from marathon.prod.linux import (
     installer_header,
     unit_text,
 )
+
+from marathon.prod.mount_helper import helper_text, sudoers_text
 
 
 # STATIC
@@ -56,6 +60,15 @@ HELP_TEXT = """Befehle (mit sudo):
   mail-test <adresse>  Testmail senden
   help                 Diese Übersicht anzeigen
 """
+
+
+APT = ["env", "DEBIAN_FRONTEND=noninteractive", "apt-get"]
+PACKAGE_HINT = "Hinweis: {} fehlt – Freigaben der Dateiserver sind erst danach erreichbar. Nachinstallieren: {}"
+SUDO_HINT = (
+    "Hinweis: sudo fehlt – Freigaben der Dateiserver lassen sich erst danach einhängen. "
+    "sudo installieren und die Einrichtung erneut ausführen."
+)
+NOT_REACHABLE = "Dienst gestartet, aber noch nicht erreichbar – sudo marathon logs"
 
 
 # FUNC
@@ -106,6 +119,24 @@ def _runner(calls: list[tuple[list[str], float, Path | None]], user_exists: bool
             return 0 if user_exists else 1
         return 0
     return run
+
+
+@pytest.fixture
+def share_options(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
+    os_release = tmp_path / "os-release"
+    os_release.write_text('ID=ubuntu\nID_LIKE="debian"\n', encoding="utf-8")
+    real_exists = os.path.exists
+    monkeypatch.setattr(
+        linux.os.path, "exists",
+        lambda path: path not in ("/sbin/mount.cifs", "/usr/sbin/mount.cifs") and real_exists(path),
+    )
+    return {
+        "helper_path": tmp_path / "libexec" / "marathon-mount",
+        "sudoers_path": tmp_path / "sudoers.d" / "marathon",
+        "share_mount_root": tmp_path / "mnt" / "marathon",
+        "os_release_path": os_release,
+        "which": lambda name: f"/test/bin/{name}",
+    }
 
 
 # TESTS
@@ -269,7 +300,9 @@ def test_installer_header_cleans_temp_directory_when_setup_fails(tmp_path: Path)
     assert not list(tmp_path.glob("marathon-setup.*"))
 
 
-def test_install_success_orders_commands_and_preserves_existing_user(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_install_success_orders_commands_and_preserves_existing_user(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], share_options: dict,
+) -> None:
     root = tmp_path / "root"
     source = _install_source(tmp_path / "source")
     unit = tmp_path / "marathon.service"
@@ -282,6 +315,7 @@ def test_install_success_orders_commands_and_preserves_existing_user(tmp_path: P
         cli_path=cli,
         runner=_runner(calls, user_exists=True),
         http_get=lambda url, timeout: 200,
+        **share_options,
     )
     assert status == 0
     assert [call[0] for call in calls] == [
@@ -290,6 +324,7 @@ def test_install_success_orders_commands_and_preserves_existing_user(tmp_path: P
         ["runuser", "-u", "marathon", "--", str(root / ".tools/python/bin/python3"), str(root / "build.py"), "--install"],
         ["systemctl", "daemon-reload"],
         ["systemctl", "enable", "--now", "marathon"],
+        ["/test/bin/visudo", "-cf", str(share_options["sudoers_path"].with_suffix(".tmp"))],
     ]
     assert calls[2][1:] == (1800, root)
     assert all(call[1] == 120 for call in (calls[0], calls[1], calls[3], calls[4]))
@@ -298,11 +333,15 @@ def test_install_success_orders_commands_and_preserves_existing_user(tmp_path: P
     assert unit.stat().st_mode & 0o777 == 0o644
     assert cli.stat().st_mode & 0o777 == 0o755
     assert root.is_dir()
-    assert "Marathon läuft: https://marathon.example" in capsys.readouterr().out
+    assert capsys.readouterr().out.splitlines() == [
+        "Marathon läuft: https://marathon.example", "Admin-Code: sudo marathon admin-code",
+    ]
     assert not any(command[:1] in (["useradd"], ["userdel"]) for command, _, _ in calls)
 
 
-def test_install_timeout_rolls_back_and_continues_after_rollback_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_install_timeout_rolls_back_and_continues_after_rollback_errors(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], share_options: dict,
+) -> None:
     root = tmp_path / "root"
     source = _install_source(tmp_path / "source")
     unit = tmp_path / "marathon.service"
@@ -319,7 +358,7 @@ def test_install_timeout_rolls_back_and_continues_after_rollback_errors(tmp_path
             raise subprocess.TimeoutExpired(command, timeout)
         return 0
 
-    assert install(source, root=root, unit_path=unit, cli_path=cli, runner=runner) == 1
+    assert install(source, root=root, unit_path=unit, cli_path=cli, runner=runner, **share_options) == 1
     assert ["systemctl", "daemon-reload"] in calls
     assert ["userdel", "marathon"] in calls
     output = capsys.readouterr().out
@@ -328,7 +367,9 @@ def test_install_timeout_rolls_back_and_continues_after_rollback_errors(tmp_path
     assert not root.exists()
 
 
-def test_install_keyboard_interrupt_during_runuser_rolls_back(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_install_keyboard_interrupt_during_runuser_rolls_back(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], share_options: dict,
+) -> None:
     root = tmp_path / "root"
     source = _install_source(tmp_path / "source")
     unit = tmp_path / "marathon.service"
@@ -343,7 +384,7 @@ def test_install_keyboard_interrupt_during_runuser_rolls_back(tmp_path: Path, ca
             raise KeyboardInterrupt
         return 0
 
-    assert install(source, root=root, unit_path=unit, cli_path=cli, runner=runner) == 1
+    assert install(source, root=root, unit_path=unit, cli_path=cli, runner=runner, **share_options) == 1
     assert calls[-1] == ["userdel", "marathon"]
     assert not any(command[:1] == ["systemctl"] for command in calls)
     assert not root.exists() and not unit.exists() and not cli.exists()
@@ -361,6 +402,7 @@ def test_install_keyboard_interrupt_during_runuser_rolls_back(tmp_path: Path, ca
 def test_install_health_wait_handles_unavailable_late_and_configured_hosts(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
+    share_options: dict,
     host: str,
     responses: list[object],
     expected_host: str,
@@ -388,6 +430,7 @@ def test_install_health_wait_handles_unavailable_late_and_configured_hosts(
         http_get=http_get,
         health_timeout_s=0.025,
         health_poll_s=0.001,
+        **share_options,
     )
     assert status == 0
     assert urls
@@ -398,7 +441,9 @@ def test_install_health_wait_handles_unavailable_late_and_configured_hosts(
     assert not any(command[0] == "systemctl" and command[1:3] == ["disable", "--now"] for command, _, _ in calls)
 
 
-def test_failed_rename_does_not_remove_preexisting_root(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_failed_rename_does_not_remove_preexisting_root(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], share_options: dict,
+) -> None:
     root = tmp_path / "root"
     root.mkdir()
     marker = root / "keep.txt"
@@ -412,6 +457,7 @@ def test_failed_rename_does_not_remove_preexisting_root(tmp_path: Path, capsys: 
         unit_path=tmp_path / "service",
         cli_path=tmp_path / "cli",
         runner=_runner(calls),
+        **share_options,
     ) == 1
 
     assert marker.read_text(encoding="utf-8") == "keep"
@@ -422,6 +468,7 @@ def test_failed_rename_does_not_remove_preexisting_root(tmp_path: Path, capsys: 
 def test_install_failure_preserves_preexisting_service_files(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
+    share_options: dict,
     failure_stage: str,
 ) -> None:
     root = tmp_path / "root"
@@ -449,6 +496,7 @@ def test_install_failure_preserves_preexisting_service_files(
         cli_path=cli,
         runner=runner,
         http_get=lambda url, timeout: 200,
+        **share_options,
     )
 
     if failure_stage == "success":
@@ -473,3 +521,273 @@ def test_install_failure_preserves_preexisting_service_files(
         assert calls.count(["systemctl", "daemon-reload"]) == 2
         assert not any(command == ["systemctl", "disable", "--now", "marathon"] for command in calls)
         assert "Installation fehlgeschlagen: systemctl daemon-reload" in capsys.readouterr().out
+
+
+def _install_with_shares(tmp_path: Path, share_options: dict, runner, *, config: bool = True, http_status: int = 200) -> int:
+    source = _install_source(tmp_path / "source")
+    if not config:
+        (source / "config" / "marathon.toml").write_text("[invalid", encoding="utf-8")
+    return install(
+        source, root=tmp_path / "root", unit_path=tmp_path / "service", cli_path=tmp_path / "cli",
+        runner=runner, http_get=lambda url, timeout: http_status, health_timeout_s=0, **share_options,
+    )
+
+
+def test_install_offline_writes_validated_share_files_and_prints_package_hint(tmp_path, share_options, capsys):
+    share_options["which"] = lambda name: "/test/bin/visudo" if name == "visudo" else None
+    calls = []
+    sudoers = share_options["sudoers_path"]
+    temp = sudoers.with_suffix(".tmp")
+
+    def runner(command, timeout, cwd):
+        calls.append((command, timeout, cwd))
+        if command[0] == "/test/bin/visudo":
+            assert temp.read_text(encoding="utf-8") == sudoers_text()
+            assert temp.stat().st_mode & 0o777 == 0o440
+            assert not sudoers.exists()
+        if command[:3] == APT:
+            return 100
+        return 0
+
+    assert _install_with_shares(tmp_path, share_options, runner) == 0
+    assert calls[-4:] == [
+        (["systemctl", "enable", "--now", "marathon"], 120, None),
+        (["/test/bin/visudo", "-cf", str(temp)], 60, None),
+        ([*APT, "update"], 600, None),
+        ([*APT, "install", "-y", "cifs-utils", "smbclient"], 600, None),
+    ]
+    helper = share_options["helper_path"]
+    assert helper.read_text(encoding="utf-8") == helper_text()
+    assert helper.stat().st_mode & 0o777 == 0o755
+    assert sudoers.read_text(encoding="utf-8") == sudoers_text()
+    assert sudoers.stat().st_mode & 0o777 == 0o440
+    assert share_options["share_mount_root"].stat().st_mode & 0o777 == 0o755
+    assert not temp.exists()
+    assert capsys.readouterr().out.splitlines() == [
+        "Marathon läuft: https://marathon.example", "Admin-Code: sudo marathon admin-code",
+        PACKAGE_HINT.format("cifs-utils und smbclient", "sudo apt-get install cifs-utils smbclient"),
+    ]
+
+
+@pytest.mark.parametrize(("os_release", "command", "manual"), [
+    ('ID=fedora\nID_LIKE="debian"\n', ["dnf", "install", "-y"], "sudo dnf install cifs-utils samba-client"),
+    ('ID=derivative\nID_LIKE="suse opensuse"\n', ["zypper", "--non-interactive", "install"],
+     "sudo zypper install cifs-utils samba-client"),
+    ("ID=other\n", [], "mit dem Paketmanager der Distribution: cifs-utils, smbclient (bzw. samba-client)"),
+])
+def test_install_selects_package_manager(tmp_path, share_options, capsys, os_release, command, manual):
+    share_options["os_release_path"].write_text(os_release, encoding="utf-8")
+    share_options["which"] = lambda name: "/test/bin/visudo" if name == "visudo" else None
+    calls = []
+    assert _install_with_shares(tmp_path, share_options, _runner(calls)) == 0
+    package_calls = [call for call in calls if call[0][0] in {"env", "apt-get", "dnf", "zypper"}]
+    expected = [([*command, "cifs-utils", "samba-client"], 600, None)] if command else []
+    assert package_calls == expected
+    client = "samba-client" if command else "smbclient"
+    assert capsys.readouterr().out.splitlines()[-1] == PACKAGE_HINT.format(f"cifs-utils und {client}", manual)
+
+
+@pytest.mark.parametrize("missing", [["cifs-utils"], ["smbclient"]])
+def test_unknown_distribution_hint_lists_only_missing_packages(missing):
+    command = "mit dem Paketmanager der Distribution: cifs-utils, smbclient (bzw. samba-client)"
+    assert linux._share_hint("", missing) == PACKAGE_HINT.format(missing[0], command)
+
+
+
+@pytest.mark.parametrize(("release", "installed", "expected"), [
+    ("ID=ubuntu\n", "mount.cifs", [*APT, "install", "-y", "cifs-utils", "smbclient"]),
+    ("ID=ubuntu\n", "smbclient", [*APT, "install", "-y", "cifs-utils", "smbclient"]),
+    ("ID=fedora\n", "smbclient", ["dnf", "install", "-y", "cifs-utils", "samba-client"]),
+    ("ID=sles\n", "mount.cifs", ["zypper", "--non-interactive", "install", "cifs-utils", "samba-client"]),
+])
+def test_package_install_includes_both_specified_packages(tmp_path, share_options, release, installed, expected):
+    share_options["os_release_path"].write_text(release, encoding="utf-8")
+    commands = []
+    linux._prepare_share_packages(
+        share_options["os_release_path"], lambda name: "/test/" + name if name == installed else None,
+        lambda command, timeout, cwd: commands.append(command) or 1,
+    )
+    assert commands[-1] == expected
+
+
+def test_install_rechecks_packages_after_install_even_if_update_times_out(tmp_path, share_options, capsys):
+    binaries = {"visudo"}
+    calls = []
+    share_options["which"] = lambda name: f"/test/bin/{name}" if name in binaries else None
+
+    def runner(command, timeout, cwd):
+        calls.append(command)
+        if command == [*APT, "update"]:
+            raise subprocess.TimeoutExpired(command, timeout)
+        if command == [*APT, "install", "-y", "cifs-utils", "smbclient"]:
+            binaries.update(("mount.cifs", "smbclient"))
+        return 0
+
+    assert _install_with_shares(tmp_path, share_options, runner) == 0
+    assert calls[-2:] == [[*APT, "update"], [*APT, "install", "-y", "cifs-utils", "smbclient"]]
+    assert "Hinweis:" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("visudo", [None, 1, "timeout"])
+def test_install_skips_unavailable_or_invalid_sudoers(tmp_path, share_options, capsys, visudo):
+    share_options["which"] = lambda name: None if name == "visudo" and visudo is None else f"/test/bin/{name}"
+    calls = []
+
+    def runner(command, timeout, cwd):
+        calls.append(command)
+        if command[0] == "/test/bin/visudo":
+            if visudo == "timeout":
+                raise subprocess.TimeoutExpired(command, timeout)
+            return visudo
+        return 0
+
+    assert _install_with_shares(tmp_path, share_options, runner) == 0
+    assert any(command[0] == "/test/bin/visudo" for command in calls) == (visudo is not None)
+    sudoers = share_options["sudoers_path"]
+    assert not sudoers.exists() and not sudoers.with_suffix(".tmp").exists()
+    assert capsys.readouterr().out.splitlines()[-1] == SUDO_HINT
+
+
+@pytest.mark.parametrize("config", [True, False])
+def test_install_prints_both_hints_after_unavailable_health(tmp_path, share_options, capsys, config):
+    share_options["which"] = lambda name: "/test/bin/mount.cifs" if name == "mount.cifs" else None
+    calls = []
+    assert _install_with_shares(tmp_path, share_options, _runner(calls), config=config, http_status=503) == 0
+    assert calls[-1] == ([*APT, "install", "-y", "cifs-utils", "smbclient"], 600, None)
+    assert capsys.readouterr().out.splitlines() == [
+        NOT_REACHABLE, PACKAGE_HINT.format("smbclient", "sudo apt-get install smbclient"), SUDO_HINT,
+    ]
+
+
+@pytest.mark.parametrize("failed_file", ["helper_path", "sudoers_path"])
+def test_share_file_write_failure_rolls_back(tmp_path, share_options, capsys, monkeypatch, failed_file):
+    path = share_options[failed_file]
+    if failed_file == "sudoers_path":
+        path = path.with_suffix(".tmp")
+    chmod = Path.chmod
+
+    def chmod_failure(target, mode):
+        if target == path:
+            raise OSError("write denied")
+        chmod(target, mode)
+
+    monkeypatch.setattr(Path, "chmod", chmod_failure)
+    calls = []
+    assert _install_with_shares(tmp_path, share_options, _runner(calls)) == 1
+    assert ["systemctl", "disable", "--now", "marathon"] in [command for command, _, _ in calls]
+    assert not any(share_options[name].exists() for name in ("helper_path", "sudoers_path", "share_mount_root"))
+    assert not share_options["sudoers_path"].with_suffix(".tmp").exists()
+    assert not (tmp_path / "root").exists()
+    assert capsys.readouterr().out.splitlines()[0].startswith("Installation fehlgeschlagen:")
+
+
+@pytest.mark.parametrize("interrupt_at", ["visudo", "replace", "apt-get"])
+def test_share_step_interrupt_rolls_back(tmp_path, share_options, capsys, monkeypatch, interrupt_at):
+    share_options["which"] = lambda name: "/test/bin/visudo" if name == "visudo" else None
+    calls = []
+
+    if interrupt_at == "replace":
+        replace = os.replace
+
+        def replace_then_interrupt(source, target):
+            replace(source, target)
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(linux.os, "replace", replace_then_interrupt)
+
+    def runner(command, timeout, cwd):
+        calls.append(command)
+        if interrupt_at in command or command[0].endswith(f"/{interrupt_at}"):
+            raise KeyboardInterrupt
+        return 0
+
+    assert _install_with_shares(tmp_path, share_options, runner) == 1
+    assert ["systemctl", "disable", "--now", "marathon"] in calls
+    assert not any(share_options[name].exists() for name in ("helper_path", "sudoers_path", "share_mount_root"))
+    assert not share_options["sudoers_path"].with_suffix(".tmp").exists()
+    assert not (tmp_path / "root").exists()
+    assert capsys.readouterr().out.splitlines() == ["Installation fehlgeschlagen: abgebrochen"]
+
+
+@pytest.mark.parametrize("preexisting", [True, False])
+def test_install_rollback_preserves_preexisting_or_nonempty_mount_root(tmp_path, share_options, capsys, preexisting):
+    mount_root = share_options["share_mount_root"]
+    if preexisting:
+        mount_root.mkdir(parents=True)
+    marker = mount_root / "share"
+
+    def runner(command, timeout, cwd):
+        if command[0] == "/test/bin/visudo":
+            if not preexisting:
+                marker.mkdir()
+            raise KeyboardInterrupt
+        return 0
+
+    assert _install_with_shares(tmp_path, share_options, runner) == 1
+    assert mount_root.is_dir()
+    assert marker.is_dir() == (not preexisting)
+    assert capsys.readouterr().out.splitlines() == ["Installation fehlgeschlagen: abgebrochen"]
+
+
+@pytest.mark.parametrize("binary", ["/sbin/mount.cifs", "/usr/sbin/mount.cifs"])
+def test_install_detects_mount_cifs_in_system_directories(tmp_path, share_options, capsys, monkeypatch, binary):
+    exists = linux.os.path.exists
+    monkeypatch.setattr(linux.os.path, "exists", lambda path: path == binary or exists(path))
+    share_options["which"] = lambda name: None if name == "mount.cifs" else f"/test/bin/{name}"
+    calls = []
+    assert _install_with_shares(tmp_path, share_options, _runner(calls)) == 0
+    assert not any(command[0] in ("env", "dnf", "zypper") for command, _, _ in calls)
+    assert "Hinweis:" not in capsys.readouterr().out
+
+
+def test_install_rolls_back_in_documented_order_after_late_failure(tmp_path, share_options, monkeypatch):
+    root, unit, cli = (tmp_path / name for name in ("root", "service", "cli"))
+    helper = share_options["helper_path"]
+    sudoers = share_options["sudoers_path"]
+    mount_root = share_options["share_mount_root"]
+    share_options["which"] = lambda name: "/test/bin/visudo" if name == "visudo" else None
+    actions = []
+    unlink, rmdir, rmtree = Path.unlink, Path.rmdir, linux.shutil.rmtree
+    rolling_back = False
+
+    def runner(command, timeout, cwd):
+        nonlocal rolling_back
+        if command == ["id", "-u", "marathon"]:
+            return 1
+        if command == [*APT, "update"]:
+            rolling_back = True
+            raise KeyboardInterrupt
+        if rolling_back:
+            actions.append(tuple(command))
+        return 0
+
+    def record_unlink(path, *args, **kwargs):
+        if rolling_back and path in (helper, sudoers, unit, cli):
+            actions.append(("unlink", path))
+        return unlink(path, *args, **kwargs)
+
+    def record_rmdir(path):
+        if rolling_back and path == mount_root:
+            actions.append(("rmdir", path))
+        return rmdir(path)
+
+    def record_rmtree(path, *args, **kwargs):
+        if rolling_back and path == root:
+            actions.append(("rmtree", path))
+        return rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", record_unlink)
+    monkeypatch.setattr(Path, "rmdir", record_rmdir)
+    monkeypatch.setattr(linux.shutil, "rmtree", record_rmtree)
+    assert _install_with_shares(tmp_path, share_options, runner) == 1
+    assert actions == [
+        ("systemctl", "disable", "--now", "marathon"),
+        ("unlink", helper),
+        ("unlink", sudoers),
+        ("rmdir", mount_root),
+        ("unlink", unit),
+        ("unlink", cli),
+        ("systemctl", "daemon-reload"),
+        ("rmtree", root),
+        ("userdel", "marathon"),
+    ]

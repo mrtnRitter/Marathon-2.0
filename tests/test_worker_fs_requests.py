@@ -620,6 +620,7 @@ def test_share_login_error_precedes_fs_access(
         calls.append((server, username, password, stop))
         raise login_error
 
+    monkeypatch.setattr(worker_runtime, "_use_mounts", lambda: False)
     monkeypatch.setattr(worker_runtime, "ensure_login", ensure_login)
     monkeypatch.setattr(fs_listing, "list_local", lambda *_: pytest.fail("listing started before login"))
     monkeypatch.setattr(fs_listing, "check_folder", lambda *_: pytest.fail("share check started before login"))
@@ -661,6 +662,7 @@ def test_stop_during_share_login_suppresses_fs_access_and_result(monkeypatch: py
         finally:
             finished.set()
 
+    monkeypatch.setattr(worker_runtime, "_use_mounts", lambda: False)
     monkeypatch.setattr(worker_runtime, "ensure_login", ensure_login)
     monkeypatch.setattr(fs_listing, "list_local", list_local)
     monkeypatch.setattr(runtime, "_process_fs_request", tracked_process)

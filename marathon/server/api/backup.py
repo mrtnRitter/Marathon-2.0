@@ -79,7 +79,7 @@ def put_backup_settings(
     try:
         values = backup_settings.normalize_backup_settings(payload.model_dump())
         if values["path"]:
-            backup_settings.check_backup_dir(values["path"])
+            backup_settings.check_backup_dir(values["path"], engine=engine)
     except backup_settings.BackupSettingsError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 

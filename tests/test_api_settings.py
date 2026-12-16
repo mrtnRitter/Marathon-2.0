@@ -348,7 +348,8 @@ def test_invalid_file_server_credentials_are_rejected(api_client, server, error)
     assert "secret-value" not in response.text
 
 
-def test_credentials_helpers_select_and_deduplicate_paths(api_client, db_engine):
+@pytest.mark.parametrize("include_shares", [False, True])
+def test_credentials_helpers_select_and_deduplicate_paths(api_client, db_engine, include_shares):
     from marathon.server.db.settings_writes import credentials_for_paths, get_share_credentials
 
     put_settings(api_client, [
@@ -357,10 +358,21 @@ def test_credentials_helpers_select_and_deduplicate_paths(api_client, db_engine)
     ])
     with db_engine.connect() as connection:
         credentials = get_share_credentials(connection)
-        selected = credentials_for_paths(connection, [r"\\SRV\media", r"\\srv\archive", r"\\unknown\share"])
+        paths = [r"\\SRV\Media", r"\\srv\media\a.mxf", r"\\srv\Archive", r"\\unknown\share", "/data/local"]
+        if include_shares:
+            paths.append(r"\\srv\media\copy.mxf")
+        selected = (credentials_for_paths(connection, iter(paths), include_shares=True)
+                    if include_shares else credentials_for_paths(connection, iter(paths)))
 
     assert credentials == {"srv": {"username": "alice", "password": "secret-value"}, "other": {"username": "bob", "password": "other-secret"}}
-    assert selected == [{"server": "srv", "username": "alice", "password": "secret-value"}]
+    expected = {"server": "srv", "username": "alice", "password": "secret-value"}
+    if include_shares:
+        assert selected == [
+            {**expected, "server": "SRV", "shares": ["Media"]},
+            {**expected, "shares": ["media", "Archive"]},
+        ]
+    else:
+        assert selected == [expected]
 
 
 def test_credential_change_clears_only_matching_worker_reachability(api_client, db_engine):

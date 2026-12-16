@@ -1,5 +1,12 @@
 import type { Connection, Edge } from '@xyflow/react'
 
+/** Keeps the edge below nodes and allows only eligible target reconnections. */
+export function edge_view<T extends Edge>(edge: T, editing: boolean, reconnectable: boolean, locked: boolean): T {
+  const view = { ...edge, reconnectable: editing && reconnectable && !locked ? 'target' as const : false }
+  delete view.zIndex
+  return view
+}
+
 export function last_incoming_edge(edges: readonly Edge[], target_id: string): Edge | undefined {
   for (let index = edges.length - 1; index >= 0; index -= 1) {
     if (edges[index].target === target_id) return edges[index]

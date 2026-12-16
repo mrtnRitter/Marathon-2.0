@@ -3,6 +3,7 @@
 # IMPORTS
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
@@ -110,28 +111,36 @@ def get_share_credentials(connection: Connection) -> dict[str, dict[str, str]]:
     }
 
 
-def credentials_for_paths(connection: Connection, paths: Iterable[str]) -> list[dict[str, str]]:
-    """Return distinct credentials for registered file servers referenced by UNC paths."""
+def credentials_for_paths(
+    connection: Connection, paths: Iterable[str], include_shares: bool = False,
+) -> list[dict[str, Any]]:
+    """Return UNC server credentials, preserving exact server and share names for mounts."""
     credentials = get_share_credentials(connection)
     addresses = {server["address"].casefold(): server["address"] for server in get_file_servers(connection)}
-    result: list[dict[str, str]] = []
-    seen: set[str] = set()
+    result: dict[str, dict[str, Any]] = {}
+    seen_shares: set[tuple[str, str]] = set()
     for path in paths:
         root = share_root(path)
         if root is None:
             continue
-        address = root[2:].split("\\", 1)[0]
+        address, share = root[2:].split("\\", 1)
         address_key = address.casefold()
         credential = credentials.get(address_key)
-        if credential is None or address_key in seen:
+        if credential is None:
             continue
-        seen.add(address_key)
-        result.append({
-            "server": addresses.get(address_key, address),
-            "username": credential["username"],
-            "password": credential["password"],
-        })
-    return result
+        result_key = address if include_shares else address_key
+        if result_key not in result:
+            server = address if include_shares else addresses.get(address_key, address)
+            entry: dict[str, Any] = {"server": server, **credential}
+            if include_shares:
+                entry["shares"] = []
+            result[result_key] = entry
+        if include_shares:
+            share_key = (address, share)
+            if share_key not in seen_shares:
+                seen_shares.add(share_key)
+                result[result_key]["shares"].append(share)
+    return list(result.values())
 
 
 def get_settings(connection: Connection) -> dict:

@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from marathon.common.share_login import ShareLoginDenied, ShareLoginFailed
+from marathon.common.share_mount import ShareMountUnavailable
 from marathon.modules._job import JobStopped, ModuleResult, SpawnedAsset
 import marathon.worker.runtime as worker_runtime
 from marathon.worker.runtime import WorkerRuntime
@@ -718,7 +719,11 @@ def test_progress_server_error_does_not_delay_asset_result(server: WorkerTestSer
 
 @pytest.mark.parametrize(
     ("login_error", "retry"),
-    [(ShareLoginDenied("srv"), False), (ShareLoginFailed("srv", 1460), True)],
+    [
+        (ShareLoginDenied("srv"), False),
+        (ShareLoginFailed("srv", 1460), True),
+        (ShareMountUnavailable("srv", "cifs-utils fehlt"), True),
+    ],
 )
 def test_share_login_errors_fail_asset_before_host(
     server: WorkerTestServer,
@@ -727,22 +732,31 @@ def test_share_login_errors_fail_asset_before_host(
     login_error: Exception,
     retry: bool,
 ) -> None:
+    use_mounts = isinstance(login_error, ShareMountUnavailable)
+    credential = {"server": "srv", "username": "alice", "password": "login-secret"}
+    if use_mounts:
+        credential["shares"] = ["media"]
     host_marker = tmp_path / "host-started"
     server.routes["poll"] = lambda _: (
         200,
         {"jobs": [protocol3_job("j1", [{"id": "a1", "name": "one", "path": "/one"}]) | {
-            "credentials": [{"server": "srv", "username": "alice", "password": "login-secret"}],
+            "credentials": [credential],
         }], "cancel": []},
     ) if not server.matching("/start") else (200, {"jobs": [], "cancel": []})
 
-    def ensure_login(*_args: Any, **_kwargs: Any) -> None:
+    def reject_share_access(*_args: Any, **_kwargs: Any) -> None:
         raise login_error
 
     host_source = (
         f"import pathlib; pathlib.Path({str(host_marker)!r}).write_text('started'); "
         "print('{\"result\":{\"outcome\":\"result\"}}')"
     )
-    monkeypatch.setattr(worker_runtime, "ensure_login", ensure_login)
+    monkeypatch.setattr(worker_runtime, "_use_mounts", lambda: use_mounts, raising=False)
+    if use_mounts:
+        monkeypatch.setattr(worker_runtime, "ensure_mount", reject_share_access, raising=False)
+        monkeypatch.setattr(worker_runtime, "ensure_login", lambda *args, **kwargs: None)
+    else:
+        monkeypatch.setattr(worker_runtime, "ensure_login", reject_share_access)
     stop, thread, _ = start_runtime(
         server, settings={}, host_command_factory=lambda: [sys.executable, "-c", host_source]
     )
@@ -760,27 +774,36 @@ def test_share_login_errors_fail_asset_before_host(
         stop_runtime(stop, thread)
 
 
+@pytest.mark.parametrize("use_mounts", [False, True])
 def test_login_precedes_host_and_password_is_not_logged_or_sent_to_stdin(
     server: WorkerTestServer,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
+    use_mounts: bool,
 ) -> None:
     login_marker = tmp_path / "login-complete"
     host_marker = tmp_path / "host-started-after-login"
     stdin_file = tmp_path / "host-stdin"
     secret = "host-secret-value"
+    credential = {"server": "srv", "username": "alice", "password": secret}
+    if use_mounts:
+        credential["shares"] = ["media"]
     server.routes["poll"] = lambda _: (
         200,
         {"jobs": [protocol3_job("j1", [{"id": "a1", "name": "one", "path": "/one"}]) | {
-            "credentials": [{"server": "srv", "username": "alice", "password": secret}],
+            "credentials": [credential],
         }], "cancel": []},
     ) if not server.matching("/start") else (200, {"jobs": [], "cancel": []})
 
-    def ensure_login(server_name: str, username: str, password: str, *, timeout_s: float = 30, stop=None) -> None:
-        assert (server_name, username, password, timeout_s) == ("srv", "alice", secret, 30)
+    def record_access(server_name: str, username: str, password: str, *, stop: threading.Event) -> None:
+        assert (server_name, username, password) == ("srv", "alice", secret)
         assert stop is not None and not stop.is_set()
         login_marker.write_text("done", encoding="utf-8")
+
+    def ensure_mount(server_name: str, share: str, username: str, password: str, *, stop: threading.Event) -> None:
+        assert share == "media"
+        record_access(server_name, username, password, stop=stop)
 
     host_source = (
         "import json, pathlib, sys; "
@@ -788,7 +811,12 @@ def test_login_precedes_host_and_password_is_not_logged_or_sent_to_stdin(
         f"pathlib.Path({str(host_marker)!r}).write_text(str(pathlib.Path({str(login_marker)!r}).exists())); "
         "print(json.dumps({'result': {'outcome': 'result'}}))"
     )
-    monkeypatch.setattr(worker_runtime, "ensure_login", ensure_login)
+    monkeypatch.setattr(worker_runtime, "_use_mounts", lambda: use_mounts)
+    if use_mounts:
+        monkeypatch.setattr(worker_runtime, "ensure_login", lambda *args, **kwargs: pytest.fail("unexpected Windows login"))
+    else:
+        monkeypatch.setattr(worker_runtime, "ensure_login", record_access)
+    monkeypatch.setattr(worker_runtime, "ensure_mount", ensure_mount)
     with caplog.at_level(logging.DEBUG):
         stop, thread, _ = start_runtime(
             server, settings={}, host_command_factory=lambda: [sys.executable, "-c", host_source]
@@ -830,6 +858,7 @@ def test_hanging_share_login_does_not_block_poll_or_other_assets(
             assert release_login.wait(5), "Test hat die Anmeldung nicht freigegeben"
 
     server.routes["poll"] = poll
+    monkeypatch.setattr(worker_runtime, "_use_mounts", lambda: False)
     monkeypatch.setattr(worker_runtime, "ensure_login", ensure_login)
     stop, thread, _ = start_runtime(server, settings={"output": "ok"}, host_command_factory=host_command)
     try:
@@ -845,3 +874,57 @@ def test_hanging_share_login_does_not_block_poll_or_other_assets(
     finally:
         release_login.set()
         stop_runtime(stop, thread)
+
+
+
+@pytest.mark.parametrize("use_mounts", [False, True])
+def test_share_credentials_use_platform_access(monkeypatch: pytest.MonkeyPatch, use_mounts: bool) -> None:
+    stop = threading.Event()
+    mounts = []
+    logins = []
+    credentials = [
+        None,
+        {"server": "bad", "username": None, "password": "test-secret", "shares": ["bad"]},
+        {"server": "srv", "username": "alice", "password": "test-secret", "shares": ["media", None, "archive"]},
+        {"server": "legacy", "username": "bob", "password": "fixture-secret"},
+    ]
+    monkeypatch.setattr(worker_runtime, "_use_mounts", lambda: use_mounts)
+    monkeypatch.setattr(worker_runtime, "ensure_mount", lambda *args, stop: mounts.append((args, stop)))
+    monkeypatch.setattr(worker_runtime, "ensure_login", lambda *args, stop: logins.append((args, stop)))
+
+    worker_runtime._ensure_share_logins(credentials, stop)
+
+    if use_mounts:
+        assert mounts == [(("srv", share, "alice", "test-secret"), stop) for share in ("media", "archive")]
+        assert logins == []
+    else:
+        assert mounts == []
+        assert logins == [(("srv", "alice", "test-secret"), stop), (("legacy", "bob", "fixture-secret"), stop)]
+
+
+def test_stop_during_first_mount_skips_remaining_shares(monkeypatch: pytest.MonkeyPatch) -> None:
+    stop = threading.Event()
+    entered_mount = threading.Event()
+    exited_mount = threading.Event()
+    mounts = []
+    credentials = [{"server": "srv", "username": "alice", "password": "test-secret", "shares": ["media", "archive"]}]
+
+    def mount(server: str, share: str, username: str, password: str, *, stop: threading.Event) -> None:
+        mounts.append(share)
+        entered_mount.set()
+        if stop.wait(3):
+            exited_mount.set()
+
+    monkeypatch.setattr(worker_runtime, "_use_mounts", lambda: True)
+    monkeypatch.setattr(worker_runtime, "ensure_mount", mount)
+    monkeypatch.setattr(worker_runtime, "ensure_login", lambda *args, **kwargs: None)
+    thread = threading.Thread(target=worker_runtime._ensure_share_logins, args=(credentials, stop), daemon=True)
+    thread.start()
+    try:
+        assert entered_mount.wait(1)
+    finally:
+        stop.set()
+        thread.join(1)
+    assert exited_mount.is_set()
+    assert not thread.is_alive()
+    assert mounts == ["media"]

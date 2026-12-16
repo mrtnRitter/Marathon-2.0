@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Connection
 
 from marathon.common.availability import AvailabilityError, default_availability, normalize_availability
-from marathon.common.worker_paths import to_worker_path
+from marathon.common.worker_paths import from_worker_path, to_worker_path
 from marathon.modules import module_path_refs
 from marathon.server.config import EngineConfig
 from marathon.server.engine.flow import asset_file_path
@@ -38,6 +38,10 @@ def _normalized_availability(value: object) -> dict[str, Any]:
         return normalize_availability(value)
     except AvailabilityError:
         return default_availability()
+
+
+def _sends_credentials(worker_id: str, platform: str) -> bool:
+    return platform == "Windows" or (worker_id == "server-worker" and platform == "Linux")
 
 
 def _job_paths(job: Mapping[str, Any]) -> list[str]:
@@ -233,12 +237,16 @@ def poll_commands(
     if jobs:
         path_context = worker_path_context(connection, worker_id)
         platform, mappings = path_context
-        jobs = [job_for_worker(job, platform, mappings) for job in jobs]
-        if platform == "Windows":
-            for job in jobs:
-                credentials = credentials_for_paths(connection, _job_paths(job))
-                if credentials:
-                    job["credentials"] = credentials
+        sends_credentials = _sends_credentials(worker_id, platform)
+        for index, job in enumerate(jobs):
+            credentials = (
+                credentials_for_paths(connection, _job_paths(job), include_shares=platform == "Linux")
+                if sends_credentials else []
+            )
+            entry = job_for_worker(job, platform, mappings)
+            if credentials:
+                entry["credentials"] = credentials
+            jobs[index] = entry
 
     cancelling = list(connection.execute(
         text("SELECT id FROM jobs WHERE worker_id = :worker_id AND status = 'cancelling' ORDER BY id"),
@@ -280,16 +288,16 @@ def poll_commands(
         now = datetime.now(timezone.utc)
         fs_requests = take_fs_requests(connection, worker_id, now)
         scan_requests = take_scan_requests(connection, worker_id, now)
-        if fs_requests or scan_requests:
+        if fs_requests:
             if path_context is None:
                 path_context = worker_path_context(connection, worker_id)
             platform, mappings = path_context
-            if platform == "Windows":
+            if _sends_credentials(worker_id, platform):
                 for fs_request in fs_requests:
-                    credentials = credentials_for_paths(connection, [fs_request["path"]])
+                    path = from_worker_path(fs_request["path"], platform, mappings)
+                    credentials = credentials_for_paths(connection, [path], include_shares=platform == "Linux")
                     if credentials:
                         fs_request["credentials"] = credentials
-        if fs_requests:
             response["fs"] = fs_requests
         if scan_requests:
             if path_context is None:
@@ -304,8 +312,10 @@ def poll_commands(
                     "page_files": config.scan_page_files,
                     "heartbeat_s": max(1, config.scan_heartbeat_timeout_s // 3),
                 }
-                if platform == "Windows":
-                    credentials = credentials_for_paths(connection, [scan_request["path"]])
+                if _sends_credentials(worker_id, platform):
+                    credentials = credentials_for_paths(
+                        connection, [scan_request["path"]], include_shares=platform == "Linux"
+                    )
                     if credentials:
                         entry["credentials"] = credentials
                 response["scan"].append(entry)

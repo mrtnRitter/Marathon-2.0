@@ -1,6 +1,7 @@
 """Linux production installation support."""
 
 # IMPORTS
+import errno
 import os
 import shlex
 import shutil
@@ -10,6 +11,7 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
+from marathon.prod.mount_helper import helper_file, helper_text, sudoers_file, sudoers_text
 from marathon.server.config import load_server_config
 
 
@@ -226,6 +228,12 @@ def _rollback(
     unit_written: bool,
     cli_written: bool,
     enable_attempted: bool,
+    helper_path: Path,
+    sudoers_path: Path,
+    share_mount_root: Path,
+    helper_written: bool,
+    sudoers_written: bool,
+    share_mount_created: bool,
     runner: Runner,
 ) -> list[str]:
     """Attempt every applicable reverse step and collect failures."""
@@ -237,14 +245,26 @@ def _rollback(
         except BaseException as error:
             errors.append(str(error) or type(error).__name__)
 
-    for path, was_written in ((cli_path, cli_written), (unit_path, unit_written)):
+    for path, was_written, directory in (
+        (helper_path, helper_written, False),
+        (sudoers_path, sudoers_written, False),
+        (share_mount_root, share_mount_created, True),
+        (unit_path, unit_written, False),
+        (cli_path, cli_written, False),
+    ):
         if not was_written:
             continue
+        action = "rmdir" if directory else "unlink"
         try:
-            path.unlink(missing_ok=True)
+            if directory:
+                path.rmdir()
+            else:
+                path.unlink(missing_ok=True)
         except BaseException as error:
+            if directory and isinstance(error, OSError) and error.errno in (errno.ENOTEMPTY, errno.EEXIST, errno.ENOENT):
+                continue
             detail = str(error) or type(error).__name__
-            errors.append(f"unlink {path} ({detail})")
+            errors.append(f"{action} {path} ({detail})")
 
     if unit_written:
         try:
@@ -279,18 +299,119 @@ def _health_url(config_file: Path) -> tuple[str, str]:
     return f"http://{host}:{server.port}/api/v1/health", config.proxy.public_url
 
 
+def _distro_family(os_release_text: str) -> str:
+    identifiers = {}
+    for line in os_release_text.splitlines():
+        key, _, value = line.partition("=")
+        if key.strip() in ("ID", "ID_LIKE"):
+            identifiers[key.strip()] = value.strip().strip("\"'").casefold()
+    for distro in (identifiers.get("ID", ""), *identifiers.get("ID_LIKE", "").split()):
+        if distro in ("debian", "ubuntu"):
+            return "debian"
+        if distro in ("fedora", "rhel", "centos", "rocky", "almalinux"):
+            return "fedora"
+        if distro in ("suse", "sles") or distro.startswith("opensuse"):
+            return "suse"
+    return ""
+
+
+def _missing_packages(family: str, which: Callable[[str], str | None]) -> list[str]:
+    missing = []
+    if not (which("mount.cifs") or any(os.path.exists(path) for path in ("/sbin/mount.cifs", "/usr/sbin/mount.cifs"))):
+        missing.append("cifs-utils")
+    if not which("smbclient"):
+        missing.append("samba-client" if family in ("fedora", "suse") else "smbclient")
+    return missing
+
+
+def _package_commands(family: str, packages: list[str]) -> list[list[str]]:
+    if not packages:
+        return []
+    if family == "debian":
+        apt = ["env", "DEBIAN_FRONTEND=noninteractive", "apt-get"]
+        return [[*apt, "update"], [*apt, "install", "-y", *packages]]
+    if family == "fedora":
+        return [["dnf", "install", "-y", *packages]]
+    if family == "suse":
+        return [["zypper", "--non-interactive", "install", *packages]]
+    return []
+
+
+def _share_hint(family: str, missing: list[str]) -> str | None:
+    if not missing:
+        return None
+    names = " und ".join(missing)
+    manager = {"debian": "apt-get", "fedora": "dnf", "suse": "zypper"}.get(family)
+    if manager:
+        command = f"sudo {manager} install {' '.join(missing)}"
+    else:
+        command = "mit dem Paketmanager der Distribution: cifs-utils, smbclient (bzw. samba-client)"
+    return f"Hinweis: {names} fehlt – Freigaben der Dateiserver sind erst danach erreichbar. Nachinstallieren: {command}"
+
+
+def _prepare_share_packages(os_release_path: Path, which: Callable[[str], str | None], runner: Runner) -> str | None:
+    missing = _missing_packages("", which)
+    if not missing:
+        return None
+    try:
+        family = _distro_family(os_release_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError):
+        family = ""
+    packages = ["cifs-utils", "samba-client" if family in ("fedora", "suse") else "smbclient"]
+    for command in _package_commands(family, packages):
+        try:
+            _run_command(command, 600, None, runner)
+        except RuntimeError:
+            pass
+    return _share_hint(family, _missing_packages(family, which))
+
+
+def _report_health(
+    root: Path, get: Callable[[str, float], int], timeout_s: float, poll_s: float,
+) -> None:
+    unavailable = "Dienst gestartet, aber noch nicht erreichbar – sudo marathon logs"
+    try:
+        health_url, public_url = _health_url(root / "config" / "marathon.toml")
+    except Exception:
+        print(unavailable)
+        return
+
+    get_time = time.monotonic
+    deadline = get_time() + timeout_s
+    while True:
+        try:
+            if get(health_url, 3.0) == 200:
+                print(f"Marathon läuft: {public_url}")
+                print("Admin-Code: sudo marathon admin-code")
+                return
+        except Exception:
+            pass
+
+        remaining = deadline - get_time()
+        if remaining <= 0:
+            break
+        time.sleep(min(max(0.0, poll_s), remaining))
+
+    print(unavailable)
+
+
 def install(
     source_dir: Path,
     *,
     root: Path = install_root,
     unit_path: Path = unit_file,
     cli_path: Path = cli_file,
+    helper_path: Path = helper_file,
+    sudoers_path: Path = sudoers_file,
+    share_mount_root: Path = Path("/mnt/marathon"),
+    os_release_path: Path = Path("/etc/os-release"),
+    which: Callable[[str], str | None] = shutil.which,
     runner: Runner | None = None,
     http_get: Callable[[str, float], int] | None = None,
     health_timeout_s: float = 120.0,
     health_poll_s: float = 2.0,
 ) -> int:
-    """Install Marathon on Linux, rolling back failures before service start."""
+    """Install Marathon on Linux, rolling back failures before the health check."""
     command_runner = runner or _default_runner
     get = http_get or _default_http_get
     user_created = False
@@ -298,6 +419,9 @@ def install(
     unit_written = False
     cli_written = False
     enable_attempted = False
+    helper_written = False
+    sudoers_written = False
+    share_mount_created = False
 
     try:
         user_exists = _run_command(["id", "-u", service_user], 120, None, command_runner) == 0
@@ -355,6 +479,46 @@ def install(
         _run_checked(["systemctl", "daemon-reload"], 120, None, command_runner)
         enable_attempted = True
         _run_checked(["systemctl", "enable", "--now", service_name], 120, None, command_runner)
+
+        try:
+            helper_path.parent.mkdir(parents=True, exist_ok=True)
+            with helper_path.open("x", encoding="utf-8", newline="\n") as stream:
+                helper_written = True
+                stream.write(helper_text())
+            helper_path.chmod(0o755)
+            if not share_mount_root.is_dir():
+                share_mount_root.mkdir(mode=0o755, parents=True)
+                share_mount_created = True
+                share_mount_root.chmod(0o755)
+
+            visudo = which("visudo")
+            if visudo is not None:
+                temp = sudoers_path.with_name(f"{sudoers_path.name}.tmp")
+                temp_written = False
+                try:
+                    sudoers_path.parent.mkdir(parents=True, exist_ok=True)
+                    with temp.open("x", encoding="utf-8", newline="\n") as stream:
+                        temp_written = True
+                        stream.write(sudoers_text())
+                    temp.chmod(0o440)
+                    try:
+                        valid = _run_command([visudo, "-cf", str(temp)], 60, None, command_runner) == 0
+                    except RuntimeError:
+                        valid = False
+                    if valid:
+                        try:
+                            os.replace(temp, sudoers_path)
+                        except KeyboardInterrupt:
+                            sudoers_written = not temp.exists() and sudoers_path.is_file()
+                            raise
+                        else:
+                            sudoers_written = True
+                finally:
+                    if temp_written and not sudoers_written:
+                        temp.unlink(missing_ok=True)
+        except OSError as error:
+            raise RuntimeError(f"Freigaben konnten nicht eingerichtet werden ({error})") from error
+        package_hint = _prepare_share_packages(os_release_path, which, command_runner)
     except BaseException as error:
         failure = "abgebrochen" if isinstance(error, KeyboardInterrupt) else str(error)
         print(f"Installation fehlgeschlagen: {failure}")
@@ -367,35 +531,26 @@ def install(
             unit_written,
             cli_written,
             enable_attempted,
+            helper_path,
+            sudoers_path,
+            share_mount_root,
+            helper_written,
+            sudoers_written,
+            share_mount_created,
             command_runner,
         )
         for rollback_error in rollback_errors:
             print(f"Rückbau unvollständig: {rollback_error}")
         return 1
 
-    try:
-        health_url, public_url = _health_url(root / "config" / "marathon.toml")
-    except Exception:
-        print("Dienst gestartet, aber noch nicht erreichbar – sudo marathon logs")
-        return 0
-
-    get_time = time.monotonic
-    deadline = get_time() + health_timeout_s
-    while True:
-        try:
-            if get(health_url, 3.0) == 200:
-                print(f"Marathon läuft: {public_url}")
-                print("Admin-Code: sudo marathon admin-code")
-                return 0
-        except Exception:
-            pass
-
-        remaining = deadline - get_time()
-        if remaining <= 0:
-            break
-        time.sleep(min(max(0.0, health_poll_s), remaining))
-
-    print("Dienst gestartet, aber noch nicht erreichbar – sudo marathon logs")
+    _report_health(root, get, health_timeout_s, health_poll_s)
+    if package_hint:
+        print(package_hint)
+    if not sudoers_written:
+        print(
+            "Hinweis: sudo fehlt – Freigaben der Dateiserver lassen sich erst danach einhängen. "
+            "sudo installieren und die Einrichtung erneut ausführen."
+        )
     return 0
 
 

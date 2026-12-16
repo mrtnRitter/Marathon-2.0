@@ -14,13 +14,15 @@ from sqlalchemy import text
 
 from auth_helpers import sign_in
 
+from marathon.common.share_login import ShareLoginDenied, ShareLoginFailed
+from marathon.common.share_mount import ShareMountUnavailable
 from marathon.server.api import fs
 from marathon.server.app import create_app
 
 
 # CONFIG
 _invalid_path_detail = "Nur Freigaben der eingetragenen Dateiserver"
-_non_windows_detail = "Freigaben lassen sich nur auf einem Windows-Server anzeigen"
+_non_windows_detail = "Freigaben lassen sich nur auf einem Windows- oder Linux-Server anzeigen"
 
 
 # FIXTURES
@@ -57,7 +59,7 @@ def api_client(db_engine):
     ],
 )
 def test_rejects_unregistered_or_non_unc_paths_before_platform_check(api_client, monkeypatch, path):
-    monkeypatch.setattr(fs, "os_name", "posix")
+    monkeypatch.setattr(fs, "os_name", "linux")
 
     response = api_client.get("/api/v1/fs/entries", params={"path": path})
 
@@ -85,7 +87,7 @@ def test_rejects_paths_that_escape_registered_share(api_client, monkeypatch, pat
     assert listed_paths == []
 
 
-def test_registered_server_requires_windows(api_client, monkeypatch):
+def test_registered_server_requires_windows_or_linux(api_client, monkeypatch):
     monkeypatch.setattr(fs, "os_name", "posix")
     monkeypatch.setattr(fs._executor, "submit", lambda *args, **kwargs: pytest.fail("executor must not start"))
 
@@ -406,3 +408,125 @@ def test_file_server_login_errors_use_existing_responses(api_client, db_engine, 
     assert response.status_code == status, response.text
     assert response.json() == {"detail": detail}
     assert "secret-value" not in response.text
+
+
+# LINUX SERVER
+@pytest.fixture
+def linux_credentials(db_engine, monkeypatch):
+    """Configure test credentials for the Linux file dialog."""
+    monkeypatch.setattr(fs, "os_name", "linux")
+    _save_credentials(db_engine, {"srv": {"username": "alice", "password": "secret-value"}})
+
+
+def test_linux_lists_registered_server_shares(api_client, linux_credentials, monkeypatch):
+    def list_shares(host, username, password, *, timeout_s, stop):
+        assert (host, username, password) == ("SRV", "alice", "secret-value")
+        assert timeout_s == fs.list_timeout_s
+        assert not stop.is_set()
+        return ["Media", "Archive"]
+
+    monkeypatch.setattr(fs, "list_shares", list_shares, raising=False)
+    response = api_client.get("/api/v1/fs/entries", params={"path": r"\\SRV"})
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "path": r"\\SRV",
+        "parent": None,
+        "entries": [
+            {"name": name, "path": rf"\\SRV\{name}", "is_dir": True,
+             "size": None, "modified_at": None, "ext": ""}
+            for name in ["Archive", "Media"]
+        ],
+        "total_count": 2,
+        "truncated": False,
+    }
+
+
+def test_linux_lists_mounted_subfolder_with_unc_paths(api_client, linux_credentials, monkeypatch, tmp_path):
+    from marathon.server import share_access
+
+    mounted = tmp_path / "srv" / "media"
+    folder = mounted / "a"
+    folder.mkdir(parents=True)
+    (folder / "clip.MP4").write_bytes(b"clip")
+
+    def ensure_mount(host, share, username, password, *, timeout_s, stop):
+        assert (host, share, username, password) == ("srv", "media", "alice", "secret-value")
+        assert timeout_s == fs.list_timeout_s
+        assert not stop.is_set()
+        return mounted
+
+    monkeypatch.setattr(share_access, "_os", "linux")
+    monkeypatch.setattr(share_access, "ensure_mount", ensure_mount)
+    monkeypatch.setattr(share_access, "local_share_path", lambda host, share: tmp_path / host / share)
+    response = api_client.get("/api/v1/fs/entries", params={"path": "//srv/media/a"})
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["path"] == r"\\srv\media\a"
+    assert body["parent"] == r"\\srv\media"
+    assert [(entry["path"], entry["size"], entry["ext"]) for entry in body["entries"]] == [
+        (r"\\srv\media\a\clip.MP4", 4, ".mp4"),
+    ]
+
+
+@pytest.mark.parametrize("path", [r"\\srv", r"\\srv\media\a"])
+def test_linux_requires_credentials(api_client, monkeypatch, path):
+    from marathon.server import share_access
+
+    monkeypatch.setattr(fs, "os_name", "linux")
+    monkeypatch.setattr(share_access, "_os", "linux")
+
+    response = api_client.get("/api/v1/fs/entries", params={"path": path})
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": f"Kein Zugriff auf {path}"}
+
+
+@pytest.mark.parametrize(
+    ("path", "error", "status", "message"),
+    [
+        (r"\\srv", ShareLoginDenied("srv"), 403, "Kein Zugriff auf"),
+        (r"\\srv", ShareMountUnavailable("srv", "smbclient fehlt"), 502, "Freigaben nicht lesbar:"),
+        (r"\\srv\media", ShareMountUnavailable("srv", "cifs-utils fehlt"), 502, "Ordner nicht lesbar:"),
+        (r"\\srv\media", ShareLoginFailed("srv", 1460), 504, "Ordner antwortet nicht:"),
+    ],
+)
+def test_linux_share_errors_preserve_status_and_message(
+    api_client, linux_credentials, monkeypatch, path, error, status, message
+):
+    from marathon.server import share_access
+
+    def fail(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(share_access, "_os", "linux")
+    monkeypatch.setattr(share_access, "ensure_mount", fail)
+    monkeypatch.setattr(fs, "list_shares", fail)
+    response = api_client.get("/api/v1/fs/entries", params={"path": path})
+
+    assert response.status_code == status, response.text
+    assert response.json() == {"detail": f"{message} {path}"}
+
+
+@pytest.mark.parametrize("path", [r"\\srv", r"\\srv\media"])
+def test_linux_listing_timeout_signals_stop(api_client, linux_credentials, monkeypatch, path):
+    from marathon.server import share_access
+
+    stopped = Event()
+
+    def hang(*args, stop, **kwargs):
+        if stop.wait(1.5):
+            stopped.set()
+        raise ShareLoginFailed("srv", 995)
+
+    monkeypatch.setattr(fs, "list_timeout_s", 0.15)
+    monkeypatch.setattr(fs, "list_shares", hang)
+    monkeypatch.setattr(share_access, "_os", "linux")
+    monkeypatch.setattr(share_access, "ensure_mount", hang)
+    started = monotonic()
+    response = api_client.get("/api/v1/fs/entries", params={"path": path})
+
+    assert monotonic() - started < 0.8
+    assert response.status_code == 504
+    assert stopped.wait(0.5)

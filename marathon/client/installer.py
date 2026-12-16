@@ -331,7 +331,6 @@ def uninstall(
     ops.set_uninstall_entry(app_key, None)
     delete_credentials(base)
     _close_installation_log(base)
-    ops.message(display_name, "Marathon-Worker wurde entfernt.")
     ops.schedule_delete(base)
     return 0
 

@@ -23,7 +23,7 @@ import { is_lock_conflict } from '../../lib/access'
 import { lock_held_prefix, type EditLockState } from '../../lib/edit_lock'
 import { EditorActionsContext, EditorModeContext, drag_mime, type EditorMode, type ModuleFlowNode, type ModuleNodeData, ModuleProgressContext, type ModuleProgressContextValue } from './editor_types'
 import { apply_lock, carry_node_selection, create_decoration_edges, create_decoration_nodes, create_edge, create_node, locked_ids, lock_edges, lock_targets, new_module, route_edges_to_decorations, to_edges, to_graph_input, to_nodes, view_nodes, prune_module_connections, type WorkflowCanvasNode } from './graph_mapping'
-import { is_valid_connection as check_valid_connection, reconnectable_edge_ids } from './connections'
+import { edge_view, is_valid_connection as check_valid_connection, reconnectable_edge_ids } from './connections'
 import { ModuleActivityPanel } from './ModuleActivityPanel'
 import { ModuleNode } from './ModuleNode'
 import { BridgedEdge, EdgeBridgeProvider } from './BridgedEdge'
@@ -320,11 +320,9 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
     }))
   }, [selection_rect, transform, editing])
   const reconnectable_ids = useMemo(() => reconnectable_edge_ids(edges, locked_ids(nodes)), [edges, nodes])
-  const display_edges = useMemo(() => canvas_edges.map(edge => edge.data?.decoration_link === true
-    ? { ...edge, reconnectable: false }
-    : editing && reconnectable_ids.has(edge.id)
-      ? { ...edge, reconnectable: 'target' as const, zIndex: 1001 }
-      : { ...edge, reconnectable: false }), [canvas_edges, editing, reconnectable_ids])
+  const display_edges = useMemo(() => canvas_edges.map(edge => (
+    edge_view(edge, editing, reconnectable_ids.has(edge.id), edge.data?.decoration_link === true)
+  )), [canvas_edges, editing, reconnectable_ids])
   const selected_nodes = nodes.filter(node => node.selected)
   const invalid = nodes.filter(node => has_setting_errors(node.data.module_type, node.data.module.settings))
   const changed_preset_names = changed_preset_module_names(nodes.map(node => node.data.module))
@@ -658,8 +656,11 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
                   onReconnect={on_reconnect}
                   onReconnectEnd={on_reconnect_end}
                   edgesReconnectable={editing}
+                  elevateNodesOnSelect={false}
+                  elevateEdgesOnSelect={false}
                   edgeTypes={edge_types}
                   connectionLineComponent={RimConnectionLine}
+                  connectionLineContainerStyle={{ zIndex: 0 }}
                   isValidConnection={is_valid_connection}
                   onNodeClick={on_node_click}
                   onNodeDoubleClick={on_node_double_click}

@@ -452,6 +452,7 @@ def test_share_login_error_prevents_watchfolder_scan(
         login_calls.append((server, username, password))
         raise login_error
 
+    monkeypatch.setattr(worker_runtime, "_use_mounts", lambda: False)
     monkeypatch.setattr(worker_runtime, "ensure_login", ensure_login)
     monkeypatch.setattr(worker_runtime, "iter_folder", lambda *_: pytest.fail("scan started before login"))
     runtime._handle_poll({"scan": [scan_request(credentials=[{
@@ -475,6 +476,7 @@ def test_stop_during_share_login_suppresses_watchfolder_scan(monkeypatch: pytest
         entered.set()
         assert release.wait(3), "Test hat die Anmeldung nicht freigegeben"
 
+    monkeypatch.setattr(worker_runtime, "_use_mounts", lambda: False)
     monkeypatch.setattr(worker_runtime, "ensure_login", ensure_login)
     monkeypatch.setattr(worker_runtime, "iter_folder", lambda settings, _stop: listing_calls.append(settings.path) or iter(()))
     try:

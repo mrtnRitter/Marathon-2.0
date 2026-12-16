@@ -24,6 +24,7 @@ from marathon.server.backup_settings import auto_status, get_backup_settings, re
 from marathon.server.config import root_dir
 from marathon.server.db.dump import DumpCancelled, export_database
 from marathon.server.schedule import ScheduleError, next_occurrence
+from marathon.server.share_access import server_share_path
 
 
 # CONFIG
@@ -208,16 +209,15 @@ def run_backup(
     root: Path,
     directory: Path,
     export_timeout_s: float = 1800.0,
+    resolve_path: Callable[[str], str] = lambda path: path,
 ) -> dict[str, Any]:
     """Export, archive, retain, and persist one backup run result."""
     root = Path(root).resolve()
     directory = Path(directory)
     configured_path = settings.get("path")
-    backup_directory = Path(configured_path) if isinstance(configured_path, str) and configured_path.strip() else None
     started_at = _utc_text(now)
     filename = backup_file_name(role, now, trigger)
-    final_path = backup_directory / filename if backup_directory is not None else None
-    part_path = backup_directory / f"{filename}.part" if backup_directory is not None else None
+    part_path: Path | None = None
     work_dir = directory / "work"
     timed_out = False
     ok = False
@@ -236,8 +236,13 @@ def run_backup(
 
     try:
         directory.mkdir(parents=True, exist_ok=True)
-        if backup_directory is None:
+        if not isinstance(configured_path, str) or not configured_path.strip():
             raise ValueError("kein Backup-Ordner eingetragen")
+        backup_directory = Path(resolve_path(configured_path))
+        if should_stop():
+            raise BackupStopped("Backup processing stopped")
+        final_path = backup_directory / filename
+        part_path = backup_directory / f"{filename}.part"
         backup_directory.mkdir(parents=True, exist_ok=True)
         for stale_part in backup_directory.glob(f"marathon-backup-{role}-*.mbak.part"):
             stale_part.unlink()
@@ -571,8 +576,9 @@ class BackupRunner:
         started_text = _utc_text(started)
         persist_result = False
         try:
+            engine = self._engine_provider()
             result = self._run_function(
-                self._engine_provider(),
+                engine,
                 settings=settings,
                 password=password,
                 role=self._role,
@@ -581,6 +587,7 @@ class BackupRunner:
                 should_stop=self._stop_event.is_set,
                 root=self._root,
                 directory=self._directory,
+                resolve_path=lambda p: server_share_path(engine, p, timeout_s=30, stop=self._stop_event),
             )
             if not isinstance(result, dict):
                 raise TypeError("Backup-Lauf lieferte kein Ergebnis")

@@ -2,6 +2,18 @@ Prüfplan Martin
 
 Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. Hier steht nur, was kein Test zeigen kann: Bedienung, Darstellung, Verständlichkeit und Verhalten auf echten Windows-Rechnern. Es gibt keine Klickfolgen. Sieh Dir den Bereich an, wie Du ihn im Alltag nutzen würdest; was anders ist als erwartet, kommt unter „Änderungen Martin“.
 
+- [ ] **Release Dateiserver-Zugang & Feinschliff** – *Prüfung auf echten Systemen; in der Entwicklung nicht durchgeführt*
+  - [ ] Windows-Server: Windows mit einem anderen Konto am Server verbinden (1219), Dateiserver-Zugang in Marathon prüfen; erneute Anmeldung und gegebenenfalls die Meldung zum Kontokonflikt prüfen.
+  - [ ] Linux-Server: Dateiserver mit Adresse, Benutzername und Passwort eintragen; die Prüfung zeigt Freigaben, der Datei-Dialog Freigaben und Ordner.
+  - [ ] Backup nach `\\srv\backup` erstellen und von dort einspielen.
+  - [ ] P21: Einen Linux-Server-Worker-Job auf `\\srv\media\…` ohne manuelle Pfadzuordnung ausführen, auch mit abweichender Groß-/Kleinschreibung des Servernamens; den Vorrang einer gespeicherten Zuordnung prüfen.
+  - [ ] Zugangsdaten ändern; beim nächsten Zugriff werden die neuen Daten verwendet.
+  - [ ] Installer auf Debian/Ubuntu und Fedora prüfen, einmal ohne Internet: Hinweis auf fehlende Pakete und nachträgliche Installation prüfen.
+  - [ ] Im Installer mit Strg+C abbrechen und den Rückbau prüfen.
+  - [ ] Editor: Linien liegen unter Modulen, Umhängen funktioniert und die Auswahl hebt nichts an.
+  - [ ] Build unter Windows mit gesperrtem Ordner wiederholen und die Wiederholung prüfen.
+  - Bekannte Grenzen: Eine fehlende Freigabe meldet „nicht lesbar“ statt „nicht gefunden“. Die Windows-Anmeldung im Datei-Dialog liegt außerhalb der 10-s-Frist (Backlog).
+
 - [ ] **Release Profile & Presets**
   - Profile: Auf der Seite „Module“ bei „Transcode“ und den Analyse-Bausteinen die Tabelle „Profile“ mit „Neues Profil“ nutzen; als Test-Dummy ein eigenes Profil anlegen und „Zur Verwendung“ teilen. Ein Profil ändern, im Workflow „Übernehmen“ wählen; ein Profil löschen, der Workflow läuft weiter. Bestehende Workflows mit den alten Profilen zeigen „Profil fehlt“, bis ein Profil gewählt ist.
 
@@ -56,7 +68,7 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 - [ ] **P2 Freigaben & Besitz aus Sicht einer zweiten Person** – *Kann, jederzeit*
   - Test-Dummy (`test-dummy-code`) im privaten Browserfenster. Teile als Admin einen Workflow in verschiedenen Stufen und sieh Dir an, was der Test-Dummy sieht: Workflows, Palette, Asset-Detail, Bearbeitungssperre, Besitzer; unter „Module“ sieht er nur seine eigenen.
   - Worauf achten: Ist der Teilen-Dialog verständlich? Sind die Sperrhinweise klar?
-- [ ] **P21 Linux-Worker und Pfadzuordnung** – *Muss vor dem Betrieb mit Linux-Prod*
-  - In Linux-Prod eine Freigabe einhängen (z. B. `/mnt/freigabe`) und auf der Worker-Seite beim Server-Worker unter „Pfadzuordnung“ `\\server\freigabe` → `/mnt/freigabe` eintragen. Einen Workflow mit Watchfolder und Kopieren auf dieser Freigabe laufen lassen, danach die Zuordnung wieder entfernen.
-  - Erwartet: Mit Zuordnung findet und kopiert der Server-Worker die Dateien; Oberfläche und Log zeigen weiter `\\server\freigabe\…`. Ohne Zuordnung bekommt er keine Jobs dieser Freigabe; erreicht sie kein Worker, warten die Assets, und das Modul-Log nennt einmal „Kein Worker erreicht …“.
+- [ ] **P21 Linux-Worker und Pfadzuordnung** – *Prüfung im Release Dateiserver-Zugang & Feinschliff*
+  - Auf einem Linux-Server einen Workflow mit Watchfolder und Kopieren auf einer eingetragenen Dateiserver-Freigabe ausführen, ohne eine Pfadzuordnung einzutragen. Anschließend eine gespeicherte Zuordnung für diese Freigabe prüfen.
+  - Erwartet: Der `server-worker` erhält automatisch `\\<adresse>\<freigabe>\…` → `/mnt/marathon/<adresse>/<freigabe>/…`; eine gespeicherte Zuordnung für die Freigabe hat Vorrang. Oberfläche und Log zeigen weiterhin UNC-Pfade.
   - Worauf achten: Ist der Abschnitt „Pfadzuordnung“ ohne Erklärung verständlich?

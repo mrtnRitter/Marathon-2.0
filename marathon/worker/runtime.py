@@ -22,6 +22,7 @@ from urllib.request import Request, urlopen
 
 from marathon.common.folder_scan import FileStat, FolderUnavailable, ScanStopped, WatchSettings, iter_folder
 from marathon.common.share_login import ShareLoginDenied, ShareLoginFailed, ensure_login
+from marathon.common.share_mount import ensure_mount
 from marathon.common.version import app_version
 from marathon.worker import fs_listing
 
@@ -67,10 +68,15 @@ def _unused_module_resolver(_module_id: str) -> None:
     return None
 
 
+def _use_mounts() -> bool:
+    return sys.platform == "linux"
+
+
 def _ensure_share_logins(credentials: object, stop: threading.Event) -> None:
     """Authenticate file servers without passing credentials to module hosts."""
     if not isinstance(credentials, list):
         return
+    use_mounts = _use_mounts()
     for credential in credentials:
         if stop.is_set():
             return
@@ -79,8 +85,19 @@ def _ensure_share_logins(credentials: object, stop: threading.Event) -> None:
         server = credential.get("server")
         username = credential.get("username")
         password = credential.get("password")
-        if all(isinstance(value, str) for value in (server, username, password)):
+        if not all(isinstance(value, str) for value in (server, username, password)):
+            continue
+        if not use_mounts:
             ensure_login(server, username, password, stop=stop)
+            continue
+        shares = credential.get("shares")
+        if not (server and username and password) or not isinstance(shares, list):
+            continue
+        for share in shares:
+            if stop.is_set():
+                return
+            if isinstance(share, str) and share:
+                ensure_mount(server, share, username, password, stop=stop)
 
 
 @dataclass

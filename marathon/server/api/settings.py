@@ -1,8 +1,10 @@
 """Application settings endpoints."""
 
 # IMPORTS
+from contextlib import suppress
 import os
 import socket
+import sys
 from threading import Event, Thread
 from time import monotonic
 
@@ -10,20 +12,23 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, StrictBool, StrictInt
 from sqlalchemy.engine import Connection, Engine
 
+from marathon.common.share_mount import ShareMountUnavailable, list_shares
 from marathon.server.api import fs as fs_api
 from marathon.server.api.deps import get_engine, require_admin
-from marathon.server.config import email_error, normalize_email
+from marathon.server.config import _server_address_pattern, email_error, normalize_email
 from marathon.server import mail
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.settings_writes import (
     SettingsValidationError,
     _username_pattern,
+    get_file_servers,
     get_settings,
     get_smtp_config,
     get_share_credentials,
     save_settings,
     save_smtp_config,
 )
+from marathon.server.share_access import release_server_mounts
 
 
 class FileServerInput(BaseModel):
@@ -83,7 +88,7 @@ class SmtpTestInput(BaseModel):
 
 # CONFIG
 router = APIRouter(tags=["settings"])
-os_name = os.name
+os_name = "nt" if os.name == "nt" else sys.platform
 file_server_check_timeout_s = 10.0
 
 
@@ -104,7 +109,11 @@ def put_settings(
     """Validate and save application settings."""
     try:
         with engine.begin() as connection:
-            return save_settings(
+            old_addresses = {
+                server["address"].casefold(): server["address"] for server in get_file_servers(connection)
+            }
+            old_credentials = get_share_credentials(connection)
+            saved_settings = save_settings(
                 connection,
                 [server.model_dump(exclude_unset=True) for server in payload.folder_dialog.servers],
                 public_url=payload.proxy.public_url,
@@ -112,8 +121,21 @@ def put_settings(
                 trusted_proxies=payload.proxy.trusted_proxies,
                 allowed_domains=payload.auth.allowed_domains,
             )
+            new_credentials = get_share_credentials(connection)
     except SettingsValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if os_name == "linux":
+        for key, credential in old_credentials.items():
+            if credential != new_credentials.get(key):
+                with suppress(RuntimeError, OSError):
+                    Thread(
+                        target=release_server_mounts,
+                        args=(old_addresses.get(key, key),),
+                        name="marathon-release-mounts",
+                        daemon=True,
+                    ).start()
+    return saved_settings
 
 
 class FileServerCheckInput(BaseModel):
@@ -125,6 +147,10 @@ class FileServerCheckInput(BaseModel):
     stored_address: str | None = None
 
 
+def _share_count_detail(count: int) -> str:
+    return f"{count} Freigabe" if count == 1 else f"{count} Freigaben"
+
+
 @router.post("/settings/file-servers/check")
 def check_file_server(
     payload: FileServerCheckInput,
@@ -133,12 +159,8 @@ def check_file_server(
     engine: Engine = Depends(get_engine),
 ) -> dict[str, bool | str]:
     """Check a file server without saving credentials or settings."""
-    address = payload.address
-    if (
-        not address
-        or len(address) > 255
-        or any(character in "\\/" or character.isspace() for character in address)
-    ):
+    address = payload.address.strip()
+    if not _server_address_pattern.fullmatch(address):
         raise HTTPException(status_code=422, detail="Adresse ungültig")
 
     username = payload.username.strip()
@@ -164,6 +186,10 @@ def check_file_server(
     deadline = monotonic() + file_server_check_timeout_s
     result: dict[str, bool | str] = {}
 
+    def check_tcp(timeout_s: float) -> str:
+        with socket.create_connection((address, 445), timeout=timeout_s):
+            return "Netzwerk erreichbar"
+
     def check() -> None:
         if stop_event.is_set():
             return
@@ -178,14 +204,21 @@ def check_file_server(
                         stop=stop_event,
                     )
                 shares, _ = fs_api.list_host_shares(address)
-                count = len(shares)
-                detail = f"{count} Freigabe" if count == 1 else f"{count} Freigaben"
+                detail = _share_count_detail(len(shares))
+            elif os_name == "linux" and username:
+                try:
+                    names = list_shares(address, username, password, timeout_s=10, stop=stop_event)
+                except ShareMountUnavailable as error:
+                    if str(error) != "Einhängen nicht möglich: smbclient fehlt":
+                        raise
+                    remaining = deadline - monotonic()
+                    if stop_event.is_set() or remaining <= 0:
+                        return
+                    detail = f"{check_tcp(remaining)} · smbclient fehlt"
+                else:
+                    detail = _share_count_detail(len(names))
             else:
-                with socket.create_connection(
-                    (address, 445), timeout=file_server_check_timeout_s
-                ):
-                    pass
-                detail = "Netzwerk erreichbar"
+                detail = check_tcp(file_server_check_timeout_s)
             checked: dict[str, bool | str] = {"reachable": True, "detail": detail}
         except Exception as error:
             detail = str(error).strip() or "Rechner antwortet nicht"

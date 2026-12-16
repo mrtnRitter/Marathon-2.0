@@ -10,6 +10,7 @@ from sqlalchemy.engine import Connection
 
 from marathon.common.worker_paths import (
     PathMapping,
+    auto_mappings,
     from_worker_path,
     to_worker_path,
     uses_mappings,
@@ -20,14 +21,14 @@ from marathon.server.db.worker_path_mappings import read_path_mappings
 
 # FUNC
 def worker_path_context(connection: Connection, worker_id: str) -> tuple[str, list[PathMapping]]:
-    """Return a worker's platform and configured network path mappings."""
+    """Return a worker's platform and effective network path mappings."""
     platform = connection.execute(
         text("SELECT platform FROM workers WHERE id = :worker_id"),
         {"worker_id": worker_id},
     ).scalar_one_or_none()
     if platform is None:
         return "", []
-    return platform, read_path_mappings(connection, worker_id)
+    return platform, read_path_mappings(connection, worker_id) + auto_mappings(worker_id, platform)
 
 
 def job_for_worker(

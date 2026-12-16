@@ -25,7 +25,7 @@ Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt. Entscheidungen: F = Martin, E = CodeZilla.
 
 
-### Release Dateiserver-Zugang & Feinschliff (in Umsetzung)
+### Release Dateiserver-Zugang & Feinschliff (umgesetzt 16.12.2026, Abnahme offen: Prüfplan in docs/approval.md)
 
 Gesammelter Release aus der Klärung vom 16.12.2026 (Martin). Vertrag: `docs/spec/share-credentials.md`, `path-mapping.md`, `prod-installer.md`, `backup.md`, `file-dialog.md`, `ui.md`, `presets.md`, `worker-client.md`, `runtime.md`.
 

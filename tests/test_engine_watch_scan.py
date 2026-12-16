@@ -247,9 +247,9 @@ def test_unreachable_network_workers_record_share_error(db_engine):
     share = r"\\srv\media"
     with db_engine.begin() as connection:
         workflow_id = _workflow(connection, path=share, worker_id=None)
-        _worker(connection, "server-worker")
+        _worker(connection, "worker-linux")
         _worker(connection, "worker-b")
-        _set_worker_platform(connection, "server-worker", "Linux")
+        _set_worker_platform(connection, "worker-linux", "Linux")
         _set_worker_platform(connection, "worker-b", "Windows")
         _add_reachability(connection, "worker-b", share, False, now)
 

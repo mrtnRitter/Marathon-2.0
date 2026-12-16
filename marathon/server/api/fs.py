@@ -6,25 +6,29 @@ from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as Futur
 from datetime import datetime, timezone
 import os
 import re
+import sys
+from threading import Event
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.engine import Engine
 
 from marathon.common.share_login import ShareLoginDenied, ShareLoginFailed, ensure_login
+from marathon.common.share_mount import ShareMountUnavailable, list_shares
 from marathon.modules.watchfolder.rules import validate_path
 from marathon.server.api.deps import get_engine
 from marathon.server.db.settings_writes import get_file_servers, get_share_credentials
+from marathon.server.share_access import server_share_path
 
 
 # CONFIG
 router = APIRouter(tags=["fs"])
 list_timeout_s = 10.0
 max_entries = 10000
-os_name = os.name
+os_name = "nt" if os.name == "nt" else sys.platform
 _executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="marathon-fs")
 _invalid_server_path = "Nur Freigaben der eingetragenen Dateiserver"
-_non_windows_server = "Freigaben lassen sich nur auf einem Windows-Server anzeigen"
+_non_windows_server = "Freigaben lassen sich nur auf einem Windows- oder Linux-Server anzeigen"
 _unc_path_pattern = re.compile(r"^\\\\([^\\]+)(?:\\([^\\]+(?:\\[^\\]+)*))?$")
 
 
@@ -164,6 +168,25 @@ def _cancel_future(future: Future[Any] | None) -> None:
         future.cancel()
 
 
+def _list_mounted_entries(engine: Engine, path: str, include_files: bool, stop: Event) -> list[dict[str, Any]]:
+    local_path = server_share_path(engine, path, timeout_s=list_timeout_s, stop=stop)
+    if stop.is_set():
+        return []
+    return _list_entries(local_path, include_files)
+
+
+def _share_access_error(error: ShareLoginDenied | ShareLoginFailed, path: str, *, folder: bool) -> HTTPException:
+    if isinstance(error, ShareLoginDenied) or (
+        isinstance(error, ShareMountUnavailable) and str(error) == "Einhängen nicht möglich: Zugangsdaten fehlen"
+    ):
+        return HTTPException(status_code=403, detail=f"Kein Zugriff auf {path}")
+    if isinstance(error, ShareLoginFailed) and error.error_number in {995, 1460}:
+        prefix = "Ordner antwortet nicht" if folder else "Rechner antwortet nicht"
+        return HTTPException(status_code=504, detail=f"{prefix}: {path}")
+    prefix = "Ordner nicht lesbar" if folder else "Freigaben nicht lesbar"
+    return HTTPException(status_code=502, detail=f"{prefix}: {path}")
+
+
 def _entry_result(path: str, entries: list[dict[str, Any]]) -> dict[str, Any]:
     """Sort and cap file-system entries while preserving their full count."""
     entries.sort(key=lambda entry: (not entry["is_dir"], entry["name"].casefold()))
@@ -200,39 +223,22 @@ def get_entries(
     host, components = parsed_path
     with engine.connect() as connection:
         servers = get_file_servers(connection)
-        credentials = get_share_credentials(connection)
+        credentials = get_share_credentials(connection) if os_name == "nt" or not components else {}
     if host.casefold() not in {server["address"].casefold() for server in servers}:
         raise HTTPException(status_code=422, detail=_invalid_server_path)
     if any(component.rstrip(" .") in {"", ".", ".."} for component in components):
         raise HTTPException(status_code=422, detail=_invalid_server_path)
-    if os_name != "nt":
+    if os_name not in {"nt", "linux"}:
         raise HTTPException(status_code=422, detail=_non_windows_server)
 
     credential = credentials.get(host.casefold())
-    if credential is not None:
+    if os_name == "nt" and credential is not None:
         try:
             ensure_login(host, credential["username"], credential["password"])
-        except ShareLoginDenied as error:
-            raise HTTPException(
-                status_code=403, detail=f"Kein Zugriff auf {normalized_path}"
-            ) from error
-        except ShareLoginFailed as error:
-            if error.error_number in {995, 1460}:
-                status_code = 504
-                detail = (
-                    f"Ordner antwortet nicht: {normalized_path}"
-                    if components
-                    else f"Rechner antwortet nicht: {normalized_path}"
-                )
-            else:
-                status_code = 502
-                detail = (
-                    f"Ordner nicht lesbar: {normalized_path}"
-                    if components
-                    else f"Freigaben nicht lesbar: {normalized_path}"
-                )
-            raise HTTPException(status_code=status_code, detail=detail) from error
+        except (ShareLoginDenied, ShareLoginFailed) as error:
+            raise _share_access_error(error, normalized_path, folder=bool(components)) from error
 
+    stop = Event()
     if components:
         validation_error = validate_path(normalized_path)
         if validation_error:
@@ -240,13 +246,19 @@ def get_entries(
         parent = f"\\\\{host}" if len(components) == 1 else normalized_path.rsplit("\\", 1)[0]
         future: Future[list[dict[str, Any]]] | None = None
         try:
-            future = _executor.submit(_list_entries, normalized_path, include_files)
+            if os_name == "linux":
+                future = _executor.submit(_list_mounted_entries, engine, normalized_path, include_files, stop)
+            else:
+                future = _executor.submit(_list_entries, normalized_path, include_files)
             entries = future.result(timeout=list_timeout_s)
         except FutureTimeout:
+            stop.set()
             _cancel_future(future)
             raise HTTPException(
                 status_code=504, detail=f"Ordner antwortet nicht: {normalized_path}"
             ) from None
+        except (ShareLoginDenied, ShareLoginFailed) as error:
+            raise _share_access_error(error, normalized_path, folder=True) from error
         except (FileNotFoundError, NotADirectoryError) as error:
             raise HTTPException(
                 status_code=404, detail=f"Ordner nicht gefunden: {normalized_path}"
@@ -265,13 +277,27 @@ def get_entries(
         result["parent"] = parent
         return result
 
-    future: Future[tuple[list[dict[str, str]], bool]] | None = None
+    if os_name == "linux" and credential is None:
+        raise HTTPException(status_code=403, detail=f"Kein Zugriff auf {normalized_path}")
+
+    share_future: Future[list[str]] | Future[tuple[list[dict[str, str]], bool]] | None = None
     try:
-        future = _executor.submit(_list_shares, host)
-        shares, _ = future.result(timeout=list_timeout_s)
+        if os_name == "linux":
+            share_future = _executor.submit(
+                list_shares, host, credential["username"], credential["password"],
+                timeout_s=list_timeout_s, stop=stop,
+            )
+            names = share_future.result(timeout=list_timeout_s)
+        else:
+            share_future = _executor.submit(_list_shares, host)
+            shares, _ = share_future.result(timeout=list_timeout_s)
+            names = [share["name"] for share in shares]
     except FutureTimeout:
-        _cancel_future(future)
+        stop.set()
+        _cancel_future(share_future)
         raise HTTPException(status_code=504, detail=f"Rechner antwortet nicht: {normalized_path}") from None
+    except (ShareLoginDenied, ShareLoginFailed) as error:
+        raise _share_access_error(error, normalized_path, folder=False) from error
     except PermissionError as error:
         raise HTTPException(status_code=403, detail=f"Kein Zugriff auf {normalized_path}") from error
     except FileNotFoundError as error:
@@ -283,17 +309,17 @@ def get_entries(
             status_code=502, detail=f"Freigaben nicht lesbar: {normalized_path}"
         ) from error
 
-    shares.sort(key=lambda share: share["name"].casefold())
+    names.sort(key=str.casefold)
     share_entries = [
         {
-            "name": share["name"],
-            "path": f"{normalized_path}\\{share['name']}",
+            "name": name,
+            "path": f"{normalized_path}\\{name}",
             "is_dir": True,
             "size": None,
             "modified_at": None,
             "ext": "",
         }
-        for share in shares
+        for name in names
     ]
     total_count = len(share_entries)
     return {

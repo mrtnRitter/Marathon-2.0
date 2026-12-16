@@ -65,7 +65,9 @@ marathon/common/local_bridge.py Port und Origin-Vergleich
 marathon/common/folder_scan.py Watchfolder-Ordner in begrenzten Seiten scannen
 marathon/common/worker_paths.py Netzwerkfreigaben und workerbezogene Pfadzuordnungen
 marathon/common/share_login.py Windows-Anmeldung an Dateiservern
+marathon/common/share_mount.py Linux: Freigaben einhängen, aushängen und auflisten
 marathon/prod/                setup.py, linux.py, windows.py, tray.py, bundle.py
+marathon/prod/mount_helper.py Helfer-Skript und sudoers-Text
 marathon.cmd                  Windows-Befehle für Marathon
 marathon/packaging.py       Update-Pakete (Signatur und Prüfung)
 marathon/updater.py         Updater (nur Standardbibliothek)
@@ -83,6 +85,7 @@ marathon/worker/fs_listing.py Ordner und Laufwerke auf dem Worker auflisten
 marathon/client/            Worker-Client für Windows (Tray, Installation, Verfügbarkeit, Zusatzprogramme, Update)
 marathon/client/bridge.py Loopback-Bridge 127.0.0.1:47125
 marathon/server/            Server: app.py, config.py, live.py, scheduler.py, worker_supervisor.py, updates.py
+marathon/server/share_access.py UNC-Pfade für den Server-Prozess, Aushängen bei geänderten Zugangsdaten
 marathon/server/local_worker.py Presence-Token, Tray-Link und Browser-Sitzung als Nachweis des lokalen Rechners
 marathon/server/api/local_worker.py /local-worker, /local-worker/exchange, /worker/presence-token, /worker/local-link
   api/workers.py Worker-Verwaltung, Plattform, Freigabeprüfung und Pfadzuordnungen
@@ -155,10 +158,10 @@ docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (
 
 | Bereich | Testdateien |
 |---|---|
-| Einrichten, Bauen, Starten | `test_build_*.py`, `test_run*.py` |
+| Einrichten, Bauen, Starten | `test_build_*.py`, `test_run*.py`, `tests/test_build_runtime_retry.py` |
 | Dev/Prod und Updates | `test_packaging.py`, `test_updater.py`, `test_api_update.py`, `test_update_waiter.py`, `test_dev_role.py`, `test_build_update_package.py`, `test_update_e2e.py` |
-| Prod-Installer | `test_prod_bundle.py`, `test_prod_linux.py`, `test_prod_setup.py`, `test_prod_tray.py`, `test_prod_windows.py`, `test_build_install.py`, `test_run_service.py` |
-| Dateiserver-Zugangsdaten | `tests/test_share_login.py`, `tests/test_api_file_server_check.py`, `ui/tests/file_server_credentials.test.mjs`, `ui/tests/file_servers.test.mjs` |
+| Prod-Installer | `test_prod_mount_helper.py`, `test_prod_bundle.py`, `test_prod_linux.py`, `test_prod_setup.py`, `test_prod_tray.py`, `test_prod_windows.py`, `test_build_install.py`, `test_run_service.py` |
+| Dateiserver-Zugangsdaten | `tests/test_share_mount.py`, `tests/test_share_access.py`, `tests/test_settings_release_mounts.py`, `tests/test_api_fs.py`, `tests/test_share_login.py`, `tests/test_api_file_server_check.py`, `ui/tests/file_server_credentials.test.mjs`, `ui/tests/file_servers.test.mjs` |
 | Konfiguration, Einstellungen, Mail, Proxy | `test_server_config.py`, `test_settings_validation.py`, `test_api_settings.py`, `test_api_smtp_settings.py`, `test_mail.py`, `test_proxy.py`, `test_app_proxy.py` |
 | Datenbank, Migrationen, Live-Kanal | `test_db_migrations.py`, `test_migration_0004.py`, `test_migration_0005.py`, `test_migration_0006.py`, `test_migration_0007.py`, `test_migration_0008.py`, `test_migration_0009.py`, `test_migration_0010.py`, `test_migration_0011.py`, `test_db_detail_progress.py`, `test_db_seed.py`, `test_db_dump.py`, `test_live.py`, `test_live_notify.py` |
 | Zugang, Nutzer | `test_api_auth.py`, `test_api_admin_code.py`, `test_auth_*.py`, `test_api_users.py` |
@@ -172,10 +175,10 @@ docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (
 | Watchfolder-Scans | `test_common_folder_scan.py`, `test_local_watchfolder_e2e.py`, `test_engine_watch_scan.py`, `test_worker_scan_requests.py`, `test_worker_scan_store.py`, `test_api_worker_scan.py` |
 | Worker-Protokoll, Worker-Laufzeit, Worker-Seite | `test_api_worker_control_token.py`, `test_api_worker_path_mappings.py`, `test_api_worker.py`, `test_api_worker_polling.py`, `test_api_worker_results.py`, `test_worker_*.py`, `test_worker_metadata.py`, `test_api_workers.py`, `test_availability_rules.py` |
 | Worker-Client | `test_client_*.py` (einschließlich `test_client_tag.py`), `test_api_client.py`, `test_client_bridge.py`, `test_client_presence.py` |
-| Backup, Einspielen | `test_backup_archive.py`, `test_backup_settings.py`, `test_backup_service.py`, `test_backup_e2e.py`, `test_api_backup.py`, `test_restore_prepare.py`, `test_api_restore.py`, `test_restore.py`, `test_run_restore.py` |
+| Backup, Einspielen | `tests/test_backup_share_access.py`, `test_backup_archive.py`, `test_backup_settings.py`, `test_backup_service.py`, `test_backup_e2e.py`, `test_api_backup.py`, `test_restore_prepare.py`, `test_api_restore.py`, `test_restore.py`, `test_run_restore.py` |
 | Datei-Dialog und lokaler Rechner | `test_api_fs.py`, `test_api_local_fs.py`, `test_api_local_worker.py`, `test_api_worker_fs.py`, `test_worker_fs_requests.py`, `test_local_worker_e2e.py`, `test_api_restart.py` |
 | Lokaler Rechner | `test_api_workflow_bind.py`, `test_workflow_local_paths.py`, `test_engine_locality.py` |
-| Oberfläche | `ui/tests/*.test.mjs`, `ui/tests/worker_path_mappings.test.mjs`, `ui/tests/module_outputs.test.mjs`, `ui/tests/path_ref.test.mjs`, `ui/tests/local_hints.test.mjs`, `ui/tests/local_worker.test.mjs`, `ui/tests/workflow_control.test.mjs`, `ui/tests/workflow_view.test.mjs`, `ui/tests/edge_bridges.test.mjs`, `ui/tests/canvas_placement.test.mjs` (Logik aus `ui/src/lib` und `ui/src/features`) |
+| Oberfläche | `ui/tests/edge_layers.test.mjs`, `ui/tests/*.test.mjs`, `ui/tests/worker_path_mappings.test.mjs`, `ui/tests/module_outputs.test.mjs`, `ui/tests/path_ref.test.mjs`, `ui/tests/local_hints.test.mjs`, `ui/tests/local_worker.test.mjs`, `ui/tests/workflow_control.test.mjs`, `ui/tests/workflow_view.test.mjs`, `ui/tests/edge_bridges.test.mjs`, `ui/tests/canvas_placement.test.mjs` (Logik aus `ui/src/lib` und `ui/src/features`) |
 
 ## Grenzen
 

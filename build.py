@@ -631,9 +631,33 @@ def _remove_stale_runtime_dirs(target_dir: Path) -> None:
         return
 
     prefixes = tuple(f".{target_dir.name}.{kind}-" for kind in ("old", "build", "publish"))
-    for stale_path in parent.iterdir():
-        if stale_path != target_dir and stale_path.name.startswith(prefixes):
-            _discard_runtime_path(stale_path)
+    stale_paths = [path for path in parent.iterdir() if path != target_dir and path.name.startswith(prefixes)]
+    if not (target_dir.exists() or target_dir.is_symlink()):
+        backups = (path for path in stale_paths if path.name.startswith(prefixes[0]))
+        try:
+            backup = max(backups, key=lambda path: path.lstat().st_mtime, default=None)
+        except OSError:
+            return  # Keep all backups if the newest cannot be determined.
+        if backup is not None:
+            stale_paths.remove(backup)
+            try:
+                _replace_runtime_path(backup, target_dir)
+            except OSError:
+                pass  # Keep the backup for the next build.
+
+    for stale_path in stale_paths:
+        _discard_runtime_path(stale_path)
+
+
+def _replace_runtime_path(source: Path, target: Path) -> None:
+    for attempt in range(5):
+        try:
+            os.replace(source, target)
+            return
+        except OSError:
+            if attempt == 4:
+                raise
+            _sleep(0.1 * (2 ** attempt))
 
 
 def _replace_runtime_directory(source_dir: Path, target_dir: Path) -> None:
@@ -642,12 +666,12 @@ def _replace_runtime_directory(source_dir: Path, target_dir: Path) -> None:
     moved_previous = False
     try:
         if target_dir.exists() or target_dir.is_symlink():
-            os.replace(target_dir, backup_dir)
+            _replace_runtime_path(target_dir, backup_dir)
             moved_previous = True
-        os.replace(source_dir, target_dir)
+        _replace_runtime_path(source_dir, target_dir)
     except BaseException:
         if moved_previous and (backup_dir.exists() or backup_dir.is_symlink()) and not (target_dir.exists() or target_dir.is_symlink()):
-            os.replace(backup_dir, target_dir)
+            _replace_runtime_path(backup_dir, target_dir)
         raise
     if moved_previous:
         _discard_runtime_path(backup_dir)

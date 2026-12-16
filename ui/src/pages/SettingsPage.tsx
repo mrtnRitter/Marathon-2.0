@@ -373,7 +373,7 @@ export function SettingsPage() {
                   </tbody>
                 </table>
               </div>
-              <div className="form-field-help">Server, deren Freigaben der Datei-Dialog zeigt. Im Dialog erscheint nur der Name. Zugangsdaten gelten für Windows-Server und -Worker.</div>
+              <div className="form-field-help">Server, deren Freigaben der Datei-Dialog zeigt. Im Dialog erscheint nur der Name. Unter Linux braucht Marathon die Zugangsdaten, um die Freigaben einzuhängen.</div>
             </FormSection>
             <FormSection title="Proxy & HTTPS">
               <div className="form-field">
