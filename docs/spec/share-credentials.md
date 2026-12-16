@@ -47,6 +47,7 @@ Release Dateiserver-Zugang & Feinschliff (Martin: nur über die Oberfläche, ohn
 - Datei `/usr/local/libexec/marathon-mount`, POSIX-`sh`, Besitz `root:root`, Rechte `0755`; schreibt nur der Installer ([prod-installer.md](prod-installer.md)), sie liegt nie unter `/opt/marathon` (dort darf `marathon` schreiben). Updates ändern sie nicht.
 - `/etc/sudoers.d/marathon` (`root:root`, `0440`): genau `marathon ALL=(root) NOPASSWD: /usr/local/libexec/marathon-mount`.
 - Der Helfer setzt `PATH=/usr/sbin:/usr/bin:/sbin:/bin` und `umask 077`, wertet keine Umgebungsvariablen aus und gibt nie Zugangsdaten aus.
+- Gesamtlaufzeit begrenzt: Ohne erstes Argument `--inner` startet der Helfer sich selbst als `timeout -k 5 45 /bin/sh <helfer> --inner <argumente>` (stdin wird durchgereicht) und gibt dessen Exit-Code zurück; 124 oder 137 → Exit 6. So endet er auch, wenn eine Dateisystemprüfung an einem hängenden Server blockiert. Marathon kann Prozesse von root nicht selbst beenden; diese Grenze ist deshalb verbindlich.
 - Aufrufe:
   - `marathon-mount mount <adresse> <freigabe>`; stdin: Zeile 1 Benutzername, Zeile 2 Passwort.
   - `marathon-mount umount <adresse>`; hängt alle Einhängepunkte unter `/mnt/marathon/<adresse>/` mit `timeout -k 2 10 umount -l` aus und entfernt leere Ordner darunter; ein Zeitlimit überspringt den Einhängepunkt; Exit 0 auch ohne Einhängepunkt.
@@ -61,8 +62,9 @@ Release Dateiserver-Zugang & Feinschliff (Martin: nur über die Oberfläche, ohn
 - `local_share_path(server: str, share: str) -> Path` = `mount_root / server / share` (Schreibweise wie übergeben).
 - `ensure_mount(server, share, username, password, timeout_s=30, stop=None) -> Path`: Ist der Einhängepunkt laut `/proc/self/mountinfo` bereits eingehängt (ohne Zugriff auf den Einhängepunkt selbst, der bei einem hängenden Server blockieren könnte), sofortige Rückgabe. Sonst `sudo -n <helper_path> mount <server> <share>` mit stdin `"{username}\n{password}\n"`; Wartestelle mit Zeitlimit und Stopp. Regeln für jeden gestarteten Prozess (Helfer und `smbclient`, eigene Prozessgruppe):
   - Stopp wird geprüft: beim Aufruf der Funktion, in jedem Durchlauf der Warteschleife und nach dem Ende des Prozesses vor der Auswertung des Exit-Codes. Gesetzt → `ShareLoginFailed(server, 995)`. Endet der Prozess erst nach der Frist → 1460.
-  - Bei Stopp oder Zeitlimit erhält die Prozessgruppe sofort `SIGKILL` (der Helfer legt keine Zugangsdatei an, eine Schonfrist ist nicht nötig); Abholen höchstens 5 s.
-  - Nach jedem Prozessende erhält die Prozessgruppe zusätzlich `SIGKILL` (Fehler wie „kein Prozess“ werden ignoriert), damit kein Kindprozess übrig bleibt.
+  - Bei Stopp oder Zeitlimit erhält die Prozessgruppe `SIGTERM` (`sudo` reicht es an den Helfer weiter), nach 1 s `SIGKILL`; Fehler wie „kein Prozess“ oder „keine Berechtigung“ (Prozesse von root) werden ignoriert; Abholen höchstens 5 s ab Abbruch. Die Schonfrist von 1 s gilt auch, wenn der direkte Kindprozess früher endet.
+  - Nach jedem Prozessende erhält die Prozessgruppe zusätzlich `SIGKILL` (Fehler werden ignoriert), damit kein eigener Kindprozess übrig bleibt.
+  - Prozesse von root begrenzt der Helfer selbst (Gesamtlaufzeit oben); das ist keine Aufgabe von `share_mount.py`.
   - Ergebnisse ohne Wartestelle (bereits eingehängt, Helfer oder `smbclient` fehlt, nicht Linux, ungültige Kodierung) entstehen ohne weitere Stopp-Prüfung; nur die Prüfung beim Aufruf gilt. Ergebnis:
   - 0 → Pfad; 4 → `ShareLoginDenied(server)`;
   - 3 → `ShareMountUnavailable(server, "cifs-utils fehlt")`; Helfer-Datei fehlt, `sudo` fehlt oder Exit 1 → `ShareMountUnavailable(server, "Einhängen nicht eingerichtet")`;
