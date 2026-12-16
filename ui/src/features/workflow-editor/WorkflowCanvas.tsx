@@ -40,8 +40,8 @@ import './editor.css'
 const node_types = { module: ModuleNode, decoration: OutputDecorationNode }
 
 const edge_types = { smoothstep: BridgedEdge }
-const min_zoom = 0.3 / 1.2 ** 2
-const max_zoom = 1.6 / 1.2 ** 3
+const min_zoom = 0.3
+const max_zoom = 1.3
 const pro_options = { hideAttribution: true }
 
 function RimConnectionLine({ connectionLineStyle, fromX, fromY, fromHandle, toX, toY, toHandle, connectionStatus, fromPosition, toPosition }: ConnectionLineComponentProps<WorkflowCanvasNode>) {
