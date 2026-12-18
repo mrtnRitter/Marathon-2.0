@@ -33,6 +33,84 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - **E31** Schutz – Marathon 2.0 schreibt nie in Felder, Dateien oder Aufträge, die Marathon 1 nutzt; schreibende Module gegen EditShare, Veritone und ARK laufen bis zur Inbetriebnahme nur gegen Testfelder oder bleiben ausgeschaltet
 - Entschieden: Die Fachlogik aus `TOOLBOX`, Searcher und `ES-ARK-API` wird als Marathon-Code nachgebaut, ohne Abhängigkeit auf diese Tools (Martin); neue Fremdpakete kommen mit Kern und Worker-Client oder als Zusatzprogramm (Entscheidung Dev & Prod: neue Abhängigkeiten = Kern-Update)
 
+### Release Transcoder
+
+Erweiterung des bestehenden Transcode; die Profile sind das Herzstück (Martin). Vorlage: `PROGRESS-MAM/Transcoder`; Ergebnisregeln aus der README des alten Marathon („Worker-Ergebnis und Auslieferung“). Das Preset kümmert sich um Ein- und Ausgabe, das Profil sagt, was wie gewandelt wird (Martin). Merge ist ein eigener Release (Martin).
+
+#### Fehler
+
+- [ ] Seite „Module“ zeigt bei Transcode weder die Tabelle „Profile“ noch „Neues Profil“, auch nach Neubau und Neuladen (Martin)
+  - Ursache: `GET /api/v1/module-types` liefert `profiles` nicht; `list_module_types` liest nur die Spalten der Tabelle `module_types`, `sync_module_types` speichert `profiles` nicht. Die Oberfläche blendet Tabelle und Knopf deshalb bei allen Bausteinen aus, unabhängig von vorhandenen Profilen (CodeZilla)
+  - Die Abnahme „Release Profile & Presets“ (Profile) in `docs/approval.md` ist erst nach der Korrektur möglich
+
+#### Profile
+
+- [ ] Profilmaske nach bekannten Transcodern (HandBrake, Shutter Encoder, Adobe Media Encoder): Video-Codec, Bitraten, Bildgröße, Ton-Codec und so weiter (Martin)
+  - Das Profil entscheidet über Bild und Ton: Ein Nur-Ton-Profil (z. B. WAV) rendert nur den Ton; ein Video-Profil (z. B. H.264) mit reiner Tonquelle erzeugt Schwarzbild mit dem Ton der Quelle; ein Nur-Video-Profil schreibt keine Tonspur (Martin)
+  - Es gibt noch keine Profile (Martin); die neue Maske kommt ohne Übernahme alter Werte (CodeZilla)
+  - Offen: Umfang der ersten Runde (Codecs, Container, Optionen) (Martin)
+- [ ] Profil anlegen im Workflow-Editor: Die Auswahl „Profil“ eines Ausgangs zeigt die zur Verwendung freigegebenen Profile und „Neues Profil“; das öffnet die Profilmaske mit allen Optionen (Martin)
+  - Vorschlag: kein zweites Seitenpanel und kein neues Popup-Konzept; das Seitenpanel des Moduls wechselt zur Profilmaske (Kopfzeile „← {Modulname}“) und nach „Anlegen“ zurück, das neue Profil steht dann im Ausgang; ungespeicherte Moduleinstellungen bleiben erhalten
+  - Offen: Konzept (Martin)
+- [ ] Seite „Module“: Profile unter der Tabelle „Presets“, „Neues Profil“ in der Hauptmenüleiste (besteht, siehe Fehler); dieselbe Maske und dasselbe Konzept wie im Editor (Martin)
+- „Neues Preset“ und „Neues Profil“ bleiben vorerst beide hervorgehoben; aufgeräumt wird mit allen Hauptleisten (Backlog „Oberfläche“) (Martin)
+
+#### Ausgänge
+
+- [ ] „Renditions“ heißen „Ausgänge“, der Knopf „Ausgang hinzufügen“ (Martin)
+  - Ein Ausgang hat ein Profil; sein Name ist anfangs der Profilname und lässt sich umbenennen (Martin)
+  - Globale Einstellungen (z. B. Encoder) und Ausgänge mit eigenen Einstellungen, je Ausgang Ordner und Dateiname (Martin)
+  - Encoder global (Automatisch, CPU); je Ausgang prüft Transcode, ob sein Profil auf GPU (NVENC) oder CPU läuft (Martin)
+  - Fester Ausgang „Original“: immer da, nicht umbenennbar, nicht löschbar, nicht in der Liste der Ausgänge, nur am Modul im Workflow sichtbar (Martin; ersetzt „Original lässt sich wie ein Profil hinzufügen“)
+  - Hinzufügen und Löschen eines Ausgangs zeigt das Modul im Editor sofort (Martin)
+  - Die Kennung eines Ausgangs bleibt bei Umbenennen und Profilwechsel gleich, Verbindungen bleiben (CodeZilla)
+  - Wählt man ein Profil, übernimmt ein noch nicht umbenannter Ausgang dessen Namen; eine spätere Umbenennung des Profils ändert den Ausgang nicht (CodeZilla)
+  - Höchstens 8 Ausgänge; ein Workflow braucht mindestens einen, ein Preset darf keinen haben (CodeZilla)
+- [ ] Ausgänge in Schichten unter dem Modul; ersetzt Block „Original“ und Ausgangs-Knoten (Release B, B2) (Martin)
+  - Stand: Transcode zeigt den Seitenarm „Original“ nicht (Martin)
+  - Unterste Schicht immer „Abgelehnt“ und „Fehler“
+  - Darüber „Original“ und die Ausgänge, aufgeteilt nach links und rechts, mit Anschlüssen links und rechts
+  - Reihenfolge nach der Liste der Ausgänge in den Moduleinstellungen
+  - Änderungen an den Ausgängen in den Moduleinstellungen erscheinen sofort am Modul im Editor, samt Verbindungslinien
+  - Pfeile zum Verschieben der Ausgänge nach oben und unten; der verschobene Ausgang leuchtet kurz auf; Editor und Verbindungslinien folgen sofort
+  - Gilt sinngemäß für alle Module mit Ausgängen, Kopie oder Original, z. B. Kopieren; Kopieren wird in diesem Release mit umgestellt (CodeZilla)
+  - Offen: Regel für links und rechts und Platz von „Original“ (Martin)
+
+#### Dateinamen
+
+- [ ] Dateiname je Ausgang: feste Vor- und Nachsilben und Platzhalter; vorerst nur „Name“ und „Profil“ (bisher `{rendition}`); mehr Platzhalter kommen mit dem Ausbau von „Umbenennen“ (Martin)
+- [ ] Platzhalter über das Zeichen „/“: „/“ und Weitertippen zeigt passende Platzhalter (z. B. „/auf“ → „/auflösung“, „/aufnahmedatum“), Tab springt durch die Treffer, Enter trägt ein, wie im Ordner-Dialog (Martin)
+  - Offen: Schreibweise im Feld, Ordnerfeld, andere Module, „/profil“ = Profil- oder Ausgangsname (Martin)
+- [ ] Namenskonflikt still mit `_1` lösen (Martin)
+  - Weiter mit `_2`, `_3` …; gilt auch, wenn zwei Ausgänge im selben Lauf denselben Namen ergeben; das Umbenennen der Teil-Datei überschreibt nie (CodeZilla)
+  - Ersetzt in der Spec „Datei existiert bereits“ → „Fehler“ (Kopieren löst Konflikte weiter nur mit „Namenskonflikt lösen“)
+
+#### Pflichtfelder
+
+- [ ] Preset auf der Seite „Module“: keine Pflichtprüfung und keine rote Umrandung; ein Preset darf bewusst Felder frei lassen, die der Nutzer im Workflow füllt. Speichern geht heute schon, die Felder werden aber rot umrandet (Martin)
+- [ ] Modul im Workflow: Pflichtprüfung und rote Umrandung gelten (Martin; die Spec ist richtig, unterscheidet die beiden Fälle aber noch nicht)
+  - Entfällt in `profiles.md`: „Presets lassen sich so nicht speichern“ (Profil fehlt); die Prüfung von Form und Verweis (unbekanntes Profil) bleibt (CodeZilla)
+  - Offen: gesperrte oder ausgeblendete leere Pflichtfelder im Preset (Martin)
+
+#### Transcode
+
+- [ ] Neuer Master (repariert), falls der Transcode einen erzeugt; mit FFE-Tafel kommt er mit dem Release Merge
+  - **E14** eigenes Asset über den Ausgang „Neuer Master“ mit kopierten Metadaten (wie „Original“ beim Kopieren); der Proxy läuft über „Erfolg“ und trägt den Restore-Master als `restore_master` für Löschen oder Verschieben nach der Analyse
+  - E14 angepasst: „Erfolg“ ist der Ausgang des jeweiligen Profils; der neue Master ist ein Ausgang mit Master-Profil statt eines festen Ausgangs „Neuer Master“ (CodeZilla)
+  - **F6** Prüfungsablage – der Restore-Master wartet vor einer Weiche, die bestandene Analyse gibt sie frei, dann Löschen; alte Master sammeln = Löschen durch Verschieben ersetzen; Aufräumen von Hand oder mit einem eigenen Flow
+  - Offen: was „repariert“ umfasst (Martin)
+- [ ] Vorprüfung: Transcode arbeitet auch ohne vorgeschaltetes Prüfmodul und erkennt den Input deshalb intern selbst; ein vorgeschaltetes Modul (Analyse) ist möglich, aber nicht nötig (Martin)
+  - Stand: `run` lehnt nach ffprobe ab (Ausgang „Abgelehnt“: Datei nicht lesbar, kein Videobild, Bildgröße oder Dauer unbekannt; `plan.analyse`, `Rejected`); Ton-, Rand- und Interlace-Analyse aus Marathon 1 fehlen noch
+  - „Kein Videobild“ entfällt als Ablehnung; eine reine Tonquelle ist gültig (Martin, siehe Profile)
+  - Offen: Umfang der internen Prüfung und Reparatur, Aufgabenteilung mit einem vorgeschalteten Modul (Martin)
+- [ ] Quelle ohne Ton
+  - **E18** (Teil) `silence_expected` lesen Transcode und Analyse
+  - Ein Nur-Video-Profil schreibt keine Tonspur (Martin)
+  - Offen: Quelle ohne Ton mit Profil mit Ton; braucht Transcode `silence_expected` noch (Martin)
+- [ ] Teilergebnisse
+  - Stand: Ein Job gelingt nur, wenn alle Renditions gelingen; Teilergebnisse werden gelöscht
+  - Offen: gilt das weiter für Ausgänge (Martin)
+
 ### Release Modul „Wenn“ (Weiche)
 
 - [ ] Weiche nach Metadaten und Dateisystem, z. B. `ffe_tafel`, Kollektion, Präfix des Identifiers, `veritone_id` vorhanden, Datei vorhanden
@@ -52,7 +130,7 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 ### Release Modul „Interpreter“
 
 - [ ] Liest externe Dateien (Excel, CSV, JSON), füllt daraus eine Liste und speist die Werte als Bedingung ins Wenn-Modul ein (Martin)
-  - **F4** Beispiel FFE: „Name ist Element von Liste FFE“ → Transcode mit Preset „ffe_filmtafel“; setzt `ffe_tafel` (Vorlage: FFE-Abgleich im alten Marathon)
+  - **F4** Beispiel FFE: „Name ist Element von Liste FFE“ → Merge mit Preset „ffe_filmtafel“ → Transcode (Release Merge); setzt `ffe_tafel` (Vorlage: FFE-Abgleich im alten Marathon)
   - **E18** (Teil) „Stille erwartet“ ist das Metadatum `silence_expected`, gesetzt über Interpreter und Wenn-Modul nach Kollektion und Identifier-Präfix (Vorlage: `expected_silence`/`silent_clips`)
 
 ### Release Modul „Fileingest“
@@ -69,35 +147,7 @@ Erweiterung der bestehenden Prioliste.
   - **E11** Einträge sind Werte eines gewählten Metadatums (z. B. `collection`); nicht aufgeführte Werte folgen nach Eingangszeit; je Modul eine Prioliste über den bestehenden Datenausgang
 - [ ] Das Modul Prioliste bekommt einen Eingang und wirkt als Filter: Alle Assets gehen hinein, werden nach der Prio neu sortiert und gehen in neuer Reihenfolge hinaus (Martin)
   - Offen: Verhältnis zu E11 (Prioliste je Modul über den Datenausgang), geklärt bei der Überarbeitung des Moduls
-- "bearbeiten" + "entfernen" nur als icon
-
-### Release Transcode
-
-Erweiterung des bestehenden Transcode. Vorlage: `PROGRESS-MAM/Transcoder`; Ergebnisregeln aus der README des alten Marathon („Worker-Ergebnis und Auslieferung“).
-
-- [ ] Liest aus den Metadaten `ffe_tafel` (FFE-Tafel bzw. Referenzclips) und `silence_expected`; Name des Proxys nach Muster
-  - **E13** Referenzdateien – Tafel-PNG und FFE-Clips liegen in einem Ordner auf einer Freigabe, der im Preset steht; der Worker liest sie dort
-  - **E15** Proxy-Name – nach Muster; ein anderer Name oder eine zweite, nicht gemeldete Mediendatei ergibt „Fehler“ (wie alt)
-  - **E18** (Teil) `silence_expected` lesen Transcode und Analyse
-- [ ] Neuer Master (repariert oder mit FFE-Tafel), falls der Transcode einen erzeugt
-  - **E14** eigenes Asset über den Ausgang „Neuer Master“ mit kopierten Metadaten (wie „Original“ beim Kopieren); der Proxy läuft über „Erfolg“ und trägt den Restore-Master als `restore_master` für Löschen oder Verschieben nach der Analyse
-  - **F6** Prüfungsablage – der Restore-Master wartet vor einer Weiche, die bestandene Analyse gibt sie frei, dann Löschen; alte Master sammeln = Löschen durch Verschieben ersetzen; Aufräumen von Hand oder mit einem eigenen Flow
-- [ ] Universell: Transcode verarbeitet auch reine Audiomedien (Martin)
-- [ ] Vorprüfung: Transcode arbeitet auch ohne vorgeschaltetes Prüfmodul und erkennt den Input deshalb intern selbst; ein vorgeschaltetes Modul (Analyse) ist möglich, aber nicht nötig (Martin)
-  - Stand: `run` lehnt nach ffprobe ab (Ausgang „Abgelehnt“: Datei nicht lesbar, kein Videobild, Bildgröße oder Dauer unbekannt; `plan.analyse`, `Rejected`); Ton-, Rand- und Interlace-Analyse, FFE-Tafel und erwartete Stille aus Marathon 1 fehlen noch
-  - Offen: Umfang der internen Prüfung, Verhalten bei reinem Audio und Aufgabenteilung mit einem vorgeschalteten Modul – genauer definiert bei der Überarbeitung des Moduls (Martin)
-- [ ] Profildialog überarbeiten (Martin)
-- [ ] Ausgänge in Schichten unter dem Modul; ersetzt Block „Original“ und Ausgangs-Knoten (Release B, B2) (Martin)
-  - Stand: Transcode zeigt den Seitenarm „Original“ nicht (Martin)
-  - Unterste Schicht immer „Abgelehnt“ und „Fehler“
-  - Darüber „Original“ und die Profile, aufgeteilt nach links und rechts, mit Anschlüssen links und rechts
-  - Reihenfolge nach der Liste der Profile in den Moduleinstellungen; „Original“ lässt sich dort wie ein Profil hinzufügen
-  - „Rendition“ heißt künftig „Profil“
-  - Änderungen an den Profilen in den Moduleinstellungen erscheinen sofort am Modul im Editor, samt Verbindungslinien
-  - Pfeile zum Verschieben der Profile nach oben und unten; das verschobene Profil leuchtet kurz auf; Editor und Verbindungslinien folgen sofort
-  - Gilt sinngemäß für alle Module mit Renditions, Kopie oder Original, z. B. Kopieren
-- keine Prüfung von Ordner oder sonstigen Pflichtfeldern, im Dialog die Felder auch nicht rot umranden
-- 
+- [ ] „Bearbeiten“ und „Entfernen“ nur als Symbol (Martin)
 
 ### Release Analyse
 
@@ -158,6 +208,19 @@ Vorlagen: `PROGRESS-MAM/ES-Restore`, `ES-ARK-API`, altes Marathon (`core/restore
 - [ ] Modul, das aus einem Workflow eine Mail versendet; nutzt den zentralen Mailversand (Martin)
   - Offen: Empfänger, Betreff und Inhalt (z. B. mit Metadaten), Versand je Asset oder gesammelt
 
+### Release Modul „Merge“
+
+Eigener Release, später, keine Prio (Martin). Vorlage: `PROGRESS-MAM/Transcoder` (Abschnitt „Merge und Timecode“, FFE-Regeln im Marathon-Adapter).
+
+- [ ] Neues Modul „Merge“: macht aus mehreren Quellen einen Stream; dieser geht in Transcode als Quelle, Transcode speichert ihn als Datei (Martin)
+  - Vorschlag: Merge schreibt keine Datei, sondern legt die Zusammenstellung (Segmente in Reihenfolge) am Asset ab; Transcode rendert sie in seinem einen ffmpeg-Lauf (wie `merge` im Transcoder). Segmente: Datei, Schwarzbild mit Sekunden, die Quelle selbst. Ausgänge „Erfolg“, „Abgelehnt“ (Segment fehlt, mehrdeutig oder passt nicht), „Fehler“
+  - Offen: Merge allgemein (Segmente frei im Preset) oder nur FFE; Assets ohne `ffe_tafel` (durchreichen oder Weiche über das Wenn-Modul)
+- [ ] FFE-Filmtafel: Merge liest `ffe_tafel` (FFE-Tafel bzw. Referenzclips); bei `true` Tafel-Clip + 1 s Schwarz + Film, der Film beginnt beim alten Start-TC (Vorlage: 9 s Tafel + 1 s Schwarz = 10 s vor dem Film); daraus entsteht im Transcode der neue Master mit FFE-Tafel
+  - **E13** Referenzdateien – Tafel-PNG und FFE-Clips liegen in einem Ordner auf einer Freigabe, der im Preset steht; der Worker liest sie dort; angepasst: der Ordner steht im Merge-Preset (CodeZilla)
+  - Auswahl wie Vorlage: genau der FFE-Clip mit Bildgröße und fps der Quelle; keiner oder mehrere → „Abgelehnt“; Segmente ohne Ton → Stille
+  - Vorlage: `silence_expected` zusammen mit `ffe_tafel` → „Abgelehnt“ zur manuellen Prüfung; ist das Interlacing für den neuen Master unklar, „Abgelehnt“ ohne Rendern
+  - Anwendungsfall: Interpreter/Wenn setzt `ffe_tafel` (F4) → Merge (Preset „ffe_filmtafel“) → Transcode (Ausgänge Proxy und Master) → Analyse mit Referenzbild (Release Analyse)
+
 ### Release Modul „Reports“
 
 Niedrige Priorität, ganz hinten (F1).
@@ -204,6 +267,14 @@ Niedrige Priorität, ganz hinten (F1).
 - [ ] Papierkorb auch für Nutzer, aber nur mit deren Elementen; der Papierkorb des Admins zeigt alles (Martin)
   - Stand: Seite und Schnittstelle des Papierkorbs sind nur für Admins freigegeben
 
+### Oberfläche
+
+- [ ] Alle Hauptmenüleisten als HTML rendern zum Vergleich und zur Vereinheitlichung; Regel: es gibt immer einen Knopf, der orange oder rot hervorgehoben ist (Martin)
+  - Stand: Die Seite „Module“ hebt „Neues Preset“ und „Neues Profil“ vorerst bewusst beide hervor (Martin)
+- [ ] Seite „Module“, Hauptmenüleiste: „Löschen“ nicht rot, sondern normal (Martin)
+- [ ] Seite „Module“: Preset ebenfalls ausblendbar, falls kein Logikfehler (Martin)
+  - Offen: wo ausgeblendet (Palette, Moduleinstellungen?) und ob Name und Beschreibung des Presets im Modul trotzdem verfügbar bleiben (Martin)
+
 ### Doku
 
 - [ ] Versionsregel vereinheitlichen: `AGENTS.md` (2.0.0 bis zum Produktivbetrieb) widerspricht `docs/spec/dev-prod.md` und README (ab 0.1.0, je Release letzte Stelle +1) – Offen: welche gilt (Martin)
@@ -214,13 +285,12 @@ Niedrige Priorität, ganz hinten (F1).
 - [ ] Datei-Dialog unter Linux: Eine fehlende Freigabe meldet „nicht lesbar“ (502) statt „nicht gefunden“ (404), weil der Helfer „nicht gefunden“ und „nicht erreichbar“ nicht unterscheidet
 - [ ] Linux: Ein Passwort mit Zeilenumbruch lässt sich nicht einhängen (der Helfer liest Benutzername und Passwort zeilenweise); die Prüfung der Zugangsdaten lässt Zeilenumbrüche bisher zu
 - [ ] Linux-Scan: Während des ersten Einhängens (bis 45 s) sendet der Worker noch keine Lebenszeichen; der Server kann den ersten Scan abbrechen, der nächste läuft mit bestehendem Einhängepunkt
+- [ ] Einstellungen → Dateiserver → Bearbeiten: „Passwort löschen“ wird ein rotes Papierkorb-Symbol hinter dem Auge-Symbol; heute ist der Knopf größer als der Text (Martin)
+- [ ] Windows: Dateiserver hinzufügen, erste Anmeldung gelingt, Verbindung löschen, erneut anmelden → „Zugriff verweigert“ (Fehler 5) (Martin)
+  - Vorschlag: Ursache im Log prüfen; beim Löschen die von Marathon aufgebaute Sitzung zum Server trennen und vor einer neuen Anmeldung eine verbliebene Sitzung abbauen (Windows hält die alte Anmeldung je Server)
+  - Offen: welcher Weg gilt, klären wir mit dem Log (Martin)
 
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
-- module: preset ebenfalls auch ausblendbar, falls kein Logikfehler (name und beschreibung für preset im modul dennoch verfügbar?)
-- einstellungen -> dateiserver -> bearbeiten: passwort löschen: button ist größer als anzeigetext -- wir ändern den button ganz zu papierkorbsymbol hinter dem Auge-Symbol, Papierkorb dann in rot
-- module -> hauptleiste: löschen nicht in rot, sondern normal
-- einstellungen -> dateiserver hinzufügen -> erste anmeldung erfolgreich, dann verbindung gelöscht, nochmal angemeldet: access denied err 5 -- das ist immernoch nicht stabil genug, was können wir tun?
-- alle Hauptmenüleisten als HTML rendern zum Vergleich und zur Vereinheitlichung: es gibt immer einen Button, der orange oder rot gehighlightet ist
-- Seite Module auch für User
+- 
