@@ -60,6 +60,7 @@ Der Server entscheidet, der Worker führt aus. Ein Worker kennt keinen Workflow,
 | Analyse | [analyse.md](analyse.md) | geplant (Release B) | `0007_release_b`, `0010_module_names` |
 | Metadaten, Muster und Herkunft | [metadata.md](metadata.md) | umgesetzt | `0006_release_a`; Worker-Protokoll 3 mit optionalem `metadata` und `retry` |
 | Transcode | [transcode.md](transcode.md) | umgesetzt | `0006_release_a` |
+| Release Transcoder (Profile, Ausgänge, Pflichtfelder) | [transcoder.md](transcoder.md) | geplant; hat Vorrang vor transcode.md, profiles.md, presets.md und ui.md | keine Migration |
 | Sammelpunkt und Löschen | [collect-delete.md](collect-delete.md) | umgesetzt | `0006_release_a` |
 | Dev und Prod | [dev-prod.md](dev-prod.md) | umgesetzt | keine Migration; Worker-Protokoll 3 mit optionalem `client_update` |
 | Prod-Installer | [prod-installer.md](prod-installer.md) | umgesetzt | keine Migration; Protokoll unverändert |
