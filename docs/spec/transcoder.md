@@ -18,8 +18,8 @@ Ergänzt `profiles` im Deskriptor ([profiles.md](profiles.md), Baustein-Vertrag)
 - `section` (optional): Überschrift, unter der das Feld steht (`"Video"`, `"Audio"`, `"Datei"`); Reihenfolge = erste Nennung.
 - `placement: "top"` (optional, nur `bool`): Checkbox in einer Zeile ganz oben in der Maske.
 - `info`: `text_from` (Schlüssel eines `select`-Felds) und `texts` (`{wert: text}`); zeigt den Text zum aktuellen Wert, schreibgeschützt.
-- Gespeichert werden nur sichtbare Felder außer `info`; unsichtbare Werte entfallen beim Anlegen und Ändern (Server). Leere optionale Felder entfallen wie bisher.
-- Geprüft werden nur sichtbare Felder (Pflicht, Typ, Auswahl); danach die Regeln des Bausteins (`validate_profile`).
+- Gespeichert werden nur sichtbare Felder außer `info`; unsichtbare Werte entfallen beim Anlegen und Ändern (Server). Leere optionale Felder (`""`, `null`) entfallen ebenfalls. Nicht deklarierte Schlüssel bleiben.
+- Geprüft werden nur sichtbare Felder (Pflicht, Typ, Auswahl; `text` verlangt einen Text); danach die Regeln des Bausteins (`validate_profile`).
 - Öffentliche Funktionen in `_profile_fields.py`:
   - `visible_fields(fields: Sequence[Mapping], values: Mapping) -> list[Mapping]`
   - `prune_values(fields: Sequence[Mapping], values: Mapping) -> dict` (nur sichtbare Nicht-`info`-Felder, verschachtelt wie gespeichert)
@@ -56,7 +56,8 @@ Profilart `transcode`, Label „Transcode-Profil“. Alle Auswahlwerte sind die 
 | `video.width` / `video.height` | Breite / Höhe | number | V, nicht DNxHD, Fest | (1920 / 1080) |
 | `video.fallback_width` / `video.fallback_height` | Breite ohne Bildquelle / Höhe ohne Bildquelle | number | V, nicht DNxHD, Wie Quelle | (1920 / 1080) |
 | `video.fallback_fps` | Bildrate ohne Bildquelle | select | V | 23.976, 24, 25, 29.97, 30, 50, 59.94, 60 (25) |
-| `video.fit` | Einpassung | select | V, nicht (Wie Quelle und nicht DNxHD) | Einpassen, Füllen, Strecken (Einpassen) |
+| `video.fit` | Einpassung | select | V, nicht DNxHD, Fest | Einpassen, Füllen, Strecken (Einpassen) |
+| `video.dnxhd_fit` | Einpassung | select | V, DNxHD | Einpassen, Füllen (Einpassen) |
 | `video.scan` | Halbbilder | select | V | Progressiv, Interlaced oberes zuerst, Interlaced unteres zuerst (Progressiv) |
 | `video.color` | Farbraum | select | V | Wie Quelle, BT.709 (BT.709) |
 | `timecode.mode` | Timecode | select | V | Wie Quelle, Neu (Wie Quelle) |
@@ -96,7 +97,6 @@ Regeln von `validate_profile` (nach `field_errors`, erster Fehler je Schlüssel,
 | `video.scan` | H.265 interlaced | „H.265 nur progressiv“ |
 | `video.scan` | DNxHD-Klasse ohne passende Halbbildart | „DNxHD {Klasse} gibt es nicht {progressiv|interlaced}“ |
 | `video.fallback_fps` | DNxHD und Bildrate nicht in der Klasse | „DNxHD {Klasse} passt nicht zu {fps}“ |
-| `video.fit` | DNxHD mit Strecken | „DNxHD nur mit Einpassen oder Füllen“ |
 | `audio.mix` | Mischung zu Stereo mit mehr als 1 Spur | „Mischung nur mit 1 Spur“ |
 | `timecode.value` | nicht `HH:MM:SS:FF` oder `HH:MM:SS;FF` | „Ungültiger Timecode“ |
 
@@ -134,7 +134,7 @@ Es gibt noch keine Profile (Martin); alte Werte werden nicht übernommen.
   - Ziel interlaced, Quelle progressiv: PsF; normal skalieren, `setfield=tff|bff`.
   - Ziel interlaced, Quelle interlaced gleicher Reihenfolge: halbbildweise skalieren (`scale=…:interl=1`), `setfield`.
   - Ziel interlaced, Quelle mit anderer Reihenfolge: `PlanError` „Halbbild-Reihenfolge der Quelle passt nicht zum Profil {Profil}“; das Asset läuft ohne ffmpeg-Lauf über „Fehler“.
-- Bildgröße: Fest = `width`×`height` mit Einpassung; Wie Quelle = Größe der Quelle (ungerade Werte auf die nächste gerade Zahl abgerundet), keine Einpassung; DNxHD = 1920×1080 mit Einpassen oder Füllen. Einpassen wie bisher `fit` + `pad`; Füllen = proportional bis der Rahmen voll ist, mittig beschneiden (gerade Werte); Strecken = auf den Rahmen skalieren. Immer `setsar=1/1`.
+- Bildgröße: Fest = `width`×`height` mit Einpassung; Wie Quelle = Größe der Quelle (ungerade Werte auf die nächste gerade Zahl abgerundet), keine Einpassung; DNxHD = 1920×1080 mit `video.dnxhd_fit` (Einpassen oder Füllen). Einpassen wie bisher `fit` + `pad`; Füllen = proportional bis der Rahmen voll ist, mittig beschneiden (gerade Werte); Strecken = auf den Rahmen skalieren. Immer `setsar=1/1`.
 - Farbraum BT.709 wie bisher (`in_color_matrix=auto:out_color_matrix=bt709` und Tags); Wie Quelle: keine Wandlung, bekannte Farbangaben der Quelle als Tags.
 - Pixelformat: H.264/H.265 8 Bit `yuv420p`, 10 Bit `yuv420p10le`; ProRes `yuv422p10le` (4444: `yuv444p10le`); DNxHD `yuv422p` bzw. `yuv422p10le` bei `x`; DNxHR LB/SQ/HQ `yuv422p`, HQX `yuv422p10le`, 444 `yuv444p10le`.
 - Codec-Argumente: H.264 CPU `libx264 -profile:v high|high10 -preset {cpu_preset}`, NVENC `h264_nvenc -profile:v high -preset {nvenc_preset} -tune {nvenc_tune}`; H.265 CPU `libx265 -profile:v main|main10 -preset {cpu_preset}`, NVENC `hevc_nvenc -profile:v main|main10 …`, bei MP4/MOV `-tag:v hvc1`. Variable Bitrate `-b:v -maxrate -bufsize` (NVENC `-rc vbr`), Konstante Bitrate `-b:v -minrate -maxrate` = Bitrate und `-bufsize` (NVENC `-rc cbr`), Konstante Qualität CPU `-crf {q}`, NVENC `-rc vbr -cq {q} -b:v 0`. ProRes `prores_ks -profile:v 0|1|2|3|4 -vendor apl0`. DNxHD `dnxhd -b:v {Bitrate}M`. DNxHR `dnxhd -profile:v dnxhr_lb|dnxhr_sq|dnxhr_hq|dnxhr_hqx|dnxhr_444`. Interlaced: `-flags +ildct+ilme`, bei libx264 `-x264-params tff=1` bzw. `bff=1`, `-field_order tt|bb`; progressiv `-field_order progressive`.
