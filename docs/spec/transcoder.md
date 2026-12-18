@@ -148,7 +148,7 @@ Es gibt noch keine Profile (Martin); alte Werte werden nicht übernommen.
 - Erste Kanäle: `N = tracks × (2 bei Stereo, 1 bei Mono)`; Ausgabespur `t` erhält die Quellkanäle `t×k … t×k+k-1`; fehlende Kanäle sind digital stumm (`0*c0`). Keine Mischung (Martin: 6 Kanäle, 1 Stereospur = Kanäle 1 und 2).
 - Mischung zu Stereo: bisherige Gewichte `downmix_gains` (zieht von `plan.py` nach `plan_audio.py`), eine Stereospur.
 - Quelle ohne Ton, Profil mit Audio: Spuren nach Profil, digital stumm (`anullsrc=r={sample_rate}:cl=mono`, Dauer der Quelle) (Martin).
-- WAV: ein Stream mit allen `N` Kanälen; sonst je Spur ein Stream.
+- WAV: ein Stream mit allen `N` Kanälen (`pan=mono`, `pan=stereo`, ab 3 Kanälen `pan={N}C` ohne feste Kanalbedeutung); sonst je Spur ein Stream.
 - Codec: AAC `-c:a aac -b:a {bitrate}`; PCM 16 Bit `pcm_s16le`, 24 Bit `pcm_s24le` (MOV und MXF `pcm_s24le`/`pcm_s16le` ebenso); `-ar {sample_rate}`. Ohne Audio im Profil keine Tonspur (`-an`); ohne Video `-vn`.
 
 ## 8 Presets und Pflichtfelder
