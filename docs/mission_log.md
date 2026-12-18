@@ -35,7 +35,7 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 
 ### Release Transcoder
 
-Erweiterung des bestehenden Transcode; die Profile sind das Herzstück (Martin). Vorlage: `PROGRESS-MAM/Transcoder`; Ergebnisregeln aus der README des alten Marathon („Worker-Ergebnis und Auslieferung“). Das Preset kümmert sich um Ein- und Ausgabe, das Profil sagt, was wie gewandelt wird (Martin). Merge ist ein eigener Release (Martin).
+Erweiterung des bestehenden Transcode; die Profile sind das Herzstück (Martin). Vorlage: `PROGRESS-MAM/Transcoder`. Transcode macht nichts anderes, als einen Eingangsstream mit einem Profil in einen Ausgangsstream zu schreiben; Prüfen, Reparieren und Weichen übernehmen vor- und nachgeschaltete Module (Martin). Das Preset kümmert sich um Ein- und Ausgabe, das Profil sagt, was wie gewandelt wird (Martin). Merge ist ein eigener Release (Martin).
 
 #### Fehler
 
@@ -45,14 +45,20 @@ Erweiterung des bestehenden Transcode; die Profile sind das Herzstück (Martin).
 
 #### Profile
 
-- [ ] Profilmaske nach bekannten Transcodern (HandBrake, Shutter Encoder, Adobe Media Encoder): Video-Codec, Bitraten, Bildgröße, Ton-Codec und so weiter (Martin)
-  - Das Profil entscheidet über Bild und Ton: Ein Nur-Ton-Profil (z. B. WAV) rendert nur den Ton; ein Video-Profil (z. B. H.264) mit reiner Tonquelle erzeugt Schwarzbild mit dem Ton der Quelle; ein Nur-Video-Profil schreibt keine Tonspur (Martin)
+- [ ] Profilmaske nach bekannten Transcodern (HandBrake, Shutter Encoder, Adobe Media Encoder) (Martin)
+  - Oben zwei Checkboxen „Video“ und „Audio“: gecheckt = dieser Stream wird gerechnet, sonst nicht; die Optionen eines nicht gecheckten Streams sind ausgeblendet; ohne beide lässt sich das Profil nicht speichern (Martin)
+  - Video-Profil mit reiner Tonquelle: Schwarzbild mit dem Ton der Quelle; Audio-Profil mit stummer Quelle: Tonspuren nach Profil, digital stumm (Martin)
+  - Video: H.264, H.265, ProRes, DNxHD/DNxHR; Ratensteuerung (konstante oder variable Bitrate, konstante Qualität) mit Bitrate, Höchstrate und Puffer; Bildgröße „wie Quelle“ oder fest mit Einpassen, Füllen oder Strecken; Farbraum „wie Quelle“ oder BT.709; Pixelformat bzw. Bittiefe (CodeZilla, von Martin bestätigt)
+  - Bildrate immer wie die Quelle; Transcode wandelt keine Bildrate (Martin)
+  - Timecode: „wie Quelle“ oder neu setzen (Martin)
+  - Ton: AAC oder PCM, Bitrate, Abtastrate, Bittiefe; Anzahl der Ausgabespuren unabhängig von der Quelle, z. B. Quelle 6 Kanäle, Ausgang 2 als Stereo = die ersten 2 Kanäle, kein Downmix aller 6 (Martin)
+  - Container: MP4, MOV, MXF, WAV, M4A; zulässig je Container: MP4 = H.264/H.265 + AAC, M4A = AAC, MOV = alle Video-Codecs + AAC oder PCM, MXF = DNxHD/DNxHR + PCM, WAV = PCM in einem Stream (CodeZilla)
+  - NVENC nur für H.264 und H.265; ProRes und DNx laufen immer auf der CPU (CodeZilla)
   - Es gibt noch keine Profile (Martin); die neue Maske kommt ohne Übernahme alter Werte (CodeZilla)
-  - Offen: Umfang der ersten Runde (Codecs, Container, Optionen) (Martin)
-- [ ] Profil anlegen im Workflow-Editor: Die Auswahl „Profil“ eines Ausgangs zeigt die zur Verwendung freigegebenen Profile und „Neues Profil“; das öffnet die Profilmaske mit allen Optionen (Martin)
-  - Vorschlag: kein zweites Seitenpanel und kein neues Popup-Konzept; das Seitenpanel des Moduls wechselt zur Profilmaske (Kopfzeile „← {Modulname}“) und nach „Anlegen“ zurück, das neue Profil steht dann im Ausgang; ungespeicherte Moduleinstellungen bleiben erhalten
-  - Offen: Konzept (Martin)
-- [ ] Seite „Module“: Profile unter der Tabelle „Presets“, „Neues Profil“ in der Hauptmenüleiste (besteht, siehe Fehler); dieselbe Maske und dasselbe Konzept wie im Editor (Martin)
+  - Offen: Halbbilder im Profil, DNxHD-Klassen und Bildrate, Schwarzbild ohne Videoquelle, Downmix als Wahl (Martin)
+- [ ] Profil anlegen im Workflow-Editor: Die Auswahl „Profil“ eines Ausgangs zeigt die zur Verwendung freigegebenen Profile und „Neues Profil“ (Martin)
+  - Das Seitenpanel des Moduls wechselt zur Profilmaske (Kopfzeile „← {Modulname}“) und nach „Anlegen“ zurück, das neue Profil steht dann im Ausgang; ungespeicherte Moduleinstellungen bleiben erhalten; heutige Breite, senkrecht scrollen (Martin)
+- [ ] Seite „Module“: Profile unter der Tabelle „Presets“, „Neues Profil“ in der Hauptmenüleiste (besteht, siehe Fehler); dieselbe Maske im Seitenpanel wie im Editor (Martin)
 - „Neues Preset“ und „Neues Profil“ bleiben vorerst beide hervorgehoben; aufgeräumt wird mit allen Hauptleisten (Backlog „Oberfläche“) (Martin)
 
 #### Ausgänge
@@ -61,7 +67,7 @@ Erweiterung des bestehenden Transcode; die Profile sind das Herzstück (Martin).
   - Ein Ausgang hat ein Profil; sein Name ist anfangs der Profilname und lässt sich umbenennen (Martin)
   - Globale Einstellungen (z. B. Encoder) und Ausgänge mit eigenen Einstellungen, je Ausgang Ordner und Dateiname (Martin)
   - Encoder global (Automatisch, CPU); je Ausgang prüft Transcode, ob sein Profil auf GPU (NVENC) oder CPU läuft (Martin)
-  - Fester Ausgang „Original“: immer da, nicht umbenennbar, nicht löschbar, nicht in der Liste der Ausgänge, nur am Modul im Workflow sichtbar (Martin; ersetzt „Original lässt sich wie ein Profil hinzufügen“)
+  - Fester Ausgang „Original“: immer da, nicht umbenennbar, nicht löschbar, nicht in der Liste der Ausgänge, nur am Modul im Workflow sichtbar (Martin)
   - Hinzufügen und Löschen eines Ausgangs zeigt das Modul im Editor sofort (Martin)
   - Die Kennung eines Ausgangs bleibt bei Umbenennen und Profilwechsel gleich, Verbindungen bleiben (CodeZilla)
   - Wählt man ein Profil, übernimmt ein noch nicht umbenannter Ausgang dessen Namen; eine spätere Umbenennung des Profils ändert den Ausgang nicht (CodeZilla)
@@ -69,18 +75,19 @@ Erweiterung des bestehenden Transcode; die Profile sind das Herzstück (Martin).
 - [ ] Ausgänge in Schichten unter dem Modul; ersetzt Block „Original“ und Ausgangs-Knoten (Release B, B2) (Martin)
   - Stand: Transcode zeigt den Seitenarm „Original“ nicht (Martin)
   - Unterste Schicht immer „Abgelehnt“ und „Fehler“
-  - Darüber „Original“ und die Ausgänge, aufgeteilt nach links und rechts, mit Anschlüssen links und rechts
-  - Reihenfolge nach der Liste der Ausgänge in den Moduleinstellungen
-  - Änderungen an den Ausgängen in den Moduleinstellungen erscheinen sofort am Modul im Editor, samt Verbindungslinien
+  - Darüber die Ausgangszeilen: von links nach rechts, dann die nächste Zeile; „Original“ steht immer links in der ersten Ausgangszeile, danach die Ausgänge in der Reihenfolge der Liste (Martin)
+  - Ändert sich die Liste, sortieren sich die Ausgänge sofort neu; Verbindungslinien wandern mit (Martin)
   - Pfeile zum Verschieben der Ausgänge nach oben und unten; der verschobene Ausgang leuchtet kurz auf; Editor und Verbindungslinien folgen sofort
   - Gilt sinngemäß für alle Module mit Ausgängen, Kopie oder Original, z. B. Kopieren; Kopieren wird in diesem Release mit umgestellt (CodeZilla)
-  - Offen: Regel für links und rechts und Platz von „Original“ (Martin)
 
-#### Dateinamen
+#### Platzhalter, Dateinamen und Ordner
 
-- [ ] Dateiname je Ausgang: feste Vor- und Nachsilben und Platzhalter; vorerst nur „Name“ und „Profil“ (bisher `{rendition}`); mehr Platzhalter kommen mit dem Ausbau von „Umbenennen“ (Martin)
-- [ ] Platzhalter über das Zeichen „/“: „/“ und Weitertippen zeigt passende Platzhalter (z. B. „/auf“ → „/auflösung“, „/aufnahmedatum“), Tab springt durch die Treffer, Enter trägt ein, wie im Ordner-Dialog (Martin)
-  - Offen: Schreibweise im Feld, Ordnerfeld, andere Module, „/profil“ = Profil- oder Ausgangsname (Martin)
+- [ ] Dateiname und Ordner je Ausgang: feste Vor- und Nachsilben und Platzhalter; vorerst „name“, „profil“ (Name des Profils, bisher `{rendition}`) und „ausgang“ (Name des Ausgangs); mehr Platzhalter kommen mit dem Ausbau von „Umbenennen“ (Martin)
+- [ ] Platzhalter-Eingabe als globales Bauteil der Oberfläche, zuerst in Dateiname und Ordner von Transcode; Kopieren und Umbenennen bleiben vorerst unverändert (Martin)
+  - Auslösezeichen und Weitertippen zeigt passende Platzhalter, Tab springt durch die Treffer, Enter trägt ein, wie im Ordner-Dialog (Martin)
+  - Ein eingetragener Platzhalter erscheint orange und anklickbar; ein Klick öffnet die Auswahl erneut zum Ändern (Martin)
+  - Gespeichert wird weiter `{name}`; die Anzeige ist Sache des Bauteils (CodeZilla)
+  - Offen: Auslösezeichen, Vorschlag `<` (Martin)
 - [ ] Namenskonflikt still mit `_1` lösen (Martin)
   - Weiter mit `_2`, `_3` …; gilt auch, wenn zwei Ausgänge im selben Lauf denselben Namen ergeben; das Umbenennen der Teil-Datei überschreibt nie (CodeZilla)
   - Ersetzt in der Spec „Datei existiert bereits“ → „Fehler“ (Kopieren löst Konflikte weiter nur mit „Namenskonflikt lösen“)
@@ -88,28 +95,17 @@ Erweiterung des bestehenden Transcode; die Profile sind das Herzstück (Martin).
 #### Pflichtfelder
 
 - [ ] Preset auf der Seite „Module“: keine Pflichtprüfung und keine rote Umrandung; ein Preset darf bewusst Felder frei lassen, die der Nutzer im Workflow füllt. Speichern geht heute schon, die Felder werden aber rot umrandet (Martin)
+- [ ] Schloss und Auge einer Pflichteinstellung sind gesperrt, solange sie keinen Wert hat (Martin); der Server lehnt ein Preset mit gesperrter oder ausgeblendeter leerer Pflichteinstellung ebenfalls ab; bei „Ausgänge“ zählen alle Pflichtfelder der Zeilen (CodeZilla)
 - [ ] Modul im Workflow: Pflichtprüfung und rote Umrandung gelten (Martin; die Spec ist richtig, unterscheidet die beiden Fälle aber noch nicht)
   - Entfällt in `profiles.md`: „Presets lassen sich so nicht speichern“ (Profil fehlt); die Prüfung von Form und Verweis (unbekanntes Profil) bleibt (CodeZilla)
-  - Offen: gesperrte oder ausgeblendete leere Pflichtfelder im Preset (Martin)
 
 #### Transcode
 
-- [ ] Neuer Master (repariert), falls der Transcode einen erzeugt; mit FFE-Tafel kommt er mit dem Release Merge
-  - **E14** eigenes Asset über den Ausgang „Neuer Master“ mit kopierten Metadaten (wie „Original“ beim Kopieren); der Proxy läuft über „Erfolg“ und trägt den Restore-Master als `restore_master` für Löschen oder Verschieben nach der Analyse
-  - E14 angepasst: „Erfolg“ ist der Ausgang des jeweiligen Profils; der neue Master ist ein Ausgang mit Master-Profil statt eines festen Ausgangs „Neuer Master“ (CodeZilla)
-  - **F6** Prüfungsablage – der Restore-Master wartet vor einer Weiche, die bestandene Analyse gibt sie frei, dann Löschen; alte Master sammeln = Löschen durch Verschieben ersetzen; Aufräumen von Hand oder mit einem eigenen Flow
-  - Offen: was „repariert“ umfasst (Martin)
-- [ ] Vorprüfung: Transcode arbeitet auch ohne vorgeschaltetes Prüfmodul und erkennt den Input deshalb intern selbst; ein vorgeschaltetes Modul (Analyse) ist möglich, aber nicht nötig (Martin)
-  - Stand: `run` lehnt nach ffprobe ab (Ausgang „Abgelehnt“: Datei nicht lesbar, kein Videobild, Bildgröße oder Dauer unbekannt; `plan.analyse`, `Rejected`); Ton-, Rand- und Interlace-Analyse aus Marathon 1 fehlen noch
-  - „Kein Videobild“ entfällt als Ablehnung; eine reine Tonquelle ist gültig (Martin, siehe Profile)
-  - Offen: Umfang der internen Prüfung und Reparatur, Aufgabenteilung mit einem vorgeschalteten Modul (Martin)
-- [ ] Quelle ohne Ton
-  - **E18** (Teil) `silence_expected` lesen Transcode und Analyse
-  - Ein Nur-Video-Profil schreibt keine Tonspur (Martin)
-  - Offen: Quelle ohne Ton mit Profil mit Ton; braucht Transcode `silence_expected` noch (Martin)
-- [ ] Teilergebnisse
-  - Stand: Ein Job gelingt nur, wenn alle Renditions gelingen; Teilergebnisse werden gelöscht
-  - Offen: gilt das weiter für Ausgänge (Martin)
+- [ ] Einlesen: ffprobe liest die Quelle; „Abgelehnt“ nur, wenn die Datei nicht lesbar ist, weder Bild noch Ton hat oder die Dauer unbekannt ist; „Kein Videobild“ entfällt (CodeZilla nach Martin)
+  - Keine Ton-, Rand- oder Interlace-Reparatur und kein `silence_expected` im Transcode; das machen eigene Module (Martin)
+- [ ] Teilergebnisse: Gelungene Ausgänge laufen weiter, gescheiterte kommen auf „Fehler“, egal von welchem Ausgang; Asset-Log nennt Ausgang und Profil (Martin)
+  - Ein gemeinsamer ffmpeg-Lauf; scheitert er, rechnet Transcode jeden Ausgang einzeln nach; die Versuchsregel wiederholt nur gescheiterte Ausgänge; Log „Ausgang {Ausgang} (Profil {Profil}) fehlgeschlagen: {Meldung}“ (CodeZilla)
+  - Offen: welches Asset auf „Fehler“ läuft und ob „Original“ trotzdem weiterläuft (Martin)
 
 ### Release Modul „Wenn“ (Weiche)
 
@@ -132,6 +128,7 @@ Erweiterung des bestehenden Transcode; die Profile sind das Herzstück (Martin).
 - [ ] Liest externe Dateien (Excel, CSV, JSON), füllt daraus eine Liste und speist die Werte als Bedingung ins Wenn-Modul ein (Martin)
   - **F4** Beispiel FFE: „Name ist Element von Liste FFE“ → Merge mit Preset „ffe_filmtafel“ → Transcode (Release Merge); setzt `ffe_tafel` (Vorlage: FFE-Abgleich im alten Marathon)
   - **E18** (Teil) „Stille erwartet“ ist das Metadatum `silence_expected`, gesetzt über Interpreter und Wenn-Modul nach Kollektion und Identifier-Präfix (Vorlage: `expected_silence`/`silent_clips`)
+  - `silence_expected` liest nur noch die Analyse, nicht Transcode (Martin)
 
 ### Release Modul „Fileingest“
 
@@ -219,6 +216,9 @@ Eigener Release, später, keine Prio (Martin). Vorlage: `PROGRESS-MAM/Transcoder
   - **E13** Referenzdateien – Tafel-PNG und FFE-Clips liegen in einem Ordner auf einer Freigabe, der im Preset steht; der Worker liest sie dort; angepasst: der Ordner steht im Merge-Preset (CodeZilla)
   - Auswahl wie Vorlage: genau der FFE-Clip mit Bildgröße und fps der Quelle; keiner oder mehrere → „Abgelehnt“; Segmente ohne Ton → Stille
   - Vorlage: `silence_expected` zusammen mit `ffe_tafel` → „Abgelehnt“ zur manuellen Prüfung; ist das Interlacing für den neuen Master unklar, „Abgelehnt“ ohne Rendern
+  - **E14** eigenes Asset über den Ausgang „Neuer Master“ mit kopierten Metadaten (wie „Original“ beim Kopieren); der Proxy läuft über „Erfolg“ und trägt den Restore-Master als `restore_master` für Löschen oder Verschieben nach der Analyse
+  - E14 angepasst: „Erfolg“ ist der Ausgang des jeweiligen Profils; der neue Master ist ein Ausgang mit Master-Profil statt eines festen Ausgangs „Neuer Master“ (CodeZilla)
+  - **F6** Prüfungsablage – der Restore-Master wartet vor einer Weiche, die bestandene Analyse gibt sie frei, dann Löschen; alte Master sammeln = Löschen durch Verschieben ersetzen; Aufräumen von Hand oder mit einem eigenen Flow
   - Anwendungsfall: Interpreter/Wenn setzt `ffe_tafel` (F4) → Merge (Preset „ffe_filmtafel“) → Transcode (Ausgänge Proxy und Master) → Analyse mit Referenzbild (Release Analyse)
 
 ### Release Modul „Reports“
@@ -266,6 +266,11 @@ Niedrige Priorität, ganz hinten (F1).
   - Offen: Übernimmt den Zugang von außen ein übergeordneter Server / Reverse-Proxy?
 - [ ] Papierkorb auch für Nutzer, aber nur mit deren Elementen; der Papierkorb des Admins zeigt alles (Martin)
   - Stand: Seite und Schnittstelle des Papierkorbs sind nur für Admins freigegeben
+
+### Medien
+
+- [ ] Reparaturmodule: Ton belegen (hörbare Kanäle, Dubletten), schwarze Ränder entfernen, Deinterlacing mit Analyse; Transcode repariert nichts (Martin; Vorlage: Fixes im `PROGRESS-MAM/Transcoder`)
+- [ ] Bildrate wandeln: eigenes Modul, erst bei Bedarf (Martin)
 
 ### Oberfläche
 
