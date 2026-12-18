@@ -223,4 +223,4 @@ Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
 - module -> hauptleiste: löschen nicht in rot, sondern normal
 - einstellungen -> dateiserver hinzufügen -> erste anmeldung erfolgreich, dann verbindung gelöscht, nochmal angemeldet: access denied err 5 -- das ist immernoch nicht stabil genug, was können wir tun?
 - alle Hauptmenüleisten als HTML rendern zum Vergleich und zur Vereinheitlichung: es gibt immer einen Button, der orange oder rot gehighlightet ist
-- 
+- Seite Module auch für User
