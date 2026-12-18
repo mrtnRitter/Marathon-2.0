@@ -7,7 +7,7 @@ Laufendes Protokoll: Hier planen wir die Releases.
 - Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
 - Prüfpläne für Martin stehen in `docs/approval.md`; alle neuen Prüfpläne kommen dorthin (Martin)
 - Marathon 2.0 assimiliert alle bestehenden Tools (Searcher, Restorer, Transcoder, AQC u. a.) als eigene Module; die Tools und Marathon 1 sind nur Vorlagen, übernommen werden die Erkenntnisse, nicht der Code. Abweichende Ergebnisse sind zulässig, solange Marathon 1 produktiv läuft (Martin; Regel in `docs/spec/index.md`, 1.1)
-- Abgeglichen mit dem Code: 16.12.2026
+- Abgeglichen mit dem Code: 18.12.2026
 
 ---
 
@@ -15,6 +15,7 @@ Laufendes Protokoll: Hier planen wir die Releases.
 
 1. **Profile & Presets** – umgesetzt, Abnahme über `docs/approval.md`
 2. **Module:** Modul für Modul in der Reihenfolge unter „Geplant“
+   - **Transcoder** – umgesetzt, Abnahme über `docs/approval.md` (Prüfplan „Release Transcoder“)
 
 Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht sich jedes Modul an, Detailänderungen folgen später (Martin).
 
@@ -32,88 +33,6 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - **F2** Bestand – kein Bestand aus Marathon 1; nichts darf den Stand von Marathon 1 überschreiben
 - **E31** Schutz – Marathon 2.0 schreibt nie in Felder, Dateien oder Aufträge, die Marathon 1 nutzt; schreibende Module gegen EditShare, Veritone und ARK laufen bis zur Inbetriebnahme nur gegen Testfelder oder bleiben ausgeschaltet
 - Entschieden: Die Fachlogik aus `TOOLBOX`, Searcher und `ES-ARK-API` wird als Marathon-Code nachgebaut, ohne Abhängigkeit auf diese Tools (Martin); neue Fremdpakete kommen mit Kern und Worker-Client oder als Zusatzprogramm (Entscheidung Dev & Prod: neue Abhängigkeiten = Kern-Update)
-
-### Release Transcoder
-
-Erweiterung des bestehenden Transcode; die Profile sind das Herzstück (Martin). Vorlage: `PROGRESS-MAM/Transcoder`. Transcode macht nichts anderes, als einen Eingangsstream mit einem Profil in einen Ausgangsstream zu schreiben; Prüfen, Reparieren und Weichen übernehmen vor- und nachgeschaltete Module (Martin). Das Preset kümmert sich um Ein- und Ausgabe, das Profil sagt, was wie gewandelt wird (Martin). Merge ist ein eigener Release (Martin).
-
-#### Fehler
-
-- [ ] Seite „Module“ zeigt bei Transcode weder die Tabelle „Profile“ noch „Neues Profil“, auch nach Neubau und Neuladen (Martin)
-  - Ursache: `GET /api/v1/module-types` liefert `profiles` nicht; `list_module_types` liest nur die Spalten der Tabelle `module_types`, `sync_module_types` speichert `profiles` nicht. Die Oberfläche blendet Tabelle und Knopf deshalb bei allen Bausteinen aus, unabhängig von vorhandenen Profilen (CodeZilla)
-  - Die Abnahme „Release Profile & Presets“ (Profile) in `docs/approval.md` ist erst nach der Korrektur möglich
-
-#### Profile
-
-- [ ] Profilmaske nach bekannten Transcodern (HandBrake, Shutter Encoder, Adobe Media Encoder) (Martin)
-  - Oben zwei Checkboxen „Video“ und „Audio“: gecheckt = dieser Stream wird gerechnet, sonst nicht; die Optionen eines nicht gecheckten Streams sind ausgeblendet; ohne beide lässt sich das Profil nicht speichern (Martin)
-  - Video-Profil mit reiner Tonquelle: Schwarzbild mit dem Ton der Quelle; Audio-Profil mit stummer Quelle: Tonspuren nach Profil, digital stumm (Martin)
-  - Video: H.264, H.265, ProRes, DNxHD, DNxHR (eigener Codec); Ratensteuerung (konstante oder variable Bitrate, konstante Qualität) mit Bitrate, Höchstrate und Puffer; Bildgröße „wie Quelle“ oder fest mit Einpassen, Füllen oder Strecken; Farbraum „wie Quelle“ oder BT.709; Pixelformat bzw. Bittiefe (CodeZilla, von Martin bestätigt)
-  - „Bildgröße wie Quelle“ verlangt einen Ersatzwert für Quellen ohne Bild (Martin); dazu eine Ersatz-Bildrate, denn eine reine Tonquelle hat keine (CodeZilla)
-  - Halbbilder als Ziel: „progressiv“, „interlaced, oberes zuerst“, „interlaced, unteres zuerst“ (Martin, Werte CodeZilla)
-  - Kein Deinterlacing im Transcode, das wird ein eigenes Modul (Martin): Interlaced Quelle mit progressivem Ziel brennt die Halbbilder ein; das prüft man mit der Analyse und lenkt es über eine Weiche. Progressive Quelle mit interlaced Ziel ergibt PsF (Martin)
-  - Das heutige automatische Deinterlacing (`bwdif` nach `field_order`) entfällt (CodeZilla nach Martin)
-  - Interlaced bleibt interlaced: Skalieren nur halbbildweise; weicht die Halbbild-Reihenfolge der Quelle vom Ziel ab, geht der Ausgang auf „Fehler“, Transcode verschiebt keine Halbbilder (CodeZilla)
-  - DNxHD: Auswahl der Bitratenklassen (z. B. 175x, 185x); DNxHD erzeugt immer ein HD-Bild, Transcode skaliert automatisch auf diese Größe und behält das Seitenverhältnis der Quelle; die Bildrate der Klasse steht zur Kontrolle im Formular, nicht änderbar (Martin)
-  - Passt die Bildrate der Quelle nicht zur DNxHD-Klasse, geht der Ausgang auf „Fehler“ mit „DNxHD {Klasse} passt nicht zur Bildrate der Quelle ({fps})“; für DNxHD nur „Einpassen“ oder „Füllen“, kein „Strecken“ (CodeZilla)
-  - Bildrate immer wie die Quelle; Transcode wandelt keine Bildrate (Martin)
-  - Timecode: „wie Quelle“ oder neu setzen (Martin)
-  - Ton: AAC oder PCM, Bitrate, Abtastrate, Bittiefe; Anzahl der Ausgabespuren unabhängig von der Quelle, z. B. Quelle 6 Kanäle, Ausgang 2 als Stereo = die ersten 2 Kanäle, kein Downmix aller 6 (Martin)
-  - Je Spur „Mono“ oder „Stereo“; belegt mit den Quellkanälen der Reihe nach über alle Spuren der Quelle; fehlende Kanäle bleiben digital stumm; die Mischung aller Kanäle zu Stereo bleibt als Wahl; WAV hat einen Stream, mehrere Spuren werden dort Kanäle einer Datei (Martin)
-  - Container: MP4, MOV, MXF, WAV, M4A; zulässig je Container: MP4 = H.264/H.265 + AAC, M4A = AAC, MOV = alle Video-Codecs + AAC oder PCM, MXF = DNxHD/DNxHR + PCM, WAV = PCM in einem Stream (CodeZilla)
-  - NVENC nur für H.264 und H.265; ProRes und DNx laufen immer auf der CPU (CodeZilla)
-  - Es gibt noch keine Profile (Martin); die neue Maske kommt ohne Übernahme alter Werte (CodeZilla)
-- [ ] Profil anlegen im Workflow-Editor: Die Auswahl „Profil“ eines Ausgangs zeigt die zur Verwendung freigegebenen Profile und „Neues Profil“ (Martin)
-  - Das Seitenpanel des Moduls wechselt zur Profilmaske (Kopfzeile „← {Modulname}“) und nach „Anlegen“ zurück, das neue Profil steht dann im Ausgang; ungespeicherte Moduleinstellungen bleiben erhalten; heutige Breite, senkrecht scrollen (Martin)
-- [ ] Seite „Module“: Profile unter der Tabelle „Presets“, „Neues Profil“ in der Hauptmenüleiste (besteht, siehe Fehler); dieselbe Maske im Seitenpanel wie im Editor (Martin)
-- „Neues Preset“ und „Neues Profil“ bleiben vorerst beide hervorgehoben; aufgeräumt wird mit allen Hauptleisten (Backlog „Oberfläche“) (Martin)
-
-#### Ausgänge
-
-- [ ] „Renditions“ heißen „Ausgänge“, der Knopf „Ausgang hinzufügen“ (Martin)
-  - Ein Ausgang hat ein Profil; sein Name ist anfangs der Profilname und lässt sich umbenennen (Martin)
-  - Globale Einstellungen (z. B. Encoder) und Ausgänge mit eigenen Einstellungen, je Ausgang Ordner und Dateiname (Martin)
-  - Encoder global (Automatisch, CPU); je Ausgang prüft Transcode, ob sein Profil auf GPU (NVENC) oder CPU läuft (Martin)
-  - Fester Ausgang „Original“: immer da, nicht umbenennbar, nicht löschbar, nicht in der Liste der Ausgänge, nur am Modul im Workflow sichtbar (Martin)
-  - Hinzufügen und Löschen eines Ausgangs zeigt das Modul im Editor sofort (Martin)
-  - Die Kennung eines Ausgangs bleibt bei Umbenennen und Profilwechsel gleich, Verbindungen bleiben (CodeZilla)
-  - Wählt man ein Profil, übernimmt ein noch nicht umbenannter Ausgang dessen Namen; eine spätere Umbenennung des Profils ändert den Ausgang nicht (CodeZilla)
-  - Höchstens 8 Ausgänge; ein Workflow braucht mindestens einen, ein Preset darf keinen haben (CodeZilla)
-- [ ] Ausgänge in Schichten unter dem Modul; ersetzt Block „Original“ und Ausgangs-Knoten (Release B, B2) (Martin)
-  - Stand: Transcode zeigt den Seitenarm „Original“ nicht (Martin)
-  - Unterste Schicht immer „Abgelehnt“ und „Fehler“
-  - Darüber die Ausgangszeilen: von links nach rechts, dann die nächste Zeile; „Original“ steht immer links in der ersten Ausgangszeile, danach die Ausgänge in der Reihenfolge der Liste (Martin)
-  - Ändert sich die Liste, sortieren sich die Ausgänge sofort neu; Verbindungslinien wandern mit (Martin)
-  - Pfeile zum Verschieben der Ausgänge nach oben und unten; der verschobene Ausgang leuchtet kurz auf; Editor und Verbindungslinien folgen sofort
-  - Gilt sinngemäß für alle Module mit Ausgängen, Kopie oder Original, z. B. Kopieren; Kopieren wird in diesem Release mit umgestellt (CodeZilla)
-
-#### Platzhalter, Dateinamen und Ordner
-
-- [ ] Dateiname und Ordner je Ausgang: feste Vor- und Nachsilben und Platzhalter; vorerst „name“, „profil“ (Name des Profils, bisher `{rendition}`) und „ausgang“ (Name des Ausgangs); mehr Platzhalter kommen mit dem Ausbau von „Umbenennen“ (Martin)
-- [ ] Platzhalter-Eingabe als globales Bauteil der Oberfläche, zuerst in Dateiname und Ordner von Transcode; Kopieren und Umbenennen bleiben vorerst unverändert (Martin)
-  - Auslösezeichen und Weitertippen zeigt passende Platzhalter, Tab springt durch die Treffer, Enter trägt ein, wie im Ordner-Dialog (Martin)
-  - Ein eingetragener Platzhalter erscheint orange und anklickbar; ein Klick öffnet die Auswahl erneut zum Ändern (Martin)
-  - Gespeichert wird weiter `{name}`; die Anzeige ist Sache des Bauteils (CodeZilla)
-  - Auslösezeichen `<`: in Windows-Dateinamen verboten, ohne Bedeutung in Ordnerpfaden, Netzpfaden und Dateifiltern; es wird nicht gespeichert, nur der eingetragene Platzhalter (Martin)
-- [ ] Namenskonflikt still mit `_1` lösen (Martin)
-  - Weiter mit `_2`, `_3` …; gilt auch, wenn zwei Ausgänge im selben Lauf denselben Namen ergeben; das Umbenennen der Teil-Datei überschreibt nie (CodeZilla)
-  - Ersetzt in der Spec „Datei existiert bereits“ → „Fehler“ (Kopieren löst Konflikte weiter nur mit „Namenskonflikt lösen“)
-
-#### Pflichtfelder
-
-- [ ] Preset auf der Seite „Module“: keine Pflichtprüfung und keine rote Umrandung; ein Preset darf bewusst Felder frei lassen, die der Nutzer im Workflow füllt. Speichern geht heute schon, die Felder werden aber rot umrandet (Martin)
-- [ ] Schloss und Auge einer Pflichteinstellung sind gesperrt, solange sie keinen Wert hat (Martin); der Server lehnt ein Preset mit gesperrter oder ausgeblendeter leerer Pflichteinstellung ebenfalls ab; bei „Ausgänge“ zählen alle Pflichtfelder der Zeilen (CodeZilla)
-- [ ] Modul im Workflow: Pflichtprüfung und rote Umrandung gelten (Martin; die Spec ist richtig, unterscheidet die beiden Fälle aber noch nicht)
-  - Entfällt in `profiles.md`: „Presets lassen sich so nicht speichern“ (Profil fehlt); die Prüfung von Form und Verweis (unbekanntes Profil) bleibt (CodeZilla)
-
-#### Transcode
-
-- [ ] Einlesen: ffprobe liest die Quelle; „Abgelehnt“ nur, wenn die Datei nicht lesbar ist, weder Bild noch Ton hat oder die Dauer unbekannt ist; „Kein Videobild“ entfällt (CodeZilla nach Martin)
-  - Keine Ton-, Rand- oder Interlace-Reparatur und kein `silence_expected` im Transcode; das machen eigene Module (Martin)
-- [ ] Ein Lauf für alle Ausgänge: Alle Ausgänge eines Moduls entstehen in einem ffmpeg-Lauf mit einem Lesevorgang der Quelle; kein stilles Mehrfachlesen und kein Nachrechnen einzelner Ausgänge. Wer mehrfach lesen will, nimmt mehrere Transcode-Module (Martin)
-  - Scheitert der Lauf, ist der ganze Lauf „Fehler“, auch wenn nur ein Ausgang betroffen ist; Teil-Dateien des Laufs werden gelöscht (Martin; wie heute)
-  - Das Quell-Asset läuft dann wie heute über „Fehler“ statt über „Original“, der Grund steht im Asset-Log; nennt ffmpeg den betroffenen Ausgang, nennt das Log Ausgang und Profil (CodeZilla)
-  - Ein erneuter Lauf rechnet alle Ausgänge neu (CodeZilla)
 
 ### Release Modul „Wenn“ (Weiche)
 

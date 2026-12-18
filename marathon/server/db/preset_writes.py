@@ -2,6 +2,7 @@
 
 # IMPORTS
 from collections.abc import Mapping, Sequence
+from inspect import signature
 import json
 from types import ModuleType
 from typing import Any
@@ -109,13 +110,33 @@ def _module_descriptor(connection: Connection, module_type_id: str) -> tuple[Mod
     return module, row["name"]
 
 
-def _is_empty_setting_value(value: Any) -> bool:
-    """Return whether a setting value is absent or an empty JSON value."""
-    if value is None:
-        return True
+def _is_blank_required_value(value: Any) -> bool:
     if isinstance(value, str):
         return not value.strip()
-    return isinstance(value, (list, Mapping)) and not value
+    return value is None or (isinstance(value, list) and not value)
+
+
+def _is_empty_setting_value(value: Any) -> bool:
+    """Return whether a legacy setting value is absent or an empty JSON value."""
+    return _is_blank_required_value(value) or (isinstance(value, Mapping) and not value)
+
+
+def _has_empty_required_value(spec: Mapping[str, Any], value: Any) -> bool:
+    def is_blank(field: Mapping[str, Any], item: Any) -> bool:
+        if field.get("type") == "path" and isinstance(item, Mapping):
+            item = item.get("path")
+        return _is_blank_required_value(item)
+
+    if spec.get("required") is True and is_blank(spec, value):
+        return True
+    if spec.get("type") != "rows" or not isinstance(value, list):
+        return False
+    required_columns = [column for column in spec.get("columns", []) if column.get("required") is True]
+    return any(
+        is_blank(column, row.get(column["key"]))
+        for row in value if isinstance(row, Mapping)
+        for column in required_columns
+    )
 
 
 def _normalize_module_values(
@@ -133,24 +154,32 @@ def _normalize_module_values(
     supplied_locks = locked_keys or []
     supplied_hidden = hidden_keys or []
 
+    complete_settings = {spec["key"]: spec.get("default") for spec in setting_specs}
+    complete_settings.update(supplied_settings)
+    labels = {spec["key"]: spec.get("label", spec["key"]) for spec in setting_specs}
+    requested_locks = set(supplied_locks)
+    requested_hidden = set(supplied_hidden)
+    restricted_keys = requested_locks | requested_hidden
+    for spec in setting_specs:
+        key = spec["key"]
+        if key in restricted_keys and _has_empty_required_value(spec, complete_settings[key]):
+            raise PresetValidationError(f"{labels[key]}: Sperren und Ausblenden nur mit Wert")
+
     for key in supplied_settings:
         if key not in known_keys:
             raise PresetValidationError(f"Unbekannte Einstellung: {key}")
 
-    complete_settings = {spec["key"]: spec.get("default") for spec in setting_specs}
-    complete_settings.update(supplied_settings)
     validator = getattr(module, "validate_settings", None)
     if validator is not None:
-        errors = validator(complete_settings)
+        supports_allow_empty = "allow_empty" in signature(validator).parameters
+        errors = validator(complete_settings, allow_empty=True) if supports_allow_empty else validator(complete_settings)
         if isinstance(errors, Mapping) and errors:
-            labels = {spec["key"]: spec.get("label", spec["key"]) for spec in setting_specs}
             for key in setting_order:
-                if key in errors and not _is_empty_setting_value(supplied_settings.get(key)):
+                if key in errors and (supports_allow_empty or not _is_empty_setting_value(supplied_settings.get(key))):
                     raise PresetValidationError(f"{labels[key]}: {errors[key]}")
 
     profile_errors = validate_module_profile_refs(module.MODULE["id"], complete_settings, profile_lookup(connection))
     if profile_errors:
-        labels = {spec["key"]: spec.get("label", spec["key"]) for spec in setting_specs}
         for key in setting_order:
             if key in profile_errors and not _is_empty_setting_value(supplied_settings.get(key)):
                 raise PresetValidationError(f"{labels[key]}: {profile_errors[key]}")
@@ -161,8 +190,6 @@ def _normalize_module_values(
     for key in supplied_hidden:
         if key not in known_keys:
             raise PresetValidationError(f"Unbekannte Einstellung: {key}")
-    requested_locks = set(supplied_locks)
-    requested_hidden = set(supplied_hidden)
     ordered_locks = (["_preset"] if "_preset" in requested_locks else []) + [
         key for key in setting_order if key in requested_locks
     ]

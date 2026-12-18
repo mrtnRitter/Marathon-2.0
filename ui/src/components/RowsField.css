@@ -6,3 +6,11 @@
 .rows-field-actions { width: 38px; text-align: right; }
 .rows-field-remove { padding: 4px; }
 .rows-field-add { display: inline-flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
+.rows-field-blocks, .rows-field-block, .rows-field-block-cell { display: grid; gap: var(--space-2); min-width: 0; }
+.rows-field-block { padding: var(--space-3); border: 1px solid var(--border); border-radius: 6px; background: var(--bg-panel-raised); }
+.rows-field-block-cell { gap: var(--space-1); }
+.rows-field-block-cell > .input { width: 100%; min-width: 0; }
+.rows-field-block-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: end; }
+.rows-field-block-actions { display: flex; gap: var(--space-1); }
+.rows-field-block .form-field-path-row > .pattern-input { flex: 1; }
+.rows-field-profile-actions { margin-top: var(--space-3); }

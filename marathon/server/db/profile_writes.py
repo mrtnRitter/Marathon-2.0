@@ -2,7 +2,6 @@
 
 # IMPORTS
 from collections.abc import Callable, Iterable, Mapping
-from copy import deepcopy
 import json
 from typing import Any
 from uuid import uuid4
@@ -10,7 +9,8 @@ from uuid import uuid4
 from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Connection
 
-from marathon.modules import profile_kinds, validate_module_profile
+from marathon.modules import catalog_module, profile_kinds, validate_module_profile
+from marathon.modules._profile_fields import field_errors, prune_values
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.object_access import access_filter_sql
 
@@ -123,17 +123,17 @@ def _validate_kind(connection: Connection, module_type_id: str, kind: str) -> di
         {"module_type_id": module_type_id},
     ).scalar_one()
     kinds = profile_kinds(module_type_id) if module_exists else {}
-    if kind not in kinds or validate_module_profile(module_type_id, kind, {}) is None:
+    if kind not in kinds or not callable(getattr(catalog_module(module_type_id), "validate_profile", None)):
         raise ProfileValidationError(f"Unbekannte Profilart: {kind}")
     return kinds[kind]
 
 
 def _validated_values(module_type_id: str, kind: str, values: Mapping[str, Any], fields: list[dict]) -> dict[str, Any]:
-    """Normalize analysis metadata and report the first validation failure in field order."""
-    normalized = deepcopy(dict(values))
+    """Prune hidden inputs and report the first validation failure in field order."""
     if module_type_id == "analyse":
-        normalized["tool"] = kind
-    errors = validate_module_profile(module_type_id, kind, normalized) or {}
+        values = {**values, "tool": kind}
+    normalized = prune_values(fields, values)
+    errors = field_errors(fields, normalized) or validate_module_profile(module_type_id, kind, normalized) or {}
     if errors:
         labels = {field["key"]: field.get("label", field["key"]) for field in fields}
         key = next((field["key"] for field in fields if field["key"] in errors), next(iter(errors)))

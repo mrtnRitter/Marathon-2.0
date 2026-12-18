@@ -33,6 +33,33 @@ def _load_modules() -> list[ModuleType]:
     ]
 
 
+def _valid_profile_field(field: Any) -> bool:
+    if (
+        not isinstance(field, Mapping)
+        or not isinstance(field.get("key"), str) or not field["key"]
+        or not isinstance(field.get("label"), str) or not field["label"]
+        or field.get("type") not in ("text", "number", "bool", "select", "info")
+    ):
+        return False
+    conditions = field.get("visible_if", {})
+    if not isinstance(conditions, dict) or not all(
+        isinstance(key, str) and isinstance(allowed, list) for key, allowed in conditions.items()
+    ):
+        return False
+    if "section" in field and not isinstance(field["section"], str):
+        return False
+    if "placement" in field and (field["type"] != "bool" or field["placement"] != "top"):
+        return False
+    if field["type"] == "info":
+        texts = field.get("texts")
+        return (
+            isinstance(field.get("text_from"), str) and bool(field["text_from"])
+            and isinstance(texts, dict)
+            and all(isinstance(key, str) and isinstance(value, str) for key, value in texts.items())
+        )
+    return True
+
+
 def build_catalog(modules: Iterable[ModuleType]) -> list[dict[str, Any]]:
     """Validate module descriptors and return independent, sorted catalog specs."""
     specs = []
@@ -57,13 +84,7 @@ def build_catalog(modules: Iterable[ModuleType]) -> list[dict[str, Any]]:
             or not isinstance(profile.get("kind"), str) or not profile["kind"]
             or not isinstance(profile.get("label"), str) or not profile["label"]
             or not isinstance(profile.get("fields"), list)
-            or any(
-                not isinstance(field, Mapping)
-                or not isinstance(field.get("key"), str) or not field["key"]
-                or not isinstance(field.get("label"), str) or not field["label"]
-                or field.get("type") not in {"text", "number", "bool", "select"}
-                for field in profile.get("fields", [])
-            )
+            or not all(_valid_profile_field(field) for field in profile["fields"])
             for profile in profiles
         ):
             raise CatalogError(f"Modul {module.__name__}: ungültige profiles")
@@ -219,22 +240,74 @@ def validate_module_profile_refs(
 
 
 def module_path_refs(type_id: str, settings: Mapping[str, Any]) -> list[tuple[str, PathRef]]:
-    """Return parseable path settings from a module descriptor in descriptor order."""
+    """Return parseable paths in setting, row, and column descriptor order."""
     module = catalog_module(type_id)
     if module is None:
         return []
 
-    refs = []
-    for spec in module.MODULE["settings"]:
-        if spec.get("type") != "path":
-            continue
-        key = spec["key"]
+    refs: list[tuple[str, PathRef]] = []
+
+    def append_path(key: str, value: Any) -> None:
         try:
-            ref = parse_path_ref(settings.get(key, spec["default"]))
+            ref = parse_path_ref(value)
         except ValueError:
-            continue
+            return
         refs.append((key, ref))
+
+    for spec in module.MODULE["settings"]:
+        key = spec["key"]
+        if spec.get("type") == "path":
+            append_path(key, settings.get(key, spec["default"]))
+        elif spec.get("type") == "rows":
+            rows = settings.get(key)
+            if not isinstance(rows, list):
+                continue
+            columns = [column for column in spec.get("columns", []) if column.get("type") == "path"]
+            for index, row in enumerate(rows):
+                if not isinstance(row, Mapping):
+                    continue
+                for column in columns:
+                    column_key = column["key"]
+                    append_path(f"{key}[{index}].{column_key}", row.get(column_key, column.get("default", "")))
     return refs
+
+
+def _row_path_key(key: str) -> tuple[str, int, str] | None:
+    setting, bracket, rest = key.partition("[")
+    index, separator, column = rest.partition("].")
+    if bracket and separator and index.isascii() and index.isdecimal() and column:
+        return setting, int(index), column
+    return None
+
+
+def set_setting_path(settings: Mapping[str, Any], key: str, value: Any) -> dict[str, Any]:
+    """Copy settings and replace the path value at a top-level or row key."""
+    row_key = _row_path_key(key)
+    if row_key is None:
+        return {**settings, key: value}
+    setting, index, column = row_key
+    rows = list(settings[setting])
+    rows[index] = {**rows[index], column: value}
+    return {**settings, setting: rows}
+
+
+def setting_path_label(type_id: str, key: str) -> str:
+    """Return a descriptor label for a path key, including a row number if applicable."""
+    module = catalog_module(type_id)
+    if module is None:
+        return key
+    row_key = _row_path_key(key)
+    setting = row_key[0] if row_key else key
+    for spec in module.MODULE["settings"]:
+        if spec["key"] != setting:
+            continue
+        if row_key is None:
+            return spec["label"]
+        _, index, column_key = row_key
+        for column in spec.get("columns", []):
+            if column["key"] == column_key:
+                return f"{spec['label']} {index + 1}: {column['label']}"
+    return key
 
 
 def local_worker_ids(modules: Iterable[Mapping[str, Any]]) -> set[str]:

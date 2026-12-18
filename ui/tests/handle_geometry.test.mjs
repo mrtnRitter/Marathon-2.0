@@ -62,3 +62,20 @@ test('drag line leaves the free endpoint at the pointer when there is no target 
 
   assert.deepEqual(points.target, { x: 415, y: 278 })
 })
+
+test('saved edges start at the outside rim of both side handles', () => {
+  const anchor = { x: 120, y: 40 }
+  const input = { x: 300, y: 25 }
+  assert.deepEqual(saved_edge_points(anchor, input, 'left'), { source: { x: 115, y: 40 }, target: input })
+  assert.deepEqual(saved_edge_points(anchor, input, 'right'), { source: { x: 125, y: 40 }, target: input })
+})
+
+test('dragging from either side output uses the outside rim', () => {
+  const output = { x: 120, y: 40 }
+  const input = { x: 300, y: 25 }
+  const top = { type: 'target', position: 'top', width: 10, height: 10 }
+  const left = { type: 'source', position: 'left', width: 80, height: 24 }
+  const right = { ...left, position: 'right' }
+  assert.deepEqual(connection_points(output, left, input, top), { source: { x: 75, y: 40 }, target: { x: 300, y: 20 } })
+  assert.deepEqual(connection_points(output, right, input, top), { source: { x: 165, y: 40 }, target: { x: 300, y: 20 } })
+})

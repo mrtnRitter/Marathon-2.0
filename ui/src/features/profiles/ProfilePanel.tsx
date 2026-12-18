@@ -4,9 +4,9 @@ import { FormField } from '../../components/FormField'
 import { ShareDialog } from '../../components/ShareDialog'
 import { SlidePanel } from '../../components/SlidePanel'
 import { ApiError, create_profile, delete_profile, update_profile } from '../../data/api'
-import type { FieldValue, ModuleType, Profile } from '../../data/types'
-import { default_profile_values, get_path, profile_name_taken, set_path } from '../../lib/profiles'
-import '../../components/FormField.css'
+import type { ModuleType, Profile } from '../../data/types'
+import { default_profile_values, get_path, profile_name_taken, profile_save_blocked, prune_profile_values, visible_profile_fields } from '../../lib/profiles'
+import { ProfileForm } from './ProfileForm'
 
 interface ProfilePanelProps {
   module_type: ModuleType
@@ -30,6 +30,7 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
   const [share_open, set_share_open] = useState(false)
   const [delete_confirm_open, set_delete_confirm_open] = useState(false)
   const can_edit = profile?.can_edit ?? true
+  const save_blocked = current_kind ? profile_save_blocked(current_kind.fields, values) : false
   const duplicate_name = profile_name_taken(profiles, kind_name, name, profile?.id)
   const visible_name_error = name_error || (duplicate_name && name.trim() ? `Name bereits vergeben: ${name.trim()}` : '')
 
@@ -40,13 +41,10 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
     on_close()
   }
 
-  const update_field = (key: string, value: FieldValue) => {
-    set_values(current => set_path(current, key, value))
-    set_server_field_errors(current => {
-      const next = { ...current }
-      delete next[key]
-      return next
-    })
+  const update_values = (next: Record<string, unknown>) => {
+    set_values(next)
+    set_server_field_errors(current => Object.fromEntries(Object.entries(current).filter(([key]) =>
+      Object.is(get_path(values, key), get_path(next, key)))))
     set_form_error('')
   }
 
@@ -54,13 +52,13 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
     const detail = error instanceof ApiError ? error.detail : error instanceof Error ? error.message : String(error)
     const field_errors = error instanceof ApiError ? error.errors : {}
     set_server_field_errors(field_errors)
-    const has_known_field_error = current_kind?.fields.some(field => field_errors[field.key]) ?? false
+    const has_known_field_error = visible_profile_fields(current_kind?.fields ?? [], values).some(field => field.type !== 'info' && field_errors[field.key])
     if (detail.startsWith('Name ') || detail === 'Name fehlt') set_name_error(detail)
     else if (!has_known_field_error) set_form_error(detail)
   }
 
   const save = async () => {
-    if (saving || !can_edit || !current_kind) return
+    if (saving || !can_edit || !current_kind || save_blocked) return
     set_name_error('')
     set_server_field_errors({})
     set_form_error('')
@@ -68,10 +66,11 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
       set_name_error(`Name bereits vergeben: ${name.trim()}`)
       return
     }
+    const saved_values = prune_profile_values(current_kind.fields, values)
     set_saving(true)
     try {
-      if (profile) await update_profile(profile.id, { name, values })
-      else await create_profile({ module_type_id: module_type.id, kind: kind_name, name, values })
+      if (profile) await update_profile(profile.id, { name, values: saved_values })
+      else await create_profile({ module_type_id: module_type.id, kind: kind_name, name, values: saved_values })
       on_changed()
       on_close()
     } catch (error) {
@@ -109,7 +108,7 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
   const actions = can_edit ? [
     { label: 'Abbrechen', icon: 'close', on_click: close, disabled: saving || deleting },
     ...(profile ? [{ label: 'Löschen', icon: 'trash', on_click: () => set_delete_confirm_open(true), danger: true, disabled: saving || deleting }] : []),
-    { label: profile ? 'Speichern' : 'Anlegen', icon: profile ? 'save' : 'plus', on_click: save, primary: true, disabled: saving || deleting || !name.trim() || Boolean(visible_name_error) || !current_kind },
+    { label: profile ? 'Speichern' : 'Anlegen', icon: profile ? 'save' : 'plus', on_click: save, primary: true, disabled: saving || deleting || !name.trim() || Boolean(visible_name_error) || !current_kind || save_blocked },
   ] : [{ label: 'Abbrechen', icon: 'close', on_click: close }]
 
   return (
@@ -127,18 +126,13 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
             </div>
           </div>
         )}
-        {current_kind?.fields.map(field => {
-          const form_spec = (field.type as string) === 'bool' ? { ...field, type: 'boolean' as const } : field
-          return <FormField
-            key={field.key}
-            spec={form_spec}
-            value={get_path(values, field.key) as FieldValue | undefined}
-            disabled={!can_edit || saving || deleting}
-            error={server_field_errors[field.key]}
-            on_change={value => update_field(field.key, value)}
-          />
-        })}
-        {current_kind && current_kind.fields.length === 0 && <div className="data-table-empty">Keine Felder</div>}
+        {current_kind && <ProfileForm
+          kind_fields={current_kind.fields}
+          values={values}
+          on_change={update_values}
+          errors={server_field_errors}
+          read_only={!can_edit || saving || deleting}
+        />}
       </SlidePanel>
       {profile && can_edit && share_open && <ShareDialog object_type="profile" object_id={profile.id} on_close={() => set_share_open(false)} on_changed={on_changed} />}
       {profile && can_edit && <ConfirmDialog

@@ -15,7 +15,7 @@ from marathon.common.worker_paths import (
     to_worker_path,
     uses_mappings,
 )
-from marathon.modules import module_path_refs
+from marathon.modules import module_path_refs, set_setting_path
 from marathon.server.db.worker_path_mappings import read_path_mappings
 
 
@@ -48,7 +48,8 @@ def job_for_worker(
                 continue
             worker_path = to_worker_path(ref.path, platform, mappings)
             if worker_path is not None:
-                settings[key] = worker_path
+                settings = set_setting_path(settings, key, worker_path)
+        translated["settings"] = settings
 
     assets = translated.get("assets")
     if isinstance(assets, list):

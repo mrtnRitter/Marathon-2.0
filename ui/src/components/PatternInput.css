@@ -1,0 +1,82 @@
+.pattern-input {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.pattern-input .pattern-input-field,
+.pattern-input-mirror {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 8px;
+  border-width: 1px;
+  font: var(--font-size-sm)/1.5 var(--font-mono);
+  font-variant-ligatures: none;
+  letter-spacing: normal;
+}
+
+.pattern-input .pattern-input-field {
+  display: block;
+  color: transparent;
+  caret-color: var(--text);
+}
+
+.pattern-input-field[aria-invalid='true'] {
+  border-color: var(--status-failed);
+}
+
+.pattern-input-field::selection {
+  color: transparent;
+  background: var(--accent-soft);
+}
+
+.pattern-input-mirror {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border: 1px solid transparent;
+  pointer-events: none;
+  color: var(--text);
+  white-space: pre;
+}
+
+.pattern-input-token,
+.pattern-input-draft {
+  color: var(--accent);
+}
+
+.pattern-input-popup {
+  position: absolute;
+  z-index: 2;
+  inset-inline: 0;
+  top: calc(100% + var(--space-1));
+  background: var(--bg-panel-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-panel);
+}
+
+.pattern-input-options {
+  max-height: 12rem;
+  overflow: auto;
+}
+
+.pattern-input-option,
+.pattern-input-empty {
+  padding: var(--space-1) var(--space-2);
+}
+
+.pattern-input-option {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.pattern-input-option[aria-selected='true'],
+.pattern-input-option:hover {
+  background: var(--bg-selected);
+  color: var(--accent);
+}
+
+.pattern-input-empty {
+  color: var(--text-muted);
+}

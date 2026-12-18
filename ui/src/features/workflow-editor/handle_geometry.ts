@@ -3,8 +3,11 @@ export interface Point {
   y: number
 }
 
+type HandlePosition = 'left' | 'right' | 'top' | 'bottom'
+
 export interface HandleMeasurement {
   type: 'source' | 'target'
+  position?: HandlePosition
   width: number
   height: number
 }
@@ -17,12 +20,24 @@ export interface ConnectionPoints {
 const visible_handle_diameter = 10
 const visible_handle_radius = visible_handle_diameter / 2
 
-/** Moves the saved edge's handle-boundary anchors onto the visible circle rims. */
-export function saved_edge_points(source: Point, target: Point): ConnectionPoints {
-  return {
-    source: { x: source.x, y: source.y + visible_handle_radius },
-    target,
+function _offset_to_rim(point: Point, position: HandlePosition, offset: number): Point {
+  switch (position) {
+    case 'left': return { x: point.x - offset, y: point.y }
+    case 'right': return { x: point.x + offset, y: point.y }
+    case 'top': return { x: point.x, y: point.y - offset }
+    case 'bottom': return { x: point.x, y: point.y + offset }
   }
+}
+
+/** Moves the saved edge's output anchor from the handle boundary to the circle rim. */
+export function saved_edge_points(source: Point, target: Point, source_position: HandlePosition = 'bottom'): ConnectionPoints {
+  return { source: _offset_to_rim(source, source_position, visible_handle_radius), target }
+}
+
+function _measured_rim(point: Point, handle: HandleMeasurement): Point {
+  const position = handle.position ?? (handle.type === 'source' ? 'bottom' : 'top')
+  const half_size = (position === 'left' || position === 'right' ? handle.width : handle.height) / 2
+  return _offset_to_rim(point, position, half_size + (handle.type === 'source' ? visible_handle_radius : 0))
 }
 
 /** Converts XYFlow's measured-handle center anchors to circle rims while dragging. */
@@ -32,11 +47,5 @@ export function connection_points(
   to: Point,
   to_handle: HandleMeasurement | null,
 ): ConnectionPoints {
-  const source_y = from_handle.type === 'source'
-    ? from.y + from_handle.height / 2 + visible_handle_radius
-    : from.y - from_handle.height / 2
-  return {
-    source: { x: from.x, y: source_y },
-    target: to_handle ? { x: to.x, y: to.y - to_handle.height / 2 } : to,
-  }
+  return { source: _measured_rim(from, from_handle), target: to_handle ? _measured_rim(to, to_handle) : to }
 }

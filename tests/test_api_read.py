@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from auth_helpers import sign_in
 from sqlalchemy import text
+from sqlalchemy.engine import Engine
 
 from marathon.server.app import create_app
 from records import insert_records
@@ -106,6 +107,21 @@ def test_module_types_include_outputs_and_settings(api_client):
     assert len(module_types) == 2
     assert all(isinstance(item["outputs"], list) for item in module_types)
     assert all(isinstance(item["settings"], list) for item in module_types)
+
+
+def test_module_types_include_profile_kinds(db_engine: Engine) -> None:
+    """Expose profile forms for modules that declare them and empty lists otherwise."""
+    app = create_app(engine=db_engine, sync_catalog=True)
+    sign_in(app)
+    with TestClient(app) as client:
+        response = client.get("/api/v1/module-types")
+
+    assert response.status_code == 200
+    module_types = {item["id"]: item for item in response.json()}
+    transcode_profile = module_types["transcode"]["profiles"][0]
+    assert transcode_profile["kind"] == "transcode"
+    assert transcode_profile["fields"]
+    assert module_types["copy"]["profiles"] == []
 
 
 def test_assets_can_be_filtered_and_include_current_module_names(api_client):

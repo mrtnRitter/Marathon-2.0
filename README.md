@@ -468,9 +468,9 @@ Die Seite „Module“ steht allen Nutzern zur Verfügung. Admins sehen alle Bau
 
 ### Presets und Varianten
 
-Ein Preset legt die Einstellungen einer Variante fest. Admins können Einstellungen sperren (sichtbar, nicht änderbar) oder ausblenden (für Nutzer unsichtbar und gesperrt); auch die Preset-Auswahl lässt sich sperren. Nutzer wählen im Workflow-Modul nur Varianten, die ihnen freigegeben sind; das Standard-Preset lässt sich nicht löschen. Teilen (gleicher Dialog wie bei Workflows) gibt ausschließlich das Recht „Zur Verwendung“: Empfänger können Presets weder ändern noch weiterteilen. Gelöschte Presets kommen in den Papierkorb; Workflows behalten ihre Werte und lassen sich weiter speichern. Hat sich ein Preset geändert, zeigt das Workflow-Modul „Übernehmen“ für den neueren Stand.
+Ein Preset legt die Einstellungen einer Variante fest. Admins können Einstellungen sperren (sichtbar, nicht änderbar) oder ausblenden (für Nutzer unsichtbar und gesperrt); auch die Preset-Auswahl lässt sich sperren. Schloss und Auge einer Pflichteinstellung sind erst nutzbar, wenn sie einen Wert hat; bei Ausgängen müssen auch die Pflichtfelder jeder Zeile ausgefüllt sein. Leere Pflichtfelder werden im Preset nicht rot markiert, im Workflow dagegen geprüft und rot markiert. Nutzer wählen im Workflow-Modul nur Varianten, die ihnen freigegeben sind; das Standard-Preset lässt sich nicht löschen. Teilen (gleicher Dialog wie bei Workflows) gibt ausschließlich das Recht „Zur Verwendung“: Empfänger können Presets weder ändern noch weiterteilen. Gelöschte Presets kommen in den Papierkorb; Workflows behalten ihre Werte und lassen sich weiter speichern. Hat sich ein Preset geändert, zeigt das Workflow-Modul „Übernehmen“ für den neueren Stand.
 
-Profile legst Du auf der Seite „Module“ an. Der Teilen-Dialog bietet nur „Verwendung“; Empfänger können Profile weder ändern noch weiterteilen. Hat sich ein Profil geändert, aktualisierst Du mit „Übernehmen“ den im Workflow-Modul verwendeten Profilstand. TOML-Profile gibt es nicht mehr.
+Profile legst Du auf der Seite „Module“ an. Der Teilen-Dialog bietet nur „Verwendung“; Empfänger können Profile weder ändern noch weiterteilen. Hat sich ein Profil geändert, aktualisierst Du mit „Übernehmen“ den im Workflow-Modul verwendeten Profilstand.
 
 ### Fortschritt im Modus „Überwachen“
 
@@ -571,16 +571,26 @@ Setzt Metadaten des Assets auf feste Werte oder Muster. Trage unter „Einträge
 
 ### Transcode (Kategorie „Medien“)
 
-Rechnet aus dem Master in einem Lauf alle Renditions. Lege je Rendition einen Namen und ein Profil fest. Für jede Rendition entsteht ein Ausgang; bei mehreren Renditions stehen sie an einem gemeinsamen Ausgangs-Knoten. Der Proxy läuft als neues Asset über den jeweiligen Ausgang weiter. Der Master läuft über den separaten Block „Original“.
+Rechnet aus der Quelle alle Ausgänge in einem ffmpeg-Lauf. Jede erzeugte Datei läuft als neues Asset über ihren Ausgang weiter, die Quelle über „Original“. Scheitert der Lauf, läuft das Quell-Asset über „Fehler“ und die Teil-Dateien werden entfernt. Transcode wandelt die Bildrate nicht und führt kein Deinterlacing durch.
 
-- „Ausgabeordner“ bestimmt, wo die Proxys geschrieben werden. „Dateiname“ ist ein Muster ohne Endung; `{rendition}` steht für den Namen der Rendition.
-- Profile liegen als TOML-Dateien unter `marathon/modules/transcode/profiles/` und lassen sich dort anpassen.
-- „Encoder“ bietet „Automatisch“ und „CPU“. „Automatisch“ nutzt NVENC, wenn der Worker es kann; sonst wird CPU verwendet. „CPU“ erzwingt den CPU-Encoder.
+- Unter „Ausgänge“ legst Du im Workflow 1 bis 8 Ausgänge an, im Preset 0 bis 8. Jeder Ausgang hat „Name“, „Profil“, „Ordner“ und „Dateiname“. Ein Profil kannst Du auf der Seite „Module“ oder über „Neues Profil“ in der Profilauswahl im Workflow-Editor anlegen.
+- „Ordner“ und „Dateiname“ unterstützen die Platzhalter `{name}` (Quelldateiname ohne Endung), `{profil}` (Profilname) und `{ausgang}` (Ausgangsname) sowie Metadaten. „Dateiname“ ist ein Muster ohne Endung; der Standard ist `{name}_{ausgang}`. Tippe `<`, um die Auswahl zu öffnen; Tab wählt einen Treffer, Enter fügt ihn ein. Eingesetzte Platzhalter erscheinen orange und lassen sich zum Ersetzen anklicken.
+- Ist ein Dateiname bereits vergeben, ergänzt Transcode still `_1`, `_2` und so weiter; bestehende Dateien werden nicht überschrieben.
+- „Encoder“ bietet „Automatisch“ und „CPU“. „Automatisch“ nutzt je Ausgang NVENC, wenn Worker und Profil es können; sonst CPU. „CPU“ erzwingt CPU. Bei einem erkannten dauerhaften NVENC-Fehler wird der gesamte Lauf einmal mit CPU wiederholt.
 - `ffmpeg` und `ffprobe` werden als Zusatzprogramm `ffmpeg` benötigt. Lege die Dateien für den Server-Worker unter `.data/client-tools/ffmpeg/` ab; Worker-Clients erhalten das Zusatzprogramm von dort automatisch.
+
+Das Transcode-Profil legt fest, was und wie gewandelt wird:
+
+| Bereich | Einstellungen |
+|---|---|
+| Video und Audio | Checkboxen „Video“ und „Audio“; mindestens eine muss eingeschaltet sein. |
+| Video | Codec H.264, H.265, ProRes, DNxHD oder DNxHR; je nach Codec Bittiefe, Ratensteuerung, Qualität und Presets oder ProRes-Profil, DNxHD-Klasse bzw. DNxHR-Profil. Dazu Bildgröße, Einpassung, Halbbilder, Farbraum und Timecode. |
+| Audio | Codec AAC oder PCM, Bitrate bzw. Bittiefe, Abtastrate, Spuren, Anzahl und Belegung. |
+| Datei | Container MP4, MOV, MXF, M4A oder WAV, Faststart und Metadatenübernahme. Die verfügbaren Kombinationen hängen von den Codecs ab. |
 
 ### Analyse (Kategorie „Medien“)
 
-Prüft die Datei des Assets nach dem Prüfplan der Variante. Wähle je Zeile ein „Prüftool“ und ein „Profil“; über „Muss scheitern“ legst Du fest, ob ein Fehlschlag erwartet wird. Die Prüfungen laufen der Reihe nach. Profile liegen als TOML-Dateien unter `marathon/modules/analyse/profiles/`. Der Baustein hat die Ausgänge „Bestanden“, „Nicht bestanden“ und „Fehler“. Den Prüfbericht findest Du im Asset-Detail unter „Prüfberichte“.
+Prüft die Datei des Assets nach dem Prüfplan der Variante. Wähle je Zeile ein „Prüftool“ und ein „Profil“; über „Muss scheitern“ legst Du fest, ob ein Fehlschlag erwartet wird. Die Prüfungen laufen der Reihe nach. Profile legst Du auf der Seite „Module“ an. Der Baustein hat die Ausgänge „Bestanden“, „Nicht bestanden“ und „Fehler“. Den Prüfbericht findest Du im Asset-Detail unter „Prüfberichte“.
 
 ### Sammelpunkt (Kategorie „Steuerung“)
 
@@ -592,7 +602,7 @@ Löscht die Datei oder den Ordner des Assets oder einen Pfad aus einem Metadatum
 
 ### Beispielablauf Release A
 
-Watchfolder → Transcode (3 Renditions) → je Rendition Verschieben; „Original“ → Sammelpunkt → Löschen. Der Master wird erst gelöscht, wenn alle Proxys verschoben sind.
+Watchfolder → Transcode (3 Ausgänge) → je Ausgang Verschieben; „Original“ → Sammelpunkt → Löschen. Die Quelldatei wird erst gelöscht, wenn alle erzeugten Dateien verschoben sind.
 
 ### Prioliste (Kategorie „Daten“)
 

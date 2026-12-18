@@ -4,14 +4,19 @@ import { to_path_ref, type PathRef } from './path_ref.ts'
 
 export type DetectedWorker = { worker_id: string; worker_name: string } | null
 export type HintWorker = Pick<Worker, 'id' | 'name' | 'online' | 'status' | 'approved' | 'available'>
-export type LocalPath = { module_id: string; key: string; ref: PathRef }
+export type LocalPath = { module_id: string; key: string; label?: string; ref: PathRef }
 export type Hint = {
   kind: 'no_client' | 'other_machine' | 'worker_state'
   text: string
   action: null | { kind: 'link'; label: string; href: string } | { kind: 'bind'; label: string; worker_id: string }
 }
 
-/** Returns configured local path settings, preserving module and field order. */
+/** Match the server's key for a path column in a settings row. */
+export function row_path_key(setting_key: string, row_index: number, column_key: string): string {
+  return `${setting_key}[${row_index}].${column_key}`
+}
+
+/** Returns configured local paths, preserving module, setting, row and column order. */
 export function local_paths(
   modules: { id: string; type_id: string; settings: Record<string, unknown> }[],
   module_types: { id: string; settings: FieldSpec[] }[],
@@ -24,9 +29,25 @@ export function local_paths(
     if (!module_type) continue
 
     for (const field of module_type.settings) {
-      if (field.type !== 'path' || !Object.prototype.hasOwnProperty.call(module.settings, field.key)) continue
-      const ref = to_path_ref(module.settings[field.key])
-      if (ref.location === 'local') paths.push({ module_id: module.id, key: field.key, ref })
+      if (!Object.hasOwn(module.settings, field.key)) continue
+      const value = module.settings[field.key]
+      if (field.type === 'path') {
+        const ref = to_path_ref(value)
+        if (ref.location === 'local') paths.push({ module_id: module.id, key: field.key, ref })
+      } else if (field.type === 'rows' && Array.isArray(value)) {
+        const columns = field.columns?.filter(column => column.type === 'path') ?? []
+        for (const [index, row] of value.entries()) {
+          if (row === null || typeof row !== 'object' || Array.isArray(row)) continue
+          for (const column of columns) {
+            if (!Object.hasOwn(row, column.key)) continue
+            const ref = to_path_ref(row[column.key])
+            if (ref.location === 'local') paths.push({
+              module_id: module.id, key: row_path_key(field.key, index, column.key),
+              label: `${field.label} ${index + 1}: ${column.label}`, ref,
+            })
+          }
+        }
+      }
     }
   }
 
@@ -84,6 +105,14 @@ export function path_hint(
       ? { kind: 'link' as const, label: 'Worker-Einstellungen öffnen', href: `/workers/${bound_worker.id}` }
       : null
   return { kind: 'worker_state', text, action }
+}
+
+/** Add the numbered field label to a hint for a path inside a settings row. */
+export function local_path_hint(
+  path: LocalPath, detected: DetectedWorker | undefined, workers: HintWorker[], opts: { can_edit: boolean; is_admin: boolean },
+): Hint | null {
+  const hint = path_hint(path.ref, detected, workers, opts)
+  return hint && path.label ? { ...hint, text: `${path.label}: ${hint.text}` } : hint
 }
 
 /** Returns the hint for the first local path in a workflow. */

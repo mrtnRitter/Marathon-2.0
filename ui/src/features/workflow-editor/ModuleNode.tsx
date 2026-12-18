@@ -3,7 +3,8 @@ import { Handle, Position, useConnection, useUpdateNodeInternals, type NodeProps
 import { Icon } from '../../components/Icon'
 import { job_status_meta, module_counter_meta, output_color } from '../../theme/status'
 import { module_output_groups } from '../../lib/module_outputs'
-import { decoration_module_handle_id } from '../../lib/output_decorations'
+import { layered_output_rows } from '../../lib/output_decorations'
+import { LayeredOutputs } from './OutputDecorationNode'
 import type { BindLocalWorkerResult, LocalPathCheck } from '../../data/api'
 import { local_paths, path_hint } from '../../lib/local_hints'
 import type { DetectedWorker, HintWorker } from '../../lib/local_hints'
@@ -57,8 +58,8 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
       .find(candidate => candidate !== null) ?? null
     : null
   const counter_keys = module_type.id === 'watchfolder' ? ['new', 'discovered'] as const : ['waiting', 'running', 'done', 'failed'] as const
-  const { dynamic_outputs, fixed_outputs, original_output, settings_output_count } = module_output_groups(module_type, module.settings)
-  const visible_outputs = [...(settings_output_count === 1 ? dynamic_outputs : []), ...fixed_outputs]
+  const output_groups = module_output_groups(module_type, module.settings)
+  const output_rows = layered_output_rows(output_groups, module_type.outputs_from)
   const description = module.description?.trim() ?? ''
   const running = module.counters.running > 0
   const lock_icon = <Icon name="lock" size={13} />
@@ -85,8 +86,6 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
         <span className="module-node-lock locked" title="Gesperrt" aria-label="Gesperrt">{lock_icon}</span>
       ) : null}
       {module_type.has_input && <Handle type="target" id="in" position={Position.Top} className={`module-handle module-input-handle${connection_in_progress ? ' connecting' : ''}`} isConnectable={mode === 'edit' && !module.locked} isConnectableStart={false} isConnectableEnd={mode === 'edit' && !module.locked} />}
-      {original_output && <Handle type="source" id={decoration_module_handle_id('original')} position={Position.Right} isConnectable={false} style={{ width: 1, height: 1, minWidth: 1, minHeight: 1, opacity: 0, border: 0, pointerEvents: 'none' }} />}
-      {settings_output_count > 1 && <Handle type="source" id={decoration_module_handle_id('outputs')} position={Position.Right} isConnectable={false} style={{ width: 1, height: 1, minWidth: 1, minHeight: 1, opacity: 0, border: 0, pointerEvents: 'none' }} />}
       <div className="module-node-head" style={progress_amount === null ? undefined : { backgroundImage: progress_background(progress_amount) }}>
         <span className="module-node-icon"><Icon name={module_type.icon} size={16} /></span>
         <div className="module-node-title">
@@ -124,14 +123,24 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
           ))}
         </div>
       )}
-      <div className="module-node-outputs">
-        {visible_outputs.map(output => (
-          <div key={output.id} className="module-output" style={{ color: output_color(output.id) }} data-tip={output.description}>
-            <span>{output.label}{mode === 'monitor' && (module.counters.outputs?.[output.id] ?? 0) > 0 ? ` · ${module.counters.outputs?.[output.id]}` : ''}</span>
-            <Handle type="source" id={output.id} position={Position.Bottom} className={`module-handle module-output-handle${connection_in_progress ? ' connecting' : ''}`} isConnectable={mode === 'edit' && !module.locked} isConnectableStart={mode === 'edit' && !module.locked} isConnectableEnd={false} />
-          </div>
-        ))}
-      </div>
+      {output_rows ? (
+        <LayeredOutputs
+          rows={output_rows}
+          counters={module.counters.outputs}
+          show_counters={mode === 'monitor'}
+          can_connect={mode === 'edit' && !module.locked}
+          connecting={connection_in_progress}
+        />
+      ) : (
+        <div className="module-node-outputs">
+          {output_groups.fixed_outputs.map(output => (
+            <div key={output.id} className="module-output" style={{ color: output_color(output.id) }} data-tip={output.description}>
+              <span>{output.label}{mode === 'monitor' && (module.counters.outputs?.[output.id] ?? 0) > 0 ? ` · ${module.counters.outputs?.[output.id]}` : ''}</span>
+              <Handle type="source" id={output.id} position={Position.Bottom} className={`module-handle module-output-handle${connection_in_progress ? ' connecting' : ''}`} isConnectable={mode === 'edit' && !module.locked} isConnectableStart={mode === 'edit' && !module.locked} isConnectableEnd={false} />
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

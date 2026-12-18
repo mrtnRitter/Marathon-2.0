@@ -7,8 +7,7 @@ import { SlidePanel } from '../../components/SlidePanel'
 import { ApiError, create_preset, get_module_types, get_profile_refs, list_presets, list_profiles, update_preset } from '../../data/api'
 import type { FieldValue, ModuleType, Preset, ProfileRef } from '../../data/types'
 import { use_data } from '../../data/use_data'
-import { setting_errors } from '../../lib/module_settings'
-import { normalize_preset_setting_lists, preset_setting_flags, update_preset_setting } from '../../lib/preset_setting_rules'
+import { normalize_preset_setting_lists, preset_form_setting_errors, preset_setting_flags, preset_setting_value, required_setting_empty, update_preset_setting } from '../../lib/preset_setting_rules'
 import { to_path_ref, typed_path_ref } from '../../lib/path_ref'
 import { preset_name_error, validate_preset_input } from '../../lib/presets'
 import { accept_profile_update, choose_profile, module_profile_refs, profile_hints } from '../../lib/profiles'
@@ -62,7 +61,7 @@ export function PresetPanel({ module_type, preset, on_close, on_changed }: Prese
   const displayed_name_error = name_conflict ?? name_error
   const name_check_error = presets_state.error || module_types_state.error ? 'Namensprüfung konnte nicht geladen werden.' : ''
   const preset_locked = locked_keys.includes('_preset')
-  const form_setting_errors = setting_errors(module_type, settings)
+  const form_setting_errors = preset_form_setting_errors(module_type, settings)
 
   const close = () => {
     if (saving) return
@@ -87,7 +86,8 @@ export function PresetPanel({ module_type, preset, on_close, on_changed }: Prese
 
   const show_api_error = (error: unknown) => {
     const detail = error instanceof ApiError ? error.detail : error instanceof Error ? error.message : String(error)
-    if (detail.startsWith('Name ') || detail === 'Name fehlt') set_name_error(detail)
+    if (module_type.settings.some(setting => detail === `${setting.label}: Sperren und Ausblenden nur mit Wert`)) set_form_error(detail)
+    else if (detail.startsWith('Name ') || detail === 'Name fehlt') set_name_error(detail)
     else if (detail.startsWith('Beschreibung ')) set_description_error(detail)
     else {
       const setting = module_type.settings.find(item => detail.startsWith(`${item.label}: `))
@@ -100,7 +100,7 @@ export function PresetPanel({ module_type, preset, on_close, on_changed }: Prese
     if (saving) return
     const validation = validate_preset_input(name, description)
     const conflict = validation.name ? null : preset_name_error(name, presets_state.data ?? [], preset)
-    const setting_validation = Object.fromEntries(Object.entries(setting_errors(module_type, settings)).filter(
+    const setting_validation = Object.fromEntries(Object.entries(form_setting_errors).filter(
       ([key]) => !is_empty_setting_value(settings[key]),
     ))
     set_name_error(conflict ?? validation.name ?? '')
@@ -180,10 +180,14 @@ export function PresetPanel({ module_type, preset, on_close, on_changed }: Prese
             </div>
           </div>
           {module_type.settings.map(setting => {
-            const value = settings[setting.key] ?? setting.default
+            const raw_value = settings[setting.key] === undefined ? setting.default : settings[setting.key]
+            const required_empty = required_setting_empty(setting, raw_value)
+            const value = raw_value === null && required_empty ? (setting.type === 'rows' || setting.type === 'priolist' ? [] : '') : raw_value ?? setting.default
             const display_spec = setting.type === 'path' ? { ...setting, type: 'text' as const } : setting
             const display_value = setting.type === 'path' && value !== undefined ? to_path_ref(value).path : value
-            const flags = preset_setting_flags(setting.key, locked_keys, hidden_keys)
+            const flags = preset_setting_flags(setting.key, locked_keys, hidden_keys, required_empty)
+            const control_tooltip = required_empty ? 'Erst einen Wert eintragen' : undefined
+            const on_change = (new_value: FieldValue) => update_setting(setting.key, preset_setting_value(setting, new_value))
             const field_error = server_setting_errors[setting.key] ?? form_setting_errors[setting.key]
             const setting_refs = setting.type === 'rows' ? module_profile_refs({ ...module_type, settings: [setting] }, settings) : []
             const setting_hints = profile_hints(setting_refs, profile_refs_state.data ?? {})
@@ -192,13 +196,14 @@ export function PresetPanel({ module_type, preset, on_close, on_changed }: Prese
                 <div className="modules-setting-field">
                   {setting.type === 'rows' ? (
                     <>
-                      <RowsField setting={setting} value={value} read_only={saving} error={field_error}
+                      <RowsField setting={setting} value={value} read_only={saving} error={required_empty ? undefined : field_error}
                         profiles={profiles_state.data} refs={profile_refs_state.data}
                         on_profile_change={(row_index, profile) => {
                           const updated = choose_profile(settings, setting.key, row_index, profile, module_type)
                           update_setting(setting.key, updated[setting.key] as FieldValue)
                         }}
-                        on_change={new_value => update_setting(setting.key, new_value)} />
+                        on_change={on_change} />
+                      {required_empty && field_error && <div className="form-field-error" role="alert">{field_error}</div>}
                       {setting_hints.length > 0 && <div className="module-settings-local-hints" role="status">
                         {setting_hints.map(hint => {
                           const current_revision = profile_refs_state.data?.[hint.id]?.current_revision
@@ -216,19 +221,19 @@ export function PresetPanel({ module_type, preset, on_close, on_changed }: Prese
                     </>
                   ) : (
                     <FormField spec={display_spec} value={display_value} disabled={saving} error={field_error}
-                      on_change={new_value => update_setting(setting.key, setting.type === 'path' ? typed_path_ref(String(new_value)) : new_value)} />
+                      on_change={new_value => on_change(setting.type === 'path' ? typed_path_ref(String(new_value)) : new_value)} />
                   )}
                 </div>
-                {flags.show_controls && <div className="modules-setting-controls">
-                  <button type="button" className="button" title={flags.locked ? 'Gesperrt' : 'Frei'}
+                {flags.show_controls && <div className="modules-setting-controls" title={control_tooltip}>
+                  <button type="button" className="button" title={control_tooltip ?? (flags.locked ? 'Gesperrt' : 'Frei')}
                     aria-label={`${setting.label}: ${flags.locked ? 'Gesperrt' : 'Frei'}`}
-                    disabled={saving || flags.hidden}
+                    disabled={saving || flags.lock_disabled}
                     onClick={() => change_setting_rule(setting.key, 'lock', !flags.locked)}>
                     <Icon name={flags.locked ? 'lock' : 'lock-open'} />
                   </button>
-                  <button type="button" className="button" title={flags.hidden ? 'Ausgeblendet' : 'Sichtbar'}
+                  <button type="button" className="button" title={control_tooltip ?? (flags.hidden ? 'Ausgeblendet' : 'Sichtbar')}
                     aria-label={`${setting.label}: ${flags.hidden ? 'Ausgeblendet' : 'Sichtbar'}`}
-                    disabled={saving}
+                    disabled={saving || flags.eye_disabled}
                     onClick={() => change_setting_rule(setting.key, 'eye', !flags.hidden)}>
                     {flags.hidden ? <EyeOff size={15} strokeWidth={1.75} aria-hidden /> : <Icon name="eye" />}
                   </button>

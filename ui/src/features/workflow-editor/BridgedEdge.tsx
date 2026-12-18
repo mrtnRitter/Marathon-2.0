@@ -1,5 +1,5 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore, type JSX, type ReactNode } from 'react'
-import { BaseEdge, getSmoothStepPath, Position, SmoothStepEdge, type SmoothStepEdgeProps } from '@xyflow/react'
+import { BaseEdge, getSmoothStepPath, type SmoothStepEdgeProps } from '@xyflow/react'
 // @ts-expect-error Node's native TypeScript loader needs the explicit extension.
 import { saved_edge_points } from './handle_geometry.ts'
 // @ts-expect-error Node's native TypeScript loader needs the explicit extension.
@@ -10,28 +10,19 @@ const empty_snapshot: ReadonlyMap<string, readonly []> = new Map()
 const read_empty_snapshot = () => empty_snapshot
 const no_op_subscribe = () => () => {}
 
-type BridgedEdgeData = { data?: { decoration_link?: unknown } }
-
 export function EdgeBridgeProvider({ children }: { children: ReactNode }): JSX.Element {
   const [registry] = useState(create_bridge_registry)
   return <bridge_registry_context.Provider value={registry}>{children}</bridge_registry_context.Provider>
 }
 
 export function BridgedEdge(props: SmoothStepEdgeProps): JSX.Element {
-  if ((props as SmoothStepEdgeProps & BridgedEdgeData).data?.decoration_link === true) {
-    return <SmoothStepEdge {...props} />
-  }
-  return <RegisteredBridgedEdge {...props} />
-}
-
-function RegisteredBridgedEdge(props: SmoothStepEdgeProps): JSX.Element {
   const registry = useContext(bridge_registry_context)
   const id = props.id ?? ''
   const points = saved_edge_points(
     { x: props.sourceX, y: props.sourceY },
     { x: props.targetX, y: props.targetY },
+    props.sourcePosition,
   )
-  if (props.sourcePosition === Position.Right) points.source = { x: props.sourceX + 5, y: props.sourceY }
 
   const [path, labelX, labelY] = getSmoothStepPath({
     sourceX: points.source.x,

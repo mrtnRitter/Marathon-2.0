@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import text
 
 from auth_helpers import create_test_user
-from marathon.modules import profile_kinds
+from marathon.modules import profile_kinds, transcode
 from marathon.server.db.profile_writes import (
     ProfileForbidden,
     ProfileNotFound,
@@ -169,3 +169,39 @@ def test_profile_revision_reads_require_use_or_a_visible_reference(db_engine):
             "profile_id": preset_profile["id"], "revision": 1,
             "name": preset_profile["name"], "values": preset_profile["values"],
         }
+
+
+def test_profile_writes_prune_hidden_fields_before_validation_and_storage(db_engine, monkeypatch):
+    fields = [
+        {"key": "enabled", "label": "Aktiv", "type": "bool"},
+        {"key": "video.rate", "label": "Rate", "type": "number", "required": True,
+         "visible_if": {"enabled": [True]}},
+    ]
+    descriptor = {"kind": "transcode", "label": "Transcode", "fields": fields}
+    monkeypatch.setattr(transcode, "MODULE", {**transcode.MODULE, "profiles": [descriptor]})
+    checked_values = []
+
+    def validate_profile(kind, values):
+        checked_values.append(values)
+        return {}
+
+    monkeypatch.setattr(transcode, "validate_profile", validate_profile)
+    hidden = {"enabled": False, "video": {"rate": "ignored"}}
+    visible = {"enabled": True, "video": {"rate": 5}}
+    expected = {"enabled": False}
+    with db_engine.begin() as connection:
+        owner = create_test_user(connection, "profile-visibility@test.local")
+        _insert_module_type(connection, "transcode", "Transcode", "media")
+        profile = create_profile(
+            connection, owner, module_type_id="transcode", kind="transcode", name="Proxy", values=hidden,
+        )
+        assert profile["values"] == expected
+        assert get_profile_revision(connection, owner, profile["id"], 1)["values"] == expected
+        with pytest.raises(ProfileValidationError, match="^Rate: Ungültige Zahl$"):
+            update_profile(connection, owner, profile["id"], name="Proxy", values={**hidden, "enabled": True})
+        visible_profile = update_profile(connection, owner, profile["id"], name="Proxy", values=visible)
+        assert visible_profile["values"] == visible
+        updated = update_profile(connection, owner, profile["id"], name="Proxy", values=hidden)
+        assert updated["values"] == expected
+        assert get_profile_revision(connection, owner, profile["id"], 3)["values"] == expected
+    assert checked_values == [expected, visible, expected]

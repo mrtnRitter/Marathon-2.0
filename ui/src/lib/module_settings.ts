@@ -1,4 +1,4 @@
-import type { FieldValue, ModuleType } from '../data/types'
+import type { FieldSpec, FieldValue, ModuleSettingColumn, ModuleType, Profile, RowValue } from '../data/types'
 // @ts-expect-error Native Node tests require the explicit TypeScript extension.
 import { to_path_ref } from './path_ref.ts'
 
@@ -48,7 +48,71 @@ function _validate_priolist(value: unknown): string | null {
   return null
 }
 
-export function setting_errors(module_type: ModuleType, settings: Record<string, FieldValue>, focus_key?: string | null): Record<string, string> {
+/** Initialize a block row from the column defaults and an externally generated ID. */
+export function new_block_row(setting: FieldSpec, row_id: string): RowValue {
+  const columns = (setting.columns ?? []).filter(column => !setting.row_id || column.key !== 'id')
+  const row = Object.fromEntries(columns.map(column => [column.key, column.default ?? (
+    column.type === 'profile' ? null : column.type === 'select' ? column.options?.[0] ?? '' : ''
+  )])) as RowValue
+  return setting.row_id ? { ...row, id: row_id } : row
+}
+
+/** Move one block without changing its identifier or mutating the source list. */
+export function move_block_row(rows: RowValue[], index: number, direction: -1 | 1): RowValue[] {
+  const destination = index + direction
+  if (!Number.isInteger(index) || index < 0 || index >= rows.length || destination < 0 || destination >= rows.length) return rows
+  const next = [...rows]
+  next[index] = rows[destination]
+  next[destination] = rows[index]
+  return next
+}
+
+/** Keep a custom output name, but replace an empty or inherited name on profile selection. */
+export function rename_block_for_profile(original: RowValue, updated: RowValue, profile: Pick<Profile, 'name'> | null, previous_name?: string): RowValue {
+  const name = original.name
+  return profile && (typeof name !== 'string' || !name.trim() || name === previous_name)
+    ? { ...updated, name: profile.name }
+    : updated
+}
+
+/** Check if a required block cell is empty, including paths stored as objects. */
+export function required_block_cell_missing(column: ModuleSettingColumn, value: unknown): boolean {
+  if (!column.required) return false
+  if (column.type === 'path') return !to_path_ref(value).path.trim()
+  return value == null || (typeof value === 'string' && !value.trim())
+}
+
+/** Limit the form wait to 15 seconds even if the request ignores its abort signal. */
+export async function run_block_profile_request<T>(request: (signal: AbortSignal) => Promise<T>, signal: AbortSignal): Promise<T | null> {
+  if (signal.aborted) return null
+  const controller = new AbortController()
+  let stop: (result: null) => void = () => {}
+  const stopped = new Promise<null>(resolve => { stop = resolve })
+  const on_abort = () => {
+    stop(null)
+    controller.abort()
+  }
+  signal.addEventListener('abort', on_abort, { once: true })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('Zeitlimit beim Anlegen des Profils erreicht.'))
+      controller.abort()
+    }, 15_000)
+  })
+  try {
+    const result = await Promise.race([request(controller.signal), stopped, deadline])
+    return signal.aborted ? null : result
+  } catch (error) {
+    if (signal.aborted) return null
+    throw error
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', on_abort)
+  }
+}
+
+export function setting_errors(module_type: ModuleType, settings: Record<string, FieldValue>, focus_key?: string | null, check_required_blocks = false): Record<string, string> {
   const errors: Record<string, string> = {}
   const extension_values = new Map<string, string[]>()
   for (const spec of module_type.settings) {
@@ -57,6 +121,19 @@ export function setting_errors(module_type: ModuleType, settings: Record<string,
       const rows = settings[spec.key] === undefined ? spec.default : settings[spec.key]
       if (!Array.isArray(rows)) {
         errors[spec.key] = 'Liste erwartet'
+        continue
+      }
+      if (spec.layout === 'blocks' && check_required_blocks) {
+        if ((spec.required && rows.length === 0) || rows.length > 8) {
+          errors[spec.key] = '1 bis 8 Ausgänge'
+        } else {
+          for (const [index, row] of rows.entries()) {
+            const missing = spec.columns?.find(column => required_block_cell_missing(column, (row as RowValue | null)?.[column.key]))
+            if (!missing) continue
+            errors[spec.key] = `Ausgang ${index + 1}: ${missing.label} fehlt`
+            break
+          }
+        }
         continue
       }
       for (const [row_index, row] of rows.entries()) {
@@ -124,5 +201,5 @@ export function setting_errors(module_type: ModuleType, settings: Record<string,
 }
 
 export function has_setting_errors(module_type: ModuleType, settings: Record<string, FieldValue>): boolean {
-  return Object.keys(setting_errors(module_type, settings)).length > 0
+  return Object.keys(setting_errors(module_type, settings, null, true)).length > 0
 }

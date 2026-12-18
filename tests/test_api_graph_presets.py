@@ -349,11 +349,15 @@ def test_non_admin_may_move_only_preset_original_block_layout(preset_api):
     profile_response = client.post("/api/v1/profiles", json={
         "module_type_id": "transcode", "kind": "transcode", "name": "Layout profile",
         "values": {
-            "container": "mp4", "faststart": True,
-            "video": {"bitrate": "10M", "maxrate": "10.5M", "bufsize": "20M", "frame": "1920x1080",
-                      "profile": "high", "pix_fmt": "yuv420p", "color": "bt709", "x264_preset": "medium"},
-            "nvenc": {"preset": "p5", "tune": "hq", "rc": "vbr"},
-            "audio": {"codec": "aac", "bitrate": "320k", "sample_rate": 48000, "layout": "stereo"},
+            "container": "MP4", "faststart": True, "metadata": False,
+            "video": {"enabled": True, "codec": "H.264", "frame": "Fest", "width": 1920, "height": 1080,
+                      "rate_control": "Variable Bitrate", "bit_depth": "8 Bit", "color": "BT.709",
+                      "scan": "Progressiv", "fit": "Einpassen", "fallback_fps": "25", "bitrate": "10M",
+                      "maxrate": "10.5M", "bufsize": "20M", "cpu_preset": "medium",
+                      "nvenc_preset": "p5", "nvenc_tune": "hq"},
+            "timecode": {"mode": "Wie Quelle"},
+            "audio": {"enabled": True, "codec": "AAC", "bitrate": "320k", "sample_rate": "48000",
+                      "layout": "Stereo", "tracks": 1, "mix": "Erste Kanäle"},
         },
     })
     assert profile_response.status_code == 201, profile_response.text
@@ -362,9 +366,7 @@ def test_non_admin_may_move_only_preset_original_block_layout(preset_api):
         "name": "Transcode layout",
         "module_type_id": "transcode",
         "settings": {
-            "renditions": [{"id": "r_proxy", "name": "Proxy", "profile": {"id": profile_id, "revision": 1}}],
-            "target": "\\\\server\\share",
-            "name_pattern": "{name}_{rendition}",
+            "renditions": [{"id": "r_proxy", "name": "Proxy", "profile": {"id": profile_id, "revision": 1}, "target": "\\\\server\\share", "name_pattern": "{name}_{ausgang}"}],
             "encoder": "Automatisch",
         },
         "locked_keys": [],

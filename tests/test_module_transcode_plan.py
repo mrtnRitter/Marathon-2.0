@@ -7,22 +7,16 @@ from marathon.modules.transcode import plan
 
 def _profile_values(bitrate="10M", maxrate="10.5M", bufsize="20M"):
     return {
-        "container": "mp4", "faststart": True,
-        "video": {"profile": "high", "pix_fmt": "yuv420p", "color": "bt709", "bitrate": bitrate,
-                  "maxrate": maxrate, "bufsize": bufsize, "x264_preset": "medium", "frame": "1920x1080"},
-        "nvenc": {"preset": "p5", "tune": "hq", "rc": "vbr"},
-        "audio": {"codec": "aac", "bitrate": "320k", "sample_rate": 48000, "layout": "stereo"},
+        "container": "MP4", "faststart": True, "metadata": False,
+        "video": {"enabled": True, "bitrate": bitrate, "maxrate": maxrate, "bufsize": bufsize},
+        "audio": {"enabled": True},
     }
 
 
-def test_check_profile_returns_values_and_rejects_unknown_or_missing_fields():
-    values = _profile_values()
-    assert plan.check_profile(values, "Proxy") == values
-    with pytest.raises(ValueError, match=r"Profil Proxy: Eintrag unbekannt: unknown"):
-        plan.check_profile(values | {"unknown": True}, "Proxy")
-    incomplete = {**values, "video": {"profile": "high"}}
-    with pytest.raises(ValueError, match=r"Profil Proxy: Pflichtwert fehlt: video"):
-        plan.check_profile(incomplete, "Proxy")
+def _video(**fields):
+    return plan.VideoSource(1920, 1080, Fraction(1), Fraction(25),
+                            fields.get("field_order"), {}, fields.get("timecode"))
+
 
 def probe(streams, duration="12.5", format_tags=None):
     return {
@@ -36,29 +30,36 @@ def video_stream(width=1920, height=1080, **extra):
 
 
 def test_analyse_interlaced_mxf_with_eight_mono_tracks():
-    streams = [video_stream(field_order="tt", sample_aspect_ratio="1:1", duration="12.5", tags={"timecode": "01:02:03:04"})]
+    streams = [video_stream(field_order="tt", sample_aspect_ratio="1:1", avg_frame_rate="30000/1001", duration="12.5", tags={"timecode": "01:02:03:04"})]
     streams.extend({"codec_type": "audio", "channels": 1, "channel_layout": "mono"} for _ in range(8))
     media = plan.analyse(probe(streams))
-    assert media.width == 1920 and media.height == 1080
-    assert media.sar == Fraction(1, 1)
-    assert media.field_order == "tt" and media.duration == 12.5
+    assert media.video.width == 1920 and media.video.height == 1080
+    assert media.video.sar == Fraction(1, 1)
+    assert media.video.field_order == "tt" and media.duration == 12.5
     assert media.audio == ((1, "mono"),) * 8
-    assert media.timecode == "01:02:03:04"
+    assert media.video.timecode == "01:02:03:04"
+    assert media.video.fps == Fraction(30000, 1001)
+
+
+@pytest.mark.parametrize(("stream_timecode", "expected"), [("01:00:00:00", "01:00:00:00"), ("bad", None)])
+def test_review_timecode_uses_first_valid_tag(stream_timecode, expected):
+    media = plan.analyse(probe([video_stream(tags={"timecode": stream_timecode})], format_tags={"timecode": "bogus"}))
+    assert media.video.timecode == expected
 
 
 def test_analyse_pal_aspect_ratio_and_video_duration_fallback():
     media = plan.analyse(probe([video_stream(720, 576, sample_aspect_ratio="16:15", duration="8.25")], duration="N/A"))
-    assert (media.width, media.height, media.sar, media.duration) == (720, 576, Fraction(16, 15), 8.25)
+    assert (media.video.width, media.video.height, media.video.sar, media.duration) == (720, 576, Fraction(16, 15), 8.25)
 
 
 def test_analyse_without_audio_and_invalid_sar_defaults_to_square_pixels():
     media = plan.analyse(probe([video_stream(sample_aspect_ratio="0:1")]))
-    assert media.audio == () and media.sar == Fraction(1, 1)
+    assert media.audio == () and media.video.sar == Fraction(1, 1)
 
 
-def test_analyse_rejects_missing_video():
-    with pytest.raises(plan.Rejected, match="Kein Videobild"):
-        plan.analyse(probe([{"codec_type": "audio", "channels": 2}]))
+def test_analyse_audio_only_and_duration_fallback():
+    media = plan.analyse(probe([{"codec_type": "audio", "channels": 2, "duration": "2.5"}], duration="N/A"))
+    assert media.video is None and media.audio == ((2, None),) and media.duration == 2.5
 
 
 def test_analyse_rejects_unknown_dimensions():
@@ -102,59 +103,55 @@ def test_downmix_unknown_layout_falls_back_and_normalizes():
     assert gains == [(0.3333, 0.3333)] * 3
 
 
-def test_build_command_cpu_has_one_input_and_three_outputs():
-    media = plan.MediaInfo(1920, 1080, Fraction(1), "tt", 12.5, ((1, "mono"),) * 8, "01:02:03;04")
-    profiles = [_profile_values(), _profile_values("1.5M", "3M", "3M"), _profile_values("5M", "5.25M", "10M")]
-    args = plan.build_command("ffmpeg", "master.mxf", media, [(f"out{i}.mp4.part", profile) for i, profile in enumerate(profiles)], "cpu")
+def test_build_command_mixed_containers_and_streams():
+    media = plan.MediaInfo(_video(field_order="tt", timecode="01:02:03;04"), ((2, "stereo"),), 12.5)
+    mp4 = _profile_values()
+    wav = {"container": "WAV", "metadata": True, "video": {"enabled": False},
+           "audio": {"enabled": True, "codec": "PCM", "bit_depth": "16 Bit"}}
+    args = plan.build_command("ffmpeg", "master.mxf", media,
+                              [("video.part", mp4, "cpu", "Video"), ("audio.part", wav, "cpu", "Audio")])
     assert args[:2] == ["ffmpeg", "-hide_banner"]
     assert args.count("-i") == 1 and args[args.index("-i") + 1] == "master.mxf"
     graph = args[args.index("-filter_complex") + 1]
-    assert "split=3" in graph and "asplit=3" in graph and "bwdif=mode=send_frame:parity=tff:deint=all" in graph
-    assert "[ain0][ain1][ain2][ain3][ain4][ain5][ain6][ain7]amerge=inputs=8[amerge]" in graph
-    assert "[amerge]pan=stereo|c0=0.25*c0+0.25*c2+0.25*c4+0.25*c6|c1=0.25*c1+0.25*c3+0.25*c5+0.25*c7" in graph
-    assert args.count("-map") == 6
-    assert args.count("-f") == 3 and [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == "-f"] == ["mp4"] * 3
-    assert args.count("-c:v") == 3
-    assert [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == "-c:v"] == ["libx264"] * 3
-    assert [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == "-b:v"] == ["10M", "1.5M", "5M"]
-    assert args.count("-timecode") == 3 and args.count("-write_tmcd") == 3
-    assert args.count("out0.mp4.part") == 1 and "-profile:v" in args and "-preset" in args
+    assert "asplit=2" in graph and "bwdif=" not in graph
+    mp4_args, wav_args = args[:args.index("video.part")], args[args.index("video.part") + 1:]
+    assert "libx264" in mp4_args and "aac" in mp4_args and "-timecode" in mp4_args
+    assert mp4_args[-2:] == ["-f", "mp4"]
+    assert mp4_args[mp4_args.index("-map_metadata"):][:4] == ["-map_metadata", "-1", "-map_chapters", "-1"]
+    assert "-vn" in wav_args and "pcm_s16le" in wav_args and "-timecode" not in wav_args
+    assert wav_args[wav_args.index("-map_metadata") + 1] == "0"
+    assert wav_args[-3:] == ["-f", "wav", "audio.part"]
 
 
 def test_build_command_nvenc_progressive_and_invalid_timecode():
-    media = plan.MediaInfo(1920, 1080, Fraction(1), "progressive", 2.0, (), "not-a-timecode")
+    media = plan.MediaInfo(_video(timecode="not-a-timecode"), (), 2.0)
     profiles = [_profile_values(), _profile_values("1.5M", "3M", "3M"), _profile_values("5M", "5.25M", "10M")]
-    args = plan.build_command("ffmpeg", "source.mov", media, [(f"rendition{i}.part", profile) for i, profile in enumerate(profiles)], "nvenc")
-    assert "split=3" in args[args.index("-filter_complex") + 1]
-    assert "bwdif=" not in args[args.index("-filter_complex") + 1]
-    assert [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == "-c:v"] == ["h264_nvenc"] * 3
-    assert [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == "-b:v"] == ["10M", "1.5M", "5M"]
-    assert [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == "-profile:v"] == ["high"] * 3
-    assert [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == "-preset"] == ["p5"] * 3
-    assert [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == "-tune"] == ["hq"] * 3
-    assert [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == "-rc"] == ["vbr"] * 3
-    assert args.count("-timecode") == 0
-    assert "anullsrc=r=48000:cl=stereo,atrim=duration=2.000000" in args[args.index("-filter_complex") + 1]
-    assert "atrim=duration=2.000000" in args[args.index("-filter_complex") + 1]
-
-
-def test_build_command_timecode_must_match_ffmpeg_form():
-    media = plan.MediaInfo(720, 576, Fraction(16, 15), None, 3.0, ((2, "stereo"),), "1:2:3:4")
-    args = plan.build_command("ffmpeg", "pal.mov", media, [("out.part", _profile_values())], "cpu")
-    assert "-timecode" not in args
+    outputs = [(f"out{i}.part", profile, encoder, str(i))
+               for i, (profile, encoder) in enumerate(zip(profiles, ["nvenc", "cpu", "nvenc"]))]
+    args = plan.build_command("ffmpeg", "source.mov", media, outputs)
     graph = args[args.index("-filter_complex") + 1]
-    assert "amerge=" not in graph
+    assert "split=3" in graph and "bwdif=" not in graph
+    assert [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == "-c:v"] == ["h264_nvenc", "libx264", "h264_nvenc"]
+    assert [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == "-b:v"] == ["10M", "1.5M", "5M"]
+    assert "-timecode" not in args
+    assert "anullsrc=r=48000:cl=mono,atrim=duration=2.000000" in graph
 
 
-def test_nvenc_probe_command_uses_profile_encoder_settings():
-    args = plan.nvenc_probe_command("ffmpeg", _profile_values())
+def test_build_command_uses_black_video_for_audio_only_source():
+    media = plan.MediaInfo(None, ((2, "stereo"),), 3.0)
+    profile = _profile_values() | {"audio": {"enabled": False}}
+    args = plan.build_command("ffmpeg", "sound.wav", media, [("out.part", profile, "cpu", "Video")])
+    graph = args[args.index("-filter_complex") + 1]
+    assert "color=c=black:s=1920x1080:r=25:d=3.000000" in graph
+    assert "[0:v:0]" not in graph and "-an" in args and args.count("-i") == 1
+
+
+@pytest.mark.parametrize("codec", ["h264_nvenc", "hevc_nvenc"])
+def test_nvenc_probe_command_uses_requested_encoder(codec):
+    args = plan.nvenc_probe_command("ffmpeg", codec)
     assert args[0] == "ffmpeg" and "color=c=black:s=1920x1080:r=25" in args
-    assert "h264_nvenc" in args and "-frames:v" in args and "-an" in args
-    assert args[-2:] == ["-f", "null"] or args[-3:] == ["-f", "null", "-"]
-    for option, value in (("-frames:v", "1"), ("-pix_fmt", "yuv420p"), ("-profile:v", "high"),
-                          ("-preset", "p5"), ("-tune", "hq"), ("-rc", "vbr"), ("-b:v", "10M"),
-                          ("-maxrate", "10.5M"), ("-bufsize", "20M")):
-        assert args[args.index(option) + 1] == value
+    assert args[args.index("-c:v") + 1] == codec and "-an" in args
+    assert args[args.index("-frames:v") + 1] == "1"
     assert args[-3:] == ["-f", "null", "-"]
 
 

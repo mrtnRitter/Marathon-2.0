@@ -43,6 +43,7 @@ async function request<T>(path: string, options: { method?: 'GET' | 'POST' | 'PU
     throw new Error('Server nicht erreichbar')
   }
 
+  if (signal?.aborted) throw new DOMException('Abgebrochen', 'AbortError')
   if (response.status === 404 && allow_404) return null
   const should_redirect_to_login = response.status === 401
     && !['/auth/admin-code', '/auth/request-code', '/auth/confirm'].includes(path.split('?')[0])
@@ -272,8 +273,8 @@ export const get_profile_refs = async (ids: string[]): Promise<Record<string, Pr
 export type CreateProfileInput = { module_type_id: string; kind: string; name: string; values: Record<string, unknown> }
 export type UpdateProfileInput = { name: string; values: Record<string, unknown> }
 
-export const create_profile = (body: CreateProfileInput): Promise<Profile> =>
-  request<Profile>('/profiles', { method: 'POST', body, quiet: true }).then(data => data!)
+export const create_profile = (body: CreateProfileInput, signal?: AbortSignal): Promise<Profile> =>
+  request<Profile>('/profiles', { method: 'POST', body, quiet: true, signal }).then(data => data!)
 
 export const update_profile = (id: string, body: UpdateProfileInput): Promise<Profile> =>
   request<Profile>(`/profiles/${encodeURIComponent(id)}`, { method: 'PUT', body, quiet: true }).then(data => data!)

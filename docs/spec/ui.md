@@ -40,19 +40,14 @@ Adressen: „Überwachen“ und „Bearbeiten“ zeigen den Editor unter `/workf
 ### Bausteine einfügen, Linien und Zoom (Release UI-Überarbeitung 3)
 
 - **Klick in der Palette:** Ein Klick auf einen Eintrag fügt den Baustein so ein, dass seine Mitte (Standardgröße 240 × 120) in der Mitte des sichtbaren Bereichs der Editorfläche liegt. Überdeckt er dort ein anderes Element der Fläche, rückt er um je 30 px nach rechts und unten, höchstens 20-mal; danach bleibt die letzte Lage. Ziehen und Ablegen bleibt. Der Hinweis unter der Palette lautet „Klick oder Ziehen = hinzufügen · Klick auf Modul = Einstellungen · Rahmen = auswählen · Entf = löschen“.
-- **Bögen an Kreuzungen:** Kreuzt ein waagrechter gerader Abschnitt einer Verbindungslinie einen senkrechten geraden Abschnitt einer anderen, macht der waagrechte einen Bogen (Radius 6 px) nach oben über den senkrechten. Liegen Kreuzungen auf einem Abschnitt näher als 12 px beieinander, entsteht ein gemeinsamer Bogen. Kreuzungen näher als 11 px an einem Ende des waagrechten Abschnitts erhalten keinen Bogen. Die Bögen werden bei jeder Änderung der Linien neu berechnet, auch beim Ziehen. Die festen Linien zu Block „Original“ und Ausgangs-Knoten nehmen nicht teil.
+- **Bögen an Kreuzungen:** Kreuzt ein waagrechter gerader Abschnitt einer Verbindungslinie einen senkrechten geraden Abschnitt einer anderen, macht der waagrechte einen Bogen (Radius 6 px) nach oben über den senkrechten. Liegen Kreuzungen auf einem Abschnitt näher als 12 px beieinander, entsteht ein gemeinsamer Bogen. Kreuzungen näher als 11 px an einem Ende des waagrechten Abschnitts erhalten keinen Bogen. Die Bögen werden bei jeder Änderung der Linien neu berechnet, auch beim Ziehen.
 - **Hinweis „React Flow“:** entfällt (`proOptions.hideAttribution`); der MIT-Lizenztext von `@xyflow/react` liegt der ausgelieferten Oberfläche unter `licenses/xyflow-react.txt` bei.
 - **Zoom:** von `0.3` bis `1.3` (Martin). Dieselbe Grenze gilt für „Einpassen“.
 - **Ebenen:** Verbindungslinien liegen immer unter allen Modulen, auch im Bearbeiten-Modus und beim Umhängen. Module liegen in fester Reihenfolge übereinander (Reihenfolge der geladenen Module, neu eingefügte darüber); Auswählen oder Ziehen hebt kein Modul nach oben und ändert die Reihenfolge nicht. Module dürfen sich überdecken (Martin, Release Dateiserver-Zugang & Feinschliff). Das Umhängen eines Linienendes bleibt möglich.
 
-### Darstellung: Block „Original“ und Ausgangs-Knoten (Release B, B2)
+### Darstellung: Ausgänge in Schichten (Release B, B2)
 
-Reine Darstellung: Engine, Graph, Ausgangs-IDs und Verbindungen bleiben unverändert.
-
-- **Block „Original“:** Ein Modul mit dem Ausgang `original` (Kopieren, Transcode) zeigt diesen Ausgang nicht am Modul, sondern an einem kleineren Block „Original“ rechts neben dem Modul. Eine feste, nicht löschbare Linie führt von der Mitte der rechten Modulkante zum Block; der Block trägt rechts den Ausgang `original` mit seinem Zähler.
-- **Ausgangs-Knoten:** Hat ein Modul mehr als einen Ausgang aus Einstellungen (`outputs_from`), stehen diese an einem Knoten mit dem Label der Einstellung (z. B. „Renditions“), fest mit dem Modul verbunden; je Ausgang eine Zeile mit Label, Zähler und Anschluss. Bei genau einem steht er wie bisher am Modul. Wechselt die Zahl von 1 auf 2, hängt die bestehende Verbindung am selben Ausgang nun am Knoten (gleiche Ausgangs-ID).
-- Feste Ausgänge außer `original` (z. B. „Abgelehnt“, „Fehler“) bleiben am Modul.
-- Block und Knoten haben kein eigenes Panel; ein Klick wählt das Modul. Beide lassen sich im Modus „Bearbeiten“ verschieben und folgen dem Modul; ihre Lage relativ zum Modul steht im reservierten Schlüssel `_layout = {"original": {"x", "y"}, "outputs": {"x", "y"}}` der Moduleinstellungen (fehlt er: „Original“ rechts oberhalb, Knoten rechts unterhalb der Modulmitte, ohne Überlappung). `_layout` zählt nicht als Änderung der Einstellungen (Presets, „Übernehmen“).
+Es gilt [Transcoder, § 9 Oberfläche](transcoder.md#9-oberfläche): Für die Transcode-Ausgänge ersetzt das Blocklayout die allgemeine Tabellendarstellung. Die Ausgänge stehen unter dem Modul in Schichten, zeilenweise von links nach rechts. „Original“ steht links in der ersten Zeile; bei `outputs_from` ohne `original` beginnt dort der erste übrige Ausgang. Verbindungen bleiben an ihren Ausgangskennungen und wandern mit.
 
 ### Fortschritt im Modul (Release B, B3)
 

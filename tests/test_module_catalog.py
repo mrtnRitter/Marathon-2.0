@@ -497,3 +497,58 @@ def test_build_catalog_preserves_profiles_and_rejects_invalid_shape():
 def test_module_profile_helpers_return_hooks_or_empty_results():
     assert profile_kinds("unknown_module") == {}
     assert validate_module_profile("unknown_module", "x", {}) is None
+
+
+@pytest.fixture
+def path_row_descriptor(monkeypatch):
+    from marathon.modules import transcode
+
+    monkeypatch.setitem(transcode.MODULE, "settings", [
+        {"key": "source", "label": "Quelle", "type": "path", "default": r"D:\Source"},
+        {"key": "renditions", "label": "Ausgänge", "type": "rows", "default": [], "columns": [
+            {"key": "name", "label": "Name", "type": "text"},
+            {"key": "target", "label": "Ordner", "type": "path"},
+            {"key": "archive", "label": "Archiv", "type": "path", "default": r"D:\Archive"},
+        ]},
+        {"key": "other", "label": "Weiterer Ordner", "type": "path", "default": ""},
+    ])
+
+
+def test_module_path_refs_includes_row_paths_in_order(path_row_descriptor):
+    from marathon.common.path_ref import PathRef
+    from marathon.modules import module_path_refs
+
+    settings = {"renditions": [
+        {"name": "first", "target": r"\\srv\share\out", "archive": ""},
+        {"name": "second"},
+    ]}
+    assert module_path_refs("transcode", settings) == [
+        ("source", PathRef("local", None, r"D:\Source")),
+        ("renditions[0].target", PathRef("network", None, r"\\srv\share\out")),
+        ("renditions[0].archive", PathRef("local", None, "")),
+        ("renditions[1].target", PathRef("local", None, "")),
+        ("renditions[1].archive", PathRef("local", None, r"D:\Archive")),
+        ("other", PathRef("local", None, "")),
+    ]
+
+
+def test_set_setting_path_copies_settings_and_changes_only_selected_cell():
+    from marathon.modules import set_setting_path
+
+    settings = {"source": "source", "renditions": [
+        {"target": "first"}, {"target": "second", "name": "keep"},
+    ]}
+    original = deepcopy(settings)
+    updated = set_setting_path(settings, "renditions[1].target", "new")
+    assert updated == {"source": "source", "renditions": [
+        {"target": "first"}, {"target": "new", "name": "keep"},
+    ]}
+    assert set_setting_path(updated, "source", "new source") == {**updated, "source": "new source"}
+    assert settings == original
+
+
+def test_setting_path_label_uses_descriptor_labels(path_row_descriptor):
+    from marathon.modules import setting_path_label
+
+    assert setting_path_label("transcode", "source") == "Quelle"
+    assert setting_path_label("transcode", "renditions[1].target") == "Ausgänge 2: Ordner"

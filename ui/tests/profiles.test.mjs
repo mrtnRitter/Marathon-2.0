@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import * as profile_rules from '../src/lib/profiles.ts'
 import { accept_profile_update, choose_profile, column_profile_kind, default_profile_values, get_path, module_profile_refs, profile_hints, profile_name_taken, profile_options, profile_share_label, set_path } from '../src/lib/profiles.ts'
 
 const profile_kind = {
@@ -50,6 +51,63 @@ test('profile_share_label shows the shared label or an en dash', () => {
   assert.equal(profile_share_label({ shared: null }), '–')
 })
 
+const conditional_fields = [
+  { key: 'video.enabled', type: 'bool', placement: 'top', default: true },
+  { key: 'video.codec', type: 'select', default: 'h264', visible_if: { 'video.enabled': [true] } },
+  { key: 'video.bitrate', type: 'text', visible_if: { 'video.codec': ['h264'], container: ['mp4'] } },
+]
+
+test('visible_profile_fields uses defaults for missing and empty optional values', () => {
+  const keys = values => profile_rules.visible_profile_fields(conditional_fields, values).map(field => field.key)
+  assert.deepEqual(keys({ container: 'mp4' }), ['video.enabled', 'video.codec', 'video.bitrate'])
+  assert.deepEqual(keys({ container: 'mov' }), ['video.enabled', 'video.codec'])
+  assert.deepEqual(keys({ container: 'mp4', video: { codec: null } }), ['video.enabled', 'video.codec', 'video.bitrate'])
+})
+
+test('visible_profile_fields hides dependents of a hidden condition field', () => {
+  const values = { container: 'mp4', video: { enabled: false, codec: 'h264' } }
+  assert.deepEqual(profile_rules.visible_profile_fields(conditional_fields, values), [conditional_fields[0]])
+})
+
+test('prune_profile_values removes hidden, info and empty optional fields but keeps undeclared values', () => {
+  const fields = [...conditional_fields,
+    { key: 'help.codec', type: 'info' },
+    { key: 'option', type: 'text' },
+    { key: 'empty', type: 'text' },
+    { key: 'required', type: 'text', required: true },
+    { key: 'level', type: 'number' },
+  ]
+  const values = {
+    tool: 'transcode', container: 'mp4', video: { enabled: false, codec: 'h264', bitrate: '10M' },
+    help: { codec: 'Info' }, option: null, empty: '', required: '', level: 0,
+  }
+  assert.deepEqual(profile_rules.prune_profile_values(fields, values), {
+    tool: 'transcode', container: 'mp4', video: { enabled: false }, required: '', level: 0,
+  })
+  assert.deepEqual(values.video, { enabled: false, codec: 'h264', bitrate: '10M' })
+  assert.deepEqual(values.help, { codec: 'Info' })
+})
+
+test('profile_save_blocked requires at least one enabled top checkbox when there are any', () => {
+  const fields = [...conditional_fields, { key: 'audio.enabled', type: 'bool', placement: 'top' }]
+  assert.equal(profile_rules.profile_save_blocked(fields, { video: { enabled: false }, audio: { enabled: false } }), true)
+  assert.equal(profile_rules.profile_save_blocked(fields, { video: { enabled: false }, audio: { enabled: true } }), false)
+  assert.equal(profile_rules.profile_save_blocked(fields, {}), false)
+  assert.equal(profile_rules.profile_save_blocked(conditional_fields.slice(1), {}), false)
+})
+
+
+test('profile_top_checkbox_error asks for Video or Audio when neither is enabled', () => {
+  const fields = [...conditional_fields, { key: 'audio.enabled', type: 'bool', placement: 'top' }]
+  const disabled = { video: { enabled: false }, audio: { enabled: false } }
+  assert.equal(profile_rules.profile_save_blocked(fields, disabled), true)
+  assert.equal(profile_rules.profile_top_checkbox_error(fields, disabled), 'Video oder Audio auswählen')
+  for (const track of ['video', 'audio']) {
+    const values = { ...disabled, [track]: { enabled: true } }
+    assert.equal(profile_rules.profile_top_checkbox_error(fields, values), null)
+    assert.equal(profile_rules.profile_save_blocked(fields, values), false)
+  }
+})
 
 const module_type = {
   id: 'module-1',
@@ -139,4 +197,15 @@ test('profile_hints distinguishes changed and deleted profile references', () =>
     { id: 'p1', text: 'Profil „Proxy“ wurde geändert.', can_accept: true },
     { id: 'p2', text: 'Profil „Old checks“ wurde gelöscht.', can_accept: false },
   ])
+})
+
+test('optional empty condition uses default for visibility and pruning', () => {
+  const fields = [
+    { key: 'mode', type: 'select', default: 'keep', options: ['keep', 'hide'] },
+    { key: 'detail', type: 'text', required: true, visible_if: { mode: ['keep'] } },
+  ]
+  for (const values of [{ mode: '', detail: 'x' }, { mode: null, detail: 'x' }, { detail: 'x' }]) {
+    assert.deepEqual(profile_rules.visible_profile_fields(fields, values), fields)
+    assert.deepEqual(profile_rules.prune_profile_values(fields, values), { detail: 'x' })
+  }
 })

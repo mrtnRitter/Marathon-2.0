@@ -62,3 +62,10 @@ test('to_graph_input saves modules without retired metadata', () => {
     locked: base_module.locked,
   })
 })
+
+test('saving drops obsolete output layout but leaves the loaded settings alone', () => {
+  const settings = { target: '/out', _layout: { original: { x: 10, y: 20 } } }
+  const node = to_nodes(graph([{ ...base_module, settings }]), [module_type])[0]
+  assert.deepEqual(to_graph_input(1, [node], []).modules[0].settings, { target: '/out' })
+  assert.deepEqual(node.data.module.settings, { target: '/out', _layout: { original: { x: 10, y: 20 } } })
+})

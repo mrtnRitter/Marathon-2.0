@@ -5,6 +5,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.engine import Engine
 
+from marathon.modules import profile_kinds
 from marathon.server.api.deps import current_user, get_engine
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.queries import (
@@ -61,9 +62,12 @@ def get_workflow_by_id(
 
 @router.get("/module-types")
 def get_module_types(engine: Engine = Depends(get_engine)) -> list[dict[str, Any]]:
-    """Return all module types."""
+    """Return all module types with their catalog profile kinds."""
     with engine.connect() as connection:
-        return list_module_types(connection)
+        module_types = list_module_types(connection)
+    for module_type in module_types:
+        module_type["profiles"] = list(profile_kinds(module_type["id"]).values())
+    return module_types
 
 
 @router.get("/assets")

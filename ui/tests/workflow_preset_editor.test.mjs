@@ -85,7 +85,7 @@ test('preset updates treat hidden keys as locked', () => {
   assert.deepEqual(apply_preset_update(
     { profile: 'custom', _preset: { id: 'proxy', revision: 3 }, _layout: { x: 1 } },
     { profile: 'old' }, { profile: 'new' }, [], 4, ['profile'],
-  ), { profile: 'new', _preset: { id: 'proxy', revision: 4 }, _layout: { x: 1 } })
+  ), { profile: 'new', _preset: { id: 'proxy', revision: 4 } })
 })
 
 

@@ -1,6 +1,7 @@
 """Local-worker workflow binding API tests."""
 
 from datetime import datetime, timezone
+from threading import Event, Thread
 from time import monotonic
 from uuid import uuid4
 
@@ -262,3 +263,110 @@ def test_path_checks_share_results_and_timeout_deadline(bind_env, db_engine, mon
     assert by_module["e-invalid"]["status"] == "error"
     assert by_module["e-invalid"]["message"] == "Nur Laufwerke dieses Rechners, z. B. D:\\Ingest"
     assert calls == [(r"D:\Good", False), (r"D:\Missing", False), (r"D:\Silent", False)]
+
+
+def test_binding_reassigns_local_rendition_paths_and_labels_missing_folder(bind_env, db_engine, monkeypatch):
+    from marathon.modules import transcode
+    from marathon.server.api import local_fs
+
+    monkeypatch.setitem(transcode.MODULE, "settings", [{
+        "key": "renditions", "label": "Ausgänge", "type": "rows", "default": [],
+        "columns": [{"key": "target", "label": "Ordner", "type": "path"}],
+    }])
+    client, _ = bind_env
+    rows = [
+        {"id": "r_one", "name": "First", "target": {
+            "location": "local", "worker_id": "worker-b", "path": r"D:\Good",
+        }},
+        {"id": "r_two", "name": "Second", "target": {
+            "location": "local", "worker_id": "worker-b", "path": r"D:\Missing",
+        }},
+        {"id": "r_three", "name": "Third", "target": {
+            "location": "network", "worker_id": None, "path": r"\\nas\share",
+        }},
+    ]
+    workflow_id = _workflow(db_engine, [_module("encode", "transcode", "renditions", rows)])
+    calls = []
+
+    async def fake_listing(_request, _engine, worker_id, path, _include_files, _deadline):
+        calls.append((worker_id, path))
+        return ("result", {}) if path == r"D:\Good" else ("error", "not_found")
+
+    monkeypatch.setattr(local_fs, "await_worker_listing", fake_listing)
+    response = _bind(client, workflow_id)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["graph"] == client.get(f"/api/v1/workflows/{workflow_id}/graph").json()
+    assert body["graph"]["modules"][0]["settings"] == {"renditions": [
+        {**row, "target": {**row["target"], "worker_id": "worker-a"}} for row in rows[:2]
+    ] + rows[2:]}
+    assert calls == [("worker-a", r"D:\Good"), ("worker-a", r"D:\Missing")]
+    assert body["checks"] == [
+        {"module_id": "encode", "key": "renditions[0].target", "path": r"D:\Good",
+         "status": "ok", "message": None},
+        {"module_id": "encode", "key": "renditions[1].target", "path": r"D:\Missing",
+         "status": "missing", "message": r"Ausgänge 2: Ordner – Ordner nicht gefunden: D:\Missing"},
+    ]
+
+
+@pytest.mark.parametrize("stop", ["deadline", "disconnect"])
+def test_binding_stops_while_listing_request_creation_is_blocked(bind_env, monkeypatch, stop):
+    from starlette.requests import Request
+
+    from marathon.server.api import local_fs, workflow_bind
+
+    client, db_engine = bind_env
+    workflow_id = _workflow(db_engine, [
+        _module("watch", "watchfolder", "path", r"D:\Ingest"),
+        _module("copy", "copy", "target", r"D:\Other"),
+    ])
+    deadline = 0.25 if stop == "deadline" else 10.0
+    monkeypatch.setattr(workflow_bind, "path_test_timeout_s", deadline)
+    entered, release, disconnected, deleted = Event(), Event(), Event(), Event()
+    created_paths, read_ids, deleted_ids, responses = [], [], [], []
+
+    def create(_engine, _worker_id, path, _include_files):
+        created_paths.append(path)
+        entered.set()
+        release.wait()
+        return "late-request"
+
+    def read(_engine, request_id):
+        read_ids.append(request_id)
+        return {"result": {}, "error": None}
+
+    def delete(_engine, request_id):
+        deleted_ids.append(request_id)
+        deleted.set()
+
+    async def is_disconnected(_request):
+        return disconnected.is_set()
+
+    monkeypatch.setattr(local_fs, "_create_request", create)
+    monkeypatch.setattr(local_fs, "_read_request", read)
+    monkeypatch.setattr(local_fs, "_delete_request", delete)
+    monkeypatch.setattr(Request, "is_disconnected", is_disconnected)
+    caller = Thread(target=lambda: responses.append(_bind(client, workflow_id)), daemon=True)
+    started = monotonic()
+    caller.start()
+    try:
+        assert entered.wait(1)
+        if stop == "disconnect":
+            disconnected.set()
+        limit = deadline + 1 if stop == "deadline" else 1
+        caller.join(timeout=max(0, started + limit - monotonic()))
+        assert not caller.is_alive(), "Binding waited for the blocked request creation"
+        assert responses[0].status_code == 200, responses[0].text
+        checks = responses[0].json()["checks"]
+        assert [(check["status"], check["message"]) for check in checks] == [
+            ("error", "Dieser Rechner antwortet nicht – läuft der Marathon-Client?")
+        ] * 2
+    finally:
+        release.set()
+        caller.join(timeout=1)
+
+    assert deleted.wait(1)
+    assert deleted_ids == ["late-request"]
+    assert len(created_paths) == 1
+    assert read_ids == []

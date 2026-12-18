@@ -122,11 +122,9 @@ export function preset_name_error(
   return conflicts_with_preset ? 'Name bereits vergeben: ' + trimmed_name : null
 }
 
-export function apply_preset(settings: Record<string, FieldValue>, preset: Preset): Record<string, FieldValue> {
-  const layout = settings._layout
+export function apply_preset(_settings: Record<string, FieldValue>, preset: Preset): Record<string, FieldValue> {
   return {
-    ...preset.settings,
-    ...(layout === undefined ? {} : { _layout: layout }),
+    ..._without_layout(preset.settings),
     _preset: { id: preset.id, revision: preset.revision },
   }
 }
@@ -165,8 +163,8 @@ function _deep_equal(left: unknown, right: unknown): boolean {
     && left_keys.every(key => Object.hasOwn(right_record, key) && _deep_equal(left_record[key], right_record[key]))
 }
 
-function _without_layout(settings: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(settings).filter(([key]) => key !== '_layout'))
+function _without_layout<T>(settings: Record<string, T>): Record<string, T> {
+  return Object.fromEntries(Object.keys(settings).filter(key => key !== '_layout').map(key => [key, settings[key]]))
 }
 
 export function settings_equal_without_layout(left: Record<string, unknown>, right: Record<string, unknown>): boolean {
@@ -181,8 +179,8 @@ export function apply_preset_update(
   new_revision: number,
   new_hidden_keys: string[] = [],
 ): Record<string, FieldValue> {
-  const updated = { ...settings }
-  for (const [key, new_value] of Object.entries(new_settings).filter(([setting_key]) => setting_key !== '_layout')) {
+  const updated = _without_layout(settings)
+  for (const [key, new_value] of Object.entries(_without_layout(new_settings))) {
     if (new_locked_keys.includes(key) || new_hidden_keys.includes(key) || _deep_equal(settings[key], old_settings[key])) updated[key] = new_value
   }
   const reference = preset_ref(settings)

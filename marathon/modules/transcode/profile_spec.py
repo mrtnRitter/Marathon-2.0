@@ -1,0 +1,169 @@
+"""Describe the transcode profile form and validate its visible values."""
+
+# IMPORTS
+from collections.abc import Mapping
+import re
+from typing import Any
+
+from marathon.modules._profile_fields import field_errors, get_value, visible_fields
+from marathon.modules.transcode.plan_video import DNXHD_CLASSES
+
+
+# STATIC
+_VIDEO = {"video.enabled": [True]}
+_AUDIO = {"audio.enabled": [True]}
+_H26X = _VIDEO | {"video.codec": ["H.264", "H.265"]}
+_DNXHD = _VIDEO | {"video.codec": ["DNxHD"]}
+_FRAME = _VIDEO | {"video.codec": ["H.264", "H.265", "ProRes", "DNxHR"]}
+_FIXED_FRAME = _FRAME | {"video.frame": ["Fest"]}
+_SOURCE_FRAME = _FRAME | {"video.frame": ["Wie Quelle"]}
+_VARIABLE = "Variable Bitrate"
+_CONSTANT = "Konstante Bitrate"
+_QUALITY = "Konstante Qualität"
+_RATE_FIELDS = _H26X | {"video.rate_control": [_VARIABLE, _CONSTANT]}
+_AAC = _AUDIO | {"audio.codec": ["AAC"]}
+_NEW_TIMECODE = _VIDEO | {"timecode.mode": ["Neu"]}
+_PROGRESSIVE = "Progressiv"
+_DNXHD_OPTIONS = list(DNXHD_CLASSES)
+_BITRATE = re.compile(r"[0-9]+(?:\.[0-9]+)?[kM]?")
+_TIMECODE = re.compile(r"[0-9]{2}:[0-9]{2}:[0-9]{2}[:;][0-9]{2}")
+
+
+def _field(key: str, label: str, field_type: str, default: Any, **spec: Any) -> dict[str, Any]:
+    return {"key": key, "label": label, "type": field_type, "default": default, "required": True, **spec}
+
+
+PROFILE_FIELDS: list[dict[str, Any]] = [
+    _field("video.enabled", "Video", "bool", True, placement="top"),
+    _field("audio.enabled", "Audio", "bool", True, placement="top"),
+    *({"section": "Datei", **field} for field in [
+        _field("container", "Container", "select", "MP4", options=["MP4", "MOV", "MXF", "M4A", "WAV"]),
+        _field("faststart", "Faststart", "bool", True, visible_if={"container": ["MP4", "MOV", "M4A"]}),
+        _field("metadata", "Metadaten übernehmen", "bool", False),
+    ]),
+    *({"section": "Video", "visible_if": _VIDEO, **field} for field in [
+        _field("video.codec", "Codec", "select", "H.264", options=["H.264", "H.265", "ProRes", "DNxHD", "DNxHR"]),
+        _field("video.bit_depth", "Bittiefe", "select", "8 Bit", options=["8 Bit", "10 Bit"], visible_if=_H26X),
+        _field("video.rate_control", "Ratensteuerung", "select", _VARIABLE,
+               options=[_VARIABLE, _CONSTANT, _QUALITY], visible_if=_H26X),
+        _field("video.bitrate", "Bitrate", "text", "10M", visible_if=_RATE_FIELDS),
+        _field("video.maxrate", "Höchstrate", "text", "10.5M", visible_if=_H26X | {"video.rate_control": [_VARIABLE]}),
+        _field("video.bufsize", "Puffer", "text", "20M", visible_if=_RATE_FIELDS),
+        _field("video.quality", "Qualität", "number", 23, min=0, max=51,
+               visible_if=_H26X | {"video.rate_control": [_QUALITY]}),
+        _field("video.cpu_preset", "CPU-Preset", "select", "medium", visible_if=_H26X,
+               options="ultrafast superfast veryfast faster fast medium slow slower veryslow".split()),
+        _field("video.nvenc_preset", "NVENC-Preset", "select", "p5", visible_if=_H26X,
+               options=[f"p{index}" for index in range(1, 8)]),
+        _field("video.nvenc_tune", "NVENC-Tune", "select", "hq", options=["hq", "ll", "ull"], visible_if=_H26X),
+        _field("video.prores_profile", "ProRes-Profil", "select", "HQ", options=["Proxy", "LT", "422", "HQ", "4444"],
+               visible_if=_VIDEO | {"video.codec": ["ProRes"]}),
+        _field("video.dnxhd_class", "DNxHD-Klasse", "select", "185x", options=_DNXHD_OPTIONS, visible_if=_DNXHD),
+        {"key": "video.dnxhd_info", "label": "Bild", "type": "info", "visible_if": _DNXHD,
+         "text_from": "video.dnxhd_class", "texts": {key: DNXHD_CLASSES[key]["info"] for key in _DNXHD_OPTIONS}},
+        _field("video.dnxhr_profile", "DNxHR-Profil", "select", "HQ", options=["LB", "SQ", "HQ", "HQX", "444"],
+               visible_if=_VIDEO | {"video.codec": ["DNxHR"]}),
+        _field("video.frame", "Bildgröße", "select", "Fest", options=["Wie Quelle", "Fest"], visible_if=_FRAME),
+        _field("video.width", "Breite", "number", 1920, visible_if=_FIXED_FRAME),
+        _field("video.height", "Höhe", "number", 1080, visible_if=_FIXED_FRAME),
+        _field("video.fallback_width", "Breite ohne Bildquelle", "number", 1920, visible_if=_SOURCE_FRAME),
+        _field("video.fallback_height", "Höhe ohne Bildquelle", "number", 1080, visible_if=_SOURCE_FRAME),
+        _field("video.fallback_fps", "Bildrate ohne Bildquelle", "select", "25",
+               options="23.976 24 25 29.97 30 50 59.94 60".split()),
+        _field("video.fit", "Einpassung", "select", "Einpassen", options=["Einpassen", "Füllen", "Strecken"],
+               visible_if=_FIXED_FRAME),
+        _field("video.dnxhd_fit", "Einpassung", "select", "Einpassen", options=["Einpassen", "Füllen"], visible_if=_DNXHD),
+        _field("video.scan", "Halbbilder", "select", _PROGRESSIVE,
+               options=[_PROGRESSIVE, "Interlaced oberes zuerst", "Interlaced unteres zuerst"]),
+        _field("video.color", "Farbraum", "select", "BT.709", options=["Wie Quelle", "BT.709"]),
+        _field("timecode.mode", "Timecode", "select", "Wie Quelle", options=["Wie Quelle", "Neu"]),
+        _field("timecode.value", "Start-Timecode", "text", "00:00:00:00", visible_if=_NEW_TIMECODE),
+    ]),
+    *({"section": "Audio", "visible_if": _AUDIO, **field} for field in [
+        _field("audio.codec", "Codec", "select", "AAC", options=["AAC", "PCM"]),
+        _field("audio.bitrate", "Bitrate", "text", "320k", visible_if=_AAC),
+        _field("audio.bit_depth", "Bittiefe", "select", "24 Bit", options=["16 Bit", "24 Bit"],
+               visible_if=_AUDIO | {"audio.codec": ["PCM"]}),
+        _field("audio.sample_rate", "Abtastrate", "select", "48000", options=["44100", "48000", "96000"]),
+        _field("audio.layout", "Spuren", "select", "Stereo", options=["Stereo", "Mono"]),
+        _field("audio.tracks", "Anzahl Spuren", "number", 1, min=1, max=16),
+        _field("audio.mix", "Belegung", "select", "Erste Kanäle", options=["Erste Kanäle", "Mischung zu Stereo"],
+               visible_if=_AUDIO | {"audio.layout": ["Stereo"]}),
+    ]),
+]
+
+
+# FUNC
+def _container_error(container: str | None, video_enabled: bool | None, video_codec: str | None,
+                     audio_codec: str | None) -> str | None:
+    if container == "MP4":
+        if video_codec in ("ProRes", "DNxHD", "DNxHR"):
+            return f"MP4 erlaubt {video_codec} nicht"
+        if audio_codec == "PCM":
+            return "MP4 erlaubt PCM nicht"
+    if container == "MXF":
+        if video_codec in ("H.264", "H.265", "ProRes"):
+            return f"MXF erlaubt {video_codec} nicht"
+        if audio_codec == "AAC":
+            return "MXF erlaubt AAC nicht"
+        if video_enabled is False:
+            return "MXF braucht Video"
+    if container in ("M4A", "WAV"):
+        if video_enabled is True:
+            return f"{container} nur mit Audio"
+        if (container, audio_codec) in (("M4A", "PCM"), ("WAV", "AAC")):
+            return f"{container} erlaubt {audio_codec} nicht"
+    return None
+
+
+def validate_transcode_profile(values: Mapping[str, Any]) -> dict[str, str]:
+    """Return the first error per visible field, including cross-field rules."""
+    errors = field_errors(PROFILE_FIELDS, values)
+    visible = {field["key"] for field in visible_fields(PROFILE_FIELDS, values)}
+
+    def value(key: str) -> Any:
+        return get_value(values, key)[1] if key in visible and key not in errors else None
+
+    video_enabled, audio_enabled = value("video.enabled"), value("audio.enabled")
+    if video_enabled is False and audio_enabled is False:
+        errors["video.enabled"] = "Video oder Audio auswählen"
+
+    container = value("container")
+    video_codec = value("video.codec") if video_enabled is True else None
+    audio_codec = value("audio.codec") if audio_enabled is True else None
+    message = _container_error(container, video_enabled, video_codec, audio_codec)
+    if message:
+        errors["container"] = message
+    if container == "MXF" and audio_enabled is True and value("audio.layout") == "Stereo":
+        errors["audio.layout"] = "MXF nur mit Mono-Spuren"
+
+    for key in ("video.bitrate", "video.maxrate", "video.bufsize", "audio.bitrate"):
+        bitrate = value(key)
+        if bitrate is not None and not _BITRATE.fullmatch(bitrate):
+            errors[key] = "Ungültige Bitrate"
+    for key in ("video.width", "video.height", "video.fallback_width", "video.fallback_height"):
+        size = value(key)
+        if size is not None and not (2 <= size <= 8192 and size % 2 == 0):
+            errors[key] = "Ungültige Bildgröße"
+
+    scan = value("video.scan")
+    if video_codec == "H.265" and scan is not None and scan != _PROGRESSIVE:
+        errors["video.scan"] = "H.265 nur progressiv"
+    dnxhd_class = value("video.dnxhd_class")
+    if video_codec == "DNxHD" and dnxhd_class is not None:
+        rates = DNXHD_CLASSES[dnxhd_class]["rates"]
+        if scan is not None:
+            kind, label = ("p", "progressiv") if scan == _PROGRESSIVE else ("i", "interlaced")
+            if not any(rate_kind == kind for _, rate_kind in rates):
+                errors["video.scan"] = f"DNxHD {dnxhd_class} gibt es nicht {label}"
+        fps = value("video.fallback_fps")
+        if fps is not None and not any(f"{float(rate):.3f}".rstrip("0").rstrip(".") == fps for rate, _ in rates):
+            errors["video.fallback_fps"] = f"DNxHD {dnxhd_class} passt nicht zu {fps}"
+
+    tracks = value("audio.tracks")
+    if value("audio.mix") == "Mischung zu Stereo" and tracks is not None and tracks > 1:
+        errors["audio.mix"] = "Mischung nur mit 1 Spur"
+    timecode = value("timecode.value")
+    if timecode is not None and not _TIMECODE.fullmatch(timecode):
+        errors["timecode.value"] = "Ungültiger Timecode"
+    return errors

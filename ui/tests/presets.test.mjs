@@ -23,12 +23,17 @@ test('valid preset input has no errors', () => {
 })
 
 
-test('apply_preset copies all preset values and records its revision', () => {
-  const preset = { id: 'p1', revision: 3, settings: { profile: 'h264', renditions: [{ id: 'r_1' }] } }
-  assert.deepEqual(apply_preset({ old: true, _layout: { x: 4 } }, preset), {
+const with_legacy_layout = settings => Object.defineProperty(settings, '_layout', {
+  enumerable: true,
+  get() { throw new Error('Legacy layout must not be read') },
+})
+
+test('apply_preset copies preset values and records its revision without reading legacy layout', () => {
+  const preset_settings = with_legacy_layout({ profile: 'h264', renditions: [{ id: 'r_1' }] })
+  const preset = { id: 'p1', revision: 3, settings: preset_settings }
+  assert.deepEqual(apply_preset(with_legacy_layout({ old: true }), preset), {
     profile: 'h264',
     renditions: [{ id: 'r_1' }],
-    _layout: { x: 4 },
     _preset: { id: 'p1', revision: 3 },
   })
 })
@@ -62,6 +67,16 @@ test('apply_preset_update takes locked and unchanged values but preserves change
     locked: 'new',
     unchanged: { nested: [3] },
     changed: { nested: [2] },
+    _preset: { id: 'p1', revision: 2 },
+  })
+})
+
+test('apply_preset_update drops legacy layout without reading it from any settings', () => {
+  const current = with_legacy_layout({ quality: 5, _preset: { id: 'p1', revision: 1 } })
+  const old = with_legacy_layout({ quality: 5 })
+  const next = with_legacy_layout({ quality: 8 })
+  assert.deepEqual(apply_preset_update(current, old, next, ['_layout'], 2), {
+    quality: 8,
     _preset: { id: 'p1', revision: 2 },
   })
 })

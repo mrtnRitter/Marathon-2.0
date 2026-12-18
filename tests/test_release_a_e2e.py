@@ -59,9 +59,8 @@ def _path_ref(path: Path) -> dict[str, str]:
 
 def _transcode_settings(output_root: Path, renditions: list[dict]) -> dict:
     return {
-        "renditions": renditions,
-        "target": _path_ref(output_root / "{collection}"),
-        "name_pattern": "{name}_{rendition}",
+        "renditions": [row | {"target": _path_ref(output_root / "{collection}"),
+                              "name_pattern": "{name}_{ausgang}"} for row in renditions],
         "encoder": "CPU",
     }
 
@@ -69,11 +68,15 @@ def _transcode_settings(output_root: Path, renditions: list[dict]) -> dict:
 def _create_profile_renditions(client: TestClient) -> list[dict]:
     """Create the saved profiles referenced by a test workflow."""
     values = {
-        "container": "mp4", "faststart": True,
-        "video": {"bitrate": "10M", "maxrate": "10.5M", "bufsize": "20M", "frame": "1920x1080",
-                  "profile": "high", "pix_fmt": "yuv420p", "color": "bt709", "x264_preset": "medium"},
-        "nvenc": {"preset": "p5", "tune": "hq", "rc": "vbr"},
-        "audio": {"codec": "aac", "bitrate": "320k", "sample_rate": 48000, "layout": "stereo"},
+        "container": "MP4", "faststart": True, "metadata": False,
+        "video": {"enabled": True, "codec": "H.264", "frame": "Fest", "width": 1920, "height": 1080,
+                  "rate_control": "Variable Bitrate", "bit_depth": "8 Bit", "color": "BT.709",
+                  "scan": "Progressiv", "fit": "Einpassen", "fallback_fps": "25", "bitrate": "10M",
+                  "maxrate": "10.5M", "bufsize": "20M", "cpu_preset": "medium",
+                  "nvenc_preset": "p5", "nvenc_tune": "hq"},
+        "timecode": {"mode": "Wie Quelle"},
+        "audio": {"enabled": True, "codec": "AAC", "bitrate": "320k", "sample_rate": "48000",
+                  "layout": "Stereo", "tracks": 1, "mix": "Erste Kanäle"},
     }
     renditions = []
     for rendition in standard_renditions:
@@ -315,11 +318,11 @@ def test_release_a_proxy_renditions_move_collect_delete_end_to_end(db_engine, tm
         assert master["status"] == "done"
         assert master["metadata"]["collection"] == "archiv"
         assert len(proxies) == 3
-        assert {row["metadata"]["rendition"] for row in proxies} == {row["name"] for row in renditions}
+        assert {row["metadata"]["ausgang"] for row in proxies} == {row["name"] for row in renditions}
         assert all(row["status"] == "done" for row in proxies)
         assert all(row["metadata"]["collection"] == "archiv" for row in proxies)
         for proxy in proxies:
-            rendition = next(row for row in renditions if row["name"] == proxy["metadata"]["rendition"])
+            rendition = next(row for row in renditions if row["name"] == proxy["metadata"]["ausgang"])
             expected_path = targets[rendition["id"]] / f"master_{rendition['name']}.mp4"
             assert proxy["metadata"]["path"] == str(expected_path)
             assert expected_path.read_bytes() == b"proxy data"
@@ -346,7 +349,7 @@ def test_release_a_failed_proxy_move_routes_collect_error_and_keeps_master(db_en
         master = next(row for row in rows if row["id"] == master_id)
         assert source.exists()
         assert master["status"] == "failed"
-        failed_proxy = next(row for row in rows if row["metadata"].get("rendition") == "5 Mbit")
+        failed_proxy = next(row for row in rows if row["metadata"].get("ausgang") == "5 Mbit")
         assert failed_proxy["status"] == "failed"
         assert (targets[failed_rendition] / "master_5 Mbit.mp4").read_bytes() == b"occupied"
         with db_engine.connect() as connection:

@@ -101,3 +101,22 @@ def test_worker_path_context_appends_automatic_mapping_only_for_linux_server_wor
         if automatic:
             expected.append(PathMapping("*", "/mnt/marathon"))
         assert worker_path_context(connection, worker_id) == (platform, expected)
+
+
+def test_job_for_worker_translates_only_mapped_rendition_target(monkeypatch):
+    from marathon.modules import transcode
+    from marathon.server.engine.path_translation import job_for_worker
+
+    monkeypatch.setitem(transcode.MODULE, "settings", [{
+        "key": "renditions", "type": "rows", "default": [],
+        "columns": [{"key": "target", "type": "path"}],
+    }])
+    local_row = {"name": "local", "target": {"location": "local", "worker_id": "worker-a", "path": "/local"}}
+    network_row = {"name": "network", "target": {"location": "network", "path": r"\\srv\media\out"}}
+    job = {"type_id": "transcode", "settings": {"renditions": [local_row, network_row]}}
+    original = deepcopy(job)
+
+    translated = job_for_worker(job, "linux", [PathMapping(r"\\srv\media", "/mnt/media")])
+
+    assert translated["settings"] == {"renditions": [local_row, {**network_row, "target": "/mnt/media/out"}]}
+    assert job == original

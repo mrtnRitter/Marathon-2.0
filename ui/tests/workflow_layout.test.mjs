@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { create_edge, create_decoration_edges, create_decoration_nodes, prune_module_connections, route_edges_to_decorations, to_graph_input } from '../src/features/workflow-editor/graph_mapping.ts'
+import { create_edge, prune_module_connections, to_graph_input } from '../src/features/workflow-editor/graph_mapping.ts'
 import { module_output_groups } from '../src/lib/module_outputs.ts'
-import { decoration_node_id, decoration_positions, default_decoration_positions, settings_with_decoration_positions } from '../src/lib/output_decorations.ts'
+import { layered_output_rows } from '../src/lib/output_decorations.ts'
 
 const module_type = {
   id: 'transcode', name: 'Transcode', category: 'Media', icon: 'film', description: '', has_input: true,
   outputs: [
     { id: 'original', label: 'Original', description: 'Master' },
+    { id: 'rejected', label: 'Abgelehnt', description: '' },
     { id: 'error', label: 'Fehler', description: '' },
   ],
   outputs_from: { setting: 'renditions', label_key: 'name', description: 'Rendition' },
@@ -28,90 +29,51 @@ test('module_output_groups separates outputs_from, fixed outputs, and original',
   const groups = module_output_groups(module_type, make_module().settings)
 
   assert.deepEqual(groups.dynamic_outputs.map(output => output.id), ['r_1', 'r_2'])
-  assert.deepEqual(groups.fixed_outputs.map(output => output.id), ['error'])
+  assert.deepEqual(groups.fixed_outputs.map(output => output.id), ['rejected', 'error'])
   assert.equal(groups.original_output.id, 'original')
   assert.equal(groups.settings_output_count, 2)
 })
 
-test('decoration nodes include original and require more than one settings output for the outputs node', () => {
-  const dimensions = { module_width: 240, module_height: 100, original_block_height: 30 }
-  const multiple = create_decoration_nodes(make_module_node(), dimensions, new Set(['module-1']))
-  const single = create_decoration_nodes(make_module_node(make_module({ renditions: [{ id: 'r_1', name: 'Proxy 1' }] })), dimensions, new Set(['module-1']))
+const rows_for = (type, settings) => layered_output_rows(module_output_groups(type, settings), type.outputs_from)
+const names = rows => rows.map(row => row.map(output => output.label))
 
-  assert.deepEqual(multiple.map(node => node.data.decoration_kind), ['original', 'outputs'])
-  assert.deepEqual(multiple[1].data.outputs.map(output => output.id), ['r_1', 'r_2'])
-  assert.deepEqual(multiple[0].data.counters.outputs, { original: 3, r_1: 2, r_2: 1 })
-  assert.ok(multiple.every(node => node.type === 'decoration' && node.deletable === false && node.data.locked === false))
-  assert.deepEqual(single.map(node => node.data.decoration_kind), ['original'])
+test('Transcode packs configured outputs in list order before the last layer', () => {
+  const settings = { renditions: ['A1', 'A2', 'A3'].map((name, index) => ({ id: `r_${index}`, name })) }
+  assert.deepEqual(names(rows_for(module_type, settings)), [['Original', 'A1'], ['A2', 'A3'], ['Abgelehnt', 'Fehler']])
 })
 
-test('default decoration positions follow the specified offsets and avoid overlap', () => {
-  assert.deepEqual(default_decoration_positions({ module_width: 240, module_height: 100, original_block_height: 30 }, true, true), {
-    original: { x: 300, y: -40 },
-    outputs: { x: 300, y: 70 },
-  })
-  assert.deepEqual(default_decoration_positions({ module_width: 240, module_height: 50, original_block_height: 100 }, true, true), {
-    original: { x: 300, y: -40 },
-    outputs: { x: 300, y: 76 },
-  })
-  assert.deepEqual(default_decoration_positions({ module_width: 180, module_height: 80, original_block_height: 30 }, false, true), {
-    outputs: { x: 240, y: 60 },
-  })
+test('Copy pairs original and success and places the lone error on the left', () => {
+  const copy = { ...module_type, outputs_from: null, outputs: [
+    { id: 'success', label: 'Erfolg', description: '' }, module_type.outputs[0], module_type.outputs[2],
+  ] }
+  assert.deepEqual(names(rows_for(copy, {})), [['Original', 'Erfolg'], ['Fehler']])
 })
 
-test('saved _layout offsets override defaults when decoration nodes are built', () => {
-  const module = make_module({
-    renditions: [{ id: 'r_1', name: 'Proxy 1' }, { id: 'r_2', name: 'Proxy 2' }],
-    _layout: { original: { x: 410, y: -25 }, outputs: { x: 520, y: 90 } },
-  })
-  const nodes = create_decoration_nodes(make_module_node(module), { module_width: 240, module_height: 100, original_block_height: 30 }, new Set([module.id]))
-
-  assert.deepEqual(nodes.map(node => node.position), [{ x: 510, y: 175 }, { x: 620, y: 290 }])
-  assert.deepEqual(decoration_positions(module.settings, { module_width: 240, module_height: 100, original_block_height: 30 }, true, true), {
-    original: { x: 410, y: -25 }, outputs: { x: 520, y: 90 },
-  })
+test('the last layer never fills a free cell in an upper row', () => {
+  assert.deepEqual(names(rows_for(module_type, make_module().settings)), [['Original', 'Proxy 1'], ['Proxy 2'], ['Abgelehnt', 'Fehler']])
 })
 
-test('connections keep their output ID when the dynamic output moves onto a decoration node', () => {
-  const module = make_module({ renditions: [{ id: 'r_1', name: 'Proxy 1' }] })
-  const node = make_module_node(module)
-  const saved_edge = create_edge({ source: module.id, sourceHandle: 'r_1', target: 'target-1' })
-  const single_nodes = [node, ...create_decoration_nodes(node, { module_width: 240, module_height: 100, original_block_height: 30 }, new Set([module.id]))]
-  const multiple_module = make_module({ renditions: [{ id: 'r_1', name: 'Proxy 1' }, { id: 'r_2', name: 'Proxy 2' }] })
-  const multiple_node = make_module_node(multiple_module)
-  const multiple_decorations = create_decoration_nodes(multiple_node, { module_width: 240, module_height: 100, original_block_height: 30 }, new Set([multiple_module.id]))
-  const routed = route_edges_to_decorations([saved_edge], multiple_decorations)
-  const graph_input = to_graph_input(1, [multiple_node, ...multiple_decorations], routed)
-
-  assert.equal(route_edges_to_decorations([saved_edge], single_nodes.slice(1))[0].source, module.id)
-  assert.equal(routed[0].source, multiple_decorations.find(item => item.data.decoration_kind === 'outputs').id)
-  assert.equal(graph_input.connections[0].source_module_id, module.id)
-  assert.equal(graph_input.connections[0].source_output_id, 'r_1')
+test('configured outputs without original start in the first row', () => {
+  const type = { ...module_type, outputs: [module_type.outputs[2]] }
+  const settings = { renditions: [{ id: 'r_1', name: 'A1' }, { id: 'r_2', name: 'A2' }] }
+  assert.deepEqual(names(rows_for(type, settings)), [['A1', 'A2'], ['Fehler']])
 })
 
-test('fixed decoration edges are non-deletable UI-only lines and are omitted from the graph', () => {
+test('modules without original or configured outputs do not get layered rows', () => {
+  const type = { ...module_type, outputs_from: null, outputs: module_type.outputs.slice(1) }
+  assert.equal(rows_for(type, make_module().settings), null)
+})
+
+test('reordering and renaming an output moves its cell without changing its saved connection', () => {
   const module = make_module()
-  const node = make_module_node(module)
-  const decorations = create_decoration_nodes(node, { module_width: 240, module_height: 100, original_block_height: 30 }, new Set([module.id]))
-  const fixed_edges = create_decoration_edges(decorations, new Set())
-  const graph_input = to_graph_input(1, [node, ...decorations], fixed_edges)
-
-  assert.equal(fixed_edges.length, 2)
-  assert.ok(fixed_edges.every(edge => edge.deletable === false && edge.selectable === false && edge.data.decoration_link))
-  assert.equal(graph_input.connections.length, 0)
-  assert.equal(graph_input.modules.length, 1)
+  const edge = create_edge({ source: module.id, sourceHandle: 'r_1', target: 'target-1' })
+  const initial = to_graph_input(1, [make_module_node(module)], [edge])
+  const changed = make_module({ renditions: [module.settings.renditions[1], { id: 'r_1', name: 'Renamed' }] })
+  assert.equal(rows_for(module_type, module.settings)[0][1].id, 'r_1')
+  assert.deepEqual(rows_for(module_type, changed.settings)[1][0], { id: 'r_1', label: 'Renamed', description: 'Rendition' })
+  assert.deepEqual(initial.connections, [{ source_module_id: module.id, source_output_id: 'r_1', target_module_id: 'target-1' }])
+  assert.deepEqual(to_graph_input(1, [make_module_node(changed)], [edge]).connections, initial.connections)
 })
-
-test('layout writing stores module-relative positions without changing other settings and UI IDs avoid collisions', () => {
-  const settings = { quality: 'high' }
-  const updated = settings_with_decoration_positions(settings, { x: 100, y: 200 }, { original: { x: 400, y: 160 } })
-  assert.deepEqual(updated, { quality: 'high', _layout: { original: { x: 300, y: -40 } } })
-  assert.deepEqual(settings, { quality: 'high' })
-
-  const used_ids = new Set(['__marathon_decoration__:original:module-1'])
-  assert.equal(decoration_node_id('module-1', 'original', used_ids), '__marathon_decoration__:original:module-1:1')
-})
-
 
 test('deleting a module removes its incoming and outgoing connections', () => {
   const connections = [

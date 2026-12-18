@@ -194,9 +194,7 @@ def test_create_job(db_engine):
 
 def test_prepare_transcode_job_settings_requires_and_copies_profile_snapshots():
     settings = {
-        "renditions": [{"id": "r_one", "name": "One", "profile": {"id": "p_one", "revision": 2}}],
-        "target": {"location": "local", "worker_id": "worker-1", "path": "/tmp/proxies"},
-        "name_pattern": "{name}_{rendition}",
+        "renditions": [{"id": "r_one", "name": "One", "profile": {"id": "p_one", "revision": 2}, "target": {"location": "local", "worker_id": "worker-1", "path": "/tmp/proxies"}, "name_pattern": "{name}_{ausgang}"}],
         "encoder": "CPU",
     }
     with pytest.raises(ValueError, match="Profil fehlt: p_one"):
@@ -205,11 +203,15 @@ def test_prepare_transcode_job_settings_requires_and_copies_profile_snapshots():
     with_profiles = {
         **settings,
         "_profiles": {"p_one": {"name": "Proxy", "revision": 2, "values": {
-            "container": "mp4", "faststart": True,
-            "video": {"profile": "high", "pix_fmt": "yuv420p", "color": "bt709", "bitrate": "5M",
-                      "maxrate": "5.25M", "bufsize": "10M", "x264_preset": "medium", "frame": "1920x1080"},
-            "nvenc": {"preset": "p5", "tune": "hq", "rc": "vbr"},
-            "audio": {"codec": "aac", "bitrate": "320k", "sample_rate": 48000, "layout": "stereo"},
+            "container": "MP4", "faststart": True, "metadata": False,
+            "video": {"enabled": True, "codec": "H.264", "frame": "Fest", "width": 1920, "height": 1080,
+                      "rate_control": "Variable Bitrate", "bit_depth": "8 Bit", "color": "BT.709",
+                      "scan": "Progressiv", "fit": "Einpassen", "fallback_fps": "25", "bitrate": "5M",
+                      "maxrate": "5.25M", "bufsize": "10M", "cpu_preset": "medium",
+                      "nvenc_preset": "p5", "nvenc_tune": "hq"},
+            "timecode": {"mode": "Wie Quelle"},
+            "audio": {"enabled": True, "codec": "AAC", "bitrate": "320k", "sample_rate": "48000",
+                      "layout": "Stereo", "tracks": 1, "mix": "Erste Kanäle"},
         }}}
     }
     prepared = prepare_job_settings(with_profiles)
@@ -417,11 +419,15 @@ def test_create_transcode_job_resolves_deleted_profile_revision(db_engine):
     from marathon.server.auth.sessions import AuthUser
 
     values = {
-        "container": "mp4", "faststart": True,
-        "video": {"profile": "high", "pix_fmt": "yuv420p", "color": "bt709", "bitrate": "5M",
-                  "maxrate": "5.25M", "bufsize": "10M", "x264_preset": "medium", "frame": "1920x1080"},
-        "nvenc": {"preset": "p5", "tune": "hq", "rc": "vbr"},
-        "audio": {"codec": "aac", "bitrate": "320k", "sample_rate": 48000, "layout": "stereo"},
+        "container": "MP4", "faststart": True, "metadata": False,
+        "video": {"enabled": True, "codec": "H.264", "frame": "Fest", "width": 1920, "height": 1080,
+                  "rate_control": "Variable Bitrate", "bit_depth": "8 Bit", "color": "BT.709",
+                  "scan": "Progressiv", "fit": "Einpassen", "fallback_fps": "25", "bitrate": "5M",
+                  "maxrate": "5.25M", "bufsize": "10M", "cpu_preset": "medium",
+                  "nvenc_preset": "p5", "nvenc_tune": "hq"},
+        "timecode": {"mode": "Wie Quelle"},
+        "audio": {"enabled": True, "codec": "AAC", "bitrate": "320k", "sample_rate": "48000",
+                  "layout": "Stereo", "tracks": 1, "mix": "Erste Kanäle"},
     }
     user = AuthUser("profile-owner", "profile-owner@test.local", "Owner", "user", "session")
     with db_engine.begin() as connection:
@@ -431,9 +437,8 @@ def test_create_transcode_job_resolves_deleted_profile_revision(db_engine):
         profile = create_profile(connection, user, module_type_id="transcode", kind="transcode", name="Proxy", values=values)
         workflow_id = create_workflow(connection, f"Profile job {uuid4().hex[:8]}", "")
         module_settings = {
-            "renditions": [{"id": "r_proxy", "name": "Proxy", "profile": {"id": profile["id"], "revision": 1}}],
-            "target": {"location": "local", "worker_id": "worker-1", "path": "/tmp/proxies"},
-            "name_pattern": "{name}_{rendition}", "encoder": "CPU",
+            "renditions": [{"id": "r_proxy", "name": "Proxy", "profile": {"id": profile["id"], "revision": 1}, "target": {"location": "local", "worker_id": "worker-1", "path": "/tmp/proxies"}, "name_pattern": "{name}_{ausgang}"}],
+            "encoder": "CPU",
         }
         save_graph(connection, workflow_id, 1, [{**_module("transcode", "transcode", "Transcode"), "settings": module_settings}], [])
         connection.execute(text("UPDATE profiles SET deleted_at = now() WHERE id = :id"), {"id": profile["id"]})
@@ -453,11 +458,15 @@ def test_create_transcode_job_fails_when_profile_revision_was_purged(db_engine):
 
     user = AuthUser("profile-owner", "purged-profile@test.local", "Owner", "user", "session")
     values = {
-        "container": "mp4", "faststart": True,
-        "video": {"bitrate": "5M", "maxrate": "5.25M", "bufsize": "10M", "frame": "1920x1080",
-                  "profile": "high", "pix_fmt": "yuv420p", "color": "bt709", "x264_preset": "medium"},
-        "nvenc": {"preset": "p5", "tune": "hq", "rc": "vbr"},
-        "audio": {"codec": "aac", "bitrate": "320k", "sample_rate": 48000, "layout": "stereo"},
+        "container": "MP4", "faststart": True, "metadata": False,
+        "video": {"enabled": True, "codec": "H.264", "frame": "Fest", "width": 1920, "height": 1080,
+                  "rate_control": "Variable Bitrate", "bit_depth": "8 Bit", "color": "BT.709",
+                  "scan": "Progressiv", "fit": "Einpassen", "fallback_fps": "25", "bitrate": "5M",
+                  "maxrate": "5.25M", "bufsize": "10M", "cpu_preset": "medium",
+                  "nvenc_preset": "p5", "nvenc_tune": "hq"},
+        "timecode": {"mode": "Wie Quelle"},
+        "audio": {"enabled": True, "codec": "AAC", "bitrate": "320k", "sample_rate": "48000",
+                  "layout": "Stereo", "tracks": 1, "mix": "Erste Kanäle"},
     }
     with db_engine.begin() as connection:
         sync_module_types(connection, load_catalog())
@@ -466,9 +475,8 @@ def test_create_transcode_job_fails_when_profile_revision_was_purged(db_engine):
         profile = create_profile(connection, user, module_type_id="transcode", kind="transcode", name="Purged", values=values)
         workflow_id = create_workflow(connection, f"Missing profile {uuid4().hex[:8]}", "")
         settings = {
-            "renditions": [{"id": "r_missing", "name": "Missing", "profile": {"id": profile["id"], "revision": 1}}],
-            "target": {"location": "local", "worker_id": "worker-1", "path": "/tmp/proxies"},
-            "name_pattern": "{name}_{rendition}", "encoder": "CPU",
+            "renditions": [{"id": "r_missing", "name": "Missing", "profile": {"id": profile["id"], "revision": 1}, "target": {"location": "local", "worker_id": "worker-1", "path": "/tmp/proxies"}, "name_pattern": "{name}_{ausgang}"}],
+            "encoder": "CPU",
         }
         save_graph(connection, workflow_id, 1, [{**_module("transcode", "transcode", "Transcode"), "settings": settings}], [])
         connection.execute(text("DELETE FROM profiles WHERE id = :id"), {"id": profile["id"]})
@@ -486,11 +494,15 @@ def test_create_transcode_job_fails_for_mixed_profile_revisions(db_engine):
 
     user = AuthUser("profile-owner", "mixed-profile@test.local", "Owner", "user", "session")
     values = {
-        "container": "mp4", "faststart": True,
-        "video": {"profile": "high", "pix_fmt": "yuv420p", "color": "bt709", "bitrate": "5M",
-                  "maxrate": "5.25M", "bufsize": "10M", "x264_preset": "medium", "frame": "1920x1080"},
-        "nvenc": {"preset": "p5", "tune": "hq", "rc": "vbr"},
-        "audio": {"codec": "aac", "bitrate": "320k", "sample_rate": 48000, "layout": "stereo"},
+        "container": "MP4", "faststart": True, "metadata": False,
+        "video": {"enabled": True, "codec": "H.264", "frame": "Fest", "width": 1920, "height": 1080,
+                  "rate_control": "Variable Bitrate", "bit_depth": "8 Bit", "color": "BT.709",
+                  "scan": "Progressiv", "fit": "Einpassen", "fallback_fps": "25", "bitrate": "5M",
+                  "maxrate": "5.25M", "bufsize": "10M", "cpu_preset": "medium",
+                  "nvenc_preset": "p5", "nvenc_tune": "hq"},
+        "timecode": {"mode": "Wie Quelle"},
+        "audio": {"enabled": True, "codec": "AAC", "bitrate": "320k", "sample_rate": "48000",
+                  "layout": "Stereo", "tracks": 1, "mix": "Erste Kanäle"},
     }
     with db_engine.begin() as connection:
         sync_module_types(connection, load_catalog())
@@ -503,11 +515,10 @@ def test_create_transcode_job_fails_for_mixed_profile_revisions(db_engine):
         workflow_id = create_workflow(connection, f"Mixed profiles {uuid4().hex[:8]}", "")
         settings = {
             "renditions": [
-                {"id": "r_one", "name": "One", "profile": {"id": profile["id"], "revision": 1}},
-                {"id": "r_two", "name": "Two", "profile": {"id": profile["id"], "revision": 2}},
+                {"id": "r_one", "name": "One", "profile": {"id": profile["id"], "revision": 1}, "target": {"location": "local", "worker_id": "worker-1", "path": "/tmp/proxies"}, "name_pattern": "{name}_{ausgang}"},
+                {"id": "r_two", "name": "Two", "profile": {"id": profile["id"], "revision": 2}, "target": {"location": "local", "worker_id": "worker-1", "path": "/tmp/proxies"}, "name_pattern": "{name}_{ausgang}"},
             ],
-            "target": {"location": "local", "worker_id": "worker-1", "path": "/tmp/proxies"},
-            "name_pattern": "{name}_{rendition}", "encoder": "CPU",
+            "encoder": "CPU",
         }
         save_graph(
             connection, workflow_id, 1,

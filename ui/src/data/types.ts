@@ -161,7 +161,7 @@ export interface UserSession {
 }
 
 export type FieldValue = string | number | boolean | PrioEntry[] | RowValue[] | { id: string; revision: number } | PathRef
-export type RowCellValue = string | ProfileReference | null
+export type RowCellValue = string | ProfileReference | PathRef | null
 export type RowValue = Record<string, RowCellValue>
 
 export interface EntryListing {
@@ -175,7 +175,11 @@ export interface EntryListing {
 export interface ModuleSettingColumn {
   key: string
   label: string
-  type: 'text' | 'select' | 'profile'
+  type: 'text' | 'select' | 'profile' | 'path'
+  required?: boolean
+  pattern?: boolean
+  placeholders?: string[]
+  default?: RowCellValue
   options?: string[]
   help?: string
   profile_kind?: string
@@ -187,6 +191,9 @@ export interface FieldSpec {
   label: string
   type: 'text' | 'number' | 'select' | 'boolean' | 'path' | 'extensions' | 'priolist' | 'rows'
   required?: boolean
+  layout?: 'blocks'
+  pattern?: boolean
+  placeholders?: string[]
   columns?: ModuleSettingColumn[]
   row_id?: boolean
   add_label?: string
@@ -210,10 +217,28 @@ export interface ModuleOutput {
   fail_unconnected?: boolean
 }
 
+export interface ProfileFieldSpec {
+  key: string
+  label: string
+  type: 'text' | 'number' | 'bool' | 'select' | 'info'
+  visible_if?: Record<string, unknown[]>
+  section?: string
+  placement?: 'top'
+  text_from?: string
+  texts?: Record<string, string>
+  required?: boolean
+  min?: number
+  max?: number
+  default?: string | number | boolean | null
+  options?: string[]
+  help?: string
+  unit?: string
+}
+
 export interface ProfileKind {
   kind: string
   label: string
-  fields: ModuleSetting[]
+  fields: ProfileFieldSpec[]
 }
 
 export interface ProfileRef {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { check_messages, local_paths, path_hint, start_choice, workflow_hint } from '../src/lib/local_hints.ts'
+import { check_messages, local_path_hint, local_paths, path_hint, start_choice, workflow_hint } from '../src/lib/local_hints.ts'
 
 const detected = { worker_id: 'here', worker_name: 'Hier-PC' }
 const make_worker = (overrides = {}) => ({
@@ -129,4 +129,24 @@ test('check_messages keeps the first non-ok message for each module', () => {
     { module_id: 'm2', status: 'error', message: 'Nicht erreichbar' },
     { module_id: 'm3', status: 'ok', message: 'ignoriert' },
   ]), { m1: 'Ordner fehlt', m2: 'Nicht erreichbar' })
+})
+
+
+test('a row folder on another machine has the server key and the numbered field label in its hint', () => {
+  const modules = [{ id: 'm1', type_id: 'transcode', settings: { renditions: [
+    { name: 'Proxy', target: make_ref() },
+    { name: 'Master', target: '\\\\server\\share' },
+    null,
+    { name: 'Web', target: 'E:\\web' },
+    { name: 'Mezzanine' },
+  ] } }]
+  const module_types = [{ id: 'transcode', settings: [{ key: 'renditions', label: 'Ausgänge', type: 'rows', columns: [
+    { key: 'name', label: 'Name', type: 'text' }, { key: 'target', label: 'Ordner', type: 'path' },
+  ] }] }]
+  const paths = local_paths(modules, module_types)
+  assert.deepEqual(paths.map(({ key, label }) => [key, label]), [
+    ['renditions[0].target', 'Ausgänge 1: Ordner'], ['renditions[3].target', 'Ausgänge 4: Ordner'],
+  ])
+  assert.equal(local_path_hint(paths[0], detected, [make_worker()], opts)?.text,
+    'Ausgänge 1: Ordner: Dieser Workflow arbeitet auf Render-PC.')
 })

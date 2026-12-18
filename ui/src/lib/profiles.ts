@@ -1,4 +1,4 @@
-import type { FieldValue, ModuleSetting, ModuleSettingColumn, ModuleType, Profile, ProfileKind, ProfileRef, ProfileReference } from '../data/types'
+import type { FieldValue, ModuleSetting, ModuleSettingColumn, ModuleType, Profile, ProfileFieldSpec, ProfileKind, ProfileRef, ProfileReference } from '../data/types'
 
 function is_record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -6,7 +6,7 @@ function is_record(value: unknown): value is Record<string, unknown> {
 
 export function get_path(values: Record<string, unknown>, key: string): unknown {
   return key.split('.').reduce<unknown>((current, part) =>
-    is_record(current) ? current[part] : undefined, values)
+    is_record(current) && Object.hasOwn(current, part) ? current[part] : undefined, values)
 }
 
 export function set_path(values: Record<string, unknown>, key: string, value: unknown): Record<string, unknown> {
@@ -30,8 +30,8 @@ function empty_value(value: unknown): boolean {
   return value === undefined || value === null || value === ''
 }
 
-function required_default(field: ModuleSetting): unknown {
-  if ((field.type as string) === 'bool' || field.type === 'boolean') return false
+function required_default(field: ProfileFieldSpec): unknown {
+  if (field.type === 'bool') return false
   if (field.type === 'select') return field.options?.[0] ?? ''
   return ''
 }
@@ -39,11 +39,91 @@ function required_default(field: ModuleSetting): unknown {
 export function default_profile_values(kind: ProfileKind): Record<string, unknown> {
   let values: Record<string, unknown> = {}
   for (const field of kind.fields) {
+    if (field.type === 'info') continue
     const value = field.default ?? (field.required ? required_default(field) : undefined)
     if (!field.required && empty_value(value)) continue
     if (value !== undefined) values = set_path(values, field.key, value)
   }
   return values
+}
+
+function _condition_value_equal(left: unknown, right: unknown): boolean {
+  if (left === right) return true
+  // Python treats booleans as integers and compares JSON collections by value.
+  if (typeof left === 'boolean' && typeof right === 'number') return Number(left) === right
+  if (typeof left === 'number' && typeof right === 'boolean') return left === Number(right)
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return left.length === right.length && left.every((value, index) => _condition_value_equal(value, right[index]))
+  }
+  if (!is_record(left) || !is_record(right)) return false
+  const keys = Object.keys(left)
+  return keys.length === Object.keys(right).length && keys.every(key =>
+    Object.hasOwn(right, key) && _condition_value_equal(left[key], right[key]))
+}
+
+/** Return fields whose conditions match visible sources, in descriptor order. */
+export function visible_profile_fields(fields: readonly ProfileFieldSpec[], values: Record<string, unknown>): ProfileFieldSpec[] {
+  const by_key = new Map(fields.map(field => [field.key, field]))
+  const visibility = new Map<string, boolean>()
+
+  function is_visible(key: string): boolean {
+    const known = visibility.get(key)
+    if (known !== undefined) return known
+    visibility.set(key, false)
+    const visible = Object.entries(by_key.get(key)?.visible_if ?? {}).every(([source, allowed]) => {
+      if (!is_visible(source)) return false
+      const current = get_path(values, source)
+      const field = by_key.get(source)
+      const missing = current === undefined || (!field?.required && empty_value(current))
+      if (missing && (!field || !Object.hasOwn(field, 'default'))) return false
+      const value = missing ? field?.default : current
+      return allowed.some(candidate => _condition_value_equal(value, candidate))
+    })
+    visibility.set(key, visible)
+    return visible
+  }
+
+  return fields.filter(field => is_visible(field.key))
+}
+
+function _discard_path(values: Record<string, unknown>, [key, ...remaining]: string[]): boolean {
+  if (!Object.hasOwn(values, key)) return false
+  if (remaining.length > 0) {
+    const child = values[key]
+    if (!is_record(child) || !_discard_path(child, remaining)) return false
+    if (Object.keys(child).length > 0) return true
+  }
+  delete values[key]
+  return true
+}
+
+/** Copy profile data, dropping hidden, info and empty optional declared values. */
+export function prune_profile_values(fields: readonly ProfileFieldSpec[], values: Record<string, unknown>): Record<string, unknown> {
+  const visible_keys = new Set(visible_profile_fields(fields, values).map(field => field.key))
+  const result = structuredClone(values)
+  for (const field of fields) {
+    const value = get_path(values, field.key)
+    if (value !== undefined && (!visible_keys.has(field.key) || field.type === 'info' || (!field.required && empty_value(value)))) {
+      _discard_path(result, field.key.split('.'))
+    }
+  }
+  return result
+}
+
+/** Block saving when top checkboxes exist and none is checked. */
+export function profile_save_blocked(fields: readonly ProfileFieldSpec[], values: Record<string, unknown>): boolean {
+  const top_fields = fields.filter(field => field.type === 'bool' && field.placement === 'top')
+  return top_fields.length > 0 && top_fields.every(field => {
+    const value = get_path(values, field.key)
+    return !Boolean(value === undefined ? field.default : value)
+  })
+}
+
+/** Explain a save block for the Video and Audio checkbox group. */
+export function profile_top_checkbox_error(fields: readonly ProfileFieldSpec[], values: Record<string, unknown>): string | null {
+  const has_media_checkbox = (key: string) => fields.some(field => field.key === key && field.type === 'bool' && field.placement === 'top')
+  return has_media_checkbox('video.enabled') && has_media_checkbox('audio.enabled') && profile_save_blocked(fields, values)
+    ? 'Video oder Audio auswählen' : null
 }
 
 function casefold(value: string): string {

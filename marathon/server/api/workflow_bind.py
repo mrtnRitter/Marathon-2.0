@@ -11,7 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
 from marathon.common.path_ref import PathRef, path_ref_dict
-from marathon.modules import module_path_refs
+from marathon.modules import module_path_refs, set_setting_path, setting_path_label
 from marathon.server.api import local_fs
 from marathon.server.api.deps import current_user, get_engine
 from marathon.server.auth.sessions import AuthUser
@@ -137,7 +137,8 @@ async def post_bind_local_worker(
                 raise HTTPException(status_code=422, detail="Workflow hat keine lokalen Pfade")
 
             for module, key, ref in refs:
-                module["settings"][key] = path_ref_dict(PathRef(ref.location, worker_id, ref.path))
+                value = path_ref_dict(PathRef(ref.location, worker_id, ref.path))
+                module["settings"] = set_setting_path(module["settings"], key, value)
 
             locked_workflow = connection.execute(
                 text(
@@ -202,7 +203,7 @@ async def post_bind_local_worker(
         kind, value = await local_fs.await_worker_listing(
             request, engine, worker_id, normalized_path, False, deadline
         )
-        if kind == "timeout":
+        if kind == "timeout" or loop.time() >= deadline:
             timed_out = True
             outcomes[identity] = ("error", _timeout_message, normalized_path)
             continue
@@ -216,6 +217,8 @@ async def post_bind_local_worker(
         except HTTPException:
             identity = ref.path.replace("/", "\\").rstrip("\\").casefold()
         status, message, normalized_path = outcomes[identity]
+        if status == "missing" and "]." in key:
+            message = f"{setting_path_label(module['type_id'], key)} – {message}"
         checks.append({
             "module_id": module["id"],
             "key": key,

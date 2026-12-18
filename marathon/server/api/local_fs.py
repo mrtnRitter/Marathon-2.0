@@ -2,6 +2,7 @@
 
 # IMPORTS
 import asyncio
+from collections.abc import Awaitable, Callable
 import logging
 import re
 from datetime import datetime, timezone
@@ -80,6 +81,52 @@ def _log_delete_failure(future: asyncio.Future, request_id: str) -> None:
         logger.exception("Could not delete local filesystem request %s", request_id)
 
 
+def _schedule_deletion(engine: Engine, request_id: str) -> None:
+    loop = asyncio.get_running_loop()
+    deletion = loop.run_in_executor(None, _delete_request, engine, request_id)
+    deletion.add_done_callback(lambda future: _log_delete_failure(future, request_id))
+
+
+def _discard_late_request(creation: asyncio.Task[str], engine: Engine) -> None:
+    if creation.cancelled():
+        return
+    try:
+        request_id = creation.result()
+    except Exception:
+        logger.exception("Late local filesystem request creation failed")
+        return
+    _schedule_deletion(engine, request_id)
+
+
+async def _create_request_until(
+    engine: Engine,
+    worker_id: str,
+    path: str,
+    include_files: bool,
+    deadline: float,
+    should_stop: Callable[[], Awaitable[bool]],
+) -> str | None:
+    loop = asyncio.get_running_loop()
+    if await should_stop() or loop.time() >= deadline:
+        return None
+
+    creation = asyncio.create_task(run_in_threadpool(_create_request, engine, worker_id, path, include_files))
+    accepted = False
+    try:
+        while (remaining := deadline - loop.time()) > 0:
+            done, _ = await asyncio.wait({creation}, timeout=min(0.05, remaining))
+            if await should_stop() or loop.time() >= deadline:
+                return None
+            if done:
+                accepted = True
+                return creation.result()
+        return None
+    finally:
+        if not accepted:
+            # A running thread may still commit after the caller has stopped waiting.
+            creation.add_done_callback(lambda task: _discard_late_request(task, engine))
+
+
 def _raise_worker_error(error: str, path: str) -> None:
     """Translate a worker filesystem error to the public API response."""
     if error == "not_found":
@@ -102,9 +149,6 @@ async def await_worker_listing(
 ) -> tuple[str, Any]:
     """Wait for one listing until its shared event-loop deadline."""
     loop = asyncio.get_running_loop()
-    request_id = await run_in_threadpool(
-        _create_request, engine, worker_id, path, include_files
-    )
     shutdown_event = request.app.state.shutdown_event
 
     async def should_stop() -> bool:
@@ -113,12 +157,16 @@ async def await_worker_listing(
         disconnected = await request.is_disconnected()
         return shutdown_event.is_set() or disconnected
 
+    request_id = await _create_request_until(engine, worker_id, path, include_files, deadline, should_stop)
+    if request_id is None:
+        return "timeout", None
+
     try:
-        while True:
+        while not await should_stop() and loop.time() < deadline:
             completed, record = await _run_threadpool_until(
                 deadline, should_stop, _read_request, engine, request_id
             )
-            if not completed or record is None:
+            if not completed or record is None or await should_stop() or loop.time() >= deadline:
                 return "timeout", None
             if record["result"] is not None:
                 return "result", record["result"]
@@ -129,9 +177,9 @@ async def await_worker_listing(
             if remaining <= 0:
                 return "timeout", None
             await asyncio.sleep(min(0.2, remaining))
+        return "timeout", None
     finally:
-        deletion = loop.run_in_executor(None, _delete_request, engine, request_id)
-        deletion.add_done_callback(lambda future: _log_delete_failure(future, request_id))
+        _schedule_deletion(engine, request_id)
 
 # MAIN
 @router.get("/entries")
