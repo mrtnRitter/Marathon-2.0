@@ -94,7 +94,7 @@ Erweiterung des bestehenden Transcode; die Profile sind das Herzstück (Martin).
   - Auslösezeichen und Weitertippen zeigt passende Platzhalter, Tab springt durch die Treffer, Enter trägt ein, wie im Ordner-Dialog (Martin)
   - Ein eingetragener Platzhalter erscheint orange und anklickbar; ein Klick öffnet die Auswahl erneut zum Ändern (Martin)
   - Gespeichert wird weiter `{name}`; die Anzeige ist Sache des Bauteils (CodeZilla)
-  - Offen: Auslösezeichen, Vorschlag `<` (Martin)
+  - Auslösezeichen `<`: in Windows-Dateinamen verboten, ohne Bedeutung in Ordnerpfaden, Netzpfaden und Dateifiltern; es wird nicht gespeichert, nur der eingetragene Platzhalter (Martin)
 - [ ] Namenskonflikt still mit `_1` lösen (Martin)
   - Weiter mit `_2`, `_3` …; gilt auch, wenn zwei Ausgänge im selben Lauf denselben Namen ergeben; das Umbenennen der Teil-Datei überschreibt nie (CodeZilla)
   - Ersetzt in der Spec „Datei existiert bereits“ → „Fehler“ (Kopieren löst Konflikte weiter nur mit „Namenskonflikt lösen“)
@@ -110,11 +110,10 @@ Erweiterung des bestehenden Transcode; die Profile sind das Herzstück (Martin).
 
 - [ ] Einlesen: ffprobe liest die Quelle; „Abgelehnt“ nur, wenn die Datei nicht lesbar ist, weder Bild noch Ton hat oder die Dauer unbekannt ist; „Kein Videobild“ entfällt (CodeZilla nach Martin)
   - Keine Ton-, Rand- oder Interlace-Reparatur und kein `silence_expected` im Transcode; das machen eigene Module (Martin)
-- [ ] Teilergebnisse: Gelungene Ausgänge laufen weiter, gescheiterte kommen auf „Fehler“, egal von welchem Ausgang; Asset-Log nennt Ausgang und Profil (Martin)
-  - Kein stilles Nachrechnen einzelner Ausgänge; im ersten Lauf erfolgreich erstellte Dateien bleiben und werden weiterverarbeitet (Martin)
-  - Log „Ausgang {Ausgang} (Profil {Profil}) fehlgeschlagen: {Meldung}“ (CodeZilla)
-  - Widerspruch: In einem gemeinsamen ffmpeg-Lauf bricht ein Fehler alle Ausgänge ab; Teilergebnisse gibt es nur mit einem Lauf je Ausgang
-  - Offen: Lauf je Ausgang; Fehler-Asset, „Original“ und erneuter Lauf (Martin)
+- [ ] Ein Lauf für alle Ausgänge: Alle Ausgänge eines Moduls entstehen in einem ffmpeg-Lauf mit einem Lesevorgang der Quelle; kein stilles Mehrfachlesen und kein Nachrechnen einzelner Ausgänge. Wer mehrfach lesen will, nimmt mehrere Transcode-Module (Martin)
+  - Scheitert der Lauf, ist der ganze Lauf „Fehler“, auch wenn nur ein Ausgang betroffen ist; Teil-Dateien des Laufs werden gelöscht (Martin; wie heute)
+  - Das Quell-Asset läuft dann wie heute über „Fehler“ statt über „Original“, der Grund steht im Asset-Log; nennt ffmpeg den betroffenen Ausgang, nennt das Log Ausgang und Profil (CodeZilla)
+  - Ein erneuter Lauf rechnet alle Ausgänge neu (CodeZilla)
 
 ### Release Modul „Wenn“ (Weiche)
 
