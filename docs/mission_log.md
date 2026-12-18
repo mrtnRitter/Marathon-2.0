@@ -25,26 +25,6 @@ Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt. Entscheidungen: F = Martin, E = CodeZilla.
 
 
-### Release Dateiserver-Zugang & Feinschliff (umgesetzt 16.12.2026, Abnahme offen: Prüfplan in docs/approval.md)
-
-Gesammelter Release aus der Klärung vom 16.12.2026 (Martin). Vertrag: `docs/spec/share-credentials.md`, `path-mapping.md`, `prod-installer.md`, `backup.md`, `file-dialog.md`, `ui.md`, `presets.md`, `worker-client.md`, `runtime.md`.
-
-- [ ] Build: Umbenennen beim Austausch der Worker-Laufzeit mit bis zu 5 Versuchen (Martin)
-- [ ] Windows: Anmeldung am Dateiserver bei „bereits mit anderem Konto verbunden“ (1219) reparieren (Martin)
-  - **E32** Nur `\\server\IPC$` trennen und einmal neu anmelden; Laufwerke bleiben unberührt; bleibt 1219, gilt das als Fehler mit klarer Meldung statt als Erfolg
-- [ ] Linux-Server: Freigaben über die Oberfläche einhängen, für Datei-Dialog, Backup und Server-Worker; ohne Eingriff ins Betriebssystem (Martin)
-  - **F13** Fälle: Server Windows/Worker Windows, Server Linux/Worker Windows, Server Linux/Server-Worker Linux; weitere Linux-Worker gibt es vorerst nicht (Martin)
-  - **F14** Der Installer bezieht `cifs-utils` selbst über den Paketmanager der Distribution; ohne Internet meldet er am Ende, was fehlt; Nachinstallieren genügt (Martin)
-  - **E33** Root-Helfer `/usr/local/libexec/marathon-mount` mit sudoers-Regel nur für diesen Helfer; Einhängepunkte `/mnt/marathon/<adresse>/<freigabe>`; unter Linux sind Zugangsdaten Pflicht
-  - **E34** `smbclient` (bzw. `samba-client`) kommt mit, damit der Datei-Dialog unter Linux Freigaben auflisten kann; ein mitgeliefertes Ersatzpaket entfällt
-  - **E35** Der Linux-Server-Worker erhält Zugangsdaten wie Windows-Worker und eine automatische Pfadzuordnung; gespeicherte Zuordnungen haben Vorrang
-- [ ] Workflow-Editor: Linien immer unter den Modulen, Module in der Reihenfolge des Hinzufügens; Auswählen hebt kein Modul an (Martin)
-- [ ] Worker-Client: keine Abschlussmeldung „… wurde entfernt“ nach der Deinstallation (Martin)
-- [ ] Preset-Panel: Schaltfläche „Löschen“ entfällt; Löschen nur über die Seite „Module“ (Martin)
-- [ ] Teilen: Symbol für „Zur Verwendung“ wird `mouse-pointer-click` (Martin)
-- [ ] Teilen bei Presets und Profilen: Verhalten bleibt, nur die Filterleiste entfällt (Martin)
-- Erledigt in der Klärung: Zoom des Workflow-Editors stellt Martin selbst ein (jetzt `0.3` bis `1.3`)
-
 ### Module – übergreifende Entscheidungen
 
 - **E2** Metadaten – Schlüssel – `snake_case`: `clip_id`, `identifier`, `title`, `collection`, `veritone_id`, `masters`, `ffe_tafel`, `silence_expected`, `restore_master`
@@ -116,6 +96,8 @@ Erweiterung des bestehenden Transcode. Vorlage: `PROGRESS-MAM/Transcoder`; Ergeb
   - Änderungen an den Profilen in den Moduleinstellungen erscheinen sofort am Modul im Editor, samt Verbindungslinien
   - Pfeile zum Verschieben der Profile nach oben und unten; das verschobene Profil leuchtet kurz auf; Editor und Verbindungslinien folgen sofort
   - Gilt sinngemäß für alle Module mit Renditions, Kopie oder Original, z. B. Kopieren
+- keine Prüfung von Ordner oder sonstigen Pflichtfeldern, im Dialog die Felder auch nicht rot umranden
+- 
 
 ### Release Analyse
 
@@ -236,4 +218,8 @@ Niedrige Priorität, ganz hinten (F1).
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
-
+- module: preset ebenfalls auch ausblendbar, falls kein Logikfehler (name und beschreibung für preset im modul dennoch verfügbar?)
+- einstellungen -> dateiserver -> bearbeiten: passwort löschen: button ist größer als anzeigetext -- wir ändern den button ganz zu papierkorbsymbol hinter dem Auge-Symbol, Papierkorb dann in rot
+- module -> hauptleiste: löschen nicht in rot, sondern normal
+- einstellungen -> dateiserver hinzufügen -> erste anmeldung erfolgreich, dann verbindung gelöscht, nochmal angemeldet: access denied err 5 -- das ist immernoch nicht stabil genug, was können wir tun?
+- 
