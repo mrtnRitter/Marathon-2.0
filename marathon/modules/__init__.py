@@ -16,6 +16,10 @@ required_keys = (
     "id", "name", "category", "icon", "description", "has_input", "outputs", "settings", "sort_order",
 )
 execution_values = ("worker", "engine", "none")
+_profile_field_keys = {
+    "key", "label", "type", "visible_if", "section", "placement", "row", "advanced", "text_from", "texts",
+    "required", "min", "max", "default", "options", "options_if", "help", "unit",
+}
 
 
 # EXCEPTIONS
@@ -36,6 +40,7 @@ def _load_modules() -> list[ModuleType]:
 def _valid_profile_field(field: Any) -> bool:
     if (
         not isinstance(field, Mapping)
+        or not _profile_field_keys.issuperset(field)
         or not isinstance(field.get("key"), str) or not field["key"]
         or not isinstance(field.get("label"), str) or not field["label"]
         or field.get("type") not in ("text", "number", "bool", "select", "info")
@@ -54,6 +59,23 @@ def _valid_profile_field(field: Any) -> bool:
         return False
     if "placement" in field and (field["type"] != "bool" or field["placement"] != "top"):
         return False
+    if "options_if" in field:
+        options = field.get("options", [])
+        if field["type"] != "select" or not isinstance(options, list):
+            return False
+        rules = field["options_if"]
+        if not isinstance(rules, list):
+            return False
+        for rule in rules:
+            if not isinstance(rule, dict) or set(rule) != {"if", "options"}:
+                return False
+            conditions, allowed = rule["if"], rule["options"]
+            if (
+                not isinstance(conditions, dict) or not conditions
+                or not all(isinstance(key, str) and isinstance(values, list) for key, values in conditions.items())
+                or not isinstance(allowed, list) or not allowed or not all(value in options for value in allowed)
+            ):
+                return False
     if field["type"] == "info":
         texts = field.get("texts")
         return (

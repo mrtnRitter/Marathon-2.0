@@ -280,7 +280,7 @@ export function validate_profile_values(body: { module_type_id: string; kind: st
 }
 
 export const create_profile = (body: CreateProfileInput, signal?: AbortSignal): Promise<Profile> =>
-  request<Profile>('/profiles', { method: 'POST', body, quiet: true, signal }).then(data => data!)
+  request<Profile>('/profiles', { method: 'POST', body, quiet: true, deadline_signal: signal }).then(data => data!)
 
 export const update_profile = (id: string, body: UpdateProfileInput, signal?: AbortSignal): Promise<Profile> =>
   request<Profile>(`/profiles/${encodeURIComponent(id)}`, { method: 'PUT', body, quiet: true, deadline_signal: signal }).then(data => data!)

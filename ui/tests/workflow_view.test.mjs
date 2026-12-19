@@ -6,7 +6,7 @@ test('workflow view tabs reflect edit access and asset count', () => {
   const editable = workflow_view_tabs(true, 3)
   assert.deepEqual(editable.map(({ id, label, icon }) => ({ id, label, icon })), [
     { id: 'monitor', label: 'Überwachen', icon: 'activity' },
-    { id: 'edit', label: 'Bearbeiten', icon: 'rename' },
+    { id: 'edit', label: 'Bearbeiten', icon: 'pencil' },
     { id: 'assets', label: 'Assets', icon: 'files' },
   ])
   assert.equal(editable[0].count, undefined)

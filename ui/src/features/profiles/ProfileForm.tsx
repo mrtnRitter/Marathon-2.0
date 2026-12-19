@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useState, type ReactNode } from 'react'
 import { FormField, FormSection } from '../../components/FormField'
 import { Icon } from '../../components/Icon'
 import type { FieldValue, ProfileFieldSpec } from '../../data/types'
-import { get_path, profile_top_checkbox_error, set_path, visible_profile_fields } from '../../lib/profiles'
+import { allowed_profile_options, get_path, normalize_profile_values, profile_top_checkbox_error, set_path, visible_profile_fields } from '../../lib/profiles'
 import './ProfileForm.css'
 
 interface ProfileFormProps {
@@ -66,6 +66,11 @@ export function ProfileForm({ kind_fields, values, on_change, errors, read_only 
   const last_media_key = [...top_fields, ...[...sections.values()].flat()].filter(_is_media_checkbox).at(-1)?.key
   const media_error_element = media_error && <div id={media_error_id} className="form-field-error">{media_error}</div>
 
+  const change_value = (key: string, value: FieldValue) => {
+    const next = set_path(values, key, value)
+    on_change(normalize_profile_values(kind_fields, next, 'change'))
+  }
+
   const render_field = (field: ProfileFieldSpec) => {
     if (field.type === 'info') {
       const source = field.text_from
@@ -88,20 +93,24 @@ export function ProfileForm({ kind_fields, values, on_change, errors, read_only 
         <label className="form-field-row">
           <input type="checkbox" checked={Boolean(current === undefined ? field.default : current)} disabled={read_only}
             aria-invalid={Boolean(error || group_error) || undefined} aria-describedby={descriptions || undefined}
-            onChange={event => on_change(set_path(values, field.key, event.target.checked))} />
+            onChange={event => change_value(field.key, event.target.checked)} />
           {field.label}
         </label>
         {error && <div id={error_id} className="form-field-error">{error}</div>}
         {field.help && <div id={help_id} className="form-field-help">{field.help}</div>}
       </div>
     }
+    let options = field.type === 'select' ? allowed_profile_options(kind_fields, values, field) : field.options
+    if (field.type === 'select' && typeof current === 'string' && current && !options?.includes(current)) {
+      options = [...(options ?? []), current]
+    }
     return <FormField
       key={field.key}
-      spec={{ ...field, type: field.type, default: field.default ?? undefined }}
+      spec={{ ...field, options, type: field.type, default: field.default ?? undefined }}
       value={(current === null ? '' : current) as FieldValue | undefined}
       disabled={read_only}
       error={errors[field.key]}
-      on_change={value => on_change(set_path(values, field.key, value))}
+      on_change={value => change_value(field.key, value)}
     />
   }
 

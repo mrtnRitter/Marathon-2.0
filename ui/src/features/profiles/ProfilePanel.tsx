@@ -1,11 +1,11 @@
-import { useState } from 'react'
-import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { FormField } from '../../components/FormField'
 import { ShareDialog } from '../../components/ShareDialog'
 import { SlidePanel } from '../../components/SlidePanel'
-import { ApiError, create_profile, delete_profile, update_profile } from '../../data/api'
+import { ApiError, create_profile, update_profile } from '../../data/api'
 import type { ModuleType, Profile } from '../../data/types'
-import { default_profile_values, profile_name_taken, profile_required_errors, profile_save_blocked, prune_profile_values, visible_profile_fields } from '../../lib/profiles'
+import { default_profile_values, normalize_profile_values, profile_name_taken, profile_required_errors, profile_save_blocked, prune_profile_values, visible_profile_fields } from '../../lib/profiles'
+import { with_timeout } from '../../lib/with_timeout'
 import { ProfileForm } from './ProfileForm'
 import { use_profile_validation } from './use_profile_validation'
 
@@ -22,14 +22,17 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
   const [kind_name, set_kind_name] = useState(profile?.kind ?? profile_kinds[0]?.kind ?? '')
   const current_kind = profile_kinds.find(item => item.kind === kind_name) ?? profile_kinds[0]
   const [name, set_name] = useState(profile?.name ?? '')
-  const [values, set_values] = useState<Record<string, unknown>>(() => profile?.values ?? (current_kind ? default_profile_values(current_kind) : {}))
+  const [values, set_values] = useState<Record<string, unknown>>(() => {
+    if (!current_kind) return profile?.values ?? {}
+    return profile ? normalize_profile_values(current_kind.fields, profile.values, 'load') : default_profile_values(current_kind)
+  })
   const [server_field_errors, set_server_field_errors] = useState<Record<string, string>>({})
   const [name_error, set_name_error] = useState('')
   const [form_error, set_form_error] = useState('')
   const [saving, set_saving] = useState(false)
-  const [deleting, set_deleting] = useState(false)
+  const pending = useRef<AbortController | null>(null)
+  useLayoutEffect(() => () => { pending.current?.abort() }, [])
   const [share_open, set_share_open] = useState(false)
-  const [delete_confirm_open, set_delete_confirm_open] = useState(false)
   const can_edit = profile?.can_edit ?? true
   const validation = use_profile_validation(module_type.id, can_edit ? current_kind?.kind ?? null : null, values)
   const required_errors = profile_required_errors(current_kind?.fields ?? [], values)
@@ -40,12 +43,11 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
   const local_name_error = Array.from(trimmed_name).length > 100 ? 'Name ist zu lang (max. 100 Zeichen)'
     : duplicate_name ? `Name bereits vergeben: ${trimmed_name}` : ''
   const visible_name_error = name_error || local_name_error
-  const can_save = can_edit && !saving && !deleting && Boolean(trimmed_name) && !visible_name_error && !save_blocked
+  const can_save = can_edit && !saving && Boolean(trimmed_name) && !visible_name_error && !save_blocked
     && Object.keys(required_errors).length === 0 && (validation.status === 'valid' || validation.status === 'unavailable')
 
   const close = () => {
-    if (saving || deleting) return
-    if (delete_confirm_open) { set_delete_confirm_open(false); return }
+    if (saving) return
     if (share_open) { set_share_open(false); return }
     on_close()
   }
@@ -66,37 +68,29 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
   }
 
   const save = async () => {
-    if (!can_save || !current_kind) return
+    if (!can_save || !current_kind || pending.current) return
+    const controller = new AbortController()
+    pending.current = controller
     set_name_error('')
     set_server_field_errors({})
     set_form_error('')
     const saved_values = prune_profile_values(current_kind.fields, values)
     set_saving(true)
     try {
-      if (profile) await update_profile(profile.id, { name, values: saved_values })
-      else await create_profile({ module_type_id: module_type.id, kind: kind_name, name, values: saved_values })
+      await with_timeout(signal => profile
+        ? update_profile(profile.id, { name, values: saved_values }, signal)
+        : create_profile({ module_type_id: module_type.id, kind: kind_name, name, values: saved_values }, signal), 30_000, controller.signal)
+      if (controller.signal.aborted) return
       on_changed()
       on_close()
     } catch (error) {
-      show_api_error(error)
+      if (controller.signal.aborted) return
+      if (error instanceof DOMException && error.name === 'TimeoutError') {
+        set_form_error('Speichern dauert zu lange. Bitte erneut versuchen.')
+      } else show_api_error(error)
     } finally {
-      set_saving(false)
-    }
-  }
-
-  const remove = async () => {
-    if (!profile || deleting) return
-    set_deleting(true)
-    try {
-      await delete_profile(profile.id)
-      set_delete_confirm_open(false)
-      on_changed()
-      on_close()
-    } catch (error) {
-      set_delete_confirm_open(false)
-      show_api_error(error)
-    } finally {
-      set_deleting(false)
+      pending.current = null
+      if (!controller.signal.aborted) set_saving(false)
     }
   }
 
@@ -110,8 +104,7 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
   }
 
   const actions = can_edit ? [
-    { label: 'Abbrechen', icon: 'close', on_click: close, disabled: saving || deleting },
-    ...(profile ? [{ label: 'Löschen', icon: 'trash', on_click: () => set_delete_confirm_open(true), danger: true, disabled: saving || deleting }] : []),
+    { label: 'Abbrechen', icon: 'close', on_click: close, disabled: saving },
     { label: profile ? 'Speichern' : 'Anlegen', icon: profile ? 'save' : 'plus', on_click: save, primary: true, disabled: !can_save || !current_kind },
   ] : [{ label: 'Abbrechen', icon: 'close', on_click: close }]
 
@@ -119,12 +112,12 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
     <>
       <SlidePanel open title={profile?.name ?? 'Neues Profil'} icon="settings" on_close={close} actions={actions}>
         {form_error && <p className="modules-error" role="alert">{form_error}</p>}
-        <FormField spec={{ key: 'profile-name', label: 'Name', type: 'text' }} value={name} disabled={!can_edit || saving || deleting} error={visible_name_error} on_change={value => { set_name(String(value)); set_name_error(''); set_server_field_errors({}); set_form_error('') }} />
+        <FormField spec={{ key: 'profile-name', label: 'Name', type: 'text' }} value={name} disabled={!can_edit || saving} error={visible_name_error} on_change={value => { set_name(String(value)); set_name_error(''); set_server_field_errors({}); set_form_error('') }} />
         {profile_kinds.length > 1 && (
           <div className="form-field">
             <label htmlFor="profile-kind" className="form-field-label">Art</label>
             <div className="form-field-control">
-              <select id="profile-kind" className="input" value={kind_name} disabled={!can_edit || Boolean(profile) || saving || deleting} onChange={event => change_kind(event.target.value)}>
+              <select id="profile-kind" className="input" value={kind_name} disabled={!can_edit || Boolean(profile) || saving} onChange={event => change_kind(event.target.value)}>
                 {profile_kinds.map(item => <option key={item.kind} value={item.kind}>{item.label}</option>)}
               </select>
             </div>
@@ -135,20 +128,10 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
           values={values}
           on_change={update_values}
           errors={field_errors}
-          read_only={!can_edit || saving || deleting}
+          read_only={!can_edit || saving}
         />}
       </SlidePanel>
       {profile && can_edit && share_open && <ShareDialog object_type="profile" object_id={profile.id} on_close={() => set_share_open(false)} on_changed={on_changed} />}
-      {profile && can_edit && <ConfirmDialog
-        open={delete_confirm_open}
-        title="Profil löschen?"
-        text={`Profil „${profile.name}“ in den Papierkorb legen? Workflows behalten ihre Werte.`}
-        confirm_label="Löschen"
-        danger
-        busy={deleting}
-        on_confirm={() => { void remove() }}
-        on_cancel={() => { if (!deleting) set_delete_confirm_open(false) }}
-      />}
     </>
   )
 }

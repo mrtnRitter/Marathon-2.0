@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
 import { transformSync } from 'rolldown/utils'
+import { with_timeout } from '../src/lib/with_timeout.ts'
 import * as profile_rules from '../src/lib/profiles.ts'
 
 class ApiError extends Error {
   constructor() { super('Ungültig'); this.detail = 'Ungültig'; this.errors = { bitrate: 'Serverfehler' } }
 }
 
-function load_form(path, state) {
+function load_form(path, state, api = {}) {
   let source = transformSync(path, fs.readFileSync(new URL(path, import.meta.url), 'utf8'), { jsx: { runtime: 'automatic' } }).code
   const names = [...source.matchAll(/export function (\w+)/g)].map(match => match[1])
   source = source.replace(/export function /g, 'function ').replace(/import \{([^}]+)\} from ["']([^"']+)["'];/g, (_, members, dependency) =>
@@ -24,12 +25,13 @@ function load_form(path, state) {
         const index = state.cursor++
         return state.values[index] ??= { current: initial }
       },
-      useLayoutEffect() {},
+      useLayoutEffect(effect) { const cleanup = effect(); if (cleanup) (state.cleanups ??= []).push(cleanup) },
     }
     if (name === 'react/jsx-runtime') return {
       Fragment: 'Fragment', jsx: (type, props) => ({ type, props: props ?? {} }), jsxs: (type, props) => ({ type, props: props ?? {} }),
     }
-    if (name.endsWith('/api')) return { ApiError, create_profile: async () => { throw new ApiError() }, update_profile: async () => { throw new ApiError() } }
+    if (name.endsWith('/api')) return { ApiError, create_profile: async () => { throw new ApiError() }, update_profile: async () => { throw new ApiError() }, ...api }
+    if (name.endsWith('/with_timeout')) return { with_timeout }
     if (name.endsWith('/profiles')) return profile_rules
     if (name.endsWith('/use_profile_validation')) return { use_profile_validation: () => ({ status: 'valid', errors: {} }) }
     const key = name.split('/').at(-1)
@@ -76,4 +78,29 @@ test('changing the name clears field errors from the last save in every profile 
     find(tree, 'FormField').props.on_change('Anderer Name')
     assert.deepEqual(find(render(), 'ProfileForm').props.errors, {}, mode)
   }
+})
+
+
+test('unmount aborts an in-flight panel save and discards its late result', async () => {
+  let signal, finish, changed = 0, closed = 0
+  const state = { cursor: 0, values: [] }
+  const update_profile = (_id, _draft, request_signal) => {
+    signal = request_signal
+    return new Promise(resolve => { finish = resolve })
+  }
+  const { ProfilePanel } = load_form('../src/features/profiles/ProfilePanel.tsx', state, { update_profile })
+  const kind = { kind: 'transcode', fields: [] }
+  const props = { module_type: { id: 'transcode', profiles: [kind] }, profiles: [],
+    profile: { id: 'p', name: 'Name', kind: 'transcode', values: {}, can_edit: true },
+    on_changed: () => changed++, on_close: () => closed++ }
+  const panel = ProfilePanel(props)
+  const save = find(panel, 'SlidePanel').props.actions.find(action => action.label === 'Speichern').on_click()
+  await Promise.resolve()
+  for (const cleanup of state.cleanups ?? []) cleanup()
+  const was_aborted = signal.aborted
+  finish({})
+  await save
+  assert.equal(was_aborted, true)
+  assert.equal(changed, 0)
+  assert.equal(closed, 0)
 })

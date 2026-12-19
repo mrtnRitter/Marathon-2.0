@@ -570,3 +570,36 @@ def test_setting_path_label_uses_descriptor_labels(path_row_descriptor):
 
     assert setting_path_label("transcode", "source") == "Quelle"
     assert setting_path_label("transcode", "renditions[1].target") == "Ausgänge 2: Ordner"
+
+
+_SELECT_RULE = {"if": {"container": ["MP4"]}, "options": ["H.264"]}
+
+
+@pytest.mark.parametrize("attributes", [
+    {"aliases": {"AVC": "H.264"}},
+    {"type": "text", "aliases": {"AVC": "H.264"}},
+    {"options_if": _SELECT_RULE},
+    {"options_if": [None]},
+    {"options_if": [{"if": {}}]},
+    {"options_if": [{**_SELECT_RULE, "if": {}}]},
+    {"options_if": [{**_SELECT_RULE, "if": []}]},
+    {"options_if": [{**_SELECT_RULE, "if": {1: ["MP4"]}}]},
+    {"options_if": [{**_SELECT_RULE, "if": {"container": "MP4"}}]},
+    {"options_if": [{**_SELECT_RULE, "options": []}]},
+    {"options_if": [{**_SELECT_RULE, "options": "H.264"}]},
+    {"options_if": [{**_SELECT_RULE, "options": ["H.265"]}]},
+    {"options_if": [{**_SELECT_RULE, "extra": True}]},
+    {"type": "text", "options_if": [_SELECT_RULE]},
+])
+def test_build_catalog_rejects_invalid_profile_selection_metadata(attributes):
+    field = {"key": "codec", "label": "Codec", "type": "select", "options": ["H.264"], **attributes}
+    descriptor = {**_spec("profiles"), "profiles": [{"kind": "x", "label": "X", "fields": [field]}]}
+    with pytest.raises(CatalogError, match="^Modul x: ungültige profiles$"):
+        build_catalog([SimpleNamespace(__name__="x", MODULE=descriptor)])
+
+
+def test_build_catalog_preserves_valid_profile_selection_metadata():
+    field = {"key": "codec", "label": "Codec", "type": "select", "options": ["H.264", "H.265"],
+             "options_if": [_SELECT_RULE]}
+    descriptor = {**_spec("profiles"), "profiles": [{"kind": "x", "label": "X", "fields": [field]}]}
+    assert build_catalog([SimpleNamespace(__name__="x", MODULE=descriptor)])[0]["profiles"][0]["fields"] == [field]

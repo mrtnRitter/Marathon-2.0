@@ -6,7 +6,7 @@ export type WorkflowView = 'monitor' | 'edit' | 'assets'
 export function workflow_view_tabs(can_edit: boolean, asset_total?: number): TabItem[] {
   return [
     { id: 'monitor', label: 'Überwachen', icon: 'activity' },
-    ...(can_edit ? [{ id: 'edit', label: 'Bearbeiten', icon: 'rename' }] : []),
+    ...(can_edit ? [{ id: 'edit', label: 'Bearbeiten', icon: 'pencil' }] : []),
     { id: 'assets', label: 'Assets', icon: 'files', count: asset_total },
   ]
 }

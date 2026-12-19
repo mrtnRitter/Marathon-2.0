@@ -12,16 +12,14 @@ from marathon.modules.transcode.plan_video import (
 
 SOURCE = VideoSource(1440, 1080, Fraction(1), Fraction(25), None, {}, None)
 H264 = {"codec": "H.264", "frame": "Fest", "width": 1920, "height": 1080, "scan": "Progressiv"}
-DNXHD = {"codec": "DNxHD", "dnxhd_class": "185x", "dnxhd_fit": "Einpassen", "scan": "Progressiv"}
+DNXHD = {"codec": "DNxHD", "dnxhd_class": "185x", "dnxhd_fit": "Mit Balken auffüllen", "scan": "Progressiv"}
 TOP_FIRST = "Interlaced oberes zuerst"
 
 
 @pytest.mark.parametrize(("fit_mode", "scale", "framing"), [
-    ("Mit Balken", "1440:1080", ["pad=1920:1080:240:0:color=black"]),
-    ("Einpassen", "1440:1080", ["pad=1920:1080:240:0:color=black"]),
-    ("Beschneiden", "1920:1440", ["crop=1920:1080:0:180"]),
-    ("Füllen", "1920:1440", ["crop=1920:1080:0:180"]),
-    ("Strecken", "1920:1080", []),
+    ("Mit Balken auffüllen", "1440:1080", ["pad=1920:1080:240:0:color=black"]),
+    ("Skalieren und beschneiden", "1920:1440", ["crop=1920:1080:0:180"]),
+    ("Auf Bildgröße verzerren", "1920:1080", []),
 ])
 def test_fixed_frame_modes(fit_mode: str, scale: str, framing: list[str]) -> None:
     """Scale and frame a 4:3 source according to the selected fit mode."""
@@ -35,10 +33,10 @@ def test_fixed_frame_modes(fit_mode: str, scale: str, framing: list[str]) -> Non
 def test_source_frame_rounds_down_without_framing() -> None:
     """Accidental fixed-size and fit values do not affect source-size mode."""
     source = replace(SOURCE, width=1441, height=1081)
-    video = {**H264, "frame": "Wie Quelle", "fit": "Füllen"}
+    video = {**H264, "frame": "Wie Quelle", "fit": "Skalieren und beschneiden"}
     assert frame_size(video, source) == (1440, 1080)
     assert video_filters(source, video, "Web") == video_filters(
-        source, {**H264, "width": 1440, "fit": "Strecken"}, "Web",
+        source, {**H264, "width": 1440, "fit": "Auf Bildgröße verzerren"}, "Web",
     )
 
 
@@ -71,17 +69,16 @@ def test_interlaced_same_order() -> None:
 def test_dnxhd_185x_at_25p() -> None:
     """The class fixes frame size, bitrate and pixel format."""
     assert frame_size({**DNXHD, "frame": "Wie Quelle"}, SOURCE) == (1920, 1080)
-    filters = video_filters(SOURCE, {"codec": "DNxHD", "dnxhd_class": "185x", "fit": "Füllen"}, "Master")
+    filters = video_filters(SOURCE, {"codec": "DNxHD", "dnxhd_class": "185x", "fit": "Skalieren und beschneiden"}, "Master")
     assert "pad=1920:1080:240:0:color=black" in filters
     assert "format=yuv422p10le" in filters
     args = video_args(DNXHD, "MXF", "cpu", SOURCE)
     assert args[args.index("-b:v"):][:2] == ["-b:v", "185M"]
 
 
-@pytest.mark.parametrize("fit_mode", ["Beschneiden", "Füllen"])
-def test_dnxhd_uses_dnxhd_fit(fit_mode: str) -> None:
+def test_dnxhd_uses_dnxhd_fit() -> None:
     """DNxHD fill crops to its fixed frame regardless of the other codecs' fit setting."""
-    video = {**DNXHD, "dnxhd_fit": fit_mode, "fit": "Mit Balken", "frame": "Wie Quelle"}
+    video = {**DNXHD, "dnxhd_fit": "Skalieren und beschneiden", "fit": "Mit Balken auffüllen", "frame": "Wie Quelle"}
     assert "crop=1920:1080:0:180" in video_filters(SOURCE, video, "Master")
 
 
@@ -148,13 +145,9 @@ def test_source_color_keeps_known_tags_without_matrix_conversion() -> None:
 
 @pytest.mark.parametrize(("video", "expected"), [
     ({"bitrate": "0,5"}, ["-b:v", "0.5M", "-maxrate", "10.5M", "-bufsize", "1M"]),
-    ({"bitrate": "10M", "bufsize": ""}, ["-b:v", "10M", "-maxrate", "10.5M", "-bufsize", "20M"]),
-    ({"bitrate": "500k", "maxrate": "550.0k"}, ["-b:v", "500k", "-maxrate", "550.0k", "-bufsize", "1000k"]),
     ({"bitrate": "010.00", "maxrate": "12,50", "bufsize": "15,50"},
      ["-b:v", "10M", "-maxrate", "12.5M", "-bufsize", "15.5M"]),
-    ({"bitrate": "10M", "maxrate": "11M", "bufsize": "21.0M"},
-     ["-b:v", "10M", "-maxrate", "11M", "-bufsize", "21.0M"]),
-    ({"rate_control": "Konstante Bitrate", "bitrate": "0,5", "bufsize": ""},
+    ({"rate_control": "Konstante Bitrate", "bitrate": "0,5", "bufsize": "auto"},
      ["-b:v", "0.5M", "-minrate", "0.5M", "-maxrate", "0.5M", "-bufsize", "1M"]),
 ])
 def test_video_rate_arguments(video: dict[str, str], expected: list[str]) -> None:
@@ -166,3 +159,12 @@ def test_video_rate_arguments(video: dict[str, str], expected: list[str]) -> Non
 def test_nvenc_ignores_legacy_tune() -> None:
     args = video_args({**H264, "nvenc_tune": "ull"}, "MP4", "nvenc", SOURCE)
     assert args[args.index("-tune") + 1] == "hq"
+
+
+@pytest.mark.parametrize(("buffer", "expected"), [
+    ({"bufsize": "auto"}, "26M"), ({"bufsize": " AUTO "}, "26M"), ({}, "26M"),
+    ({"bufsize": "20"}, "20M"),
+])
+def test_video_buffer_auto_uses_twice_bitrate(buffer: dict[str, str], expected: str) -> None:
+    args = video_args({**H264, "bitrate": "13", **buffer}, "MP4", "cpu", SOURCE)
+    assert args[args.index("-bufsize") + 1] == expected

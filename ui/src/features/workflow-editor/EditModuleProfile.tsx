@@ -3,7 +3,7 @@ import { FormField } from '../../components/FormField'
 import { Toolbar } from '../../components/Toolbar'
 import { ApiError, get_profile_revision, update_profile, type UpdateProfileInput } from '../../data/api'
 import type { Profile, ProfileKind, ProfileReference } from '../../data/types'
-import { profile_name_taken, profile_required_errors, profile_save_blocked, prune_profile_values, visible_profile_fields } from '../../lib/profiles'
+import { normalize_profile_values, profile_name_taken, profile_required_errors, profile_save_blocked, prune_profile_values, visible_profile_fields } from '../../lib/profiles'
 import { with_timeout } from '../../lib/with_timeout'
 import { ProfileForm } from '../profiles/ProfileForm'
 import { use_profile_validation } from '../profiles/use_profile_validation'
@@ -54,7 +54,7 @@ interface ModuleProfileFormProps extends ProfileFormProps {
 export function ModuleProfileForm({ kind, module_type_id, profiles, profile_id, initial, read_only = false,
   on_cancel, on_saved, on_save }: ModuleProfileFormProps) {
   const [name, set_name] = useState(initial.name)
-  const [values, set_values] = useState(initial.values)
+  const [values, set_values] = useState(() => normalize_profile_values(kind.fields, initial.values, 'load'))
   const [server_errors, set_server_errors] = useState<Record<string, string>>({})
   const [name_error, set_name_error] = useState('')
   const [form_error, set_form_error] = useState('')

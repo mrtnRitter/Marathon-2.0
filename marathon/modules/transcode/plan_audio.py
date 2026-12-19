@@ -164,7 +164,5 @@ def audio_args(profile: Mapping[str, Any]) -> list[str]:
         args = ["-c:a", codec]
     else:
         bitrate = str(audio.get("bitrate", "320"))
-        if not bitrate.endswith(("k", "M")):
-            bitrate = f"{float(bitrate.replace(',', '.')):g}k"
-        args = ["-c:a", "aac", "-b:a", bitrate]
+        args = ["-c:a", "aac", "-b:a", f"{float(bitrate.replace(',', '.')):g}k"]
     return args + ["-ar", str(audio.get("sample_rate", "48000"))]

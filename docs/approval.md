@@ -87,4 +87,18 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 ## Release Transcoder 2
 
 1. [ ] Eine Nicht-Mediendatei (z. B. `.txt`) durch Transcode schicken. **Erwartet:** Das Asset läuft sofort über „Fehler“ mit „Nicht verarbeitbar: Datei nicht lesbar: …“; es gibt keinen Ausgang „Abgelehnt“ mehr.
-6. [ ] Lauf mit Bitrate `0,5`, leerem Puffer und Audio `320`. **Erwartet:** Datei mit ca. 0,5 Mbit/s Video und 320 kbit/s Ton; MP4 mit Faststart.
+6. [ ] Lauf mit Bitrate `0,5`, Puffer `auto` und Audio `320`. **Erwartet:** Datei mit ca. 0,5 Mbit/s Video und 320 kbit/s Ton; MP4 mit Faststart.
+
+## Release Transcoder 2 – Runde 2
+
+Vorher alte Transcode-Profile löschen und neu anlegen (keine Abwärtskompatibilität).
+
+1. [ ] Neues Transcode-Profil öffnen. **Erwartet:** Im Abschnitt „Container“ stehen untereinander „Format“, „Video“, „Audio“, „Metadaten übernehmen“; „Einpassung“ bietet „Mit Balken auffüllen“, „Skalieren und beschneiden“, „Auf Bildgröße verzerren“; unter „Erweitert“ steht beim Puffer „auto“.
+2. [ ] Puffer auf `x`, dann auf `20` und zurück auf `auto` setzen. **Erwartet:** Bei `x` „Zahl oder auto“; `20` und `auto` sind gültig.
+3. [ ] „Timecode“ von „Wie Quelle“ auf „Neu“ stellen. **Erwartet:** „Start-Timecode“ zeigt `00:00:00:00` und ist kein Pflichtfeld-Fehler; „Anlegen“ ist frei.
+4. [ ] Codec DNxHD, Klasse 185x wählen. **Erwartet:** „Bildrate ohne Quelle“ bietet nur 25. Format MXF wählen: Codec bietet nur DNxHD und DNxHR, Audio-Codec nur PCM, Spuren nur Mono; ein vorher gewählter unpassender Wert springt auf eine passende Option.
+5. [ ] Transcode-Modul mit einem Ausgang neben einen Watchfolder legen. **Erwartet:** Die Ausgangszellen („Original“, „Fehler“, Ausgang) sind genauso hoch wie „Erfolg“ am Watchfolder.
+6. [ ] In der Seitenleiste „Ausgang hinzufügen“ klicken. **Erwartet:** Ein neuer Eintrag erscheint, der Cursor steht im Namensfeld, keine neue Seite. Neben dem Namen steht das Profil („Kein Profil“), darunter klein der Ordner („Kein Ordner“); Pfeile und Papierkorb sind da, die Symbole für Ordner und Profil nicht.
+7. [ ] Auf den Profilnamen und auf den Ordner klicken. **Erwartet:** Profil → Profilmaske („Neues Profil“ bzw. „Profil bearbeiten“); Ordner → Seite „Ausgang“.
+8. [ ] Auf der Seite „Module“ ein Profil öffnen. **Erwartet:** Kein „Löschen“ in der Detailansicht; Löschen geht über die Auswahl und „Löschen“ in der Kopfleiste.
+9. [ ] Einen Workflow öffnen. **Erwartet:** Der Reiter „Bearbeiten“ trägt den Stift wie im Teilen-Dialog.

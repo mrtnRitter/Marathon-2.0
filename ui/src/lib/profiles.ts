@@ -61,16 +61,12 @@ function _condition_value_equal(left: unknown, right: unknown): boolean {
     Object.hasOwn(right, key) && _condition_value_equal(left[key], right[key]))
 }
 
-/** Return fields whose conditions match visible sources, in descriptor order. */
-export function visible_profile_fields(fields: readonly ProfileFieldSpec[], values: Record<string, unknown>): ProfileFieldSpec[] {
+function _profile_conditions(fields: readonly ProfileFieldSpec[], values: Record<string, unknown>) {
   const by_key = new Map(fields.map(field => [field.key, field]))
   const visibility = new Map<string, boolean>()
 
-  function is_visible(key: string): boolean {
-    const known = visibility.get(key)
-    if (known !== undefined) return known
-    visibility.set(key, false)
-    const visible = Object.entries(by_key.get(key)?.visible_if ?? {}).every(([source, allowed]) => {
+  function matches(conditions: Record<string, unknown[]>): boolean {
+    return Object.entries(conditions).every(([source, allowed]) => {
       if (!is_visible(source)) return false
       const current = get_path(values, source)
       const field = by_key.get(source)
@@ -79,11 +75,67 @@ export function visible_profile_fields(fields: readonly ProfileFieldSpec[], valu
       const value = missing ? field?.default : current
       return allowed.some(candidate => _condition_value_equal(value, candidate))
     })
+  }
+
+  function is_visible(key: string): boolean {
+    const known = visibility.get(key)
+    if (known !== undefined) return known
+    visibility.set(key, false)
+    const visible = matches(by_key.get(key)?.visible_if ?? {})
     visibility.set(key, visible)
     return visible
   }
 
+  return { is_visible, matches }
+}
+
+/** Return fields whose conditions match visible sources, in descriptor order. */
+export function visible_profile_fields(fields: readonly ProfileFieldSpec[], values: Record<string, unknown>): ProfileFieldSpec[] {
+  const { is_visible } = _profile_conditions(fields, values)
   return fields.filter(field => is_visible(field.key))
+}
+
+/** Filter options by the first matching rule, retaining descriptor order. */
+export function allowed_profile_options(fields: readonly ProfileFieldSpec[], values: Record<string, unknown>, field: ProfileFieldSpec): string[] {
+  const options = field.options ?? []
+  if (!field.options_if?.length) return options
+  const { matches } = _profile_conditions(fields, values)
+  const rule = field.options_if.find(rule => matches(rule.if))
+  return rule ? options.filter(option => rule.options.includes(option)) : options
+}
+
+/** Fill visible defaults; only changes correct disallowed selections. */
+export function normalize_profile_values(fields: readonly ProfileFieldSpec[], values: Record<string, unknown>, mode: 'load' | 'change'): Record<string, unknown> {
+  let result = values
+  for (let pass = 0; pass <= fields.length; pass++) {
+    const previous = result
+    for (const field of visible_profile_fields(fields, result)) {
+      if (field.type === 'info') continue
+      let value = get_path(result, field.key)
+      const adjust_options = mode === 'change' && field.type === 'select'
+      if (value === undefined) {
+        value = field.default ?? (field.required ? required_default(field) : undefined)
+        if (value === undefined || (!field.required && empty_value(value))) continue
+        if (adjust_options) {
+          const options = allowed_profile_options(fields, result, field)
+          if (options.length && (typeof value !== 'string' || !options.includes(value))) value = options[0]
+        }
+        result = set_path(result, field.key, value)
+      }
+      if (adjust_options) {
+        const options = allowed_profile_options(fields, result, field)
+        if (options.length && (typeof value !== 'string' || !options.includes(value))) {
+          const fallback = typeof field.default === 'string' && options.includes(field.default) ? field.default : options[0]
+          result = set_path(result, field.key, fallback)
+        }
+      }
+    }
+    if (result === previous) break
+  }
+  if (result === values) return values
+  const unchanged = visible_profile_fields(fields, result).every(field =>
+    Object.is(get_path(values, field.key), get_path(result, field.key)))
+  return unchanged ? values : result
 }
 
 function _discard_path(values: Record<string, unknown>, [key, ...remaining]: string[]): boolean {

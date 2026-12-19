@@ -17,6 +17,7 @@ Laufendes Protokoll: Hier planen wir die Releases.
 2. **Module:** Modul für Modul in der Reihenfolge unter „Geplant“
    - **Transcoder** – umgesetzt, Abnahme über `docs/approval.md` (Prüfplan „Release Transcoder“)
    - **Transcoder 2** (Detailänderungen nach Martins Durchsicht) – umgesetzt, Spec `docs/spec/transcoder-2.md`, Abnahme über `docs/approval.md` (Prüfplan „Release Transcoder 2“)
+   - **Transcoder 2, Runde 2** (Profilmaske, Ausgangsliste, keine Abwärtskompatibilität) – umgesetzt, Spec `docs/spec/transcoder-2.md` Abschnitt 8, Abnahme über `docs/approval.md` (Prüfplan „Release Transcoder 2 – Runde 2“)
 
 Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht sich jedes Modul an, Detailänderungen folgen später (Martin).
 

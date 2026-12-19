@@ -26,6 +26,9 @@ class VideoSource:
 
 
 # STATIC
+FIT_PAD = "Mit Balken auffüllen"
+FIT_CROP = "Skalieren und beschneiden"
+FIT_STRETCH = "Auf Bildgröße verzerren"
 _NTSC_RATES = {"23.976": Fraction(24000, 1001), "29.97": Fraction(30000, 1001), "59.94": Fraction(60000, 1001)}
 _DNXHD_RATE_LABELS = {
     "36": "23.976p, 24p, 25p",
@@ -116,14 +119,14 @@ def _framing(source: VideoSource | None, video: Mapping, width: int, height: int
     is_dnxhd = video.get("codec") == "DNxHD"
     if source is None or (not is_dnxhd and video.get("frame") == "Wie Quelle"):
         return width, height, None
-    mode = video.get("dnxhd_fit" if is_dnxhd else "fit", "Mit Balken")
-    if mode in {"Mit Balken", "Einpassen"}:
+    mode = video.get("dnxhd_fit" if is_dnxhd else "fit", FIT_PAD)
+    if mode == FIT_PAD:
         scaled_width, scaled_height = fit(source.width, source.height, source.sar, width, height)
         if (scaled_width, scaled_height) == (width, height):
             return width, height, None
         x, y = (width - scaled_width) // 4 * 2, (height - scaled_height) // 4 * 2
         return scaled_width, scaled_height, f"pad={width}:{height}:{x}:{y}:color=black"
-    if mode in {"Beschneiden", "Füllen"}:
+    if mode == FIT_CROP:
         display_width = source.width * source.sar
         scale = max(width / display_width, Fraction(height, source.height))
         scaled_width = round(display_width * scale / 2) * 2
@@ -181,12 +184,7 @@ def nvenc_codec(video: Mapping) -> str | None:
 
 
 def _bitrate_arg(value: str, multiplier: int = 1) -> str:
-    suffix = "M"
-    if value.endswith(("k", "M")):
-        if multiplier == 1:
-            return value
-        value, suffix = value[:-1], value[-1]
-    return f"{float(value.replace(',', '.')) * multiplier:g}{suffix}"
+    return f"{float(value.replace(',', '.')) * multiplier:g}M"
 
 
 def _rate_args(video: Mapping, nvenc: bool) -> list[str]:
@@ -196,8 +194,8 @@ def _rate_args(video: Mapping, nvenc: bool) -> list[str]:
         return ["-rc", "vbr", "-cq", quality, "-b:v", "0"] if nvenc else ["-crf", quality]
     value = video.get("bitrate", "10")
     bitrate = _bitrate_arg(value)
-    buffer = video.get("bufsize")
-    bufsize = _bitrate_arg(buffer) if buffer else _bitrate_arg(value, multiplier=2)
+    buffer = str(video.get("bufsize", "auto"))
+    bufsize = _bitrate_arg(value, multiplier=2) if buffer.strip().casefold() == "auto" else _bitrate_arg(buffer)
     if mode == "Konstante Bitrate":
         return (["-rc", "cbr"] if nvenc else []) + ["-b:v", bitrate, "-minrate", bitrate, "-maxrate", bitrate, "-bufsize", bufsize]
     maxrate = _bitrate_arg(video.get("maxrate", "10,5"))

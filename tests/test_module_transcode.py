@@ -24,7 +24,7 @@ def test_transcode_has_only_original_and_error_as_fixed_outputs():
     assert [output["id"] for output in transcode.MODULE["outputs"]] == ["original", "error"]
 
 
-def _profile_values(bitrate="10M", maxrate="10.5M", bufsize="20M"):
+def _profile_values(bitrate="10", maxrate="10.5", bufsize="20"):
     values = _form_values()
     values["video"].update(bitrate=bitrate, maxrate=maxrate, bufsize=bufsize, width=320, height=180)
     return values
@@ -55,8 +55,8 @@ def _job(
     job_settings = dict(settings)
     job_settings.setdefault("_profiles", {
         "p10": {"name": "Proxy 10 Mbit", "revision": 1, "values": _profile_values()},
-        "p5": {"name": "Proxy 5 Mbit", "revision": 1, "values": _profile_values("5M", "5.25M", "10M")},
-        "p15": {"name": "Proxy 1.5 Mbit VBR", "revision": 1, "values": _profile_values("1.5M", "3M", "3M")},
+        "p5": {"name": "Proxy 5 Mbit", "revision": 1, "values": _profile_values("5", "5.25", "10")},
+        "p15": {"name": "Proxy 1.5 Mbit VBR", "revision": 1, "values": _profile_values("1.5", "3", "3")},
     })
     return ModuleJob(
         str(source), job_settings, stop or threading.Event(),
@@ -169,7 +169,7 @@ def test_prepare_job_settings_includes_profile_values():
         "renditions": [{"id": "r_one", "name": "One", "profile": {"id": "p5", "revision": 1},
                         "target": _path_ref(Path("/tmp/proxies")), "name_pattern": "{name}_{ausgang}"}],
         "encoder": "CPU",
-        "_profiles": {"p5": {"name": "Proxy", "revision": 1, "values": _profile_values("5M", "5.25M", "10M")}},
+        "_profiles": {"p5": {"name": "Proxy", "revision": 1, "values": _profile_values("5", "5.25", "10")}},
     }
     prepared = transcode.prepare_job_settings(settings)
     assert prepared == settings
@@ -272,7 +272,7 @@ def test_validate_profile_rejects_invalid_bitrate_values(key):
     values = _form_values()
     section, name = key.split(".")
     values[section][name] = "10 MB"
-    assert transcode.validate_profile("transcode", values) == {key: "Ungültige Bitrate"}
+    assert transcode.validate_profile("transcode", values) == {key: "Zahl oder auto" if key == "video.bufsize" else "Ungültige Bitrate"}
 
 
 @pytest.mark.parametrize(("height", "message"), [

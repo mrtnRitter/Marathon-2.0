@@ -234,6 +234,7 @@ export interface ProfileFieldSpec {
   max?: number
   default?: string | number | boolean | null
   options?: string[]
+  options_if?: { if: Record<string, unknown[]>; options: string[] }[]
   help?: string
   unit?: string
 }

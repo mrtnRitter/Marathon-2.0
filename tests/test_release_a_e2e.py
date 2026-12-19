@@ -71,7 +71,7 @@ def _create_profile_renditions(client: TestClient) -> list[dict]:
         "container": "MP4", "metadata": False,
         "video": {"enabled": True, "codec": "H.264", "frame": "Fest", "width": 1920, "height": 1080,
                   "rate_control": "Variable Bitrate", "bit_depth": "8 Bit", "color": "BT.709",
-                  "scan": "Progressiv", "fit": "Mit Balken", "fallback_fps": "25", "bitrate": "10",
+                  "scan": "Progressiv", "fit": "Mit Balken auffüllen", "fallback_fps": "25", "bitrate": "10",
                   "maxrate": "10,5", "bufsize": "20", "cpu_preset": "medium",
                   "nvenc_preset": "p5"},
         "timecode": {"mode": "Wie Quelle"},

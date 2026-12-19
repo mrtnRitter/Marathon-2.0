@@ -69,6 +69,93 @@ test('visible_profile_fields hides dependents of a hidden condition field', () =
   assert.deepEqual(profile_rules.visible_profile_fields(conditional_fields, values), [conditional_fields[0]])
 })
 
+const timecode_fields = [
+  { key: 'timecode.mode', type: 'select', options: ['Wie Quelle', 'Neu'], default: 'Wie Quelle' },
+  { key: 'timecode.value', type: 'text', default: '00:00:00:00', visible_if: { 'timecode.mode': ['Neu'] } },
+]
+
+const container_field = { key: 'container', type: 'select', options: ['MP4', 'MXF'], default: 'MP4' }
+const codec_field = {
+  key: 'video.codec', type: 'select', options: ['H.264', 'DNxHD', 'DNxHR'], default: 'H.264',
+  options_if: [
+    { if: { container: ['MXF'] }, options: ['DNxHR', 'DNxHD'] },
+    { if: { container: ['MXF', 'MP4'], 'video.enabled': [true] }, options: ['H.264'] },
+  ],
+}
+const codec_fields = [container_field, { key: 'video.enabled', type: 'bool', default: true }, codec_field]
+
+test('normalize_profile_values sets the start timecode when the field becomes visible', () => {
+  const values = { timecode: { mode: 'Wie Quelle' } }
+  assert.equal(profile_rules.normalize_profile_values(timecode_fields, values, 'change'), values)
+  const changed = set_path(values, 'timecode.mode', 'Neu')
+  assert.deepEqual(profile_rules.normalize_profile_values(timecode_fields, changed, 'change'), {
+    timecode: { mode: 'Neu', value: '00:00:00:00' },
+  })
+})
+
+test('normalize_profile_values fills visible defaults on load without correcting selections', () => {
+  const fields = [
+    ...codec_fields, ...timecode_fields,
+    { key: 'details', type: 'text', default: 'shown', visible_if: { 'video.codec': ['H.264'] } },
+    { key: 'optional', type: 'text', default: 'fallback' },
+    { key: 'nullable', type: 'text', default: 'fallback' },
+    { key: 'hint', type: 'info', default: 'ignored' },
+  ]
+  const values = { container: 'MXF', video: { codec: 'H.264' }, optional: '', nullable: null }
+  assert.deepEqual(profile_rules.normalize_profile_values(fields, values, 'load'), {
+    container: 'MXF', video: { enabled: true, codec: 'H.264' }, timecode: { mode: 'Wie Quelle' },
+    details: 'shown', optional: '', nullable: null,
+  })
+})
+
+test('normalize_profile_values replaces H.264 with DNxHD when the container changes to MXF', () => {
+  const values = { container: 'MP4', video: { enabled: true, codec: 'H.264' } }
+  const changed = set_path(values, 'container', 'MXF')
+  assert.deepEqual(profile_rules.normalize_profile_values(codec_fields, changed, 'change'), {
+    container: 'MXF', video: { enabled: true, codec: 'DNxHD' },
+  })
+  assert.deepEqual(profile_rules.normalize_profile_values(codec_fields, { container: 'MXF' }, 'change'), {
+    container: 'MXF', video: { enabled: true, codec: 'DNxHD' },
+  })
+})
+
+test('normalize_profile_values returns the input when neither mode changes any value', () => {
+  const values = { container: 'MP4', video: { enabled: true, codec: 'H.264' } }
+  assert.equal(profile_rules.normalize_profile_values(codec_fields, values, 'load'), values)
+  assert.equal(profile_rules.normalize_profile_values(codec_fields, values, 'change'), values)
+})
+
+test('normalize_profile_values keeps the MXF/DNxHD input when the final values match', () => {
+  const values = { container: 'MXF', video: { enabled: true, codec: 'DNxHD' } }
+  assert.equal(profile_rules.normalize_profile_values(codec_fields, values, 'change'), values)
+
+  const alternating_codec = {
+    ...codec_field,
+    options_if: [
+      { if: { container: ['MXF'], 'video.codec': ['DNxHD'] }, options: ['DNxHR'] },
+      { if: { container: ['MXF'], 'video.codec': ['DNxHR'] }, options: ['DNxHD'] },
+    ],
+  }
+  const fields = [...codec_fields.slice(0, -1), alternating_codec]
+  assert.equal(profile_rules.normalize_profile_values(fields, values, 'change'), values)
+})
+
+test('allowed_profile_options uses the first matching rule in descriptor option order', () => {
+  assert.deepEqual(profile_rules.allowed_profile_options(codec_fields, { container: 'MXF' }, codec_field), ['DNxHD', 'DNxHR'])
+})
+
+test('allowed_profile_options falls back to all options when no rule matches', () => {
+  const values = { container: '', video: { enabled: false } }
+  assert.deepEqual(profile_rules.allowed_profile_options(codec_fields, values, codec_field), codec_field.options)
+  assert.deepEqual(profile_rules.allowed_profile_options(codec_fields, { container: '' }, codec_field), ['H.264'])
+})
+
+test('allowed_profile_options does not match a rule with a hidden source', () => {
+  const fields = [{ ...container_field, visible_if: { 'video.enabled': [true] } }, ...codec_fields.slice(1)]
+  const values = { container: 'MXF', video: { enabled: false } }
+  assert.deepEqual(profile_rules.allowed_profile_options(fields, values, codec_field), codec_field.options)
+})
+
 test('prune_profile_values removes hidden, info and empty optional fields but keeps undeclared values', () => {
   const fields = [...conditional_fields,
     { key: 'help.codec', type: 'info' },

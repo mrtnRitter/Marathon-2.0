@@ -5,7 +5,7 @@ import pytest
 from marathon.modules.transcode import plan
 
 
-def _profile_values(bitrate="10", maxrate="10,5", bufsize=""):
+def _profile_values(bitrate="10", maxrate="10,5", bufsize="auto"):
     return {
         "container": "MP4", "metadata": False,
         "video": {"enabled": True, "bitrate": bitrate, "maxrate": maxrate, "bufsize": bufsize},
@@ -139,7 +139,7 @@ def test_build_command_mixed_containers_and_streams():
 
 def test_build_command_nvenc_progressive_and_invalid_timecode():
     media = plan.MediaInfo(_video(timecode="not-a-timecode"), (), 2.0)
-    profiles = [_profile_values(), _profile_values("1.5M", "3M", "3M"), _profile_values("5M", "5.25M", "10M")]
+    profiles = [_profile_values(), _profile_values("1.5", "3", "3"), _profile_values("5", "5.25", "10")]
     outputs = [(f"out{i}.part", profile, encoder, str(i))
                for i, (profile, encoder) in enumerate(zip(profiles, ["nvenc", "cpu", "nvenc"]))]
     args = plan.build_command("ffmpeg", "source.mov", media, outputs)

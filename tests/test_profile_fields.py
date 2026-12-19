@@ -135,3 +135,18 @@ def test_optional_empty_condition_uses_default_for_visibility_and_pruning():
         assert visible_fields(fields, values) == fields
         assert prune_values(fields, values) == {"detail": "x"}
         assert field_errors(fields, values) == {}
+
+
+@pytest.mark.parametrize(("codec", "errors"), [
+    ("H.264", {}),
+    ("H.265", {}),
+    ("Unbekannt", {"codec": "Ungültige Auswahl"}),
+    (["H.264"], {"codec": "Ungültige Auswahl"}),
+])
+def test_field_errors_ignores_conditional_options(codec, errors):
+    fields = [
+        {"key": "container", "type": "text"},
+        {"key": "codec", "type": "select", "options": ["H.264", "H.265"],
+         "options_if": [{"if": {"container": ["MP4"]}, "options": ["H.264"]}]},
+    ]
+    assert field_errors(fields, {"container": "MP4", "codec": codec}) == errors

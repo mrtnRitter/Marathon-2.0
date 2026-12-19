@@ -96,7 +96,7 @@ def test_pcm_codec_matches_profile_bit_depth():
 
 
 @pytest.mark.parametrize(("bitrate", "expected"), [
-    ("320", "320k"), ("128,50", "128.5k"), ("320.0k", "320.0k"), ("0.5M", "0.5M"),
+    ("320", "320k"), ("128,50", "128.5k"),
 ])
 def test_aac_uses_kilobits_or_preserves_legacy_unit(bitrate: str, expected: str) -> None:
     assert audio_args(_profile(bitrate=bitrate)) == ["-c:a", "aac", "-b:a", expected, "-ar", "48000"]

@@ -121,6 +121,10 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const profile_reference_ids = profile_references.map(reference => reference.id)
   const profile_reference_key = JSON.stringify(profile_reference_ids)
   const { data: profile_ref_info } = use_data<Record<string, ProfileRef>>(() => has_profiles && profile_reference_ids.length ? get_profile_refs(profile_reference_ids) : Promise.resolve({}), [data.module.type_id, has_profiles, profile_reference_key], { live: ['profiles', 'object_shares'] })
+  const profile_names = Object.fromEntries([
+    ...Object.entries(profile_ref_info ?? {}).map(([id, info]) => [id, info.name] as const),
+    ...(profiles ?? []).map(profile => [profile.id, profile.name] as const),
+  ])
   const current_preset_ref = preset_ref(data.module.settings)
   const graph_preset = data.module.preset as GraphPresetInfo | null | undefined
   const preset_key = current_preset_ref ? JSON.stringify([current_preset_ref.id, current_preset_ref.revision]) : 'none'
@@ -355,7 +359,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
               <div key={spec.key}>
                 {sidebar && spec.layout === 'blocks' ? <OutputList
                   setting={spec} rows={block_rows(spec, data.module.settings)} read_only={read_only || is_locked || !on_change}
-                  error={fields.error} path_error={fields.path_error} on_change={fields.on_change}
+                  profile_names={profile_names} error={fields.error} path_error={fields.path_error} on_change={fields.on_change}
                   on_output={row_id => open_page({ kind: 'output', setting_key: spec.key, row_id })}
                   on_new_profile={fields.on_new_profile}
                   on_edit_profile={open_profile(spec, 'edit')}
