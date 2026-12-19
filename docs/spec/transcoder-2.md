@@ -77,7 +77,7 @@ Nicht genannte Felder unverändert. `V`/`A` wie bisher.
 ## 6 Plan
 
 - Video: Bitrate `b` → `-b:v {b}M` (Komma als Punkt, Zahl ohne unnötige Nullen, `format(x, "g")`); Höchstrate ebenso; Puffer gesetzt → `{p}M`, leer → `{2 × b}M`. Audio: `-b:a {a}k`.
-- Alte Stände (Jobs mit Werten wie `10M`, `320k`, `Einpassen`, `Füllen`) laufen weiter: Bitraten mit Endung `k`/`M` unverändert übernehmen (Puffer leer: doppelte Zahl mit derselben Endung); `Einpassen` = Mit Balken, `Füllen` = Beschneiden.
+- Keine Abwärtskompatibilität: alte Werte (z. B. `10M`, `320k`, `Einpassen`, `Füllen`, „Mit Balken“) werden nicht mehr verstanden (Martin, Runde 2; alte Profile neu anlegen).
 
 ## 7 Kleine Fehler
 
@@ -95,25 +95,24 @@ Felder untereinander, je eine Zeile, in dieser Reihenfolge: „Format“ (`conta
 
 ### 8.2 Einpassung
 
-| key | Werte (Standard) | Altwerte (`aliases`) |
-|---|---|---|
-| `video.fit` | „Mit Balken auffüllen“, „Skalieren und beschneiden“, „Auf Bildgröße verzerren“ („Mit Balken auffüllen“) | Mit Balken, Einpassen → Mit Balken auffüllen; Beschneiden, Füllen → Skalieren und beschneiden; Strecken → Auf Bildgröße verzerren |
-| `video.dnxhd_fit` | „Mit Balken auffüllen“, „Skalieren und beschneiden“ („Mit Balken auffüllen“) | Mit Balken, Einpassen → Mit Balken auffüllen; Beschneiden, Füllen → Skalieren und beschneiden |
+| key | Werte (Standard) |
+|---|---|
+| `video.fit` | „Mit Balken auffüllen“, „Skalieren und beschneiden“, „Auf Bildgröße verzerren“ („Mit Balken auffüllen“) |
+| `video.dnxhd_fit` | „Mit Balken auffüllen“, „Skalieren und beschneiden“ („Mit Balken auffüllen“) |
 
-Der Plan versteht neue Werte und Altwerte (gleiche Bedeutung wie bisher: Balken = `pad`, Beschneiden = `crop`, Verzerren = nur skalieren).
+Bedeutung: Balken = `pad`, Beschneiden = `crop`, Verzerren = nur skalieren. Alte Werte gibt es nicht mehr (keine Abwärtskompatibilität, Martin).
 
 ### 8.3 Puffer
 
-`video.bufsize` „Puffer (Mbit)“: text, optional, `advanced`, Standard „auto“, Hilfe „auto = 2 × Bitrate“. Gültig: „auto“ (Groß-/Kleinschreibung egal, Leerzeichen am Rand egal) oder eine Bitrate wie in Abschnitt 5 (> 0); sonst „Zahl oder auto“. Plan: „auto“, leer oder fehlend → 2 × Bitrate (Altstände mit `k`/`M` wie in Abschnitt 6).
+`video.bufsize` „Puffer (Mbit)“: text, Pflichtfeld, `advanced`, Standard „auto“, Hilfe „auto = 2 × Bitrate“. Gültig: „auto“ (Groß-/Kleinschreibung egal, Leerzeichen am Rand egal) oder eine Bitrate wie in Abschnitt 5 (> 0); sonst „Zahl oder auto“. Plan: „auto“ → 2 × Bitrate.
 
-### 8.4 Profilfeld-Vertrag: `aliases` und `options_if`
+### 8.4 Profilfeld-Vertrag: `options_if`
 
-Neue optionale Attribute, nur für `select`; andere Formen ergeben „Modul {name}: ungültige profiles“.
+Neues optionales Attribut, nur für `select`; andere Formen ergeben „Modul {name}: ungültige profiles“.
 
-- `aliases`: `{Altwert: Wert}` (Texte; jeder Wert steht in `options`). Ein Altwert gilt bei der Prüfung als gültige Auswahl. Die Profilmaske ersetzt ihn beim Laden und bei jeder Änderung durch den Wert.
 - `options_if`: Liste von Regeln `{"if": {key: [Werte]}, "options": [Werte]}` (`if` wie `visible_if`, nicht leer; `options` nicht leer, Teilmenge von `options`). Die erste Regel, deren Bedingungen alle zutreffen, legt die wählbaren Optionen fest (Reihenfolge wie in `options`); trifft keine zu, sind alle wählbar. Bedingungen werten wie `visible_if` aus (Quelle muss sichtbar sein, fehlender Wert = Standard).
 - Die Profilmaske zeigt nur wählbare Optionen. Ein gespeicherter, nicht wählbarer Wert bleibt sichtbar (als letzte Option) und trägt den Fehler der Prüfung.
-- Der Server prüft `options_if` nicht selbst; die Regeln von `validate_profile` bleiben die Prüfung. Jede Regel muss zu ihnen passen (Test).
+- Der Server prüft `options_if` nicht selbst; die Regeln von `validate_profile` bleiben die Prüfung. Jede Regel muss zu ihnen passen (Test). Der Fehler steht am Feld, dessen Optionen gefiltert werden (z. B. „MP4 erlaubt ProRes nicht“ an „Codec“, nicht an „Format“).
 
 ### 8.5 Abhängige Auswahl im Transcode-Profil
 
@@ -133,7 +132,7 @@ Optionen eines Feldes hängen nur von Feldern darüber ab.
 
 ### 8.6 Werte sichtbar werdender Felder (Fehlerkorrektur)
 
-Wird ein Feld sichtbar (z. B. „Start-Timecode“ nach „Timecode: Neu“) und hat noch keinen Wert, setzt die Profilmaske seinen Standard als Wert (Pflichtfeld ohne Standard: wie beim neuen Profil). Nach jeder Änderung passt sie außerdem jede sichtbare Auswahl an, deren Wert nicht mehr wählbar ist: Standard, wenn wählbar, sonst erste wählbare Option. Beim Laden eines Profils nur Standards fehlender sichtbarer Felder und `aliases`, keine Anpassung nicht wählbarer Werte.
+Wird ein Feld sichtbar (z. B. „Start-Timecode“ nach „Timecode: Neu“) und hat noch keinen Wert, setzt die Profilmaske seinen Standard als Wert (Pflichtfeld ohne Standard: wie beim neuen Profil). Nach jeder Änderung passt sie außerdem jede sichtbare Auswahl an, deren Wert nicht mehr wählbar ist: Standard, wenn wählbar, sonst erste wählbare Option. Beim Laden eines Profils nur Standards fehlender sichtbarer Felder, keine Anpassung nicht wählbarer Werte.
 
 ### 8.7 Ausgänge am Modul
 
