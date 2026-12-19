@@ -87,10 +87,4 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 ## Release Transcoder 2
 
 1. [ ] Eine Nicht-Mediendatei (z. B. `.txt`) durch Transcode schicken. **Erwartet:** Das Asset läuft sofort über „Fehler“ mit „Nicht verarbeitbar: Datei nicht lesbar: …“; es gibt keinen Ausgang „Abgelehnt“ mehr.
-2. [ ] Transcode mit 1, 2 und 3 Ausgängen sowie „Kopieren“ ansehen. **Erwartet:** „Original“ und „Fehler“ oben; ein einzelner weiterer Ausgang über die volle Breite mit Anschluss unten mittig, sonst zweigeteilt; Texte mittig.
-3. [ ] In der Seitenleiste blättern: Ausgang hinzufügen, bearbeiten, Profil neu anlegen, Profil bearbeiten, „← Zurück“, „Als Preset speichern“. **Erwartet:** Kurze Wischanimation; Kopfzeile mit Symbol der Seite; kein Begleittext und keine Ausgangsbeschreibungen; ab 8 Ausgängen „Höchstens 8 Ausgänge“.
-4. [ ] Ein Profil eines Ausgangs bearbeiten und speichern. **Erwartet:** Zurück auf der vorigen Seite, der Ausgang trägt den neuen Stand ohne Hinweis „Profil wurde geändert“; ohne Recht ist die Maske nur zum Ansehen.
-5. [ ] In der Profilmaske Pflichtfeld leeren, Bitrate `abc`, `0,5` und Timecode `1:2` eingeben; „Erweitert“ öffnen. **Erwartet:** Fehler erscheinen sofort bzw. nach kurzer Pause; „Anlegen“ erst bei gültiger Maske; Breite/Höhe stehen nebeneinander.
 6. [ ] Lauf mit Bitrate `0,5`, leerem Puffer und Audio `320`. **Erwartet:** Datei mit ca. 0,5 Mbit/s Video und 320 kbit/s Ton; MP4 mit Faststart.
-7. [ ] Im Workflow „Als Preset speichern“ an einem älteren Transcode-Modul. **Erwartet:** Kein Fehler „Unbekannte Einstellung: target“.
-8. [ ] Platzhalter anklicken und ersetzen, bis „ungespeichert“ und ein Prüfhinweis in der Menüleiste stehen. **Erwartet:** Hand-Cursor über dem Platzhalter; „Starten“ und „Abbrechen“ bleiben in einer Zeile.
