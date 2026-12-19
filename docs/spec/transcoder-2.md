@@ -84,3 +84,78 @@ Nicht genannte Felder unverändert. `V`/`A` wie bisher.
 - Preset speichern im Workflow sendet nur Einstellungen, die der Baustein deklariert (alte Schlüssel wie `target` entfallen); sonst „Unbekannte Einstellung: target“.
 - Hauptmenüleiste im Editor: „{n} Module · {m} Verbindungen“ entfällt. Hinweise der Statusfläche werden bei Platzmangel mit „…“ gekürzt; die Schaltflächen rutschen nie in eine zweite Zeile.
 - Platzhalter-Eingabe: über einem eingetragenen Platzhalter zeigt der Mauszeiger die Hand (`cursor: pointer`).
+
+## 8 Runde 2 (Nachträge)
+
+Ersetzt widersprechende Punkte der Abschnitte 1–7.
+
+### 8.1 Abschnitt „Container“
+
+Felder untereinander, je eine Zeile, in dieser Reihenfolge: „Format“ (`container`, select), „Video“ (`video.enabled`, Checkbox), „Audio“ (`audio.enabled`, Checkbox), „Metadaten übernehmen“ (`metadata`, Checkbox). `row: "streams"` entfällt. Der Fehler „Video oder Audio auswählen“ steht unter „Audio“.
+
+### 8.2 Einpassung
+
+| key | Werte (Standard) | Altwerte (`aliases`) |
+|---|---|---|
+| `video.fit` | „Mit Balken auffüllen“, „Skalieren und beschneiden“, „Auf Bildgröße verzerren“ („Mit Balken auffüllen“) | Mit Balken, Einpassen → Mit Balken auffüllen; Beschneiden, Füllen → Skalieren und beschneiden; Strecken → Auf Bildgröße verzerren |
+| `video.dnxhd_fit` | „Mit Balken auffüllen“, „Skalieren und beschneiden“ („Mit Balken auffüllen“) | Mit Balken, Einpassen → Mit Balken auffüllen; Beschneiden, Füllen → Skalieren und beschneiden |
+
+Der Plan versteht neue Werte und Altwerte (gleiche Bedeutung wie bisher: Balken = `pad`, Beschneiden = `crop`, Verzerren = nur skalieren).
+
+### 8.3 Puffer
+
+`video.bufsize` „Puffer (Mbit)“: text, optional, `advanced`, Standard „auto“, Hilfe „auto = 2 × Bitrate“. Gültig: „auto“ (Groß-/Kleinschreibung egal, Leerzeichen am Rand egal) oder eine Bitrate wie in Abschnitt 5 (> 0); sonst „Zahl oder auto“. Plan: „auto“, leer oder fehlend → 2 × Bitrate (Altstände mit `k`/`M` wie in Abschnitt 6).
+
+### 8.4 Profilfeld-Vertrag: `aliases` und `options_if`
+
+Neue optionale Attribute, nur für `select`; andere Formen ergeben „Modul {name}: ungültige profiles“.
+
+- `aliases`: `{Altwert: Wert}` (Texte; jeder Wert steht in `options`). Ein Altwert gilt bei der Prüfung als gültige Auswahl. Die Profilmaske ersetzt ihn beim Laden und bei jeder Änderung durch den Wert.
+- `options_if`: Liste von Regeln `{"if": {key: [Werte]}, "options": [Werte]}` (`if` wie `visible_if`, nicht leer; `options` nicht leer, Teilmenge von `options`). Die erste Regel, deren Bedingungen alle zutreffen, legt die wählbaren Optionen fest (Reihenfolge wie in `options`); trifft keine zu, sind alle wählbar. Bedingungen werten wie `visible_if` aus (Quelle muss sichtbar sein, fehlender Wert = Standard).
+- Die Profilmaske zeigt nur wählbare Optionen. Ein gespeicherter, nicht wählbarer Wert bleibt sichtbar (als letzte Option) und trägt den Fehler der Prüfung.
+- Der Server prüft `options_if` nicht selbst; die Regeln von `validate_profile` bleiben die Prüfung. Jede Regel muss zu ihnen passen (Test).
+
+### 8.5 Abhängige Auswahl im Transcode-Profil
+
+Optionen eines Feldes hängen nur von Feldern darüber ab.
+
+| Feld | Bedingung | Wählbar |
+|---|---|---|
+| `video.codec` | Format MP4 | H.264, H.265 |
+| `video.codec` | Format MXF | DNxHD, DNxHR |
+| `audio.codec` | Format MP4 oder M4A | AAC |
+| `audio.codec` | Format MXF oder WAV | PCM |
+| `audio.layout` | Format MXF | Mono |
+| `video.fallback_fps` | Codec DNxHD und Klasse k | Bildraten der Klasse k (185x: 25) |
+| `video.scan` | Codec H.265 | Progressiv |
+| `video.scan` | Codec DNxHD und Klasse ohne Interlaced-Raten | Progressiv |
+| `audio.mix` | Anzahl Spuren 2–16 | Erste Kanäle |
+
+### 8.6 Werte sichtbar werdender Felder (Fehlerkorrektur)
+
+Wird ein Feld sichtbar (z. B. „Start-Timecode“ nach „Timecode: Neu“) und hat noch keinen Wert, setzt die Profilmaske seinen Standard als Wert (Pflichtfeld ohne Standard: wie beim neuen Profil). Nach jeder Änderung passt sie außerdem jede sichtbare Auswahl an, deren Wert nicht mehr wählbar ist: Standard, wenn wählbar, sonst erste wählbare Option. Beim Laden eines Profils nur Standards fehlender sichtbarer Felder und `aliases`, keine Anpassung nicht wählbarer Werte.
+
+### 8.7 Ausgänge am Modul
+
+Zellen der Ausgangsschichten haben dieselbe Höhe wie die Ausgänge ohne Schichten (Watchfolder, „Erfolg“): Innenabstand oben 2 px, unten 7 px, Schriftgröße `xs`, keine Mindesthöhe. Ersetzt „Zellenhöhe +10 %“ aus Abschnitt 2.
+
+### 8.8 Ausgangsliste (Seite 1)
+
+Ersetzt den Punkt „Ausgangsliste“ in Abschnitt 3.
+
+- Je Ausgang ein Eintrag mit zwei Zeilen. Zeile 1: Eingabefeld „Name“ (Platzhalter „Ohne Name“), daneben der Profilname, dann Pfeil hoch, Pfeil runter (an den Enden gesperrt) und Papierkorb. Zeile 2 (kleiner, gedimmt): Ordnerpfad.
+- Profilname: Name des Profils (unbekannt: „Profil unbekannt“); ohne Profil „Kein Profil“ (gedimmt). Klick: mit Profil Seite 3 „Profil bearbeiten“, ohne Profil Seite 3 „Neues Profil“ für diesen Ausgang (schreibgeschützt ohne Profil: nicht klickbar).
+- Ordnerpfad: Pfad des Ordners, leer „Kein Ordner“. Klick: Seite 2.
+- Lange Texte enden mit „…“ (voller Text als Tooltip).
+- Die Symbole `folder-input` und `settings` in der Liste entfallen.
+- „Ausgang hinzufügen“ legt den Eintrag an (wie bisher) und setzt den Fokus in sein Namensfeld; Seite 2 öffnet sich nicht.
+- Schreibgeschützt: Namensfeld gesperrt, Pfeile und Papierkorb gesperrt, Profilname (mit Profil) und Pfad öffnen die Seiten zum Ansehen.
+- Rote Umrandung bei Fehlern, Aufleuchten beim Verschieben und „Höchstens 8 Ausgänge“ wie bisher.
+
+### 8.9 Seite „Module“, Profile
+
+In der Detailansicht eines Profils entfällt „Löschen“ (wie bei Presets); gelöscht wird über die Auswahl in der Liste und „Löschen“ in der Kopfleiste.
+
+### 8.10 Workflow-Ansicht
+
+Reiter „Bearbeiten“ mit Symbol `pencil` (wie im Teilen-Dialog) statt `rename`.
