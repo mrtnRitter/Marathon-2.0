@@ -225,4 +225,3 @@ Niedrige Priorität, ganz hinten (F1).
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
-- 

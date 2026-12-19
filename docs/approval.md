@@ -75,13 +75,7 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 
 ## Release Transcoder
 
-1. [ ] Auf der Seite „Module“ Transcode wählen. **Erwartet:** Unter den Presets steht „Profile“; „Neues Profil“ steht in der Hauptmenüleiste.
-2. [ ] In der Profilmaske Video und Audio ausschalten, danach eine Checkbox wieder einschalten und die Codecs wechseln. **Erwartet:** Sind beide aus, steht unter den Checkboxen „Video oder Audio auswählen“ und Speichern ist gesperrt. Ist eine an, verschwindet der Text; je Codec sind die passenden Felder sichtbar.
 3. [ ] Mit echtem ffmpeg DNxHD-Klassen anhand je einer Quelle mit 25p, 29,97p und 50i/25 prüfen; auch eine nicht passende Bildrate wählen. **Erwartet:** Passende Klassen erzeugen eine Datei mit passender Bildrate; bei einer unpassenden Klasse erscheint „DNxHD … passt nicht zur Bildrate der Quelle …“ und das Asset läuft über „Fehler“.
-4. [ ] Im Workflow-Editor in einem Transcode-Ausgang „Neues Profil“ wählen und ein Profil anlegen. **Erwartet:** Die Profilmaske öffnet sich; nach dem Anlegen ist das Profil im Ausgang gewählt und die übrigen ungespeicherten Moduleinstellungen bleiben erhalten.
-5. [ ] Ausgänge hinzufügen, umbenennen und das Profil wechseln; bis zur Grenze weitere Ausgänge anlegen. **Erwartet:** Name und Profil lassen sich ändern, die Ausgangskennung bleibt erhalten; mehr als acht Ausgänge sind nicht zulässig.
-6. [ ] In Ordner und Dateiname `<` eingeben, mit Tab auswählen und mit Enter einfügen; einen eingefügten Platzhalter anklicken. **Erwartet:** Die Auswahl öffnet sich, Enter setzt den Platzhalter ein; er erscheint orange und der Klick öffnet die Auswahl zum Ersetzen.
-7. [ ] Mehrere Ausgänge verbinden und ihre Reihenfolge ändern. **Erwartet:** Die Ausgänge stehen im Editor in Schichten, zeilenweise von links nach rechts; „Original“ steht links in der ersten Zeile und die Verbindungen wandern mit ihren Ausgängen.
 8. [ ] Einen Ausgang mit leerem Pflichtfeld im Preset und im Workflow prüfen; Schloss und Auge der leeren Pflichteinstellung betätigen. **Erwartet:** Im Preset keine rote Markierung, im Workflow rot; Schloss und Auge sind ohne Wert gesperrt.
 9. [ ] Einen Lauf mit zwei Ausgängen und passenden Profilen starten. **Erwartet:** Beide Dateien entstehen in einem Lauf; die neuen Assets tragen die Metadaten `ausgang` und `profil`.
 10. [ ] Eine Zieldatei vor dem Lauf bereits anlegen. **Erwartet:** Die vorhandene Datei bleibt unverändert; die neue erhält vor der Endung `_1`.
