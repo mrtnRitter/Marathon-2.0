@@ -1,6 +1,8 @@
 import type { FieldSpec, FieldValue, ModuleSettingColumn, ModuleType, Profile, RowValue } from '../data/types'
 // @ts-expect-error Native Node tests require the explicit TypeScript extension.
 import { to_path_ref } from './path_ref.ts'
+// @ts-expect-error Native Node tests require the explicit TypeScript extension.
+import { pattern_parts } from './pattern_input.ts'
 
 export function parse_extensions(raw: string): { values: string[]; invalid: string | null } {
   const values: string[] = []
@@ -80,6 +82,47 @@ export function required_block_cell_missing(column: ModuleSettingColumn, value: 
   if (!column.required) return false
   if (column.type === 'path') return !to_path_ref(value).path.trim()
   return value == null || (typeof value === 'string' && !value.trim())
+}
+
+function _output_pattern_error(value: string, filename: boolean): string | undefined {
+  let filename_error: string | undefined
+  let removed_placeholder = false
+  for (const part of pattern_parts(value)) {
+    if (part.kind === 'placeholder') {
+      removed_placeholder ||= part.text === 'rendition'
+      continue
+    }
+    // Escaped braces are decoded to one character by the pattern editor.
+    if (part.text.length === part.end - part.start) {
+      const brace = part.text.search(/[{}]/)
+      if (brace >= 0) return `Muster: ungültige Klammer an Stelle ${Array.from(value.slice(0, part.start + brace)).length + 1}`
+    }
+    if (filename && !filename_error) {
+      const character = [...part.text].find(char => char.charCodeAt(0) < 32 || '<>:"/\\|?*'.includes(char))
+      if (character) filename_error = character.charCodeAt(0) < 32 ? 'Steuerzeichen nicht erlaubt' : `Ungültiges Zeichen: ${character}`
+    }
+  }
+  return removed_placeholder ? 'Muster: Wert fehlt für „rendition“' : filename_error
+}
+
+/** Return the same field and row feedback for the output list and detail page. */
+export function output_row_errors(setting: FieldSpec, row: RowValue, index: number, setting_error?: string | null,
+  path_error?: (row_index: number, column_key: string, path: string) => string | undefined,
+): { fields: Record<string, string>; row: string | undefined } {
+  const fields: Record<string, string> = {}
+  for (const column of setting.columns ?? []) {
+    if (setting.row_id && column.key === 'id') continue
+    const cell = row[column.key]
+    const path = column.type === 'path' ? to_path_ref(cell).path : undefined
+    const value = path ?? (typeof cell === 'string' ? cell : '')
+    const message = required_block_cell_missing(column, cell) ? `${column.label} fehlt`
+      : (column.pattern ? _output_pattern_error(value, column.type === 'text') : undefined)
+        ?? (path === undefined ? undefined : path_error?.(index, column.key, path))
+    if (message) fields[column.key] = message
+  }
+  const prefix = `Ausgang ${index + 1}: `
+  const message = setting_error?.startsWith(prefix) ? setting_error.slice(prefix.length) : undefined
+  return { fields, row: message && !Object.values(fields).includes(message) ? message : undefined }
 }
 
 /** Limit the form wait to 15 seconds even if the request ignores its abort signal. */

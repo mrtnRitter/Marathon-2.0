@@ -163,5 +163,8 @@ def audio_args(profile: Mapping[str, Any]) -> list[str]:
         codec = "pcm_s16le" if audio.get("bit_depth") == "16 Bit" else "pcm_s24le"
         args = ["-c:a", codec]
     else:
-        args = ["-c:a", "aac", "-b:a", str(audio.get("bitrate", "320k"))]
+        bitrate = str(audio.get("bitrate", "320"))
+        if not bitrate.endswith(("k", "M")):
+            bitrate = f"{float(bitrate.replace(',', '.')):g}k"
+        args = ["-c:a", "aac", "-b:a", bitrate]
     return args + ["-ar", str(audio.get("sample_rate", "48000"))]

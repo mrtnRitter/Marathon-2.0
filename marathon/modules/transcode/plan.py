@@ -14,8 +14,8 @@ from marathon.modules.transcode.plan_video import VideoSource, black_source, fit
 
 
 # EXCEPTIONS
-class Rejected(Exception):
-    """Raised when media cannot be planned for transcoding."""
+class NotProcessable(Exception):
+    """Raised when media cannot be processed."""
 
 
 @dataclass(frozen=True)
@@ -55,9 +55,9 @@ def _video_info(stream: Mapping[str, Any], format_data: Mapping[str, Any]) -> Vi
     try:
         width, height = int(stream.get("width")), int(stream.get("height"))
     except (TypeError, ValueError, OverflowError):
-        raise Rejected("Bildgröße unbekannt") from None
+        raise NotProcessable("Bildgröße unbekannt") from None
     if width <= 0 or height <= 0:
-        raise Rejected("Bildgröße unbekannt")
+        raise NotProcessable("Bildgröße unbekannt")
     sar = _positive_fraction(stream.get("sample_aspect_ratio")) or Fraction(1)
     fps = _positive_fraction(stream.get("avg_frame_rate")) or _positive_fraction(stream.get("r_frame_rate")) or Fraction(0)
     color_tags = {"colorspace": "color_space", "color_primaries": "color_primaries", "color_trc": "color_transfer"}
@@ -69,12 +69,18 @@ def _video_info(stream: Mapping[str, Any], format_data: Mapping[str, Any]) -> Vi
 
 def analyse(probe: Mapping[str, Any]) -> MediaInfo:
     """Extract the first video stream, all audio streams, and playable duration."""
-    streams = probe.get("streams") or ()
+    streams = probe.get("streams")
+    format_data = probe.get("format", {})
+    if (
+        not isinstance(streams, list)
+        or any(not isinstance(stream, Mapping) for stream in streams)
+        or not isinstance(format_data, Mapping)
+    ):
+        raise NotProcessable("Datei nicht lesbar: ffprobe-Ausgabe ungültig")
     video_stream = next((stream for stream in streams if stream.get("codec_type") == "video"), None)
     audio_streams = [stream for stream in streams if stream.get("codec_type") == "audio"]
     if video_stream is None and not audio_streams:
-        raise Rejected("Weder Bild noch Ton")
-    format_data = probe.get("format") or {}
+        raise NotProcessable("Weder Bild noch Ton")
     video = _video_info(video_stream, format_data) if video_stream is not None else None
     duration = _positive_float(format_data.get("duration"))
     if duration is None and video_stream is not None:
@@ -82,8 +88,13 @@ def analyse(probe: Mapping[str, Any]) -> MediaInfo:
     if duration is None:
         duration = max((_positive_float(stream.get("duration")) or 0 for stream in audio_streams), default=0)
     if not duration:
-        raise Rejected("Dauer unbekannt")
-    audio = tuple((int(stream.get("channels") or 0), stream.get("channel_layout")) for stream in audio_streams)
+        raise NotProcessable("Dauer unbekannt")
+    try:
+        audio = tuple((int(stream.get("channels") or 0), stream.get("channel_layout")) for stream in audio_streams)
+        if any(layout is not None and not isinstance(layout, str) for _, layout in audio):
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
+        raise NotProcessable("Datei nicht lesbar: ffprobe-Ausgabe ungültig") from None
     return MediaInfo(video, audio, duration)
 
 
@@ -120,7 +131,7 @@ def build_command(
             command += ["-map", label]
         command += audio_args(profile)
         command += ["-map_metadata", "0"] if profile.get("metadata") else ["-map_metadata", "-1", "-map_chapters", "-1"]
-        if container in {"MP4", "MOV", "M4A"} and profile.get("faststart"):
+        if container in {"MP4", "MOV", "M4A"}:
             command += ["-movflags", "+faststart"]
         command += ["-f", "ipod" if container == "M4A" else container.lower(), path]
     if graph:

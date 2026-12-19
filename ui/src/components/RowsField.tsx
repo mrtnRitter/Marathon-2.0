@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } f
 import type { FieldSpec, FieldValue, ModuleSettingColumn, Profile, ProfileRef, ProfileReference, RowCellValue, RowValue } from '../data/types'
 import { column_profile_kind, profile_options } from '../lib/profiles'
 import { new_row_id } from '../lib/module_outputs'
-import { move_block_row, new_block_row, rename_block_for_profile, required_block_cell_missing } from '../lib/module_settings'
+import { move_block_row, new_block_row, output_row_errors, rename_block_for_profile, required_block_cell_missing } from '../lib/module_settings'
 import { get_workers } from '../data/api'
 import { path_chip, selected_path_ref, to_path_ref, typed_path_ref } from '../lib/path_ref'
 import { FileBrowserDialog } from './FileBrowserDialog'
@@ -21,6 +21,7 @@ interface Props {
   on_profile_change?: (row_index: number, profile: Profile | null) => void
   on_block_profile_change?: (row_index: number, column: ModuleSettingColumn, profile: Profile | null) => void
   on_new_profile?: (row_id: string, column_key: string, kind: string) => void
+  on_edit_profile?: (row_id: string, column_key: string, kind: string) => void
   mark_required?: boolean
   worker_names?: Readonly<Record<string, string>>
   path_error?: (row_index: number, column_key: string, path: string) => string | undefined
@@ -154,8 +155,13 @@ function RowsTable({ setting, value, on_change, read_only = false, error, profil
 }
 
 
+/** Render only the specified block's fields, without list actions. */
+export function SingleRowBlock(props: Props & { row_id: string }) {
+  return <BlockRows {...props} single_row_id={props.row_id} />
+}
+
 function BlockRows({ setting, value, on_change, read_only = false, error, profiles, refs = {},
-  on_block_profile_change, on_new_profile, mark_required = false, worker_names, path_error }: Props) {
+  on_block_profile_change, on_new_profile, on_edit_profile, mark_required = false, worker_names, path_error, single_row_id }: Props & { single_row_id?: string }) {
   const columns = (setting.columns ?? []).filter(column => !setting.row_id || column.key !== 'id')
   const name_column = columns.find(column => column.key === 'name')
   const rows_value = value ?? setting.default
@@ -204,15 +210,28 @@ function BlockRows({ setting, value, on_change, read_only = false, error, profil
     const reference = profile ? { id: profile.id, revision: is_profile_reference(pinned) ? pinned.revision : profile.revision } : null
     update_row(index, rename_block_for_profile(row, { ...row, [column.key]: reference }, profile, previous_name))
   }
-  const render_cell = (row: RowValue, index: number, column: ModuleSettingColumn) => <BlockCell
+  const render_cell = (row: RowValue, index: number, column: ModuleSettingColumn, output_errors?: Record<string, string>) => <BlockCell
     key={column.key} column={column} row={row} row_index={index} read_only={read_only}
-    invalid={mark_required ? required_block_cell_missing(column, row[column.key]) : Boolean(error)}
+    invalid={!output_errors && (mark_required ? required_block_cell_missing(column, row[column.key]) : Boolean(error))}
     worker_names={worker_names ?? loaded_worker_names}
-    path_error={column.type === 'path' ? path_error?.(index, column.key, to_path_ref(row[column.key]).path) : undefined}
+    field_error={output_errors ? output_errors[column.key]
+      : column.type === 'path' ? path_error?.(index, column.key, to_path_ref(row[column.key]).path) : undefined}
     profiles={profiles} refs={refs} allow_new_profile={Boolean(on_new_profile && typeof row.id === 'string')}
+    output_page={single_row_id !== undefined}
+    on_edit_profile={on_edit_profile && single_row_id !== undefined ? kind => on_edit_profile(single_row_id, column.key, kind) : undefined}
     on_change={cell => update_row(index, { ...row, [column.key]: cell })}
     on_profile_change={selected => update_profile(row, index, column, selected)}
   />
+
+  if (single_row_id !== undefined) {
+    const index = rows.findIndex(row => row?.id === single_row_id)
+    if (index < 0) return null
+    const feedback = output_row_errors(setting, rows[index], index, error, path_error)
+    return <div className="rows-field-block">
+      {columns.map(column => render_cell(rows[index], index, column, feedback.fields))}
+      {feedback.row && <div className="form-field-error">{feedback.row}</div>}
+    </div>
+  }
 
   return <div className="form-field form-field-rows">
     <div className="form-field-label">{setting.label}</div>
@@ -254,20 +273,22 @@ interface BlockCellProps {
   profiles?: readonly Profile[]
   refs: Readonly<Record<string, ProfileRef>>
   allow_new_profile: boolean
+  output_page: boolean
+  on_edit_profile?: (kind: string) => void
   worker_names?: Readonly<Record<string, string>>
-  path_error?: string
+  field_error?: string
   on_change: (value: RowCellValue) => void
   on_profile_change: (selected: string) => void
 }
 
-function BlockCell({ column, row, row_index, read_only, invalid, profiles, refs, allow_new_profile, worker_names, path_error, on_change, on_profile_change }: BlockCellProps) {
+function BlockCell({ column, row, row_index, read_only, invalid, profiles, refs, allow_new_profile, output_page, on_edit_profile, worker_names, field_error, on_change, on_profile_change }: BlockCellProps) {
   const id = useId()
   const [dialog_open, set_dialog_open] = useState(false)
   const cell = row[column.key]
   const path_ref = column.type === 'path' ? to_path_ref(cell) : null
   const path = path_ref?.path ?? null
   const chip = path_ref && (path_ref.worker_id === null || worker_names) ? path_chip(path_ref, worker_names ?? {}) : null
-  const has_error = invalid || Boolean(path_error)
+  const has_error = invalid || Boolean(field_error)
   const text = path ?? (cell == null ? '' : String(cell))
   const label = `${column.label} ${row_index + 1}`
   const control_props = { id, className: has_error ? 'input input-error' : 'input', 'aria-label': label, 'aria-invalid': has_error || undefined }
@@ -280,9 +301,19 @@ function BlockCell({ column, row, row_index, read_only, invalid, profiles, refs,
     const offer_new = !read_only && allow_new_profile && kind !== null
     control = <select {...control_props} value={reference?.id ?? ''} disabled={read_only || (profiles === undefined && !offer_new)}
       onChange={event => on_profile_change(event.target.value)}>
-      {options.map(option => <option key={option.reference?.id ?? 'none'} value={option.reference?.id ?? ''}>{option.label}</option>)}
-      {offer_new && <option value={new_profile_value}>Neues Profil</option>}
+      {output_page && !reference && <option value="" disabled>Profil wählen</option>}
+      {output_page && offer_new && <option value={new_profile_value}>Neues Profil</option>}
+      {options.filter(option => !output_page || option.reference !== null).map(option =>
+        <option key={option.reference?.id ?? 'none'} value={option.reference?.id ?? ''}>{option.label}</option>)}
+      {!output_page && offer_new && <option value={new_profile_value}>Neues Profil</option>}
     </select>
+    if (output_page && reference) control = <div className="form-field-row">
+      {control}
+      <button type="button" className="button" title="Profil bearbeiten" aria-label="Profil bearbeiten"
+        disabled={!kind || !on_edit_profile} onClick={() => { if (kind) on_edit_profile?.(kind) }}>
+        <Icon name="settings" />
+      </button>
+    </div>
   } else if (column.type === 'select') {
     control = <select {...control_props} value={text} disabled={read_only} onChange={event => update_text(event.target.value)}>
       {column.options?.map(option => <option key={option}>{option}</option>)}
@@ -302,6 +333,6 @@ function BlockCell({ column, row, row_index, read_only, invalid, profiles, refs,
       {dialog_open && !read_only && <FileBrowserDialog open mode="folder" initial_path={path}
         on_select={(selected, worker) => on_change(selected_path_ref(selected, worker))} on_close={() => set_dialog_open(false)} />}
     </div>}
-    {path_error && <div className="form-field-error">{path_error}</div>}
+    {field_error && <div className="form-field-error">{field_error}</div>}
   </div>
 }

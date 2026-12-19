@@ -5,8 +5,9 @@ import { ShareDialog } from '../../components/ShareDialog'
 import { SlidePanel } from '../../components/SlidePanel'
 import { ApiError, create_profile, delete_profile, update_profile } from '../../data/api'
 import type { ModuleType, Profile } from '../../data/types'
-import { default_profile_values, get_path, profile_name_taken, profile_save_blocked, prune_profile_values, visible_profile_fields } from '../../lib/profiles'
+import { default_profile_values, profile_name_taken, profile_required_errors, profile_save_blocked, prune_profile_values, visible_profile_fields } from '../../lib/profiles'
 import { ProfileForm } from './ProfileForm'
+import { use_profile_validation } from './use_profile_validation'
 
 interface ProfilePanelProps {
   module_type: ModuleType
@@ -30,9 +31,17 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
   const [share_open, set_share_open] = useState(false)
   const [delete_confirm_open, set_delete_confirm_open] = useState(false)
   const can_edit = profile?.can_edit ?? true
+  const validation = use_profile_validation(module_type.id, can_edit ? current_kind?.kind ?? null : null, values)
+  const required_errors = profile_required_errors(current_kind?.fields ?? [], values)
+  const field_errors = { ...validation.errors, ...required_errors, ...server_field_errors }
   const save_blocked = current_kind ? profile_save_blocked(current_kind.fields, values) : false
   const duplicate_name = profile_name_taken(profiles, kind_name, name, profile?.id)
-  const visible_name_error = name_error || (duplicate_name && name.trim() ? `Name bereits vergeben: ${name.trim()}` : '')
+  const trimmed_name = name.trim()
+  const local_name_error = Array.from(trimmed_name).length > 100 ? 'Name ist zu lang (max. 100 Zeichen)'
+    : duplicate_name ? `Name bereits vergeben: ${trimmed_name}` : ''
+  const visible_name_error = name_error || local_name_error
+  const can_save = can_edit && !saving && !deleting && Boolean(trimmed_name) && !visible_name_error && !save_blocked
+    && Object.keys(required_errors).length === 0 && (validation.status === 'valid' || validation.status === 'unavailable')
 
   const close = () => {
     if (saving || deleting) return
@@ -43,8 +52,7 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
 
   const update_values = (next: Record<string, unknown>) => {
     set_values(next)
-    set_server_field_errors(current => Object.fromEntries(Object.entries(current).filter(([key]) =>
-      Object.is(get_path(values, key), get_path(next, key)))))
+    set_server_field_errors({})
     set_form_error('')
   }
 
@@ -58,14 +66,10 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
   }
 
   const save = async () => {
-    if (saving || !can_edit || !current_kind || save_blocked) return
+    if (!can_save || !current_kind) return
     set_name_error('')
     set_server_field_errors({})
     set_form_error('')
-    if (duplicate_name) {
-      set_name_error(`Name bereits vergeben: ${name.trim()}`)
-      return
-    }
     const saved_values = prune_profile_values(current_kind.fields, values)
     set_saving(true)
     try {
@@ -108,14 +112,14 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
   const actions = can_edit ? [
     { label: 'Abbrechen', icon: 'close', on_click: close, disabled: saving || deleting },
     ...(profile ? [{ label: 'Löschen', icon: 'trash', on_click: () => set_delete_confirm_open(true), danger: true, disabled: saving || deleting }] : []),
-    { label: profile ? 'Speichern' : 'Anlegen', icon: profile ? 'save' : 'plus', on_click: save, primary: true, disabled: saving || deleting || !name.trim() || Boolean(visible_name_error) || !current_kind || save_blocked },
+    { label: profile ? 'Speichern' : 'Anlegen', icon: profile ? 'save' : 'plus', on_click: save, primary: true, disabled: !can_save || !current_kind },
   ] : [{ label: 'Abbrechen', icon: 'close', on_click: close }]
 
   return (
     <>
       <SlidePanel open title={profile?.name ?? 'Neues Profil'} icon="settings" on_close={close} actions={actions}>
         {form_error && <p className="modules-error" role="alert">{form_error}</p>}
-        <FormField spec={{ key: 'profile-name', label: 'Name', type: 'text' }} value={name} disabled={!can_edit || saving || deleting} error={visible_name_error} on_change={value => { set_name(String(value)); set_name_error(''); set_form_error('') }} />
+        <FormField spec={{ key: 'profile-name', label: 'Name', type: 'text' }} value={name} disabled={!can_edit || saving || deleting} error={visible_name_error} on_change={value => { set_name(String(value)); set_name_error(''); set_server_field_errors({}); set_form_error('') }} />
         {profile_kinds.length > 1 && (
           <div className="form-field">
             <label htmlFor="profile-kind" className="form-field-label">Art</label>
@@ -130,7 +134,7 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
           kind_fields={current_kind.fields}
           values={values}
           on_change={update_values}
-          errors={server_field_errors}
+          errors={field_errors}
           read_only={!can_edit || saving || deleting}
         />}
       </SlidePanel>

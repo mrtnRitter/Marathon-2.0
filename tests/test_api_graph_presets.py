@@ -349,14 +349,14 @@ def test_non_admin_may_move_only_preset_original_block_layout(preset_api):
     profile_response = client.post("/api/v1/profiles", json={
         "module_type_id": "transcode", "kind": "transcode", "name": "Layout profile",
         "values": {
-            "container": "MP4", "faststart": True, "metadata": False,
+            "container": "MP4", "metadata": False,
             "video": {"enabled": True, "codec": "H.264", "frame": "Fest", "width": 1920, "height": 1080,
                       "rate_control": "Variable Bitrate", "bit_depth": "8 Bit", "color": "BT.709",
-                      "scan": "Progressiv", "fit": "Einpassen", "fallback_fps": "25", "bitrate": "10M",
-                      "maxrate": "10.5M", "bufsize": "20M", "cpu_preset": "medium",
-                      "nvenc_preset": "p5", "nvenc_tune": "hq"},
+                      "scan": "Progressiv", "fit": "Mit Balken", "fallback_fps": "25", "bitrate": "10",
+                      "maxrate": "10,5", "bufsize": "20", "cpu_preset": "medium",
+                      "nvenc_preset": "p5"},
             "timecode": {"mode": "Wie Quelle"},
-            "audio": {"enabled": True, "codec": "AAC", "bitrate": "320k", "sample_rate": "48000",
+            "audio": {"enabled": True, "codec": "AAC", "bitrate": "320", "sample_rate": "48000",
                       "layout": "Stereo", "tracks": 1, "mix": "Erste Kanäle"},
         },
     })

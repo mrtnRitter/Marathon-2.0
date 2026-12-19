@@ -524,15 +524,17 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
           {mode === 'edit' && <EditLockNotice object_type="workflow" object_id={graph.workflow_id} state={lock_state} on_retry={on_lock_retry} />}
           {header_slots.status && createPortal(
             <>
-              <span className="dim">{nodes.length} Module · {edges.length} Verbindungen</span>
-              {dirty && <span className="chip unsaved">ungespeichert</span>}
-              {editing && invalid.length > 0 && <span className="chip invalid">Einstellungen prüfen: {invalid.map(node => node.data.module.name).join(', ')}</span>}
+              {dirty && <span className="chip unsaved" title="ungespeichert">ungespeichert</span>}
+              {changed_preset_names.length > 0 && <span className="chip" title={`Preset geändert: ${changed_preset_names.join(', ')}`}>Preset geändert: {changed_preset_names.join(', ')}</span>}
+              {editing && invalid.length > 0 && (() => {
+                const text = `Einstellungen prüfen: ${invalid.map(node => node.data.module.name).join(', ')}`
+                return <span className="chip invalid" title={text}>{text}</span>
+              })()}
             </>,
             header_slots.status,
           )}
-          {header_slots.actions && (editing || changed_preset_names.length > 0) && createPortal(
+          {header_slots.actions && editing && createPortal(
             <>
-              {changed_preset_names.length > 0 && <span className="chip">Preset geändert: {changed_preset_names.join(', ')}</span>}
               {editing && <>
                 <Button label="Verwerfen" icon="undo" on_click={reset} disabled={!dirty} />
                 <Button label="Speichern" icon="save" primary on_click={save} disabled={!dirty || saving} />

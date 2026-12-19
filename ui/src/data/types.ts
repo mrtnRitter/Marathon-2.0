@@ -192,6 +192,7 @@ export interface FieldSpec {
   type: 'text' | 'number' | 'select' | 'boolean' | 'path' | 'extensions' | 'priolist' | 'rows'
   required?: boolean
   layout?: 'blocks'
+  max_rows?: number
   pattern?: boolean
   placeholders?: string[]
   columns?: ModuleSettingColumn[]
@@ -224,6 +225,8 @@ export interface ProfileFieldSpec {
   visible_if?: Record<string, unknown[]>
   section?: string
   placement?: 'top'
+  row?: string
+  advanced?: boolean
   text_from?: string
   texts?: Record<string, string>
   required?: boolean

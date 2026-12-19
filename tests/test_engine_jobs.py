@@ -419,14 +419,14 @@ def test_create_transcode_job_resolves_deleted_profile_revision(db_engine):
     from marathon.server.auth.sessions import AuthUser
 
     values = {
-        "container": "MP4", "faststart": True, "metadata": False,
+        "container": "MP4", "metadata": False,
         "video": {"enabled": True, "codec": "H.264", "frame": "Fest", "width": 1920, "height": 1080,
                   "rate_control": "Variable Bitrate", "bit_depth": "8 Bit", "color": "BT.709",
-                  "scan": "Progressiv", "fit": "Einpassen", "fallback_fps": "25", "bitrate": "5M",
-                  "maxrate": "5.25M", "bufsize": "10M", "cpu_preset": "medium",
-                  "nvenc_preset": "p5", "nvenc_tune": "hq"},
+                  "scan": "Progressiv", "fit": "Mit Balken", "fallback_fps": "25", "bitrate": "5",
+                  "maxrate": "5,25", "bufsize": "10", "cpu_preset": "medium",
+                  "nvenc_preset": "p5"},
         "timecode": {"mode": "Wie Quelle"},
-        "audio": {"enabled": True, "codec": "AAC", "bitrate": "320k", "sample_rate": "48000",
+        "audio": {"enabled": True, "codec": "AAC", "bitrate": "320", "sample_rate": "48000",
                   "layout": "Stereo", "tracks": 1, "mix": "Erste Kanäle"},
     }
     user = AuthUser("profile-owner", "profile-owner@test.local", "Owner", "user", "session")
@@ -458,14 +458,14 @@ def test_create_transcode_job_fails_when_profile_revision_was_purged(db_engine):
 
     user = AuthUser("profile-owner", "purged-profile@test.local", "Owner", "user", "session")
     values = {
-        "container": "MP4", "faststart": True, "metadata": False,
+        "container": "MP4", "metadata": False,
         "video": {"enabled": True, "codec": "H.264", "frame": "Fest", "width": 1920, "height": 1080,
                   "rate_control": "Variable Bitrate", "bit_depth": "8 Bit", "color": "BT.709",
-                  "scan": "Progressiv", "fit": "Einpassen", "fallback_fps": "25", "bitrate": "5M",
-                  "maxrate": "5.25M", "bufsize": "10M", "cpu_preset": "medium",
-                  "nvenc_preset": "p5", "nvenc_tune": "hq"},
+                  "scan": "Progressiv", "fit": "Mit Balken", "fallback_fps": "25", "bitrate": "5",
+                  "maxrate": "5,25", "bufsize": "10", "cpu_preset": "medium",
+                  "nvenc_preset": "p5"},
         "timecode": {"mode": "Wie Quelle"},
-        "audio": {"enabled": True, "codec": "AAC", "bitrate": "320k", "sample_rate": "48000",
+        "audio": {"enabled": True, "codec": "AAC", "bitrate": "320", "sample_rate": "48000",
                   "layout": "Stereo", "tracks": 1, "mix": "Erste Kanäle"},
     }
     with db_engine.begin() as connection:
@@ -494,14 +494,14 @@ def test_create_transcode_job_fails_for_mixed_profile_revisions(db_engine):
 
     user = AuthUser("profile-owner", "mixed-profile@test.local", "Owner", "user", "session")
     values = {
-        "container": "MP4", "faststart": True, "metadata": False,
+        "container": "MP4", "metadata": False,
         "video": {"enabled": True, "codec": "H.264", "frame": "Fest", "width": 1920, "height": 1080,
                   "rate_control": "Variable Bitrate", "bit_depth": "8 Bit", "color": "BT.709",
-                  "scan": "Progressiv", "fit": "Einpassen", "fallback_fps": "25", "bitrate": "5M",
-                  "maxrate": "5.25M", "bufsize": "10M", "cpu_preset": "medium",
-                  "nvenc_preset": "p5", "nvenc_tune": "hq"},
+                  "scan": "Progressiv", "fit": "Mit Balken", "fallback_fps": "25", "bitrate": "5",
+                  "maxrate": "5,25", "bufsize": "10", "cpu_preset": "medium",
+                  "nvenc_preset": "p5"},
         "timecode": {"mode": "Wie Quelle"},
-        "audio": {"enabled": True, "codec": "AAC", "bitrate": "320k", "sample_rate": "48000",
+        "audio": {"enabled": True, "codec": "AAC", "bitrate": "320", "sample_rate": "48000",
                   "layout": "Stereo", "tracks": 1, "mix": "Erste Kanäle"},
     }
     with db_engine.begin() as connection:

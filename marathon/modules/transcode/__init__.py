@@ -19,7 +19,7 @@ from marathon.common.path_ref import parse_path_ref, validate_path, validate_pat
 from marathon.modules._job import JobStopped, ModuleJob, ModuleResult, RetryableError, SpawnedAsset, ToolMissing, check_stop
 from marathon.modules._pattern import PatternError, check_name_text, has_pattern, pattern_keys, render_pattern, static_base, validate_pattern
 from marathon.modules.transcode.plan import (
-    Rejected, analyse, build_command, error_tail, is_permanent_error, nvenc_probe_command,
+    NotProcessable, analyse, build_command, error_tail, is_permanent_error, nvenc_probe_command,
 )
 from marathon.modules.transcode.plan_video import PlanError, nvenc_codec
 from marathon.modules.transcode.profile_spec import PROFILE_FIELDS, validate_transcode_profile
@@ -31,7 +31,7 @@ probe_timeout_s = 60
 nvenc_timeout_s = 30
 defaults: dict[str, Any] = {"renditions": [], "encoder": "Automatisch"}
 _PLACEHOLDERS = ["name", "profil", "ausgang"]
-_FIXED_OUTPUTS = {"original", "rejected", "error"}
+_FIXED_OUTPUTS = {"original", "error"}
 _RENDITION_ID = re.compile(r"[a-z0-9_]{1,40}\Z")
 _nvenc_cache: dict[tuple[str, str], bool] = {}
 _nvenc_cache_lock = Lock()
@@ -46,8 +46,7 @@ MODULE = {
     "has_input": True,
     "outputs": [
         {"id": "original", "label": "Original", "description": "Der Master läuft weiter"},
-        {"id": "rejected", "label": "Abgelehnt", "description": "Master nicht verarbeitbar", "fail_unconnected": True},
-        {"id": "error", "label": "Fehler", "description": "Transcode nach allen Versuchen fehlgeschlagen"},
+        {"id": "error", "label": "Fehler", "description": "Quelle nicht verarbeitbar oder Transcode fehlgeschlagen"},
     ],
     "outputs_from": {
         "setting": "renditions",
@@ -61,6 +60,7 @@ MODULE = {
             "type": "rows",
             "row_id": True,
             "layout": "blocks",
+            "max_rows": 8,
             "required": True,
             "add_label": "Ausgang hinzufügen",
             "default": defaults["renditions"],
@@ -325,11 +325,14 @@ def _probe_media(job: ModuleJob, ffprobe: Path, source: Path) -> Mapping[str, An
     if return_code != 0:
         lines = [line.strip() for line in stderr.decode("utf-8", errors="replace").splitlines() if line.strip()]
         last_line = lines[-1] if lines else "ohne Meldung"
-        return ModuleResult(output="rejected", log=(f"Abgelehnt: Datei nicht lesbar: {last_line}",))
+        return ModuleResult(output="error", log=(f"Nicht verarbeitbar: Datei nicht lesbar: {last_line}",))
     try:
-        return json.loads(stdout)
+        probe = json.loads(stdout)
     except (json.JSONDecodeError, UnicodeDecodeError):
-        return ModuleResult(output="rejected", log=("Abgelehnt: Datei nicht lesbar: ffprobe-Ausgabe ungültig",))
+        probe = None
+    if isinstance(probe, dict):
+        return probe
+    return ModuleResult(output="error", log=("Nicht verarbeitbar: Datei nicht lesbar: ffprobe-Ausgabe ungültig",))
 
 
 def _probe_nvenc(job: ModuleJob, ffmpeg: Path, codec: str) -> bool:
@@ -636,8 +639,8 @@ def run(job: ModuleJob) -> ModuleResult:
         return probe
     try:
         media = analyse(probe)
-    except Rejected as error:
-        return ModuleResult(output="rejected", log=(f"Abgelehnt: {error}",))
+    except NotProcessable as error:
+        return ModuleResult(output="error", log=(f"Nicht verarbeitbar: {error}",))
 
     try:
         outputs = _file_targets(job)

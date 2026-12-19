@@ -75,7 +75,7 @@ def test_profile_write_permissions_names_and_revisions(db_engine):
         assert other_kind["name"] == "Proxy"
 
         changed = dict(profile["values"])
-        changed["video"] = {**changed["video"], "bitrate": "5M"}
+        changed["video"] = {**changed["video"], "bitrate": "5"}
         updated = update_profile(connection, owner, profile["id"], name="Proxy 2", values=changed)
         assert updated["revision"] == 2
         unchanged = update_profile(connection, owner, profile["id"], name="Proxy 2", values=changed)

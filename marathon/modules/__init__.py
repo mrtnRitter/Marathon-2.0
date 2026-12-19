@@ -48,6 +48,10 @@ def _valid_profile_field(field: Any) -> bool:
         return False
     if "section" in field and not isinstance(field["section"], str):
         return False
+    if "row" in field and (not isinstance(field["row"], str) or not field["row"]):
+        return False
+    if "advanced" in field and field["advanced"] is not True:
+        return False
     if "placement" in field and (field["type"] != "bool" or field["placement"] != "top"):
         return False
     if field["type"] == "info":

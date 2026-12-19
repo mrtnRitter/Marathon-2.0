@@ -571,9 +571,10 @@ Setzt Metadaten des Assets auf feste Werte oder Muster. Trage unter „Einträge
 
 ### Transcode (Kategorie „Medien“)
 
-Rechnet aus der Quelle alle Ausgänge in einem ffmpeg-Lauf. Jede erzeugte Datei läuft als neues Asset über ihren Ausgang weiter, die Quelle über „Original“. Scheitert der Lauf, läuft das Quell-Asset über „Fehler“ und die Teil-Dateien werden entfernt. Transcode wandelt die Bildrate nicht und führt kein Deinterlacing durch.
+Rechnet aus der Quelle alle Ausgänge in einem ffmpeg-Lauf. Jede erzeugte Datei läuft als neues Asset über ihren Ausgang weiter, die Quelle über „Original“. Scheitert der Lauf oder ist die Quelle nicht verarbeitbar (nicht lesbar, weder Bild noch Ton, Bildgröße oder Dauer unbekannt), läuft das Quell-Asset über „Fehler“ und die Teil-Dateien werden entfernt; eine nicht verarbeitbare Quelle wird nicht erneut versucht. Transcode wandelt die Bildrate nicht und führt kein Deinterlacing durch.
 
-- Unter „Ausgänge“ legst Du im Workflow 1 bis 8 Ausgänge an, im Preset 0 bis 8. Jeder Ausgang hat „Name“, „Profil“, „Ordner“ und „Dateiname“. Ein Profil kannst Du auf der Seite „Module“ oder über „Neues Profil“ in der Profilauswahl im Workflow-Editor anlegen.
+- Unter „Ausgänge“ legst Du im Workflow 1 bis 8 Ausgänge an, im Preset 0 bis 8. Die Seitenleiste zeigt die Ausgänge als Liste mit Pfeilen zum Verschieben, Papierkorb und zwei Symbolen: „Ausgang bearbeiten“ öffnet die Seite mit „Name“, „Profil“, „Ordner“ und „Dateiname“, „Profil bearbeiten“ die Profilmaske (ohne Profil „Neues Profil“). „← Zurück“ blättert zurück. Ein Profil kannst Du auf der Seite „Module“ oder über „Neues Profil“ in der Profilauswahl anlegen; Speichern eines bearbeiteten Profils legt einen neuen Stand an, den das Modul übernimmt.
+- Am Modul stehen „Original“ und „Fehler“ in der ersten Zeile, die Ausgänge darunter.
 - „Ordner“ und „Dateiname“ unterstützen die Platzhalter `{name}` (Quelldateiname ohne Endung), `{profil}` (Profilname) und `{ausgang}` (Ausgangsname) sowie Metadaten. „Dateiname“ ist ein Muster ohne Endung; der Standard ist `{name}_{ausgang}`. Tippe `<`, um die Auswahl zu öffnen; Tab wählt einen Treffer, Enter fügt ihn ein. Eingesetzte Platzhalter erscheinen orange und lassen sich zum Ersetzen anklicken.
 - Ist ein Dateiname bereits vergeben, ergänzt Transcode still `_1`, `_2` und so weiter; bestehende Dateien werden nicht überschrieben.
 - „Encoder“ bietet „Automatisch“ und „CPU“. „Automatisch“ nutzt je Ausgang NVENC, wenn Worker und Profil es können; sonst CPU. „CPU“ erzwingt CPU. Bei einem erkannten dauerhaften NVENC-Fehler wird der gesamte Lauf einmal mit CPU wiederholt.
@@ -583,10 +584,11 @@ Das Transcode-Profil legt fest, was und wie gewandelt wird:
 
 | Bereich | Einstellungen |
 |---|---|
-| Video und Audio | Checkboxen „Video“ und „Audio“; mindestens eine muss eingeschaltet sein. |
-| Video | Codec H.264, H.265, ProRes, DNxHD oder DNxHR; je nach Codec Bittiefe, Ratensteuerung, Qualität und Presets oder ProRes-Profil, DNxHD-Klasse bzw. DNxHR-Profil. Dazu Bildgröße, Einpassung, Halbbilder, Farbraum und Timecode. |
-| Audio | Codec AAC oder PCM, Bitrate bzw. Bittiefe, Abtastrate, Spuren, Anzahl und Belegung. |
-| Datei | Container MP4, MOV, MXF, M4A oder WAV, Faststart und Metadatenübernahme. Die verfügbaren Kombinationen hängen von den Codecs ab. |
+| Container | Checkboxen „Video“ und „Audio“ (mindestens eine), „Format“ MP4, MOV, MXF, M4A oder WAV und „Metadaten übernehmen“. Die verfügbaren Kombinationen hängen von den Codecs ab. MP4, MOV und M4A werden immer mit Faststart geschrieben. |
+| Video | Codec H.264, H.265, ProRes, DNxHD oder DNxHR; je nach Codec Bittiefe, Bitratenmodus, „Bitrate (Mbit/s)“, „Höchstrate (Mbit/s)“, Qualität oder ProRes-Profil, DNxHD-Klasse bzw. DNxHR-Profil. Dazu Bildgröße (Breite und Höhe), Werte „ohne Quelle“ für Quellen ohne Bild, Einpassung („Mit Balken“, „Beschneiden“, „Strecken“), Scan, Farbraum und Timecode. Unter „Erweitert“: „Puffer (Mbit)“ (leer = 2 × Bitrate), CPU-Preset und NVENC-Preset. |
+| Audio | Codec AAC oder PCM, „Bitrate (kbit/s)“ bzw. Bittiefe, Abtastrate, Spuren, Anzahl und Belegung. |
+
+Bitraten gibst Du als Zahl ein, mit Komma oder Punkt (z. B. `10` oder `0,5`). Die Maske prüft jede Eingabe sofort; „Anlegen“ und „Speichern“ sind erst frei, wenn alle Angaben gültig sind.
 
 ### Analyse (Kategorie „Medien“)
 

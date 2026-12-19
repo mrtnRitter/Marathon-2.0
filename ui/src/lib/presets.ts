@@ -220,6 +220,15 @@ export function settings_for_save(settings: Record<string, FieldValue>): Record<
   return Object.fromEntries(Object.entries(settings).filter(([key]) => key !== '_preset' && key !== '_layout'))
 }
 
+/** Keeps only declared module settings, without workflow metadata. */
+export function module_settings_for_save(
+  settings: Record<string, FieldValue>,
+  module_type: Pick<ModuleType, 'settings'>,
+): Record<string, FieldValue> {
+  const declared_keys = new Set(module_type.settings.map(setting => setting.key))
+  return Object.fromEntries(Object.entries(settings_for_save(settings)).filter(([key]) => declared_keys.has(key)))
+}
+
 export function preset_update_body(
   name: string,
   description: string,

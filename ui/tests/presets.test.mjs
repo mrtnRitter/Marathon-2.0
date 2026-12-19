@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { apply_preset, apply_preset_update, editable_presets, hidden_setting_keys, preset_name_error, preset_ref, remove_preset, settings_for_save, validate_preset_input } from '../src/lib/presets.ts'
+import { apply_preset, apply_preset_update, editable_presets, hidden_setting_keys, module_settings_for_save, preset_name_error, preset_ref, remove_preset, settings_for_save, validate_preset_input } from '../src/lib/presets.ts'
 
 test('preset name is required after trimming', () => {
   assert.deepEqual(validate_preset_input('', ''), { name: 'Name fehlt' })
@@ -44,6 +44,12 @@ test('remove_preset retains values and settings_for_save omits preset metadata',
   assert.deepEqual(settings_for_save(settings), { quality: 5 })
   assert.deepEqual(preset_ref(settings), { id: 'p1', revision: 2 })
   assert.equal(preset_ref({ _preset: { id: 'p1', revision: '2' } }), null)
+})
+
+test('module preset save keeps only settings declared by the module type', () => {
+  const settings = { target: 'x', encoder: 'CPU', renditions: [], _preset: { id: 'p1', revision: 2 }, _layout: {} }
+  const module_type = { settings: [{ key: 'renditions' }, { key: 'encoder' }] }
+  assert.deepEqual(module_settings_for_save(settings, module_type), { encoder: 'CPU', renditions: [] })
 })
 
 test('apply_preset_update takes locked and unchanged values but preserves changed free values', () => {

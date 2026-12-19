@@ -5,9 +5,9 @@ import pytest
 from marathon.modules.transcode import plan
 
 
-def _profile_values(bitrate="10M", maxrate="10.5M", bufsize="20M"):
+def _profile_values(bitrate="10", maxrate="10,5", bufsize=""):
     return {
-        "container": "MP4", "faststart": True, "metadata": False,
+        "container": "MP4", "metadata": False,
         "video": {"enabled": True, "bitrate": bitrate, "maxrate": maxrate, "bufsize": bufsize},
         "audio": {"enabled": True},
     }
@@ -62,13 +62,26 @@ def test_analyse_audio_only_and_duration_fallback():
     assert media.video is None and media.audio == ((2, None),) and media.duration == 2.5
 
 
+@pytest.mark.parametrize("invalid_probe", [
+    pytest.param({"streams": [None]}, id="null-stream"),
+    pytest.param({"streams": "x"}, id="text-streams"),
+    pytest.param({"streams": [video_stream(duration="2")], "format": []}, id="list-format"),
+    pytest.param({"streams": [{"codec_type": "audio", "duration": "1", "channels": "unknown"}]}, id="invalid-channels"),
+    pytest.param({"streams": [{"codec_type": "audio", "duration": "1", "channels": 2, "channel_layout": 42}]}, id="invalid-layout"),
+])
+def test_analyse_rejects_invalid_probe_structure(invalid_probe):
+    with pytest.raises(plan.NotProcessable) as error:
+        plan.analyse(invalid_probe)
+    assert str(error.value) == "Datei nicht lesbar: ffprobe-Ausgabe ungültig"
+
+
 def test_analyse_rejects_unknown_dimensions():
-    with pytest.raises(plan.Rejected, match="Bildgröße unbekannt"):
+    with pytest.raises(plan.NotProcessable, match="Bildgröße unbekannt"):
         plan.analyse(probe([{"codec_type": "video", "height": 1080}]))
 
 
 def test_analyse_rejects_unknown_duration():
-    with pytest.raises(plan.Rejected, match="Dauer unbekannt"):
+    with pytest.raises(plan.NotProcessable, match="Dauer unbekannt"):
         plan.analyse(probe([video_stream(duration="0")], duration="N/A"))
 
 
@@ -116,6 +129,7 @@ def test_build_command_mixed_containers_and_streams():
     assert "asplit=2" in graph and "bwdif=" not in graph
     mp4_args, wav_args = args[:args.index("video.part")], args[args.index("video.part") + 1:]
     assert "libx264" in mp4_args and "aac" in mp4_args and "-timecode" in mp4_args
+    assert [mp4_args[mp4_args.index(flag) + 1] for flag in ("-b:v", "-maxrate", "-bufsize")] == ["10M", "10.5M", "20M"]
     assert mp4_args[-2:] == ["-f", "mp4"]
     assert mp4_args[mp4_args.index("-map_metadata"):][:4] == ["-map_metadata", "-1", "-map_chapters", "-1"]
     assert "-vn" in wav_args and "pcm_s16le" in wav_args and "-timecode" not in wav_args
@@ -172,3 +186,17 @@ def test_is_permanent_error_rejects_transient_message():
 def test_error_tail_keeps_last_five_nonempty_lines():
     assert plan.error_tail("one\n\n two \nthree\nfour\nfive\nsix\n") == "two | three | four | five | six"
     assert plan.error_tail("\n \n") == "ohne Meldung"
+
+
+@pytest.mark.parametrize(("container", "expected"), [
+    ("MP4", ["+faststart"]), ("MOV", ["+faststart"]), ("M4A", ["+faststart"]), ("WAV", []), ("MXF", []),
+])
+def test_faststart_follows_container_not_legacy_setting(container, expected):
+    audio_only = container in {"WAV", "M4A"}
+    pcm = container in {"WAV", "MXF"}
+    profile = {"container": container, "faststart": not expected,
+               "video": {"enabled": not audio_only, "codec": "DNxHR" if container == "MXF" else "H.264"},
+               "audio": {"enabled": True, "codec": "PCM" if pcm else "AAC"}}
+    media = plan.MediaInfo(_video(), ((2, "stereo"),), 1.0)
+    args = plan.build_command("ffmpeg", "source.mov", media, [("out.part", profile, "cpu", "Test")])
+    assert [args[i + 1] for i, arg in enumerate(args) if arg == "-movflags"] == expected

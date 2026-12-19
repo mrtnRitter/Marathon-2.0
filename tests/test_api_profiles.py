@@ -65,6 +65,66 @@ def _create_workflow_with_profile(client, profile_id: str) -> dict:
 
 
 # TESTS
+def test_validate_profile_accepts_normalized_values_without_writing(profile_api, monkeypatch):
+    app, client, db_engine, users = profile_api
+    _as_user(app, users["owner"])
+
+    def fail_notify(_connection):
+        pytest.fail("Profile validation must not publish a live event")
+
+    monkeypatch.setattr("marathon.server.db.profile_writes._notify_profiles", fail_notify)
+    response = client.post("/api/v1/profiles/validate", json={
+        "module_type_id": "analyse", "kind": "digital_silence",
+        "values": _profile_values() | {"tool": "ignored"},
+    })
+
+    assert (response.status_code, response.json()) == (200, {"errors": {}})
+    with db_engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM profiles")).scalar_one() == 0
+        assert connection.execute(text("SELECT count(*) FROM profile_revisions")).scalar_one() == 0
+
+
+@pytest.mark.parametrize(("values", "errors"), [
+    (_profile_values("not-a-level"), {"threshold": "Ungültiger Wert"}),
+    (_profile_values() | {"min_active": 1, "window": 1},
+     {"min_active": "Ungültiger Wert", "window": "Ungültiger Wert"}),
+])
+def test_validate_profile_returns_same_field_errors_as_create(profile_api, values, errors):
+    _, client, _, _ = profile_api
+    payload = {"module_type_id": "analyse", "kind": "digital_silence", "values": values}
+
+    checked = client.post("/api/v1/profiles/validate", json=payload)
+    created = client.post("/api/v1/profiles", json=payload | {"name": "Invalid"})
+
+    assert (checked.status_code, checked.json()) == (200, {"errors": errors})
+    assert created.status_code == 422
+    assert created.json()["errors"] == errors
+
+
+@pytest.mark.parametrize(("module_type_id", "kind"), [
+    ("analyse", "unknown"), ("unknown", "digital_silence"),
+])
+def test_validate_profile_rejects_unknown_module_or_kind(profile_api, module_type_id, kind):
+    _, client, _, _ = profile_api
+    response = client.post("/api/v1/profiles/validate", json={
+        "module_type_id": module_type_id, "kind": kind, "values": {},
+    })
+
+    assert (response.status_code, response.json()) == (422, {
+        "detail": f"Unbekannte Profilart: {kind}", "errors": {},
+    })
+
+
+def test_validate_profile_requires_sign_in(profile_api):
+    app, client, _, _ = profile_api
+    app.dependency_overrides.clear()
+    response = client.post("/api/v1/profiles/validate", json={
+        "module_type_id": "analyse", "kind": "digital_silence", "values": {},
+    })
+
+    assert (response.status_code, response.json()) == (401, {"detail": "Nicht angemeldet"})
+
+
 def test_profile_create_update_permissions_and_validation(profile_api):
     app, client, _, users = profile_api
     _as_user(app, users["owner"])

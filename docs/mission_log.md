@@ -16,6 +16,7 @@ Laufendes Protokoll: Hier planen wir die Releases.
 1. **Profile & Presets** – umgesetzt, Abnahme über `docs/approval.md`
 2. **Module:** Modul für Modul in der Reihenfolge unter „Geplant“
    - **Transcoder** – umgesetzt, Abnahme über `docs/approval.md` (Prüfplan „Release Transcoder“)
+   - **Transcoder 2** (Detailänderungen nach Martins Durchsicht) – umgesetzt, Spec `docs/spec/transcoder-2.md`, Abnahme über `docs/approval.md` (Prüfplan „Release Transcoder 2“)
 
 Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht sich jedes Modul an, Detailänderungen folgen später (Martin).
 
@@ -209,7 +210,7 @@ Niedrige Priorität, ganz hinten (F1).
 
 ### Doku
 
-- [ ] Versionsregel vereinheitlichen: `AGENTS.md` (2.0.0 bis zum Produktivbetrieb) widerspricht `docs/spec/dev-prod.md` und README (ab 0.1.0, je Release letzte Stelle +1) – Offen: welche gilt (Martin)
+- [ ] Versionsregel vereinheitlichen: `AGENTS.md` (2.0.0 bis zum Produktivbetrieb) widerspricht `docs/spec/dev-prod.md` und README (ab 0.1.0, je Release letzte Stelle +1) – Offen: welche gilt (Martin) -- martin: versionsregel 2.0.0 bis Prod gilt, Regel 0.1.0 war mein Fehler, bitte verwerfen
 
 ### Dateiserver
 

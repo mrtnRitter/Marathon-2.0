@@ -25,7 +25,7 @@ _AAC = _AUDIO | {"audio.codec": ["AAC"]}
 _NEW_TIMECODE = _VIDEO | {"timecode.mode": ["Neu"]}
 _PROGRESSIVE = "Progressiv"
 _DNXHD_OPTIONS = list(DNXHD_CLASSES)
-_BITRATE = re.compile(r"[0-9]+(?:\.[0-9]+)?[kM]?")
+_BITRATE = re.compile(r"[0-9]+(?:[.,][0-9]+)?")
 _TIMECODE = re.compile(r"[0-9]{2}:[0-9]{2}:[0-9]{2}[:;][0-9]{2}")
 
 
@@ -34,28 +34,21 @@ def _field(key: str, label: str, field_type: str, default: Any, **spec: Any) -> 
 
 
 PROFILE_FIELDS: list[dict[str, Any]] = [
-    _field("video.enabled", "Video", "bool", True, placement="top"),
-    _field("audio.enabled", "Audio", "bool", True, placement="top"),
-    *({"section": "Datei", **field} for field in [
-        _field("container", "Container", "select", "MP4", options=["MP4", "MOV", "MXF", "M4A", "WAV"]),
-        _field("faststart", "Faststart", "bool", True, visible_if={"container": ["MP4", "MOV", "M4A"]}),
+    *({"section": "Container", **field} for field in [
+        _field("video.enabled", "Video", "bool", True, row="streams"),
+        _field("audio.enabled", "Audio", "bool", True, row="streams"),
+        _field("container", "Format", "select", "MP4", options=["MP4", "MOV", "MXF", "M4A", "WAV"]),
         _field("metadata", "Metadaten übernehmen", "bool", False),
     ]),
     *({"section": "Video", "visible_if": _VIDEO, **field} for field in [
         _field("video.codec", "Codec", "select", "H.264", options=["H.264", "H.265", "ProRes", "DNxHD", "DNxHR"]),
         _field("video.bit_depth", "Bittiefe", "select", "8 Bit", options=["8 Bit", "10 Bit"], visible_if=_H26X),
-        _field("video.rate_control", "Ratensteuerung", "select", _VARIABLE,
+        _field("video.rate_control", "Bitratenmodus", "select", _VARIABLE,
                options=[_VARIABLE, _CONSTANT, _QUALITY], visible_if=_H26X),
-        _field("video.bitrate", "Bitrate", "text", "10M", visible_if=_RATE_FIELDS),
-        _field("video.maxrate", "Höchstrate", "text", "10.5M", visible_if=_H26X | {"video.rate_control": [_VARIABLE]}),
-        _field("video.bufsize", "Puffer", "text", "20M", visible_if=_RATE_FIELDS),
+        _field("video.bitrate", "Bitrate (Mbit/s)", "text", "10", visible_if=_RATE_FIELDS),
+        _field("video.maxrate", "Höchstrate (Mbit/s)", "text", "10,5", visible_if=_H26X | {"video.rate_control": [_VARIABLE]}),
         _field("video.quality", "Qualität", "number", 23, min=0, max=51,
                visible_if=_H26X | {"video.rate_control": [_QUALITY]}),
-        _field("video.cpu_preset", "CPU-Preset", "select", "medium", visible_if=_H26X,
-               options="ultrafast superfast veryfast faster fast medium slow slower veryslow".split()),
-        _field("video.nvenc_preset", "NVENC-Preset", "select", "p5", visible_if=_H26X,
-               options=[f"p{index}" for index in range(1, 8)]),
-        _field("video.nvenc_tune", "NVENC-Tune", "select", "hq", options=["hq", "ll", "ull"], visible_if=_H26X),
         _field("video.prores_profile", "ProRes-Profil", "select", "HQ", options=["Proxy", "LT", "422", "HQ", "4444"],
                visible_if=_VIDEO | {"video.codec": ["ProRes"]}),
         _field("video.dnxhd_class", "DNxHD-Klasse", "select", "185x", options=_DNXHD_OPTIONS, visible_if=_DNXHD),
@@ -64,24 +57,33 @@ PROFILE_FIELDS: list[dict[str, Any]] = [
         _field("video.dnxhr_profile", "DNxHR-Profil", "select", "HQ", options=["LB", "SQ", "HQ", "HQX", "444"],
                visible_if=_VIDEO | {"video.codec": ["DNxHR"]}),
         _field("video.frame", "Bildgröße", "select", "Fest", options=["Wie Quelle", "Fest"], visible_if=_FRAME),
-        _field("video.width", "Breite", "number", 1920, visible_if=_FIXED_FRAME),
-        _field("video.height", "Höhe", "number", 1080, visible_if=_FIXED_FRAME),
-        _field("video.fallback_width", "Breite ohne Bildquelle", "number", 1920, visible_if=_SOURCE_FRAME),
-        _field("video.fallback_height", "Höhe ohne Bildquelle", "number", 1080, visible_if=_SOURCE_FRAME),
-        _field("video.fallback_fps", "Bildrate ohne Bildquelle", "select", "25",
+        _field("video.width", "Breite", "number", 1920, row="frame", visible_if=_FIXED_FRAME),
+        _field("video.height", "Höhe", "number", 1080, row="frame", visible_if=_FIXED_FRAME),
+        _field("video.fallback_width", "Breite ohne Quelle", "number", 1920,
+               row="fallback_frame", visible_if=_SOURCE_FRAME),
+        _field("video.fallback_height", "Höhe ohne Quelle", "number", 1080,
+               row="fallback_frame", visible_if=_SOURCE_FRAME),
+        _field("video.fallback_fps", "Bildrate ohne Quelle", "select", "25",
                options="23.976 24 25 29.97 30 50 59.94 60".split()),
-        _field("video.fit", "Einpassung", "select", "Einpassen", options=["Einpassen", "Füllen", "Strecken"],
+        _field("video.fit", "Einpassung", "select", "Mit Balken", options=["Mit Balken", "Beschneiden", "Strecken"],
                visible_if=_FIXED_FRAME),
-        _field("video.dnxhd_fit", "Einpassung", "select", "Einpassen", options=["Einpassen", "Füllen"], visible_if=_DNXHD),
-        _field("video.scan", "Halbbilder", "select", _PROGRESSIVE,
+        _field("video.dnxhd_fit", "Einpassung", "select", "Mit Balken",
+               options=["Mit Balken", "Beschneiden"], visible_if=_DNXHD),
+        _field("video.scan", "Scan", "select", _PROGRESSIVE,
                options=[_PROGRESSIVE, "Interlaced oberes zuerst", "Interlaced unteres zuerst"]),
         _field("video.color", "Farbraum", "select", "BT.709", options=["Wie Quelle", "BT.709"]),
         _field("timecode.mode", "Timecode", "select", "Wie Quelle", options=["Wie Quelle", "Neu"]),
         _field("timecode.value", "Start-Timecode", "text", "00:00:00:00", visible_if=_NEW_TIMECODE),
+        {"key": "video.bufsize", "label": "Puffer (Mbit)", "type": "text", "required": False,
+         "advanced": True, "help": "Leer = 2 × Bitrate", "visible_if": _RATE_FIELDS},
+        _field("video.cpu_preset", "CPU-Preset", "select", "medium", advanced=True, visible_if=_H26X,
+               options="ultrafast superfast veryfast faster fast medium slow slower veryslow".split()),
+        _field("video.nvenc_preset", "NVENC-Preset", "select", "p5", advanced=True, visible_if=_H26X,
+               options=[f"p{index}" for index in range(1, 8)]),
     ]),
     *({"section": "Audio", "visible_if": _AUDIO, **field} for field in [
         _field("audio.codec", "Codec", "select", "AAC", options=["AAC", "PCM"]),
-        _field("audio.bitrate", "Bitrate", "text", "320k", visible_if=_AAC),
+        _field("audio.bitrate", "Bitrate (kbit/s)", "text", "320", visible_if=_AAC),
         _field("audio.bit_depth", "Bittiefe", "select", "24 Bit", options=["16 Bit", "24 Bit"],
                visible_if=_AUDIO | {"audio.codec": ["PCM"]}),
         _field("audio.sample_rate", "Abtastrate", "select", "48000", options=["44100", "48000", "96000"]),
@@ -139,7 +141,9 @@ def validate_transcode_profile(values: Mapping[str, Any]) -> dict[str, str]:
 
     for key in ("video.bitrate", "video.maxrate", "video.bufsize", "audio.bitrate"):
         bitrate = value(key)
-        if bitrate is not None and not _BITRATE.fullmatch(bitrate):
+        if bitrate not in (None, "") and (
+            not _BITRATE.fullmatch(bitrate) or float(bitrate.replace(",", ".")) <= 0
+        ):
             errors[key] = "Ungültige Bitrate"
     for key in ("video.width", "video.height", "video.fallback_width", "video.fallback_height"):
         size = value(key)

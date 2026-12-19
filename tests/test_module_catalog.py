@@ -494,6 +494,24 @@ def test_build_catalog_preserves_profiles_and_rejects_invalid_shape():
         build_catalog([SimpleNamespace(__name__="x", MODULE=descriptor)])
 
 
+@pytest.mark.parametrize("attributes", [{"row": ""}, {"row": 1}, {"advanced": "ja"}, {"advanced": False}])
+def test_build_catalog_rejects_invalid_profile_field_layout(attributes):
+    field = {"key": "width", "label": "Breite", "type": "number", **attributes}
+    descriptor = {**_spec("profiles"), "profiles": [{"kind": "x", "label": "X", "fields": [field]}]}
+
+    with pytest.raises(CatalogError, match="^Modul x: ungültige profiles$"):
+        build_catalog([SimpleNamespace(__name__="x", MODULE=descriptor)])
+
+
+def test_build_catalog_preserves_valid_profile_field_layout():
+    field = {"key": "width", "label": "Breite", "type": "number", "row": "frame", "advanced": True}
+    descriptor = {**_spec("profiles"), "profiles": [{"kind": "x", "label": "X", "fields": [field]}]}
+
+    spec = build_catalog([SimpleNamespace(__name__="x", MODULE=descriptor)])[0]
+
+    assert spec["profiles"][0]["fields"] == [field]
+
+
 def test_module_profile_helpers_return_hooks_or_empty_results():
     assert profile_kinds("unknown_module") == {}
     assert validate_module_profile("unknown_module", "x", {}) is None

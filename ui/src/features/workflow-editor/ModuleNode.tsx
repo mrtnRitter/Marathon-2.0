@@ -59,7 +59,7 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
     : null
   const counter_keys = module_type.id === 'watchfolder' ? ['new', 'discovered'] as const : ['waiting', 'running', 'done', 'failed'] as const
   const output_groups = module_output_groups(module_type, module.settings)
-  const output_rows = layered_output_rows(output_groups, module_type.outputs_from)
+  const layered_rows = layered_output_rows(output_groups, module_type.outputs_from)
   const description = module.description?.trim() ?? ''
   const running = module.counters.running > 0
   const lock_icon = <Icon name="lock" size={13} />
@@ -123,9 +123,9 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
           ))}
         </div>
       )}
-      {output_rows ? (
+      {layered_rows ? (
         <LayeredOutputs
-          rows={output_rows}
+          rows={layered_rows}
           counters={module.counters.outputs}
           show_counters={mode === 'monitor'}
           can_connect={mode === 'edit' && !module.locked}

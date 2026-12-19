@@ -128,18 +128,34 @@ def _validate_kind(connection: Connection, module_type_id: str, kind: str) -> di
     return kinds[kind]
 
 
-def _validated_values(module_type_id: str, kind: str, values: Mapping[str, Any], fields: list[dict]) -> dict[str, Any]:
-    """Prune hidden inputs and report the first validation failure in field order."""
+def _normalize_and_check_values(
+    module_type_id: str, kind: str, values: Mapping[str, Any], fields: list[dict],
+) -> tuple[dict[str, Any], dict[str, str]]:
     if module_type_id == "analyse":
         values = {**values, "tool": kind}
     normalized = prune_values(fields, values)
     errors = field_errors(fields, normalized) or validate_module_profile(module_type_id, kind, normalized) or {}
+    return normalized, errors
+
+
+def _validated_values(module_type_id: str, kind: str, values: Mapping[str, Any], fields: list[dict]) -> dict[str, Any]:
+    """Prune hidden inputs and report the first validation failure in field order."""
+    normalized, errors = _normalize_and_check_values(module_type_id, kind, values, fields)
     if errors:
         labels = {field["key"]: field.get("label", field["key"]) for field in fields}
         key = next((field["key"] for field in fields if field["key"] in errors), next(iter(errors)))
         message = f"{labels.get(key, key)}: {errors[key]}"
         raise ProfileValidationError(message, dict(errors))
     return normalized
+
+
+def validate_profile_values(
+    connection: Connection, module_type_id: str, kind: str, values: Mapping[str, Any],
+) -> dict[str, str]:
+    """Return creation-time field errors without saving, or raise for an unknown kind."""
+    descriptor = _validate_kind(connection, module_type_id, kind)
+    _, errors = _normalize_and_check_values(module_type_id, kind, values, descriptor["fields"])
+    return errors
 
 
 def _validate_name(name: str) -> str:

@@ -107,6 +107,10 @@ test('profile_top_checkbox_error asks for Video or Audio when neither is enabled
     assert.equal(profile_rules.profile_top_checkbox_error(fields, values), null)
     assert.equal(profile_rules.profile_save_blocked(fields, values), false)
   }
+  const in_container = fields.map(({ placement, ...field }) => ({ ...field, section: 'Container', row: 'streams' }))
+  assert.equal(profile_rules.profile_top_checkbox_error(in_container, disabled), 'Video oder Audio auswählen')
+  assert.equal(profile_rules.profile_save_blocked(in_container, disabled), true)
+  assert.equal(profile_rules.profile_save_blocked(in_container, { video: { enabled: true } }), false)
 })
 
 const module_type = {
@@ -208,4 +212,21 @@ test('optional empty condition uses default for visibility and pruning', () => {
     assert.deepEqual(profile_rules.visible_profile_fields(fields, values), fields)
     assert.deepEqual(profile_rules.prune_profile_values(fields, values), { detail: 'x' })
   }
+})
+
+test('profile_required_errors marks only visible required value fields that are empty', () => {
+  const fields = [
+    { key: 'enabled', type: 'bool', required: true, default: false },
+    { key: 'info', type: 'info', required: true },
+    { key: 'optional', type: 'text' },
+    { key: 'hidden', type: 'text', required: true, visible_if: { enabled: [true] } },
+    { key: 'video.bitrate', type: 'text', required: true, default: '10' },
+    { key: 'video.height', type: 'number', required: true },
+    { key: 'video.width', type: 'number', required: true },
+    { key: 'container', type: 'select', required: true },
+  ]
+  const values = { video: { bitrate: '', height: null, width: 0 } }
+  assert.deepEqual(profile_rules.profile_required_errors(fields, values), {
+    'video.bitrate': 'Pflichtfeld', 'video.height': 'Pflichtfeld', container: 'Pflichtfeld',
+  })
 })

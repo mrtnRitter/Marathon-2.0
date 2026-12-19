@@ -20,6 +20,10 @@ from marathon.modules.copy import validate_settings as validate_copy_settings
 
 
 # FUNC
+def test_transcode_has_only_original_and_error_as_fixed_outputs():
+    assert [output["id"] for output in transcode.MODULE["outputs"]] == ["original", "error"]
+
+
 def _profile_values(bitrate="10M", maxrate="10.5M", bufsize="20M"):
     values = _form_values()
     values["video"].update(bitrate=bitrate, maxrate=maxrate, bufsize=bufsize, width=320, height=180)
@@ -77,6 +81,8 @@ def _tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]
         "mode = os.environ.get('FAKE_FFPROBE_MODE', 'success')\n"
         "if mode == 'error':\n"
         "    print('probe detail', file=sys.stderr); print('last probe line', file=sys.stderr); raise SystemExit(1)\n"
+        "if mode == 'invalid': print('not JSON'); raise SystemExit(0)\n"
+        "if mode == 'null': print('null'); raise SystemExit(0)\n"
         "data = {'streams': [{'codec_type': 'video', 'width': 1280, 'height': 720, 'sample_aspect_ratio': '1:1', 'duration': '2'}], 'format': {'duration': '2'}}\n"
         "if mode == 'no_video': data['streams'] = [{'codec_type': 'audio', 'channels': 2, 'channel_layout': 'stereo'}]\n"
         "if mode == 'empty': data['streams'] = []\n"
@@ -288,7 +294,7 @@ def test_validate_profile_checks_field_types_and_required_values():
     assert transcode.validate_profile("transcode", values) == {"audio.sample_rate": "Ungültige Auswahl"}
     values = _form_values()
     values["faststart"] = "true"
-    assert transcode.validate_profile("transcode", values) == {"faststart": "Ungültiger Wert"}
+    assert transcode.validate_profile("transcode", values) == {}
     values = _form_values()
     values["video"]["bitrate"] = ""
     assert transcode.validate_profile("transcode", values) == {"video.bitrate": "Pflichtfeld"}
@@ -467,26 +473,33 @@ def test_missing_source_returns_error_without_tool_access(tmp_path):
     assert result.log == (f"Quelldatei nicht gefunden: {tmp_path / 'missing.mov'}",)
 
 
-def test_ffprobe_failure_is_rejected_with_last_stderr_line(tmp_path, monkeypatch):
-    tools_dir, _ = _tools(tmp_path, monkeypatch)
-    monkeypatch.setenv("FAKE_FFPROBE_MODE", "error")
+@pytest.mark.parametrize(("mode", "reason"), [
+    ("error", "Datei nicht lesbar: last probe line"),
+    ("invalid", "Datei nicht lesbar: ffprobe-Ausgabe ungültig"),
+    ("null", "Datei nicht lesbar: ffprobe-Ausgabe ungültig"),
+])
+def test_unreadable_source_returns_error(tmp_path, monkeypatch, mode, reason):
+    tools_dir, marker = _tools(tmp_path, monkeypatch)
+    monkeypatch.setenv("FAKE_FFPROBE_MODE", mode)
     source = _source(tmp_path)
 
     result = transcode.run(_job(source, _settings(tmp_path), tools_dir))
 
-    assert result.output == "rejected"
-    assert result.log == ("Abgelehnt: Datei nicht lesbar: last probe line",)
+    assert result.output == "error"
+    assert result.log == (f"Nicht verarbeitbar: {reason}",)
+    assert not marker.exists()
 
 
-def test_missing_video_and_audio_is_rejected(tmp_path, monkeypatch):
-    tools_dir, _ = _tools(tmp_path, monkeypatch)
+def test_missing_video_and_audio_returns_error(tmp_path, monkeypatch):
+    tools_dir, marker = _tools(tmp_path, monkeypatch)
     monkeypatch.setenv("FAKE_FFPROBE_MODE", "empty")
     source = _source(tmp_path)
 
     result = transcode.run(_job(source, _settings(tmp_path), tools_dir))
 
-    assert result.output == "rejected"
-    assert result.log == ("Abgelehnt: Weder Bild noch Ton",)
+    assert result.output == "error"
+    assert result.log == ("Nicht verarbeitbar: Weder Bild noch Ton",)
+    assert not marker.exists()
 
 
 

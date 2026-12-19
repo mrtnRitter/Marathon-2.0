@@ -138,3 +138,25 @@ test('a late unauthorized profile response cannot redirect after cancellation', 
     await server.close()
   }
 })
+
+test('invalid output patterns mark the matching fields and therefore the row', () => {
+  const valid = { name: 'Proxy', profile: { id: 'p1', revision: 1 },
+    target: { location: 'local', worker_id: null, path: '/exports/{{literal}}/{name}' }, name_pattern: '{name}_{custom}' }
+  assert.deepEqual(rules.output_row_errors(setting, valid, 0), { fields: {}, row: undefined })
+  const invalid = { ...valid, target: { ...valid.target, path: '/exports/{name' }, name_pattern: 'Proxy/{ausgang}' }
+  const errors = rules.output_row_errors(setting, invalid, 0)
+  assert.match(errors.fields.target, /Muster: ungültige Klammer/)
+  assert.equal(errors.fields.name_pattern, 'Ungültiges Zeichen: /')
+})
+
+test('output feedback combines required fields, path checks and only the matching row error', () => {
+  const row = { name: '', profile: { id: 'p1', revision: 1 }, target: '/exports', name_pattern: '{name}' }
+  const path_error = (index, key, path) => index === 1 && key === 'target' && path === '/exports' ? 'Ordner nicht erreichbar' : undefined
+  assert.deepEqual(rules.output_row_errors(setting, row, 1, 'Ausgang 2: Kennung ungültig', path_error), {
+    fields: { name: 'Name fehlt', target: 'Ordner nicht erreichbar' }, row: 'Kennung ungültig',
+  })
+  assert.deepEqual(rules.output_row_errors(setting, row, 0, 'Ausgang 1: Name fehlt', path_error), {
+    fields: { name: 'Name fehlt' }, row: undefined,
+  })
+  assert.equal(rules.output_row_errors(setting, row, 0, 'Ausgang 10: Kennung ungültig', path_error).row, undefined)
+})

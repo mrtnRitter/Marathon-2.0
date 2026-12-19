@@ -17,7 +17,9 @@ TOP_FIRST = "Interlaced oberes zuerst"
 
 
 @pytest.mark.parametrize(("fit_mode", "scale", "framing"), [
+    ("Mit Balken", "1440:1080", ["pad=1920:1080:240:0:color=black"]),
     ("Einpassen", "1440:1080", ["pad=1920:1080:240:0:color=black"]),
+    ("Beschneiden", "1920:1440", ["crop=1920:1080:0:180"]),
     ("Füllen", "1920:1440", ["crop=1920:1080:0:180"]),
     ("Strecken", "1920:1080", []),
 ])
@@ -76,9 +78,10 @@ def test_dnxhd_185x_at_25p() -> None:
     assert args[args.index("-b:v"):][:2] == ["-b:v", "185M"]
 
 
-def test_dnxhd_uses_dnxhd_fit() -> None:
+@pytest.mark.parametrize("fit_mode", ["Beschneiden", "Füllen"])
+def test_dnxhd_uses_dnxhd_fit(fit_mode: str) -> None:
     """DNxHD fill crops to its fixed frame regardless of the other codecs' fit setting."""
-    video = {**DNXHD, "dnxhd_fit": "Füllen", "fit": "Einpassen", "frame": "Wie Quelle"}
+    video = {**DNXHD, "dnxhd_fit": fit_mode, "fit": "Mit Balken", "frame": "Wie Quelle"}
     assert "crop=1920:1080:0:180" in video_filters(SOURCE, video, "Master")
 
 
@@ -141,3 +144,25 @@ def test_source_color_keeps_known_tags_without_matrix_conversion() -> None:
     assert "color_matrix" not in video_filters(source, video, "Web")[0]
     args = video_args(video, "MP4", "cpu", source)
     assert args[args.index("-colorspace"):] == ["-colorspace", "bt2020nc", "-color_primaries", "bt2020"]
+
+
+@pytest.mark.parametrize(("video", "expected"), [
+    ({"bitrate": "0,5"}, ["-b:v", "0.5M", "-maxrate", "10.5M", "-bufsize", "1M"]),
+    ({"bitrate": "10M", "bufsize": ""}, ["-b:v", "10M", "-maxrate", "10.5M", "-bufsize", "20M"]),
+    ({"bitrate": "500k", "maxrate": "550.0k"}, ["-b:v", "500k", "-maxrate", "550.0k", "-bufsize", "1000k"]),
+    ({"bitrate": "010.00", "maxrate": "12,50", "bufsize": "15,50"},
+     ["-b:v", "10M", "-maxrate", "12.5M", "-bufsize", "15.5M"]),
+    ({"bitrate": "10M", "maxrate": "11M", "bufsize": "21.0M"},
+     ["-b:v", "10M", "-maxrate", "11M", "-bufsize", "21.0M"]),
+    ({"rate_control": "Konstante Bitrate", "bitrate": "0,5", "bufsize": ""},
+     ["-b:v", "0.5M", "-minrate", "0.5M", "-maxrate", "0.5M", "-bufsize", "1M"]),
+])
+def test_video_rate_arguments(video: dict[str, str], expected: list[str]) -> None:
+    args = video_args(video, "MP4", "cpu", SOURCE)
+    start = args.index("-b:v")
+    assert args[start:start + len(expected)] == expected
+
+
+def test_nvenc_ignores_legacy_tune() -> None:
+    args = video_args({**H264, "nvenc_tune": "ull"}, "MP4", "nvenc", SOURCE)
+    assert args[args.index("-tune") + 1] == "hq"

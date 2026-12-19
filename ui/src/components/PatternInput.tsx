@@ -52,6 +52,7 @@ export function PatternInput({ value, on_change, placeholders, read_only, invali
   const list_id = useId()
   const [draft_state, set_draft] = useState<Draft | null>(null)
   const [pending_selection, set_pending_selection] = useState<EditRange | null>(null)
+  const [over_token, set_over_token] = useState(false)
   const draft = !read_only && draft_state?.value === value ? draft_state : null
   const parts = pattern_parts(value)
   let offset = 0
@@ -194,13 +195,19 @@ export function PatternInput({ value, on_change, placeholders, read_only, invali
     }
   }
 
-  function handle_click(event: MouseEvent<HTMLInputElement>) {
-    if (read_only || draft || event.detail !== 1 || event.shiftKey || event.currentTarget.selectionStart !== event.currentTarget.selectionEnd) return
-    const token = Array.from(mirror_ref.current?.querySelectorAll<HTMLElement>('[data-pattern-token]') ?? []).find((node) => {
+  function token_at(event: MouseEvent<HTMLInputElement>) {
+    if (read_only || draft) return
+    return Array.from(mirror_ref.current?.querySelectorAll<HTMLElement>('[data-pattern-token]') ?? []).find((node) => {
       const rect = node.getBoundingClientRect()
       return event.clientX >= rect.left && event.clientX < rect.right && event.clientY >= rect.top && event.clientY < rect.bottom
     })
+  }
+
+  function handle_click(event: MouseEvent<HTMLInputElement>) {
+    if (event.detail !== 1 || event.shiftKey || event.currentTarget.selectionStart !== event.currentTarget.selectionEnd) return
+    const token = token_at(event)
     if (token) {
+      set_over_token(false)
       const segment = segments[Number(token.dataset.patternToken)]
       open_draft(segment.visible_start, segment.visible_end)
     }
@@ -223,7 +230,7 @@ export function PatternInput({ value, on_change, placeholders, read_only, invali
     <div className="pattern-input">
       <input
         ref={input_ref}
-        className="input pattern-input-field"
+        className={`input pattern-input-field${over_token && !read_only && !draft ? ' pattern-input-field-over-token' : ''}`}
         id={id}
         role={read_only ? undefined : 'combobox'}
         aria-label={aria_label}
@@ -241,6 +248,8 @@ export function PatternInput({ value, on_change, placeholders, read_only, invali
         onSelect={(event) => constrain_selection(event.currentTarget)}
         onScroll={sync_scroll}
         onClick={handle_click}
+        onMouseMove={(event) => set_over_token(Boolean(token_at(event)))}
+        onMouseLeave={() => set_over_token(false)}
         onBlur={() => close_draft(false)}
       />
       <div className="pattern-input-mirror" ref={mirror_ref} aria-hidden="true">

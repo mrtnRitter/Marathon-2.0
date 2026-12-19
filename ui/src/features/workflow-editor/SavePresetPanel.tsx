@@ -1,10 +1,10 @@
-import { useState } from 'react'
-import { SlidePanel } from '../../components/SlidePanel'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { Toolbar } from '../../components/Toolbar'
 import { ApiError, create_preset, get_module_types, list_presets, update_preset } from '../../data/api'
 import { use_auth_user } from '../../data/auth'
 import { use_data } from '../../data/use_data'
 import type { FieldValue, ModuleType, Preset, WorkflowModule } from '../../data/types'
-import { editable_presets, preset_name_error, preset_update_body, settings_for_save, validate_preset_input } from '../../lib/presets'
+import { editable_presets, module_settings_for_save, preset_name_error, preset_update_body, validate_preset_input } from '../../lib/presets'
 import '../../components/FormField.css'
 
 interface Props {
@@ -13,9 +13,10 @@ interface Props {
   presets: Preset[]
   on_saved: (preset: Pick<Preset, 'id' | 'revision' | 'name' | 'description'>) => void
   on_close: () => void
+  on_saving_change: (saving: boolean) => void
 }
 
-export function SavePresetPanel({ module, module_type, presets, on_saved, on_close }: Props) {
+export function SavePresetPanel({ module, module_type, presets, on_saved, on_close, on_saving_change }: Props) {
   const user = use_auth_user()
   const available_presets = editable_presets(presets, { id: user?.id ?? '', is_admin: user?.role === 'admin' })
   const all_presets_state = use_data(list_presets, [], { live: ['presets', 'object_shares'] })
@@ -26,6 +27,11 @@ export function SavePresetPanel({ module, module_type, presets, on_saved, on_clo
   const [errors, set_errors] = useState<{ name?: string; description?: string }>({})
   const [form_error, set_form_error] = useState<string | null>(null)
   const [saving, set_saving] = useState(false)
+  const active = useRef(false)
+  useLayoutEffect(() => {
+    active.current = true
+    return () => { active.current = false }
+  }, [])
   const selected_preset = available_presets.find(preset => preset.id === save_as) ?? null
   const name_check_ready = all_presets_state.data !== undefined && module_types_state.data !== undefined
   const input_name_validation = validate_preset_input(name, description)
@@ -46,8 +52,9 @@ export function SavePresetPanel({ module, module_type, presets, on_saved, on_clo
     if (!name_check_ready || conflict || validation_errors.name || validation_errors.description) return
 
     set_saving(true)
+    on_saving_change(true)
     try {
-      const settings = settings_for_save(module.settings)
+      const settings = module_settings_for_save(module.settings, module_type)
       const preset = save_as === 'new'
         ? await create_preset({
           name,
@@ -58,9 +65,9 @@ export function SavePresetPanel({ module, module_type, presets, on_saved, on_clo
           hidden_keys: [],
         })
         : await update_selected_preset(settings)
-      on_saved({ id: preset.id, revision: preset.revision, name: preset.name, description: preset.description })
-      on_close()
+      if (active.current) on_saved({ id: preset.id, revision: preset.revision, name: preset.name, description: preset.description })
     } catch (error) {
+      if (!active.current) return
       const detail = error instanceof ApiError ? error.detail : error instanceof Error ? error.message : String(error)
       if (detail.startsWith('Name ') || detail === 'Name fehlt') {
         set_errors({ name: detail })
@@ -68,7 +75,10 @@ export function SavePresetPanel({ module, module_type, presets, on_saved, on_clo
         set_form_error(detail)
       }
     } finally {
-      set_saving(false)
+      if (active.current) {
+        set_saving(false)
+        on_saving_change(false)
+      }
     }
   }
 
@@ -81,10 +91,7 @@ export function SavePresetPanel({ module, module_type, presets, on_saved, on_clo
   if (user?.role !== 'admin') return null
 
   return (
-    <SlidePanel open title="Als Preset speichern" icon="presets" on_close={close} actions={[
-      { label: 'Abbrechen', icon: 'close', on_click: close, disabled: saving },
-      { label: 'Speichern', icon: 'save', primary: true, on_click: save, disabled: saving || !name_check_ready || Boolean(name_conflict) },
-    ]}>
+    <div className="module-settings-preset-page">
       {form_error && <div className="form-field-error" role="alert">{form_error}</div>}
       {name_check_error && <div className="form-field-error" role="alert">{name_check_error}</div>}
       <div className="form-field">
@@ -114,6 +121,10 @@ export function SavePresetPanel({ module, module_type, presets, on_saved, on_clo
           </select>
         </div>
       </div>
-    </SlidePanel>
+      <div className="module-settings-preset-save"><Toolbar actions={[
+        { label: 'Abbrechen', icon: 'close', on_click: close, disabled: saving },
+        { label: 'Speichern', icon: 'save', primary: true, on_click: save, disabled: saving || !name_check_ready || Boolean(name_conflict) },
+      ]} /></div>
+    </div>
   )
 }

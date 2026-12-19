@@ -110,19 +110,30 @@ export function prune_profile_values(fields: readonly ProfileFieldSpec[], values
   return result
 }
 
-/** Block saving when top checkboxes exist and none is checked. */
+/** Report visible required fields whose values are missing. */
+export function profile_required_errors(fields: readonly ProfileFieldSpec[], values: Record<string, unknown>): Record<string, string> {
+  return Object.fromEntries(visible_profile_fields(fields, values)
+    .filter(field => field.required && field.type !== 'info' && field.type !== 'bool' && empty_value(get_path(values, field.key)))
+    .map(field => [field.key, 'Pflichtfeld']))
+}
+
+const media_checkbox_keys = ['video.enabled', 'audio.enabled']
+
+/** Block saving when neither media stream or none of the top checkboxes is selected. */
 export function profile_save_blocked(fields: readonly ProfileFieldSpec[], values: Record<string, unknown>): boolean {
   const top_fields = fields.filter(field => field.type === 'bool' && field.placement === 'top')
-  return top_fields.length > 0 && top_fields.every(field => {
-    const value = get_path(values, field.key)
-    return !Boolean(value === undefined ? field.default : value)
-  })
+  return profile_top_checkbox_error(fields, values) !== null || (top_fields.length > 0 && top_fields.every(field => !_checkbox_checked(field, values)))
+}
+
+function _checkbox_checked(field: ProfileFieldSpec, values: Record<string, unknown>): boolean {
+  const value = get_path(values, field.key)
+  return Boolean(value === undefined ? field.default : value)
 }
 
 /** Explain a save block for the Video and Audio checkbox group. */
 export function profile_top_checkbox_error(fields: readonly ProfileFieldSpec[], values: Record<string, unknown>): string | null {
-  const has_media_checkbox = (key: string) => fields.some(field => field.key === key && field.type === 'bool' && field.placement === 'top')
-  return has_media_checkbox('video.enabled') && has_media_checkbox('audio.enabled') && profile_save_blocked(fields, values)
+  const media_fields = fields.filter(field => field.type === 'bool' && media_checkbox_keys.includes(field.key))
+  return media_fields.length === media_checkbox_keys.length && media_fields.every(field => !_checkbox_checked(field, values))
     ? 'Video oder Audio auswählen' : null
 }
 

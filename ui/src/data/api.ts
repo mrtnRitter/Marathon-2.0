@@ -24,8 +24,8 @@ export class ApiError extends Error {
 const api_base = '/api/v1'
 let login_redirect_started = false
 
-async function request<T>(path: string, options: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown; allow_404?: boolean; quiet?: boolean; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<T | null> {
-  const { method = 'GET', body, allow_404 = false, quiet = false, headers: extra_headers, signal } = options
+async function request<T>(path: string, options: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown; allow_404?: boolean; quiet?: boolean; headers?: Record<string, string>; signal?: AbortSignal; deadline_signal?: AbortSignal } = {}): Promise<T | null> {
+  const { method = 'GET', body, allow_404 = false, quiet = false, headers: extra_headers, deadline_signal, signal = deadline_signal } = options
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   Object.assign(headers, extra_headers)
@@ -36,7 +36,7 @@ async function request<T>(path: string, options: { method?: 'GET' | 'POST' | 'PU
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: signal ? AbortSignal.any([AbortSignal.timeout(15_000), signal]) : AbortSignal.timeout(15_000),
+      signal: deadline_signal ?? (signal ? AbortSignal.any([AbortSignal.timeout(15_000), signal]) : AbortSignal.timeout(15_000)),
     })
   } catch {
     if (!quiet && !signal?.aborted) notify('Server nicht erreichbar')
@@ -64,6 +64,7 @@ async function request<T>(path: string, options: { method?: 'GET' | 'POST' | 'PU
         errors = Object.fromEntries(Object.entries(response_body.errors).filter((item): item is [string, string] => typeof item[1] === 'string'))
       }
     } catch {}
+    signal?.throwIfAborted()
     if (!quiet && !should_redirect_to_login) notify(detail)
     throw new ApiError(response.status, detail, errors)
   }
@@ -273,18 +274,23 @@ export const get_profile_refs = async (ids: string[]): Promise<Record<string, Pr
 export type CreateProfileInput = { module_type_id: string; kind: string; name: string; values: Record<string, unknown> }
 export type UpdateProfileInput = { name: string; values: Record<string, unknown> }
 
+/** Validate profile values without saving or displaying a request notification. */
+export function validate_profile_values(body: { module_type_id: string; kind: string; values: Record<string, unknown> }, signal?: AbortSignal): Promise<Record<string, string>> {
+  return request<{ errors: Record<string, string> }>('/profiles/validate', { method: 'POST', body, quiet: true, signal }).then(data => data!.errors)
+}
+
 export const create_profile = (body: CreateProfileInput, signal?: AbortSignal): Promise<Profile> =>
   request<Profile>('/profiles', { method: 'POST', body, quiet: true, signal }).then(data => data!)
 
-export const update_profile = (id: string, body: UpdateProfileInput): Promise<Profile> =>
-  request<Profile>(`/profiles/${encodeURIComponent(id)}`, { method: 'PUT', body, quiet: true }).then(data => data!)
+export const update_profile = (id: string, body: UpdateProfileInput, signal?: AbortSignal): Promise<Profile> =>
+  request<Profile>(`/profiles/${encodeURIComponent(id)}`, { method: 'PUT', body, quiet: true, deadline_signal: signal }).then(data => data!)
 
 export const delete_profile = async (id: string): Promise<void> => {
   await request<null>(`/profiles/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
-export const get_profile_revision = (id: string, revision: number): Promise<{ profile_id: string; revision: number; name: string; values: Record<string, unknown> }> =>
-  request<{ profile_id: string; revision: number; name: string; values: Record<string, unknown> }>(`/profiles/${encodeURIComponent(id)}/revisions/${revision}`).then(data => data!)
+export const get_profile_revision = (id: string, revision: number, signal?: AbortSignal): Promise<{ profile_id: string; revision: number; name: string; values: Record<string, unknown> }> =>
+  request<{ profile_id: string; revision: number; name: string; values: Record<string, unknown> }>(`/profiles/${encodeURIComponent(id)}/revisions/${revision}`, { deadline_signal: signal }).then(data => data!)
 
 export const get_preset_shares = (id: string): Promise<AccessShares> => get_access_shares('preset', id)
 

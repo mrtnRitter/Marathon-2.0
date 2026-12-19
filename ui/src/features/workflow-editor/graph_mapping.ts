@@ -1,6 +1,11 @@
 import type { Connection, Edge } from '@xyflow/react'
 import type { GraphInput, ModuleType, WorkflowGraph, WorkflowModule } from '../../data/types'
 import type { ModuleFlowNode } from './editor_types'
+// @ts-expect-error Node's native TypeScript loader needs the explicit extension.
+import { module_outputs } from '../../lib/module_outputs.ts'
+
+// The editor resolves nodes before mapping edges for the same graph snapshot.
+const known_nodes_by_graph = new WeakMap<WorkflowGraph, ModuleFlowNode[]>()
 
 export function apply_lock(node: ModuleFlowNode): ModuleFlowNode {
   const locked = node.data.module.locked
@@ -41,8 +46,10 @@ export function lock_edges(edges: Edge[], locked_module_ids: Set<string>): Edge[
 }
 
 export function to_nodes(graph: WorkflowGraph, module_types: ModuleType[]): ModuleFlowNode[] {
-  return graph.modules.map(module => {
-    const module_type = module_types.find(type => type.id === module.type_id) ?? {
+  const known_nodes: ModuleFlowNode[] = []
+  const nodes = graph.modules.map(module => {
+    const module_type = module_types.find(type => type.id === module.type_id)
+    const node = create_node(module, module_type ?? {
       id: module.type_id,
       name: 'Unbekannter Modultyp',
       category: '',
@@ -51,9 +58,12 @@ export function to_nodes(graph: WorkflowGraph, module_types: ModuleType[]): Modu
       has_input: true,
       outputs: [],
       settings: [],
-    }
-    return create_node(module, module_type)
+    })
+    if (module_type) known_nodes.push(node)
+    return node
   })
+  known_nodes_by_graph.set(graph, known_nodes)
+  return nodes
 }
 
 export const create_node = (module: WorkflowModule, module_type: ModuleType): ModuleFlowNode =>
@@ -96,9 +106,17 @@ export function to_graph_input(base_version: number, nodes: ModuleFlowNode[], ed
   }
 }
 
+/** Maps saved connections, checking outputs only for catalogued source types. */
 export function to_edges(graph: WorkflowGraph): Edge[] {
+  const known_nodes = known_nodes_by_graph.get(graph)
+  const output_ids = known_nodes && new Map(known_nodes.map(({ id, data }) => [
+    id, new Set(module_outputs(data.module_type, data.module.settings).map(output => output.id)),
+  ]))
+  const connections = output_ids
+    ? graph.connections.filter(connection => output_ids.get(connection.source_module_id)?.has(connection.source_output_id) ?? true)
+    : graph.connections
   const running = new Set(graph.modules.filter(module => module.counters.running > 0).map(module => module.id))
-  return graph.connections.map(connection => create_edge({
+  return connections.map(connection => create_edge({
     source: connection.source_module_id,
     sourceHandle: connection.source_output_id,
     target: connection.target_module_id,

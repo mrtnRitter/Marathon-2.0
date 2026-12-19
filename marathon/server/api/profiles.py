@@ -21,6 +21,7 @@ from marathon.server.db.profile_writes import (
     list_profiles,
     profile_refs,
     update_profile,
+    validate_profile_values,
 )
 
 
@@ -37,6 +38,13 @@ class ProfileInput(BaseModel):
     module_type_id: str
     kind: str
     name: str
+    values: dict[str, Any]
+
+
+class ProfileValidationInput(BaseModel):
+    """Values to validate without creating a profile."""
+    module_type_id: str
+    kind: str
     values: dict[str, Any]
 
 
@@ -120,6 +128,21 @@ def post_profile(
     if isinstance(result, JSONResponse):
         return result
     return result
+
+
+@router.post("/profiles/validate")
+def post_profile_validation(
+    body: ProfileValidationInput,
+    _user: AuthUser = Depends(current_user),
+    engine: Engine = Depends(get_engine),
+) -> Any:
+    """Return field errors without writing a profile."""
+    with engine.connect() as connection:
+        try:
+            errors = validate_profile_values(connection, body.module_type_id, body.kind, body.values)
+        except ProfileValidationError as error:
+            return _validation(error)
+    return {"errors": errors}
 
 
 @router.get("/profiles/{profile_id}")

@@ -1,0 +1,36 @@
+.profile-field-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.profile-field-grid > .form-field {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+}
+
+.profile-checkbox {
+  min-width: 0;
+  padding: var(--space-2) 0;
+}
+
+.profile-checkbox input[aria-invalid='true'] {
+  outline: 1px solid var(--status-failed);
+  outline-offset: 1px;
+}
+
+.profile-top-fields {
+  align-items: flex-start;
+  gap: var(--space-4);
+  margin: var(--space-1) 0;
+}
+
+.profile-info {
+  padding-top: var(--space-2);
+  white-space: pre-wrap;
+}
+
+.profile-advanced {
+  margin-top: var(--space-2);
+}

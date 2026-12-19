@@ -21,6 +21,10 @@
   caret-color: var(--text);
 }
 
+.pattern-input .pattern-input-field-over-token {
+  cursor: pointer;
+}
+
 .pattern-input-field[aria-invalid='true'] {
   border-color: var(--status-failed);
 }

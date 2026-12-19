@@ -116,14 +116,14 @@ def _framing(source: VideoSource | None, video: Mapping, width: int, height: int
     is_dnxhd = video.get("codec") == "DNxHD"
     if source is None or (not is_dnxhd and video.get("frame") == "Wie Quelle"):
         return width, height, None
-    mode = video.get("dnxhd_fit" if is_dnxhd else "fit", "Einpassen")
-    if mode == "Einpassen":
+    mode = video.get("dnxhd_fit" if is_dnxhd else "fit", "Mit Balken")
+    if mode in {"Mit Balken", "Einpassen"}:
         scaled_width, scaled_height = fit(source.width, source.height, source.sar, width, height)
         if (scaled_width, scaled_height) == (width, height):
             return width, height, None
         x, y = (width - scaled_width) // 4 * 2, (height - scaled_height) // 4 * 2
         return scaled_width, scaled_height, f"pad={width}:{height}:{x}:{y}:color=black"
-    if mode == "Füllen":
+    if mode in {"Beschneiden", "Füllen"}:
         display_width = source.width * source.sar
         scale = max(width / display_width, Fraction(height, source.height))
         scaled_width = round(display_width * scale / 2) * 2
@@ -180,16 +180,28 @@ def nvenc_codec(video: Mapping) -> str | None:
     return None
 
 
+def _bitrate_arg(value: str, multiplier: int = 1) -> str:
+    suffix = "M"
+    if value.endswith(("k", "M")):
+        if multiplier == 1:
+            return value
+        value, suffix = value[:-1], value[-1]
+    return f"{float(value.replace(',', '.')) * multiplier:g}{suffix}"
+
+
 def _rate_args(video: Mapping, nvenc: bool) -> list[str]:
     mode = video.get("rate_control", "Variable Bitrate")
     if mode == "Konstante Qualität":
         quality = str(video.get("quality", 23))
         return ["-rc", "vbr", "-cq", quality, "-b:v", "0"] if nvenc else ["-crf", quality]
-    bitrate = video.get("bitrate", "10M")
-    bufsize = video.get("bufsize", "20M")
+    value = video.get("bitrate", "10")
+    bitrate = _bitrate_arg(value)
+    buffer = video.get("bufsize")
+    bufsize = _bitrate_arg(buffer) if buffer else _bitrate_arg(value, multiplier=2)
     if mode == "Konstante Bitrate":
         return (["-rc", "cbr"] if nvenc else []) + ["-b:v", bitrate, "-minrate", bitrate, "-maxrate", bitrate, "-bufsize", bufsize]
-    return (["-rc", "vbr"] if nvenc else []) + ["-b:v", bitrate, "-maxrate", video.get("maxrate", "10.5M"), "-bufsize", bufsize]
+    maxrate = _bitrate_arg(video.get("maxrate", "10,5"))
+    return (["-rc", "vbr"] if nvenc else []) + ["-b:v", bitrate, "-maxrate", maxrate, "-bufsize", bufsize]
 
 
 def _codec_args(video: Mapping, container: str, encoder: str) -> list[str]:
@@ -209,7 +221,7 @@ def _codec_args(video: Mapping, container: str, encoder: str) -> list[str]:
     profile = ("high" if h264 else "main") + ("10" if video.get("bit_depth") == "10 Bit" else "")
     args = ["-c:v", hardware or cpu, "-profile:v", profile]
     if hardware:
-        args += ["-preset", video.get("nvenc_preset", "p5"), "-tune", video.get("nvenc_tune", "hq")]
+        args += ["-preset", video.get("nvenc_preset", "p5"), "-tune", "hq"]
     else:
         args += ["-preset", video.get("cpu_preset", "medium")]
     if not h264 and container in {"MP4", "MOV"}:
