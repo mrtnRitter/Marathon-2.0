@@ -121,10 +121,6 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const profile_reference_ids = profile_references.map(reference => reference.id)
   const profile_reference_key = JSON.stringify(profile_reference_ids)
   const { data: profile_ref_info } = use_data<Record<string, ProfileRef>>(() => has_profiles && profile_reference_ids.length ? get_profile_refs(profile_reference_ids) : Promise.resolve({}), [data.module.type_id, has_profiles, profile_reference_key], { live: ['profiles', 'object_shares'] })
-  const profile_names = Object.fromEntries([
-    ...Object.entries(profile_ref_info ?? {}).map(([id, info]) => [id, info.name] as const),
-    ...(profiles ?? []).map(profile => [profile.id, profile.name] as const),
-  ])
   const current_preset_ref = preset_ref(data.module.settings)
   const graph_preset = data.module.preset as GraphPresetInfo | null | undefined
   const preset_key = current_preset_ref ? JSON.stringify([current_preset_ref.id, current_preset_ref.revision]) : 'none'
@@ -359,7 +355,8 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
               <div key={spec.key}>
                 {sidebar && spec.layout === 'blocks' ? <OutputList
                   setting={spec} rows={block_rows(spec, data.module.settings)} read_only={read_only || is_locked || !on_change}
-                  profile_names={profile_names} error={fields.error} path_error={fields.path_error} on_change={fields.on_change}
+                  profiles={profiles} refs={profile_ref_info ?? {}} error={fields.error} path_error={fields.path_error} on_change={fields.on_change}
+                  on_profile_change={fields.on_block_profile_change}
                   on_output={row_id => open_page({ kind: 'output', setting_key: spec.key, row_id })}
                   on_new_profile={fields.on_new_profile}
                   on_edit_profile={open_profile(spec, 'edit')}
@@ -427,7 +424,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const displayed_page = page_valid ? page : current_page(initial_navigation.stack)
   const root = displayed_page.kind === 'module'
   const heading = root ? { icon: data.module_type.icon, title: `${data.module.name} · ${data.module_type.name}` }
-    : displayed_page.kind === 'output' ? { icon: 'folder-input', title: 'Ausgang' }
+    : displayed_page.kind === 'output' ? { icon: 'folder-input', title: 'Ausgangspfad' }
     : displayed_page.kind === 'preset' ? { icon: 'presets', title: 'Als Preset speichern' }
     : { icon: 'settings', title: displayed_page.mode === 'new' ? 'Neues Profil' : 'Profil bearbeiten' }
   const direction = page_valid ? navigation.direction : 'back'

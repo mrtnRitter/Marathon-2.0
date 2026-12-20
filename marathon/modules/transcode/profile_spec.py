@@ -100,7 +100,7 @@ PROFILE_FIELDS: list[dict[str, Any]] = [
         _field("timecode.mode", "Timecode", "select", "Wie Quelle", options=["Wie Quelle", "Neu"]),
         _field("timecode.value", "Start-Timecode", "text", "00:00:00:00", visible_if=_NEW_TIMECODE),
         _field("video.bufsize", "Puffer (Mbit)", "text", "auto",
-               advanced=True, help="auto = 2 × Bitrate", visible_if=_RATE_FIELDS),
+               advanced=True, visible_if=_RATE_FIELDS),
         _field("video.cpu_preset", "CPU-Preset", "select", "medium", advanced=True, visible_if=_H26X,
                options="ultrafast superfast veryfast faster fast medium slow slower veryslow".split()),
         _field("video.nvenc_preset", "NVENC-Preset", "select", "p5", advanced=True, visible_if=_H26X,

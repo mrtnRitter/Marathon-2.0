@@ -81,6 +81,7 @@
 .module-output-layer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--border); }
 .module-layer-output { position: relative; display: flex; align-items: center; justify-content: center; gap: var(--space-1); padding: 2px 8px 7px; font-size: var(--font-size-xs); }
 .module-layer-output-wide { grid-column: 1 / -1; }
+.module-layer-output:not(.module-layer-output-wide) { padding-block: 4.5px; }
 .module-layer-output + .module-layer-output { border-left: 1px solid var(--border); }
 .module-layer-output span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .module-node .module-layer-output .react-flow__handle-left::after { top: 50%; left: 0; bottom: auto; transform: translate(-50%, -50%); }
@@ -126,8 +127,9 @@
 button.module-output-link:hover:not(:disabled) { text-decoration: underline; }
 .module-output-link.dim { color: var(--text-dim); }
 span.module-output-link { cursor: default; }
-.module-output-profile { max-width: 45%; font-size: var(--font-size-sm); }
-.module-output-path { font-size: var(--font-size-xs); width: 100%; }
+.module-output-profile { flex: 0 1 40%; min-width: 0; }
+.module-output-path { font-size: var(--font-size-xs); width: 100%; color: color-mix(in srgb, var(--accent) 65%, var(--bg-panel)); }
+.module-output-path.dim { color: var(--text-dim); }
 .module-output-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
 
 .slide-panel-body.module-activity-panel-body { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }

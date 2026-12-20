@@ -161,7 +161,7 @@ export function SingleRowBlock(props: Props & { row_id: string }) {
 }
 
 function BlockRows({ setting, value, on_change, read_only = false, error, profiles, refs = {},
-  on_block_profile_change, on_new_profile, on_edit_profile, mark_required = false, worker_names, path_error, single_row_id }: Props & { single_row_id?: string }) {
+  on_block_profile_change, on_new_profile, mark_required = false, worker_names, path_error, single_row_id }: Props & { single_row_id?: string }) {
   const columns = (setting.columns ?? []).filter(column => !setting.row_id || column.key !== 'id')
   const name_column = columns.find(column => column.key === 'name')
   const rows_value = value ?? setting.default
@@ -217,8 +217,6 @@ function BlockRows({ setting, value, on_change, read_only = false, error, profil
     field_error={output_errors ? output_errors[column.key]
       : column.type === 'path' ? path_error?.(index, column.key, to_path_ref(row[column.key]).path) : undefined}
     profiles={profiles} refs={refs} allow_new_profile={Boolean(on_new_profile && typeof row.id === 'string')}
-    output_page={single_row_id !== undefined}
-    on_edit_profile={on_edit_profile && single_row_id !== undefined ? kind => on_edit_profile(single_row_id, column.key, kind) : undefined}
     on_change={cell => update_row(index, { ...row, [column.key]: cell })}
     on_profile_change={selected => update_profile(row, index, column, selected)}
   />
@@ -228,7 +226,8 @@ function BlockRows({ setting, value, on_change, read_only = false, error, profil
     if (index < 0) return null
     const feedback = output_row_errors(setting, rows[index], index, error, path_error)
     return <div className="rows-field-block">
-      {columns.map(column => render_cell(rows[index], index, column, feedback.fields))}
+      {columns.filter(column => column.key !== 'name' && column.type !== 'profile')
+        .map(column => render_cell(rows[index], index, column, feedback.fields))}
       {feedback.row && <div className="form-field-error">{feedback.row}</div>}
     </div>
   }
@@ -273,15 +272,13 @@ interface BlockCellProps {
   profiles?: readonly Profile[]
   refs: Readonly<Record<string, ProfileRef>>
   allow_new_profile: boolean
-  output_page: boolean
-  on_edit_profile?: (kind: string) => void
   worker_names?: Readonly<Record<string, string>>
   field_error?: string
   on_change: (value: RowCellValue) => void
   on_profile_change: (selected: string) => void
 }
 
-function BlockCell({ column, row, row_index, read_only, invalid, profiles, refs, allow_new_profile, output_page, on_edit_profile, worker_names, field_error, on_change, on_profile_change }: BlockCellProps) {
+function BlockCell({ column, row, row_index, read_only, invalid, profiles, refs, allow_new_profile, worker_names, field_error, on_change, on_profile_change }: BlockCellProps) {
   const id = useId()
   const [dialog_open, set_dialog_open] = useState(false)
   const cell = row[column.key]
@@ -301,19 +298,10 @@ function BlockCell({ column, row, row_index, read_only, invalid, profiles, refs,
     const offer_new = !read_only && allow_new_profile && kind !== null
     control = <select {...control_props} value={reference?.id ?? ''} disabled={read_only || (profiles === undefined && !offer_new)}
       onChange={event => on_profile_change(event.target.value)}>
-      {output_page && !reference && <option value="" disabled>Profil wählen</option>}
-      {output_page && offer_new && <option value={new_profile_value}>Neues Profil</option>}
-      {options.filter(option => !output_page || option.reference !== null).map(option =>
+      {options.map(option =>
         <option key={option.reference?.id ?? 'none'} value={option.reference?.id ?? ''}>{option.label}</option>)}
-      {!output_page && offer_new && <option value={new_profile_value}>Neues Profil</option>}
+      {offer_new && <option value={new_profile_value}>Neues Profil</option>}
     </select>
-    if (output_page && reference) control = <div className="form-field-row">
-      {control}
-      <button type="button" className="button" title="Profil bearbeiten" aria-label="Profil bearbeiten"
-        disabled={!kind || !on_edit_profile} onClick={() => { if (kind) on_edit_profile?.(kind) }}>
-        <Icon name="settings" />
-      </button>
-    </div>
   } else if (column.type === 'select') {
     control = <select {...control_props} value={text} disabled={read_only} onChange={event => update_text(event.target.value)}>
       {column.options?.map(option => <option key={option}>{option}</option>)}

@@ -101,7 +101,7 @@ def test_transcode_profile_catalog_preserves_field_order_and_metadata():
     for key, default in {"video.bitrate": "10", "video.maxrate": "10,5", "audio.bitrate": "320"}.items():
         assert by_key[key]["default"] == default
     buffer = by_key["video.bufsize"]
-    assert buffer["default"] == "auto" and buffer["required"] is True and buffer["help"] == "auto = 2 × Bitrate"
+    assert buffer["default"] == "auto" and buffer["required"] is True and "help" not in buffer
     pad, crop, stretch = "Mit Balken auffüllen", "Skalieren und beschneiden", "Auf Bildgröße verzerren"
     assert by_key["video.fit"]["options"] == [pad, crop, stretch]
     assert "aliases" not in by_key["video.fit"]

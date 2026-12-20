@@ -102,3 +102,13 @@ Vorher alte Transcode-Profile löschen und neu anlegen (keine Abwärtskompatibil
 7. [ ] Auf den Profilnamen und auf den Ordner klicken. **Erwartet:** Profil → Profilmaske („Neues Profil“ bzw. „Profil bearbeiten“); Ordner → Seite „Ausgang“.
 8. [ ] Auf der Seite „Module“ ein Profil öffnen. **Erwartet:** Kein „Löschen“ in der Detailansicht; Löschen geht über die Auswahl und „Löschen“ in der Kopfleiste.
 9. [ ] Einen Workflow öffnen. **Erwartet:** Der Reiter „Bearbeiten“ trägt den Stift wie im Teilen-Dialog.
+
+## Release Transcoder 2 – Runde 3
+
+1. [ ] Transcode-Modul mit mehreren Ausgängen ansehen. **Erwartet:** In Zellen mit Anschluss links/rechts steht der Text vertikal mittig; eine breite Zelle mit Anschluss unten steht leicht erhöht. Alle Zellen sind gleich hoch.
+2. [ ] Transcode-Profil öffnen. **Erwartet:** „Video“, „Audio“, „Metadaten übernehmen“ (und andere Checkboxen): Name links gedimmt, Checkbox rechts auf einer Linie mit Eingabefeldern und Dropdowns. Beim Puffer unter „Erweitert“ steht kein Hinweis mehr.
+3. [ ] Neuen Ausgang anlegen. **Erwartet:** Zeile 1: Name, Profil-Dropdown („Profil wählen“), gesperrter Stift, Pfeile, Papierkorb. Zeile 2: „Kein Ordner“ grau.
+4. [ ] Im Dropdown „Neues Profil“ wählen, anlegen; danach ein anderes Profil wählen und den Stift klicken. **Erwartet:** „Neues Profil“ öffnet die Profilmaske, nach dem Anlegen ist es gewählt. Der Stift öffnet „Profil bearbeiten“; ohne Bearbeitungsrecht nur zum Ansehen.
+5. [ ] Ordner `\\10.0.77.11\Ingest\2026\Projekt\Proxy` setzen und die Seitenleiste schmaler ziehen. **Erwartet:** Zeile 2 zeigt in gedimmtem Orange den ganzen Pfad mit `<name>_<ausgang>.mp4`; beim Verschmälern wird die Mitte zu `...` gekürzt, Anfang und Dateiname bleiben; der Tooltip zeigt den vollen Pfad.
+6. [ ] Auf den Pfad klicken. **Erwartet:** Seite „Ausgangspfad“ nur mit „Ordner“ und „Dateiname“.
+7. [ ] Profil ändern (z. B. Format MOV) und speichern, ohne den Hinweis „Übernehmen“ im Modul zu bestätigen. **Erwartet:** Der Pfad zeigt weiter die Endung des verwendeten Stands (`.mp4`).

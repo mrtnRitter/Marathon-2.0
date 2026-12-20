@@ -89,15 +89,19 @@ export function ProfileForm({ kind_fields, values, on_change, errors, read_only 
       const error_id = `${id}-${field.key}-error`
       const help_id = `${id}-${field.key}-help`
       const descriptions = [error && error_id, group_error && media_error_id, field.help && help_id].filter(Boolean).join(' ')
-      return <div key={field.key} className="profile-checkbox">
-        <label className="form-field-row">
-          <input type="checkbox" checked={Boolean(current === undefined ? field.default : current)} disabled={read_only}
-            aria-invalid={Boolean(error || group_error) || undefined} aria-describedby={descriptions || undefined}
-            onChange={event => change_value(field.key, event.target.checked)} />
-          {field.label}
-        </label>
-        {error && <div id={error_id} className="form-field-error">{error}</div>}
-        {field.help && <div id={help_id} className="form-field-help">{field.help}</div>}
+      const input_id = `${id}-${field.key}`
+      return <div key={field.key} className="form-field profile-checkbox">
+        <label htmlFor={input_id} className="form-field-label">{field.label}</label>
+        <div className="form-field-control">
+          <div className="profile-checkbox-box">
+            <input id={input_id} type="checkbox" checked={Boolean(current === undefined ? field.default : current)} disabled={read_only}
+              aria-invalid={Boolean(error || group_error) || undefined} aria-describedby={descriptions || undefined}
+              onChange={event => change_value(field.key, event.target.checked)} />
+          </div>
+          {error && <div id={error_id} className="form-field-error">{error}</div>}
+          {field.help && <div id={help_id} className="form-field-help">{field.help}</div>}
+          {field.key === last_media_key && media_error_element}
+        </div>
       </div>
     }
     let options = field.type === 'select' ? allowed_profile_options(kind_fields, values, field) : field.options
@@ -117,7 +121,6 @@ export function ProfileForm({ kind_fields, values, on_change, errors, read_only 
   const render_groups = (fields: ProfileFieldSpec[]) => _field_groups(fields).map(group => (
     <Fragment key={group[0].key}>
       {group[0].row ? <div className="profile-field-grid">{group.map(render_field)}</div> : render_field(group[0])}
-      {group.some(field => field.key === last_media_key) && media_error_element}
     </Fragment>
   ))
 
@@ -125,7 +128,6 @@ export function ProfileForm({ kind_fields, values, on_change, errors, read_only 
   return (
     <>
       {top_fields.length > 0 && <div className="form-field-row profile-top-fields">{top_fields.map(render_field)}</div>}
-      {top_fields.some(field => field.key === last_media_key) && media_error_element}
       {[...sections].map(([section, fields]) => {
         const advanced = fields.filter(field => field.advanced)
         const regular = fields.filter(field => !field.advanced)

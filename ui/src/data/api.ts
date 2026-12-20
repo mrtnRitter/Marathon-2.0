@@ -289,8 +289,8 @@ export const delete_profile = async (id: string): Promise<void> => {
   await request<null>(`/profiles/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
-export const get_profile_revision = (id: string, revision: number, signal?: AbortSignal): Promise<{ profile_id: string; revision: number; name: string; values: Record<string, unknown> }> =>
-  request<{ profile_id: string; revision: number; name: string; values: Record<string, unknown> }>(`/profiles/${encodeURIComponent(id)}/revisions/${revision}`, { deadline_signal: signal }).then(data => data!)
+export const get_profile_revision = (id: string, revision: number, signal?: AbortSignal, quiet = false): Promise<{ profile_id: string; revision: number; name: string; values: Record<string, unknown> }> =>
+  request<{ profile_id: string; revision: number; name: string; values: Record<string, unknown> }>(`/profiles/${encodeURIComponent(id)}/revisions/${revision}`, { deadline_signal: signal, quiet }).then(data => data!)
 
 export const get_preset_shares = (id: string): Promise<AccessShares> => get_access_shares('preset', id)
 

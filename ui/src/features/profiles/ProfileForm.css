@@ -10,9 +10,14 @@
   gap: var(--space-1);
 }
 
-.profile-checkbox {
-  min-width: 0;
-  padding: var(--space-2) 0;
+.profile-checkbox-box {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+}
+
+.profile-checkbox-box input {
+  margin: 0;
 }
 
 .profile-checkbox input[aria-invalid='true'] {
