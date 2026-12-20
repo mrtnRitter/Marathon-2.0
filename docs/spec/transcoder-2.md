@@ -158,3 +158,34 @@ In der Detailansicht eines Profils entfällt „Löschen“ (wie bei Presets); g
 ### 8.10 Workflow-Ansicht
 
 Reiter „Bearbeiten“ mit Symbol `pencil` (wie im Teilen-Dialog) statt `rename`.
+
+## 9 Runde 3 (Nachträge)
+
+Ersetzt widersprechende Punkte der Abschnitte 1–8.
+
+### 9.1 Ausgänge am Modul
+
+Ersetzt 8.7 für Zellen mit seitlichem Anschluss. Zellen nebeneinander (Anschluss links/rechts): Innenabstand oben und unten je 4,5 px, Text vertikal mittig, gleiche Gesamthöhe. Breite Zelle mit Anschluss unten (`module-layer-output-wide`): weiter oben 2 px, unten 7 px.
+
+### 9.2 Checkboxen im Profil
+
+Alle `bool`-Felder des Profils sind wie die übrigen Felder angeordnet: Feldname links, gedimmt (`form-field-label`), die Checkbox rechts in der Steuerspalte, auf einer Linie mit Eingabefeldern und Dropdowns. Fehler und Hilfe stehen unter der Checkbox.
+
+### 9.3 Puffer
+
+Ersetzt die Hilfe in 8.3: `video.bufsize` hat keine Hilfe mehr. Alles andere wie 8.3.
+
+### 9.4 Ausgangsliste (Seite 1)
+
+Ersetzt 8.8, soweit widersprechend.
+
+- Zeile 1: Eingabefeld „Name“, Dropdown „Profil“, Stift „Profil bearbeiten“, Pfeil hoch, Pfeil runter, Papierkorb.
+- Dropdown: ohne Profil zuerst „Profil wählen“ (nicht wählbar); dann die Profile der Art (Name, wie bisher sortiert; ein nicht verfügbares aktuelles Profil bleibt sichtbar); zuletzt „Neues Profil“ (nur bearbeitbar). „Neues Profil“ öffnet Seite 3 „Neues Profil“ für diesen Ausgang. Ein gewähltes Profil wird übernommen wie bisher auf Seite 2 (inkl. Umbenennen des Ausgangs).
+- Stift (`pencil`): öffnet Seite 3 „Profil bearbeiten“; ohne Bearbeitungsrecht nur zum Ansehen; gesperrt, solange kein Profil gewählt ist.
+- Zeile 2: gesamter Ausgangspfad in gedimmtem Orange: Ordner, Dateiname, Endung (Format des Profils, klein, z. B. `.mp4`; ohne bekanntes Profil ohne Endung). Platzhalter als `<name>` statt `{name}`. Leerer Ordner: „Kein Ordner“ (grau).
+- Lange Pfade werden in der Mitte gekürzt: Anfang (Server und Freigabe bzw. Laufwerk und erster Ordner) und Ende (Dateiname und so viele Ordner davor wie passen) bleiben, dazwischen `...`, z. B. `\\10.0.77.11\Ingest\...\Proxy\name_profil.mp4`. Voller Pfad als Tooltip.
+- Klick auf den Pfad öffnet Seite 2.
+
+### 9.5 Seite 2 „Ausgangspfad“
+
+Titel „Ausgangspfad“. Nur die Felder „Ordner“ und „Dateiname“; „Name“ und „Profil“ entfallen.
