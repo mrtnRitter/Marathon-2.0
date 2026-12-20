@@ -50,7 +50,7 @@ test('Transcode pairs three renditions in list order with the last one on the le
   assert.deepEqual(row_ids(rows_for(module_type, settings)), [
     { outputs: ['original', 'error'], wide: false },
     { outputs: ['r_1', 'r_2'], wide: false },
-    { outputs: ['r_3'], wide: false },
+    { outputs: ['r_3'], wide: true },
   ])
 })
 
@@ -67,7 +67,7 @@ test('Copy places success in a full-width row below original and error', () => {
 test('error without original stays in the left cell of the first row', () => {
   const type = { ...module_type, outputs: module_type.outputs.slice(1) }
   assert.deepEqual(row_ids(rows_for(type, make_module().settings)), [
-    { outputs: ['error'], wide: false },
+    { outputs: ['error'], wide: true },
     { outputs: ['r_1', 'r_2'], wide: false },
   ])
 })

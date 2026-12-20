@@ -80,7 +80,6 @@ MODULE = {
             "type": "select",
             "options": ["Automatisch", "CPU"],
             "default": "Automatisch",
-            "help": "Automatisch nutzt NVENC, wenn Worker und Profil es können",
         },
     ],
     "sort_order": 70,

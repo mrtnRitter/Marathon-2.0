@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { Icon } from '../../components/Icon'
+import { SingleRowBlock } from '../../components/RowsField'
 import { ShortPath } from '../../components/ShortPath'
 import { get_profile_revision } from '../../data/api'
 import type { FieldSpec, ModuleSettingColumn, Profile, ProfileRef, ProfileReference, RowCellValue, RowValue } from '../../data/types'
 import { new_row_id } from '../../lib/module_outputs'
 import { move_block_row, new_block_row, output_row_errors } from '../../lib/module_settings'
-import { to_path_ref } from '../../lib/path_ref'
+import { output_profile_text, toggle_output } from '../../lib/output_list'
 import { output_path_label, pinned_container } from '../../lib/output_path'
+import { to_path_ref } from '../../lib/path_ref'
 import { column_profile_kind, profile_options } from '../../lib/profiles'
 import { with_timeout } from '../../lib/with_timeout'
 
@@ -21,7 +23,9 @@ interface Props {
   error?: string
   path_error?: Parameters<typeof output_row_errors>[4]
   on_change: (rows: RowValue[]) => void
-  on_output: (row_id: string) => void
+  open_row_id: string | null
+  on_open_row_change: (row_id: string | null) => void
+  block: Omit<Parameters<typeof SingleRowBlock>[0], 'row_id'>
   on_profile_change: (row_index: number, column: ModuleSettingColumn, profile: Profile | null) => void
   on_new_profile?: OpenProfile
   on_edit_profile: OpenProfile
@@ -34,18 +38,19 @@ function _profile_reference(cell: RowCellValue | undefined): ProfileReference | 
     && typeof cell.id === 'string' && Number.isInteger(cell.revision) ? cell : null
 }
 
-/** Edit output names and profiles and open the settings for each output path. */
-export function OutputList({ setting, rows, read_only, profiles, refs, error, path_error, on_change, on_output, on_profile_change, on_new_profile, on_edit_profile }: Props) {
+/** Shows output summaries and edits one expanded output at a time. */
+export function OutputList({ setting, rows, read_only, profiles, refs, error, path_error, on_change, open_row_id,
+  on_open_row_change, block, on_profile_change, on_new_profile, on_edit_profile }: Props) {
   const flash = useRef<Animation | null>(null)
   useLayoutEffect(() => () => flash.current?.cancel(), [])
   const list = useRef<HTMLUListElement>(null)
   const focus_row_id = useRef<string | null>(null)
   useLayoutEffect(() => {
     const row_id = focus_row_id.current
-    if (row_id === null) return
+    if (row_id === null || row_id !== open_row_id) return
     focus_row_id.current = null
     list.current?.querySelector<HTMLInputElement>(`input[data-row-id="${row_id}"]`)?.focus()
-  }, [rows])
+  }, [rows, open_row_id])
   const at_limit = setting.max_rows !== undefined && rows.length >= setting.max_rows
   const profile_column = setting.columns?.find(column => column.type === 'profile')
   const path_column = setting.columns?.find(column => column.type === 'path')
@@ -94,6 +99,7 @@ export function OutputList({ setting, rows, read_only, profiles, refs, error, pa
     const row_id = new_row_id()
     focus_row_id.current = row_id
     on_change([...rows, { ...new_block_row(setting, row_id), id: row_id }])
+    on_open_row_change(row_id)
   }
 
   return <div className="module-output-list">
@@ -101,56 +107,85 @@ export function OutputList({ setting, rows, read_only, profiles, refs, error, pa
       {rows.map((item, index) => {
         const row = item ?? {}
         const row_id = typeof row.id === 'string' ? row.id : null
+        const expanded = row_id !== null && row_id === open_row_id
         const name = typeof row.name === 'string' ? row.name : ''
         const feedback = output_row_errors(setting, row, index, error, path_error)
         const invalid = Boolean(feedback.row || Object.keys(feedback.fields).length)
         const kind = profile_column ? column_profile_kind(profile_column, row) : null
         const reference = _profile_reference(profile_column && row[profile_column.key])
-        const options = profile_options(profiles ?? [], kind, reference, refs)
-          .filter((option): option is typeof option & { reference: ProfileReference } => option.reference !== null)
+        const profile_text = output_profile_text(reference, profiles, refs)
+        const options = expanded ? profile_options(profiles ?? [], kind, reference, refs)
+          .filter((option): option is typeof option & { reference: ProfileReference } => option.reference !== null) : []
         const offer_new = !read_only && on_new_profile && kind !== null && row_id !== null
         const folder = path_column ? to_path_ref(row[path_column.key]).path : ''
         const name_pattern = file_column ? String(row[file_column.key] ?? '') : ''
         const extension = pinned_container(reference, profiles, revisions)
         const path_label = output_path_label(folder, name_pattern, extension)
-        return <li key={row_id ?? index} className={`module-output-row${invalid ? ' module-output-error' : ''}`}>
-          <div className="module-output-line">
-            <input className="input module-output-name" data-row-id={row_id ?? undefined}
-              aria-label="Name" placeholder="Ohne Name" value={name} disabled={read_only}
-              aria-invalid={Boolean(feedback.fields.name)} onChange={event => {
-                const name = event.currentTarget.value
-                on_change(rows.map((item, position) => position === index ? { ...row, name } : item))
-              }} />
-            <select className="input module-output-profile" aria-label="Profil" value={reference?.id ?? ''}
-              disabled={read_only || kind === null || row_id === null} onChange={event => {
-                if (!profile_column || kind === null || row_id === null) return
-                const value = event.currentTarget.value
-                if (value === new_profile_value) {
-                  if (offer_new) on_new_profile(row_id, profile_column.key, kind)
-                  return
-                }
-                const profile = profiles?.find(profile => profile.id === value && profile.kind === kind)
-                if (profile) on_profile_change(index, profile_column, profile)
-              }}>
-              {!reference && <option value="" disabled>Profil wählen</option>}
-              {options.map(({ reference, label }) => <option key={reference.id} value={reference.id}>{label}</option>)}
-              {offer_new && <option value={new_profile_value}>Neues Profil</option>}
-            </select>
-            <button type="button" className="button" title="Profil bearbeiten" aria-label="Profil bearbeiten"
-              disabled={!reference || row_id === null || kind === null} onClick={() => {
-                if (reference && profile_column && row_id !== null && kind !== null) on_edit_profile(row_id, profile_column.key, kind)
-              }}><Icon name="pencil" /></button>
-            <button type="button" className="button" title="Nach oben" aria-label="Nach oben"
-              disabled={read_only || index === 0} onClick={event => move(event, index, -1)}><Icon name="chevron-up" /></button>
-            <button type="button" className="button" title="Nach unten" aria-label="Nach unten"
-              disabled={read_only || index === rows.length - 1} onClick={event => move(event, index, 1)}><Icon name="chevron-down" /></button>
-            <button type="button" className="button" title="Entfernen" aria-label="Entfernen" disabled={read_only}
-              onClick={() => on_change(rows.filter((_, position) => position !== index))}><Icon name="trash" /></button>
+        return <li key={row_id ?? index} className={`module-output-row${expanded ? ' module-output-open' : ''}${invalid ? ' module-output-error' : ''}`}>
+          <div className="module-output-head">
+            <button type="button" className="module-output-toggle" aria-expanded={expanded} disabled={row_id === null}
+              onClick={() => { if (row_id !== null) on_open_row_change(toggle_output(open_row_id, row_id)) }}>
+              <span className="module-output-heading">
+                <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={14} />
+                <span className={`module-output-name${name ? '' : ' dim'}`} title={name || 'Ohne Name'}>{name || 'Ohne Name'}</span>
+                <span className={`module-output-profile${profile_text.dim ? ' dim' : ''}`} title={profile_text.text}>{profile_text.text}</span>
+              </span>
+              <span className={`module-output-path${path_label ? '' : ' dim'}`} title={path_label || 'Kein Ordner'}>
+                {path_label ? <ShortPath path={path_label} /> : 'Kein Ordner'}
+              </span>
+            </button>
+            <div className="module-output-actions">
+              <button type="button" className="button" title="Nach oben" aria-label="Nach oben"
+                disabled={read_only || index === 0} onClick={event => move(event, index, -1)}><Icon name="chevron-up" /></button>
+              <button type="button" className="button" title="Nach unten" aria-label="Nach unten"
+                disabled={read_only || index === rows.length - 1} onClick={event => move(event, index, 1)}><Icon name="chevron-down" /></button>
+              <button type="button" className="button" title="Entfernen" aria-label="Entfernen" disabled={read_only}
+                onClick={() => on_change(rows.filter((_, position) => position !== index))}><Icon name="trash" /></button>
+            </div>
           </div>
-          <button type="button" className={`module-output-link module-output-path${path_label ? '' : ' dim'}`}
-            title={path_label || 'Kein Ordner'} disabled={row_id === null} onClick={() => { if (row_id !== null) on_output(row_id) }}>
-            {path_label ? <ShortPath path={path_label} /> : 'Kein Ordner'}
-          </button>
+          {expanded && <div className="module-output-detail">
+            <div className="form-field">
+              <label className="form-field-label" htmlFor={`module-output-name-${row_id}`}>Name</label>
+              <div className="form-field-control">
+                <input className={`input${feedback.fields.name ? ' input-error' : ''}`} id={`module-output-name-${row_id}`} data-row-id={row_id}
+                  placeholder="Ohne Name" value={name} disabled={read_only}
+                  aria-invalid={Boolean(feedback.fields.name)} onChange={event => {
+                    const name = event.currentTarget.value
+                    on_change(rows.map((item, position) => position === index ? { ...row, name } : item))
+                  }} />
+                {feedback.fields.name && <div className="form-field-error">{feedback.fields.name}</div>}
+              </div>
+            </div>
+            <div className="form-field">
+              <label className="form-field-label" htmlFor={`module-output-profile-${row_id}`}>Profil</label>
+              <div className="form-field-control">
+                <div className="form-field-row">
+                  <select className={`input${feedback.fields.profile ? ' input-error' : ''}`} id={`module-output-profile-${row_id}`}
+                    value={reference?.id ?? ''} aria-invalid={Boolean(feedback.fields.profile)}
+                    disabled={read_only || kind === null} onChange={event => {
+                      if (!profile_column || kind === null) return
+                      const value = event.currentTarget.value
+                      if (value === new_profile_value) {
+                        if (offer_new) on_new_profile(row_id, profile_column.key, kind)
+                        return
+                      }
+                      const profile = profiles?.find(profile => profile.id === value && profile.kind === kind)
+                      if (profile) on_profile_change(index, profile_column, profile)
+                    }}>
+                    {!reference && <option value="" disabled>Profil wählen</option>}
+                    {options.map(({ reference, label }) => <option key={reference.id} value={reference.id}>{label}</option>)}
+                    {offer_new && <option value={new_profile_value}>Neues Profil</option>}
+                  </select>
+                  <button type="button" className="button" title="Profil bearbeiten" aria-label="Profil bearbeiten"
+                    disabled={!reference || kind === null} onClick={() => {
+                      if (reference && profile_column && kind !== null) on_edit_profile(row_id, profile_column.key, kind)
+                    }}><Icon name="pencil" /></button>
+                </div>
+                {feedback.fields.profile && <div className="form-field-error">{feedback.fields.profile}</div>}
+              </div>
+            </div>
+            <SingleRowBlock {...block} row_id={row_id} />
+          </div>}
         </li>
       })}
     </ul>
@@ -160,6 +195,7 @@ export function OutputList({ setting, rows, read_only, profiles, refs, error, pa
       </button>
       {at_limit && <span className="form-field-help">Höchstens {setting.max_rows} Ausgänge</span>}
     </div>}
-    {error && <div className="form-field-error">{error}</div>}
+    {error && !rows.some((row, index) => typeof row?.id === 'string' && error.startsWith(`Ausgang ${index + 1}: `))
+      && <div className="form-field-error">{error}</div>}
   </div>
 }

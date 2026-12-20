@@ -43,5 +43,5 @@ export function shorten_path(path: string, fits: (text: string) => boolean): str
     const candidate = [root, '...', ...segments.slice(-keep)].join(sep)
     if (fits(candidate)) return candidate
   }
-  return '...' + sep + segments.at(-1)
+  return [root, '...', segments.at(-1)].join(sep)
 }

@@ -1,12 +1,13 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { FormField, FormSection } from '../../components/FormField'
 import { Icon } from '../../components/Icon'
-import { RowsField, SingleRowBlock } from '../../components/RowsField'
+import { RowsField } from '../../components/RowsField'
 import { ApiError, create_profile, get_profile_refs, get_preset_revision, list_presets, list_profiles } from '../../data/api'
 import { use_auth_user } from '../../data/auth'
 import { use_data } from '../../data/use_data'
 import type { FieldSpec, FieldValue, ModuleSettingColumn, PresetRevision, Profile, ProfileKind, ProfileRef, RowValue, WorkflowModule } from '../../data/types'
 import { parse_extensions, rename_block_for_profile, run_block_profile_request, setting_errors } from '../../lib/module_settings'
+import { open_output_after_change } from '../../lib/output_list'
 import { current_page, page_direction, pop_page, push_page, type PanelPage } from '../../lib/panel_pages'
 import { accept_profile_update, choose_profile, column_profile_kind, default_profile_values, module_profile_refs, profile_hints } from '../../lib/profiles'
 import { check_messages, local_path_hint, local_paths, row_path_key } from '../../lib/local_hints'
@@ -84,7 +85,9 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   module_ref.current = data.module
   const [focus_key, set_focus_key] = useState<string | null>(null)
   const [navigation, set_navigation] = useState(initial_navigation)
+  const [open_output, set_open_output] = useState<string | null>(null)
   const [saving_preset, set_saving_preset] = useState(false)
+  const [saving_profile, set_saving_profile] = useState(false)
   const navigate = (update: (stack: readonly PanelPage[]) => readonly PanelPage[]) => {
     set_navigation(current => {
       const stack = update(current.stack)
@@ -231,10 +234,10 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   }
   const can_save_preset = Boolean(on_change && !read_only && is_admin && data.module_type.settings.length > 0)
   const page = current_page(navigation.stack)
-  const page_setting = page.kind === 'output' || page.kind === 'profile'
+  const page_setting = page.kind === 'profile'
     ? data.module_type.settings.find(spec => spec.key === page.setting_key && spec.layout === 'blocks')
     : undefined
-  const page_row = page_setting && (page.kind === 'output' || page.kind === 'profile')
+  const page_row = page_setting && page.kind === 'profile'
     ? block_rows(page_setting, data.module.settings).find(row => row?.id === page.row_id) : undefined
   const profile_kind = page.kind === 'profile'
     ? data.module_type.profiles?.find(kind => kind.kind === page.profile_kind)
@@ -249,10 +252,11 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const page_valid = page.kind === 'module' || (page.kind === 'preset' ? can_save_preset
     : Boolean(page_setting && page_row
       && !preset_setting_display(page_setting.key, locked_keys, lock_keys_known ? stored_hidden_keys : [], Boolean(is_admin)).hidden
-      && (page.kind === 'output' || page.mode === 'edit' || (profile_target && editable_page))))
+      && (page.mode === 'edit' || (profile_target && editable_page))))
   useLayoutEffect(() => {
     if (!page_valid) {
       set_saving_preset(false)
+      set_saving_profile(false)
       set_navigation(current => ({ stack: initial_navigation.stack, direction: page_direction(current.stack.length, 1) }))
     }
     active_profile_page.current = page_valid && page.kind === 'profile' ? page : null
@@ -279,16 +283,24 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     on_edit_profile: sidebar && spec.layout === 'blocks' ? open_profile(spec, 'edit') : undefined,
     on_change: (value: FieldValue) => update_settings(spec.key, value),
   })
-  const accept_created_profile = (profile: Profile) => {
-    if (!profile_target || active_profile_page.current !== page || !editable_page) return
-    const spec = data.module_type.settings.find(setting => setting.key === profile_target.setting_key && setting.layout === 'blocks')
-    const column = spec?.columns?.find(item => item.key === profile_target.column_key && item.type === 'profile')
-    const rows = spec && (module_ref.current.settings[spec.key] ?? spec.default)
-    const row_index = Array.isArray(rows) ? (rows as RowValue[]).findIndex(row => row?.id === profile_target.row_id) : -1
+  const assign_created_profile = (target: Extract<PanelPage, { kind: 'profile' }>, profile: Profile) => {
+    const spec = data.module_type.settings.find(setting => setting.key === target.setting_key && setting.layout === 'blocks')
+    const column = spec?.columns?.find(item => item.key === target.column_key && item.type === 'profile')
+    const row_index = spec ? block_rows(spec, module_ref.current.settings).findIndex(row => row?.id === target.row_id) : -1
     if (spec && column && row_index >= 0) update_block_profile(spec, row_index, column, profile)
     back()
     set_created_profiles(current => [...current, profile])
     reload_profiles()
+  }
+
+  const accept_created_profile = (profile: Profile) => {
+    if (active_profile_page.current !== page || page.kind !== 'profile' || page.mode !== 'new' || !profile_target || !editable_page) return
+    assign_created_profile(page, profile)
+  }
+
+  const accept_saved_as_profile = (profile: Profile) => {
+    if (active_profile_page.current !== page || page.kind !== 'profile' || page.mode !== 'edit' || !can_edit_profile) return
+    assign_created_profile(page, profile)
   }
 
   const accept_edited_profile = (profile: Profile) => {
@@ -351,13 +363,14 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
             const setting_refs = module_profile_refs({ ...data.module_type, settings: [spec] }, data.module.settings)
             const setting_hints = profile_hints(setting_refs, profile_ref_info ?? {})
             const fields = row_fields(spec, is_locked)
+            const rows = block_rows(spec, data.module.settings)
             return (
               <div key={spec.key}>
                 {sidebar && spec.layout === 'blocks' ? <OutputList
-                  setting={spec} rows={block_rows(spec, data.module.settings)} read_only={read_only || is_locked || !on_change}
+                  setting={spec} rows={rows} read_only={fields.read_only} block={fields}
                   profiles={profiles} refs={profile_ref_info ?? {}} error={fields.error} path_error={fields.path_error} on_change={fields.on_change}
                   on_profile_change={fields.on_block_profile_change}
-                  on_output={row_id => open_page({ kind: 'output', setting_key: spec.key, row_id })}
+                  open_row_id={open_output_after_change(open_output, rows)} on_open_row_change={set_open_output}
                   on_new_profile={fields.on_new_profile}
                   on_edit_profile={open_profile(spec, 'edit')}
                 /> : <RowsField {...fields}
@@ -424,13 +437,12 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const displayed_page = page_valid ? page : current_page(initial_navigation.stack)
   const root = displayed_page.kind === 'module'
   const heading = root ? { icon: data.module_type.icon, title: `${data.module.name} · ${data.module_type.name}` }
-    : displayed_page.kind === 'output' ? { icon: 'folder-input', title: 'Ausgangspfad' }
     : displayed_page.kind === 'preset' ? { icon: 'presets', title: 'Als Preset speichern' }
     : { icon: 'settings', title: displayed_page.mode === 'new' ? 'Neues Profil' : 'Profil bearbeiten' }
   const direction = page_valid ? navigation.direction : 'back'
   return <>
     <header className="module-settings-header">
-      {!root && <button className="button" type="button" onClick={back} disabled={saving_preset}>
+      {!root && <button className="button" type="button" onClick={back} disabled={saving_preset || saving_profile}>
         <Icon name="arrow-left" size={14} />Zurück
       </button>}
       <span className="module-node-icon"><Icon name={heading.icon} size={14} /></span>
@@ -440,15 +452,14 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     <div className="module-settings-viewport">
       <div key={JSON.stringify(displayed_page)} className={`module-settings-body${direction ? ` page-${direction}` : ''}`}>
         {root && module_content}
-        {displayed_page.kind === 'output' && page_setting && <SingleRowBlock
-          {...row_fields(page_setting, locked_keys.includes(page_setting.key))} row_id={displayed_page.row_id} />}
         {displayed_page.kind === 'profile' && displayed_page.mode === 'new' && profile_kind && <NewModuleProfile
           kind={profile_kind} module_type_id={data.module_type.id} profiles={profiles ?? []}
-          on_cancel={back} on_created={accept_created_profile} />}
+          on_cancel={back} on_created={accept_created_profile} on_saving_change={set_saving_profile} />}
         {displayed_page.kind === 'profile' && displayed_page.mode === 'edit' && (profile_kind && profile_reference
           ? <EditModuleProfile key={JSON.stringify([profile_reference.id, profile_reference.revision])}
             reference={profile_reference} kind={profile_kind} module_type_id={data.module_type.id}
-            profiles={profiles ?? []} read_only={!can_edit_profile} on_cancel={back} on_saved={accept_edited_profile} />
+            profiles={profiles ?? []} read_only={!can_edit_profile} on_cancel={back} on_saved={accept_edited_profile}
+            on_saved_as={can_edit_profile ? accept_saved_as_profile : undefined} on_saving_change={set_saving_profile} />
           : <div className="form-field-error" role="alert">Profil-Stand nicht gefunden</div>)}
         {displayed_page.kind === 'preset' && <SavePresetPanel
           module={data.module} module_type={data.module_type} presets={presets ?? []}
@@ -473,12 +484,13 @@ interface NewModuleProfileProps {
   profiles: readonly Profile[]
   on_cancel: () => void
   on_created: (profile: Profile) => void
+  on_saving_change: (saving: boolean) => void
 }
 
-function NewModuleProfile({ kind, module_type_id, profiles, on_cancel, on_created }: NewModuleProfileProps) {
+function NewModuleProfile({ kind, module_type_id, profiles, on_cancel, on_created, on_saving_change }: NewModuleProfileProps) {
   const [values] = useState(() => default_profile_values(kind))
   return <ModuleProfileForm kind={kind} module_type_id={module_type_id} profiles={profiles}
-    initial={{ name: '', values }} on_cancel={on_cancel} on_saved={on_created}
+    initial={{ name: '', values }} on_cancel={on_cancel} on_saved={on_created} on_saving_change={on_saving_change}
     on_save={(draft, signal) => run_block_profile_request(request_signal =>
       create_profile({ module_type_id, kind: kind.kind, ...draft }, request_signal), signal)} />
 }

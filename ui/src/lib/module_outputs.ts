@@ -28,7 +28,7 @@ function collect_module_output_parts(module_type: ModuleType, settings: Record<s
       const label = row[outputs_from.label_key]
       dynamic_outputs.push({
         id,
-        label: typeof label === 'string' && label ? label : id,
+        label: typeof label === 'string' ? label : '',
         description: outputs_from.description,
       })
     }

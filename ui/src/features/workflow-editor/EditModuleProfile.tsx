@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { FormField } from '../../components/FormField'
 import { Toolbar } from '../../components/Toolbar'
-import { ApiError, get_profile_revision, update_profile, type UpdateProfileInput } from '../../data/api'
+import { ApiError, create_profile, get_profile_revision, update_profile, type UpdateProfileInput } from '../../data/api'
 import type { Profile, ProfileKind, ProfileReference } from '../../data/types'
+import { run_block_profile_request } from '../../lib/module_settings'
 import { normalize_profile_values, profile_name_taken, profile_required_errors, profile_save_blocked, prune_profile_values, visible_profile_fields } from '../../lib/profiles'
 import { with_timeout } from '../../lib/with_timeout'
 import { ProfileForm } from '../profiles/ProfileForm'
@@ -15,6 +16,8 @@ interface ProfileFormProps {
   read_only?: boolean
   on_cancel: () => void
   on_saved: (profile: Profile) => void
+  on_saved_as?: (profile: Profile) => void
+  on_saving_change?: (saving: boolean) => void
 }
 
 interface EditModuleProfileProps extends ProfileFormProps {
@@ -52,7 +55,7 @@ interface ModuleProfileFormProps extends ProfileFormProps {
 
 /** Show and validate the editor's new or existing profile draft. */
 export function ModuleProfileForm({ kind, module_type_id, profiles, profile_id, initial, read_only = false,
-  on_cancel, on_saved, on_save }: ModuleProfileFormProps) {
+  on_cancel, on_saved, on_saved_as, on_saving_change, on_save }: ModuleProfileFormProps) {
   const [name, set_name] = useState(initial.name)
   const [values, set_values] = useState(() => normalize_profile_values(kind.fields, initial.values, 'load'))
   const [server_errors, set_server_errors] = useState<Record<string, string>>({})
@@ -60,20 +63,28 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, profile_id, 
   const [form_error, set_form_error] = useState('')
   const [saving, set_saving] = useState(false)
   const pending = useRef<AbortController | null>(null)
-  const on_saved_ref = useRef(on_saved)
-  on_saved_ref.current = on_saved
-  useLayoutEffect(() => () => { pending.current?.abort() }, [])
+  const saved_handlers = useRef({ on_saved, on_saved_as })
+  saved_handlers.current = { on_saved, on_saved_as }
+  const on_saving_change_ref = useRef(on_saving_change)
+  on_saving_change_ref.current = on_saving_change
+  useLayoutEffect(() => () => {
+    pending.current?.abort()
+    on_saving_change_ref.current?.(false)
+  }, [])
 
   const validation = use_profile_validation(module_type_id, read_only ? null : kind.kind, values)
   const required_errors = read_only ? {} : profile_required_errors(kind.fields, values)
   const field_errors = read_only ? {} : { ...validation.errors, ...required_errors, ...server_errors }
   const trimmed_name = name.trim()
-  const local_name_error = Array.from(trimmed_name).length > 100 ? 'Name ist zu lang (max. 100 Zeichen)'
-    : profile_name_taken(profiles, kind.kind, name, profile_id) ? `Name bereits vergeben: ${trimmed_name}` : ''
-  const visible_name_error = read_only ? '' : name_error || local_name_error
-  const can_save = !read_only && !saving && Boolean(trimmed_name) && !visible_name_error
+  const show_save_as = Boolean(on_saved_as && profile_id)
+  const name_too_long = Array.from(trimmed_name).length > 100
+  const name_taken = profile_name_taken(profiles, kind.kind, name, profile_id)
+  const visible_name_error = read_only ? '' : name_taken ? `Name bereits vergeben: ${trimmed_name}`
+    : name_error || (name_too_long ? 'Name ist zu lang (max. 100 Zeichen)' : '')
+  const can_save_as = !read_only && !saving && Boolean(trimmed_name) && !name_too_long
     && !profile_save_blocked(kind.fields, values) && Object.keys(required_errors).length === 0
     && (validation.status === 'valid' || validation.status === 'unavailable')
+  const can_save = can_save_as && !name_error && !name_taken
 
   const update_values = (next: Record<string, unknown>) => {
     set_values(next)
@@ -81,17 +92,22 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, profile_id, 
     set_form_error('')
   }
 
-  const save = async () => {
-    if (!can_save || pending.current) return
+  const update_saving = (next: boolean) => {
+    set_saving(next)
+    on_saving_change_ref.current?.(next)
+  }
+
+  const save = async (request: ModuleProfileFormProps['on_save'], handler: keyof typeof saved_handlers.current) => {
+    if (pending.current) return
     const controller = new AbortController()
     pending.current = controller
     set_name_error('')
     set_server_errors({})
     set_form_error('')
-    set_saving(true)
+    update_saving(true)
     let profile: Profile | null = null
     try {
-      profile = await on_save({ name, values: prune_profile_values(kind.fields, values) }, controller.signal)
+      profile = await request({ name, values: prune_profile_values(kind.fields, values) }, controller.signal)
     } catch (error) {
       if (controller.signal.aborted) return
       const detail = error instanceof DOMException && error.name === 'TimeoutError' ? 'Speichern dauert zu lange. Bitte erneut versuchen.'
@@ -103,9 +119,19 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, profile_id, 
       else if (!has_known_field_error) set_form_error(detail)
     } finally {
       pending.current = null
-      if (!controller.signal.aborted) set_saving(false)
+      if (!controller.signal.aborted) update_saving(false)
     }
-    if (profile && !controller.signal.aborted) on_saved_ref.current(profile)
+    if (profile && !controller.signal.aborted) saved_handlers.current[handler]?.(profile)
+  }
+
+  const save_as = () => {
+    if (!show_save_as || !can_save_as || pending.current) return
+    if (profile_name_taken(profiles, kind.kind, name)) {
+      set_name_error(`Name bereits vergeben: ${trimmed_name}`)
+      return
+    }
+    void save((draft, signal) => run_block_profile_request(request_signal =>
+      create_profile({ module_type_id, kind: kind.kind, ...draft }, request_signal), signal), 'on_saved_as')
   }
 
   return <div>
@@ -114,9 +140,10 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, profile_id, 
       error={visible_name_error} on_change={value => { set_name(String(value)); set_name_error(''); set_server_errors({}); set_form_error('') }} />
     <ProfileForm kind_fields={kind.fields} values={values} on_change={update_values} errors={field_errors} read_only={read_only || saving} />
     {!read_only && <div className="rows-field-profile-actions"><Toolbar actions={[
-      { label: 'Abbrechen', icon: 'close', on_click: on_cancel },
+      { label: 'Abbrechen', icon: 'close', disabled: saving, on_click: on_cancel },
+      ...(show_save_as ? [{ label: 'Als neues Profil speichern', icon: 'plus', disabled: !can_save_as, on_click: save_as }] : []),
       { label: profile_id ? 'Speichern' : 'Anlegen', icon: profile_id ? 'save' : 'plus', primary: true,
-        disabled: !can_save, on_click: () => { void save() } },
+        disabled: !can_save, on_click: () => { if (can_save) void save(on_save, 'on_saved') } },
     ]} /></div>}
   </div>
 }

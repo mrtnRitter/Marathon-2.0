@@ -3,7 +3,7 @@ import test from 'node:test'
 import { current_page, page_direction, pop_page, push_page } from '../src/lib/panel_pages.ts'
 
 const module_page = { kind: 'module' }
-const output_page = { kind: 'output', setting_key: 'renditions', row_id: 'r_1' }
+const preset_page = { kind: 'preset' }
 const profile_page = {
   kind: 'profile', setting_key: 'renditions', row_id: 'r_1', column_key: 'profile',
   profile_kind: 'ffmpeg', mode: 'new',
@@ -11,13 +11,13 @@ const profile_page = {
 
 test('push and pop navigate nested pages without mutating the original stack', () => {
   const root = [module_page]
-  const output = push_page(root, output_page)
-  const profile = push_page(output, profile_page)
+  const preset = push_page(root, preset_page)
+  const profile = push_page(preset, profile_page)
   assert.deepEqual(root, [module_page])
-  assert.deepEqual(output, [module_page, output_page])
+  assert.deepEqual(preset, [module_page, preset_page])
   assert.equal(current_page(profile), profile_page)
-  assert.deepEqual(pop_page(profile), output)
-  assert.deepEqual(pop_page(output), root)
+  assert.deepEqual(pop_page(profile), preset)
+  assert.deepEqual(pop_page(preset), root)
   assert.equal(current_page(profile), profile_page)
 })
 

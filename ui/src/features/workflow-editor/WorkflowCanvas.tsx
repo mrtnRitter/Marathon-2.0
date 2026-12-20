@@ -61,7 +61,7 @@ function RimConnectionLine({ connectionLineStyle, fromX, fromY, fromHandle, toX,
 }
 
 const settings_width_key = 'marathon.editor.settings_width'
-const settings_width_range = { min: 260, max: 640, initial: 320 }
+const settings_width_range = { min: 360, max: 640, initial: 360 }
 const clamp_settings_width = (width: number) => Math.min(settings_width_range.max, Math.max(settings_width_range.min, Math.round(width)))
 
 function read_settings_width(): number {

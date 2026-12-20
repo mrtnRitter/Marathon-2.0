@@ -18,10 +18,10 @@ export function layered_output_rows(
   const remaining_outputs = outputs.filter(output => output.id !== 'error')
   const first_outputs = [original_output, error_output].filter(output => output != null)
   const rows: LayeredOutputRow[] = []
-  if (first_outputs.length) rows.push({ outputs: first_outputs, wide: false })
-  if (remaining_outputs.length === 1) return [...rows, { outputs: remaining_outputs, wide: true }]
+  if (first_outputs.length) rows.push({ outputs: first_outputs, wide: first_outputs.length === 1 })
   for (let index = 0; index < remaining_outputs.length; index += 2) {
-    rows.push({ outputs: remaining_outputs.slice(index, index + 2), wide: false })
+    const outputs = remaining_outputs.slice(index, index + 2)
+    rows.push({ outputs, wide: outputs.length === 1 })
   }
   return rows
 }

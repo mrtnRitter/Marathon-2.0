@@ -24,6 +24,11 @@ def test_transcode_has_only_original_and_error_as_fixed_outputs():
     assert [output["id"] for output in transcode.MODULE["outputs"]] == ["original", "error"]
 
 
+def test_encoder_setting_has_no_help() -> None:
+    encoder = next(setting for setting in transcode.MODULE["settings"] if setting["key"] == "encoder")
+    assert "help" not in encoder
+
+
 def _profile_values(bitrate="10", maxrate="10.5", bufsize="20"):
     values = _form_values()
     values["video"].update(bitrate=bitrate, maxrate=maxrate, bufsize=bufsize, width=320, height=180)

@@ -1,5 +1,4 @@
 export type PanelPage = { kind: 'module' }
-  | { kind: 'output'; setting_key: string; row_id: string }
   | { kind: 'profile'; setting_key: string; row_id: string; column_key: string; profile_kind: string; mode: 'new' | 'edit' }
   | { kind: 'preset' }
 

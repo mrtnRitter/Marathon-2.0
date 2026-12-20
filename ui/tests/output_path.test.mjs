@@ -23,7 +23,7 @@ test('shorten_path keeps the UNC root and the longest suffix that fits', () => {
   assert.equal(shorten_path(unc_path, (text) => text.length <= 54), unc_path)
   assert.equal(shorten_path(unc_path, (text) => text.length <= 50), '\\\\10.0.77.11\\Ingest\\...\\Proxy\\name_profil.mp4')
   assert.equal(shorten_path(unc_path, (text) => text.length <= 40), '\\\\10.0.77.11\\Ingest\\...\\name_profil.mp4')
-  assert.equal(shorten_path(unc_path, (text) => text.length <= 20), '...\\name_profil.mp4')
+  assert.equal(shorten_path(unc_path, (text) => text.length <= 20), '\\\\10.0.77.11\\Ingest\\...\\name_profil.mp4')
 })
 
 test('shorten_path preserves POSIX separators and paths without a middle to remove', () => {

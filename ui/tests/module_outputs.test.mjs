@@ -28,11 +28,15 @@ test('module_outputs returns row outputs first with stable IDs and non-colliding
       { id: 'rendition_2', name: 'Duplikat' },
       { id: 'original', name: 'Kollision' },
       { id: 'rendition_3' },
+      { id: 'rendition_4', name: 4 },
+      { id: 'rendition_5', name: 'Benannt' },
       { id: 4, name: 'Ungültige ID' },
     ],
   }), [
-    { id: 'rendition_2', label: 'rendition_2', description: 'Proxy' },
-    { id: 'rendition_3', label: 'rendition_3', description: 'Proxy' },
+    { id: 'rendition_2', label: '', description: 'Proxy' },
+    { id: 'rendition_3', label: '', description: 'Proxy' },
+    { id: 'rendition_4', label: '', description: 'Proxy' },
+    { id: 'rendition_5', label: 'Benannt', description: 'Proxy' },
     { id: 'original', label: 'Original', description: 'Master' },
     { id: 'rendition_1', label: 'Fest', description: 'Fester Ausgang' },
   ])
