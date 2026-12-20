@@ -112,3 +112,15 @@ Vorher alte Transcode-Profile löschen und neu anlegen (keine Abwärtskompatibil
 5. [ ] Ordner `\\10.0.77.11\Ingest\2026\Projekt\Proxy` setzen und die Seitenleiste schmaler ziehen. **Erwartet:** Zeile 2 zeigt in gedimmtem Orange den ganzen Pfad mit `<name>_<ausgang>.mp4`; beim Verschmälern wird die Mitte zu `...` gekürzt, Anfang und Dateiname bleiben; der Tooltip zeigt den vollen Pfad.
 6. [ ] Auf den Pfad klicken. **Erwartet:** Seite „Ausgangspfad“ nur mit „Ordner“ und „Dateiname“.
 7. [ ] Profil ändern (z. B. Format MOV) und speichern, ohne den Hinweis „Übernehmen“ im Modul zu bestätigen. **Erwartet:** Der Pfad zeigt weiter die Endung des verwendeten Stands (`.mp4`).
+
+## Release Transcoder 2 – Runde 4
+
+1. [ ] Transcode-Modul mit drei Ausgängen, der dritte ohne Namen. **Erwartet:** Am Modul stehen „Original“ | „Fehler“, darunter zwei Ausgänge nebeneinander, darunter der dritte mittig mit Anschluss unten und ohne Text (keine Kennung). Der Workflow meldet „Ausgang 3: Name fehlt“.
+2. [ ] Seitenleiste öffnen. **Erwartet:** Unter „Encoder“ steht kein Hinweis. Feldnamen („Preset“, „Encoder“) stehen in einer schmalen Spalte, die Felder sind deutlich breiter als bisher. Eingabefelder, Dropdowns und Icon-Knöpfe sind gleich hoch.
+3. [ ] Seitenleiste so schmal wie möglich ziehen, auch bei einem Watchfolder-Modul und auf der Profilseite. **Erwartet:** Sie wird nicht schmaler als 360 px; kein waagrechter Scrollbalken, kein Feldname abgeschnitten, Feldinhalte lesbar.
+4. [ ] Ordner `\\10.0.77.11\Atom_Onlining\Projekte\2026\Staffel_03\Proxy` setzen, Seitenleiste schmal. **Erwartet:** Kein Scrollbalken; der Pfad wird in der Mitte gekürzt, z. B. `\\10.0.77.11\Atom_Onlining\...\<name>_<ausgang>.mp4`; der Tooltip zeigt den vollen Pfad.
+5. [ ] Ausgänge ansehen und nacheinander zwei Ausgänge aufklappen, dann den offenen erneut anklicken. **Erwartet:** Zugeklappt: Name, daneben gedimmt das Profil, darunter der Pfad. Es ist immer höchstens ein Ausgang offen; der zweite Klick klappt ihn zu.
+6. [ ] Aufgeklappt Name, Profil, Ordner (auch über den Ordner-Knopf) und Dateiname ändern; im Dateinamen `<` tippen. **Erwartet:** Felder wie alle Einstellungen; `<` zeigt die Platzhalterliste, gesetzte Platzhalter stehen orange als `<name>` und sind anklickbar; keine Platzhalter-Knöpfe. Es gibt keine Seite „Ausgangspfad“ mehr.
+7. [ ] „Ausgang hinzufügen“. **Erwartet:** Der neue Ausgang ist aufgeklappt, der bisher offene zu, der Fokus steht in „Name“; der Kasten ist rot umrandet, bis Name, Profil und Ordner gesetzt sind.
+8. [ ] Am offenen Ausgang den Stift klicken, „Zurück“. **Erwartet:** Profilseite mit „Abbrechen“, „Als neues Profil speichern“, „Speichern“; nach „Zurück“ ist derselbe Ausgang offen.
+9. [ ] Auf der Profilseite einen Wert ändern und „Als neues Profil speichern“ ohne neuen Namen, dann mit neuem Namen. **Erwartet:** Erst „Name bereits vergeben: {Name}“; danach trägt der Ausgang das neue Profil, das alte Profil und andere Ausgänge sind unverändert.

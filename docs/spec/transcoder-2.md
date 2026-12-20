@@ -189,3 +189,45 @@ Ersetzt 8.8, soweit widersprechend.
 ### 9.5 Seite 2 „Ausgangspfad“
 
 Titel „Ausgangspfad“. Nur die Felder „Ordner“ und „Dateiname“; „Name“ und „Profil“ entfallen.
+
+## 10 Runde 4
+
+Ersetzt widersprechende Punkte der Abschnitte 1–9.
+
+### 10.1 Ausgänge am Modul (alle Bausteine mit Ausgangsschichten)
+
+- Ersetzt in Abschnitt 2 „ein übriger letzter Ausgang steht links“ und „gibt es nur einen der beiden, steht er links“: Jede Zeile mit genau einem Ausgang ist eine breite Zelle (`module-layer-output-wide`): Text mittig, Anschluss unten in der Mitte. Bei einer ungeraden Zahl übriger Ausgänge ist das der letzte (Martin).
+- Ein Ausgang aus den Einstellungen ohne Namen zeigt am Modul keinen Text, auch nicht seine Kennung (z. B. `r_c3737…`); die Zelle und ihr Anschluss bleiben, Verbindungen bleiben an der Kennung (Martin).
+- Unverändert: Ein Ausgang ohne Namen macht das Modul ungültig („Ausgang {n}: Name fehlt“).
+
+### 10.2 Encoder
+
+`encoder` hat keine Hilfe mehr; „Automatisch nutzt NVENC, wenn Worker und Profil es können“ entfällt (Martin).
+
+### 10.3 Seitenleiste der Module (alle Bausteine, alle Seiten der Seitenleiste)
+
+- Feldnamen-Spalte 104 px statt 200 px, Abstand zum Feld 8 px statt 12 px (Martin: Abstand wesentlich kleiner). Gilt für „Preset“, alle Einstellungen (z. B. „Encoder“), die Felder im aufgeklappten Ausgang und die Profilmaske in der Seitenleiste. Feldnamen brechen bei Platzmangel um (an Leerzeichen und Bindestrichen, notfalls im Wort) und werden nie abgeschnitten. Außerhalb der Seitenleiste (Seitenpanels, Seite „Module“) bleibt alles wie bisher.
+- Einheitliche Höhe 28 px für Eingabefelder, Dropdowns, Platzhalterfelder und Schaltflächen; Icon-Schaltflächen 28 × 28 px (Martin: Felder so hoch wie die Icons).
+- Breite der Seitenleiste: mindestens 360 px (bisher 260 px), höchstens 640 px, Start 360 px; eine gespeicherte kleinere Breite wird auf 360 px angehoben. Bei 360 px ist alles lesbar: kein waagrechter Scrollbalken, Feldnamen vollständig, Felder neben einem Feldnamen mindestens 200 px breit (Martin: Mindestbreite).
+- Lange Pfade: Die Ausgangsliste ist nie breiter als die Seitenleiste. Kürzung wie 9.4: Anfang (Server und Freigabe bzw. Laufwerk und erster Ordner) und Ende (Dateiname und so viele Ordner davor wie passen) bleiben, dazwischen `...`, z. B. `\\10.0.77.11\Atom_Onlining\...\<name>.mp4`. Kürzeste Form ist immer `Anfang\...\Dateiname`; passt auch sie nicht, endet sie mit „…“. Voller Pfad als Tooltip.
+
+### 10.4 Ausgangsliste (Seite 1): aufklappbare Ausgänge
+
+Ersetzt 8.8, 9.4 und 9.5 (Martin: Konzept A).
+
+- Je Ausgang ein Kasten mit Kopfbereich. Zeile 1: Pfeil (`chevron-right` zugeklappt, `chevron-down` aufgeklappt), Name (fett; leer „Ohne Name“, gedimmt), direkt daneben gedimmt der Profilname (Name des verwendeten Profils; unbekannt „Profil unbekannt“; ohne Profil „Kein Profil“). Rechts Pfeil hoch, Pfeil runter (an den Enden gesperrt), Papierkorb. Name und Profilname enden bei Platzmangel mit „…“ (voller Text als Tooltip); der Name nimmt höchstens 60 % der Breite, der Profilname den Rest.
+- Zeile 2: Ausgangspfad wie 9.4 (gedimmtes Orange, Platzhalter als `<name>`, Endung aus dem Profilstand; leerer Ordner „Kein Ordner“ grau), gekürzt nach 10.3.
+- Ein Klick auf den Kopfbereich (Pfeil, Name, Profilname, Pfad; nicht die Schaltflächen rechts) klappt den Ausgang auf bzw. zu (`aria-expanded`). Höchstens ein Ausgang ist aufgeklappt; klappt man einen anderen auf, klappt der bisherige zu (Martin). Der aufgeklappte Ausgang bleibt aufgeklappt, solange das Modul gewählt ist, auch nach „Zurück“ von der Profilseite und beim Verschieben; nach dem Entfernen oder beim Wechsel zu einem anderen Modul ist keiner aufgeklappt.
+- Aufgeklappt stehen darunter die Felder wie alle Einstellungen (Feldname links, Feld rechts, 10.3): „Name“ (Eingabefeld, Platzhalter „Ohne Name“), „Profil“ (Dropdown wie 9.4, daneben Stift `pencil` „Profil bearbeiten“, gesperrt ohne Profil), „Ordner“ (Platzhalterfeld, Rechner-Chip und Datei-Dialog `folder-open` „Ordner wählen“ wie bisher), „Dateiname“ (Platzhalterfeld).
+- Platzhalterfelder wie bisher: `<` öffnet die Liste der Platzhalter; gesetzte Platzhalter stehen als `<platzhalter>` in Orange und sind anklickbar. Es gibt keine Platzhalter-Knöpfe unter den Feldern (Martin).
+- Fehler stehen unter dem betroffenen Feld, ein Fehler des ganzen Ausgangs unter den Feldern. Ein fehlerhafter Ausgang ist rot umrandet, auch zugeklappt.
+- „Ausgang hinzufügen“ legt den Ausgang an wie bisher, klappt ihn auf (der bisherige klappt zu) und setzt den Fokus in „Name“. Aufleuchten beim Verschieben und „Höchstens 8 Ausgänge“ wie bisher.
+- Schreibgeschützt: Auf- und Zuklappen bleibt möglich; Felder, Pfeile und Papierkorb gesperrt; der Stift öffnet die Profilseite zum Ansehen.
+- Die Seite „Ausgangspfad“ (Seite 2) entfällt.
+
+### 10.5 Profilseite: „Als neues Profil speichern“
+
+- Seite 3 „Profil bearbeiten“ mit Recht zum Ändern: Schaltflächen „Abbrechen“, „Als neues Profil speichern“ (Symbol `plus`), „Speichern“ (primär). Ohne Recht zum Ändern unverändert (alles schreibgeschützt, nur „Zurück“).
+- „Als neues Profil speichern“ legt aus Name und Werten der Maske ein neues Profil derselben Art an (`POST /api/v1/profiles`, wie „Neues Profil“); das bearbeitete Profil bleibt unverändert. Danach trägt dieser Ausgang das neue Profil (Stand 1; Namensregel beim Profilwechsel wie bisher), andere Ausgänge behalten ihr Profil, und die Seitenleiste kehrt zur Ausgangsliste zurück (Martin).
+- Der Name muss sich von allen Profilen dieser Art unterscheiden, auch vom bearbeiteten; sonst steht unter „Name“ „Name bereits vergeben: {Name}“ und nichts wird angelegt. Sonst gelten dieselben Prüfungen und Fehlermeldungen wie bei „Anlegen“.
+- Während des Speicherns sind die Schaltflächen gesperrt.
