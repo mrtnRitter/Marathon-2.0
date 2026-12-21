@@ -32,76 +32,82 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 
 ### Release Transcode – Feinschliff & Oberfläche
 
-Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Punkte aus „Oberfläche“ und die Prüfung der Größen im ganzen UI.
+Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Punkte aus „Oberfläche“, Nutzer-Presets mit kaskadierenden Rechten und die Prüfung der Größen im ganzen UI. Reihenfolge der Abschnitte = Umsetzungsreihenfolge: erst Rechte und Vertrag, dann Seite „Module“, Seitenleiste, Editor, zuletzt die Oberfläche als Ganzes.
 
-**offene Fragen Codezilla**
-- 
+**Offene Fragen CodeZilla**
 
-**Transcode im Workflow-Editor**
+- **C1** Weiterteilen über abgeleitete Presets: Nutzer B leitet aus Presets von A ein eigenes Preset ab (F17); es erbt Sperren und ausgeblendete Werte von A. Darf B das abgeleitete Preset teilen, wenn A das Weiterteilen nicht erlaubt hat (F18)?
+  - a) nein: Das abgeleitete Preset erbt das Verbot; sonst ließe sich das Verbot durch Ableiten umgehen
+  - b) ja: Das abgeleitete Preset gehört B; nur Sperren und Ausblenden bleiben erhalten
+  - Vorschlag: a) – sonst ist F18 mit einem Klick auf „Neues Preset …“ ausgehebelt, und ausgeblendete Werte von A landen bei Dritten
+
+**1. Rechte: Presets und Profile für Nutzer**
+
+- [ ] Nutzer legen eigene Presets an, ändern und löschen sie; Profile wie bisher (Martin)
+  - Stand: Anlegen, Ändern, Löschen, Sperren, Ausblenden und Teilen von Presets ist heute nur Admins erlaubt, „Als Preset speichern“ ebenso (`docs/spec/presets.md`); Profile legt jeder Nutzer an, ändern dürfen Besitzer und Admins (`docs/spec/profiles.md`)
+  - **F17** Kaskadierendes Berechtigungsmodell: Ein Nutzer verfügt im Preset nur über die Optionen, die für ihn mindestens sichtbar sind; eine für ihn nur sichtbare (gesperrte) Einstellung kann er höchstens sichtbar weitergeben; ein Drittnutzer kann nie mehr als der Zweitnutzer (Martin)
+  - **F18** „Weiterteilen“ ist eine Eigenschaft von Preset und Profil: Der Besitzer entscheidet, ob Empfänger einer Freigabe das Objekt weiterteilen dürfen. Profile werden nie zur Bearbeitung geteilt, immer nur zur Verwendung, auch von Nutzern angelegte (Martin)
+  - **E36** Ein neues Nutzer-Preset entsteht immer aus einem für ihn sichtbaren Preset und erbt dessen Sperren und ausgeblendete Einstellungen; er kann weitere sperren oder ausblenden, aber keine geerbte lösen. Im Editor ist die Basis das Preset des Moduls, auf der Seite „Module“ das gewählte bzw. das Standard-Preset des Bausteins; ohne sichtbares Preset kein Anlegen (CodeZilla)
+  - **E37** „Weiterteilen erlaubt“ ist ein Schalter am Objekt, Standard aus, nur Besitzer und Admins setzen ihn; Weitergaben gelten nur zur Verwendung; nimmt der Besitzer eine Freigabe zurück oder schaltet das Weiterteilen aus, entfallen auch die Weitergaben daraus (CodeZilla)
+  - **E38** Admins sehen und ändern weiterhin alle Presets und Profile; Standard-Presets ändern nur Admins (CodeZilla)
+- [ ] Seite „Module“ für Nutzer: eigene Presets in der Übersicht sehen und bearbeiten; das Preset-Panel steht Besitzern offen, nicht nur Admins (Martin)
+  - Stand: Die Seite ist für Nutzer sichtbar, Presets nur schreibgeschützt
+- [ ] Seite „Module“: Spalte „Besitzer“ in der Tabelle „Presets“ (Martin)
+  - Stand: Presets haben einen Besitzer; neue Presets legen heute nur Admins an (Anzeige „Admin“)
+  - **E35** Die Spalte kommt unabhängig von den Nutzer-Presets (CodeZilla)
+
+**2. Seite „Module“ und Preset-Panel**
+
+- [ ] Hauptmenüleiste: „Löschen“ nicht rot, sondern normal (Martin)
+- [ ] Preset ebenfalls ausblendbar (Martin)
+  - **F19** Der Admin blendet im Preset das Feld „Preset“ aus (Auge wie bei anderen Einstellungen); für Nutzer ist „Preset“ mit der Auswahl in den Moduleinstellungen dann nicht sichtbar; Palette, Modulname und Beschreibung bleiben sichtbar (Martin, Variante a)
+- [ ] Sperrsymbole im Preset-Panel: Die aktive Sperrregel färbt nur die Linien ihres Symbols rot, nicht den Knopf: geschlossenes Schloss rot; ist zusätzlich ausgeblendet, wird das durchgestrichene Auge rot und das Schloss wieder normal weiß (Martin)
+- [ ] Gleiches Layout von Seitenleiste im Workflow und Preset-Panel auf der Seite „Module“; maßgeblich ist das Layout im Workflow, auf der Seite „Module“ kommen nur Sichtbarkeit und Sperre dazu (Martin)
+  - Stand: Bei Transcode steht „Encoder“ auf der Seite „Module“ ganz unten, im Workflow oben
+  - Alle Module auf gleiche Reihenfolge prüfen; eine solche Abweichung darf nicht mehr entstehen (Martin)
+  - **E39** Beide Ansichten nutzen dieselbe Komponente für Reihenfolge und Gruppierung der Einstellungen; ein Test prüft für jeden Baustein, dass Seitenleiste und Preset-Panel dieselbe Reihenfolge zeigen (CodeZilla)
+
+**3. Transcode im Workflow-Editor: Modul und Seitenleiste**
 
 - [ ] Ein Ausgang ohne Namen hat im Modul auf der Arbeitsfläche schon dieselbe Höhe wie ein benannter Ausgang; heute ist er kaum sichtbar (Martin)
-- [ ] Seitenleiste, Ausgangsliste: Ausgangsname ohne Unterstreichung bei Mouseover; mehr Abstand zwischen Ausgangsname und Profilname (Martin)
-- [ ] Profil bearbeiten: „Als neues Profil speichern“ entfällt; ein Knopf je nach Name: Name schon vergeben → das vorhandene Profil wird mit den aktuellen Einstellungen überschrieben, Name neu → neues Profil mit diesem Namen und diesen Einstellungen (Martin)
-  - Offen: Beschriftung der beiden Zustände, gemeinsam mit den Preset-Knöpfen (siehe dort, Martin)
-  - **E32** Maßgeblich ist der Name unter den Profilen derselben Art; gehört er einem Profil ohne Änderungsrecht, ist der Knopf gesperrt mit „Name bereits vergeben: {name}“; Umbenennen eines Profils geht damit nur noch über die Seite „Module“ (CodeZilla)
-- [ ] Profil bearbeiten: Der Speichern-Knopf des Profils steht in der Kopfzeile der Seitenleiste mit „Zurück“ und „Profil bearbeiten“; „Abbrechen“ entfällt, „Zurück“ bricht die Bearbeitung ab; es sind nie zwei Speichern-Knöpfe zu sehen (Martin)
-  - Offen: Was passiert mit der Hauptmenüleiste (Verwerfen, Speichern, Starten, Abbrechen, Reiter), solange die Profilmaske offen ist? (Martin)
-    - a) Knöpfe gesperrt und ausgegraut wie andere gesperrte Knöpfe; Reiter bleiben bedienbar
-    - b) ganze Leiste gedimmt und gesperrt, einschließlich Reiter
-    - c) die Seitenleiste reicht bis nach oben und überdeckt die Leiste
-  - Vorschlag: b) – kein Reiterwechsel verwirft unbemerkt die Profilbearbeitung, Titel und Status des Workflows bleiben lesbar; c) verdeckt Titel und Status und ist der größte Umbau
-  - entschieden: variante B
-- [ ] Unten in der Seitenleiste ersetzen zwei Knöpfe „Als Preset speichern“: Preset mit den aktuellen Einstellungen überschreiben und neues Preset (Maske für Name und Beschreibung) (Martin)
-  - Offen: Beschriftung, Umsetzung erst nach OK (Martin); „…“ heißt: danach öffnet sich die Maske für Name und Beschreibung; der Profil-Knopf (oben) folgt demselben Satz
-    - 1) Preset: „Preset aktualisieren“ / „Neues Preset …“ · Profil: „Profil aktualisieren“ / „Neues Profil anlegen“
-    - 2) Preset: „Preset überschreiben“ / „Als neues Preset …“ · Profil: „Profil überschreiben“ / „Als neues Profil anlegen“
-    - 3) Preset: „Preset speichern“ / „Preset speichern unter …“ · Profil: „Profil speichern“ / „Profil anlegen“
-  - Vorschlag: 1) – nah an Martins Wortwahl, „aktualisieren“ sagt, dass ein bestehender Eintrag einen neuen Stand bekommt; 3) kollidiert mit „Speichern“ in der Hauptmenüleiste, also genau der Verwechslung, die der Release beseitigt
-  - **E33** Preset überschreiben ohne Rückfrage; der Knopf erscheint nur, wenn das Modul ein Preset trägt, das man ändern darf; gesperrte und ausgeblendete Einstellungen bleiben; das Modul trägt danach den neuen Stand (CodeZilla)
-  - entscheiden: variante 1
-  - ergänzung: bei preset ist name teil des presets und kann nur auf modulseite geändert werden - bei profil ist name teilt der einstellungen, lass uns das gleich behandeln. Den Namen eines Profils kann ich nur eingeben, wenn ich die Einstellungen als neues Profil speichere (oder auf der Modulseite). Dann ist die benennung der buttons ebenfalls gleich: Preset aktualisieren“ / „Neues Preset …“ - preset wird mit profil getauscht, wenn man in den Profileinstellungen ist. Löst das noch andere konflikte?
-- [ ] Ein geändertes Preset zeigt im Workflow keinen neuen Stand an, der Workflow bleibt ohne Hinweis beim alten Stand (Martin); Soll laut `docs/spec/presets.md`: Hinweis „Preset „{Name}“ wurde geändert.“ mit „Übernehmen“ und „Preset geändert: {Modulnamen}“ in der Aktionsleiste
-  - [ ] aktualisierung: doch, der hinweis existiert, aber sehr dezent. Es gibt einen Button in den Moduleinstellungen mit hinweis und übernahme
-  - [ ] wir ändern das zu: am modul gibt es ein Warnzeichen (das gleiche, wie beim Workflow), in den moduleinstellungen gibt es ganz oben das gleiche warnzeichen, mit text zum update und den button für die Übernahme. die übernahme ist nur gültig, wenn der workflow gespeichert wurde, über verwerfen komme ich wieder zum alten stand (und die warnungen sind wieder da). 
-  - [ ] wenn sich das profil ändert, haben wir die gleiche logik. warnung und option zur übernahme stehen zuoberst. wenn sich preset und profil geändert haben, gibs es nur ein Warnsymbol, aber zwei meldungen und jeweils die option zur übernahme
-  - [ ] wenn ich auf der modulseite bin, und das profil hat sich geändert, gibt es dort keine warnung und keine option zur übernahme. dort gelten immer die aktuellen settings. die aktuellen settings gelten auch, wenn ich das modul neu in den Workflow lege, zb. Transcode1 liegt im workflow, das profil "proxy" hat sich geändert. Transcode1 bekommt die Warnung. Jetzt lege ich transcode2 in den Workflow, dieser hat schon das update angewandt und keine warnung. 
+- [ ] Ausgangsliste: Ausgangsname ohne Unterstreichung bei Mouseover; mehr Abstand zwischen Ausgangsname und Profilname (Martin)
+- [ ] Preset- und Profil-Knöpfe nach einem Schema; „Als Preset speichern“ und „Als neues Profil speichern“ entfallen (Martin)
+  - **F14** Beschriftung: „Preset aktualisieren“ / „Neues Preset …“; in den Profileinstellungen „Profil aktualisieren“ / „Neues Profil …“; „…“ heißt: danach öffnet sich die Maske für den Namen (Preset: Name und Beschreibung) (Martin, Variante 1)
+  - **F15** Namen gleich behandeln: Der Name gehört bei Preset und Profil zum Objekt, nicht zu den Einstellungen. Er wird nur in der Maske von „Neues … …“ eingegeben oder auf der Seite „Module“ geändert; die Profilmaske im Editor hat kein Namensfeld mehr (Martin)
+  - „… aktualisieren“ überschreibt das Preset des Moduls bzw. das Profil des Ausgangs mit den aktuellen Einstellungen; „Neues … …“ legt ein neues Objekt an (Martin)
+  - Antwort CodeZilla auf „Löst das noch andere Konflikte?“: ja. Der Namensvergleich aus dem früheren E32 entfällt, weil „aktualisieren“ immer das zugeordnete Objekt trifft und nicht ein gleichnamiges. Wer kein Änderungsrecht hat, sieht nur „Neues … …“ und erhält eine eigene Kopie. „Neues Profil“ für einen Ausgang ohne Profil braucht keinen Sonderweg: erst Einstellungen, dann Name. Einen neuen Konflikt sehe ich nicht; Namenskonflikte meldet die Maske wie bisher
+  - **E32** Nach „Neues Preset …“ trägt das Modul das neue Preset, nach „Neues Profil …“ trägt der Ausgang das neue Profil (CodeZilla; ersetzt den früheren Namensvergleich)
+  - **E33** „Preset aktualisieren“ ohne Rückfrage; nur sichtbar, wenn das Modul ein Preset trägt, das man ändern darf; gesperrte und ausgeblendete Einstellungen bleiben; das Modul trägt danach den neuen Stand; „Profil aktualisieren“ entsprechend (CodeZilla)
+- [ ] Profil bearbeiten: Die Knöpfe des Profils stehen in der Kopfzeile der Seitenleiste mit „Zurück“ und „Profil bearbeiten“; „Abbrechen“ entfällt, „Zurück“ bricht die Bearbeitung ab; es sind nie zwei Speichern-Knöpfe zu sehen (Martin)
+  - **F13** Solange die Profilmaske offen ist, ist die ganze Hauptmenüleiste gedimmt und gesperrt, einschließlich Reiter (Martin, Variante b)
+  - **E40** In der Kopfzeile stehen beide Profil-Knöpfe aus F14 (CodeZilla)
+- [ ] Hinweise auf neue Stände von Preset und Profil (Martin)
+  - Stand: Der Hinweis „Preset „{Name}“ wurde geändert.“ mit „Übernehmen“ existiert in den Moduleinstellungen, ist aber kaum zu sehen (Martin)
+  - **F16** Am Modul steht ein Warnzeichen (wie am Workflow); in den Moduleinstellungen steht ganz oben dasselbe Warnzeichen mit Text zum neuen Stand und dem Knopf zur Übernahme. Ein neuer Profilstand folgt derselben Logik. Haben sich Preset und Profil geändert, gibt es ein Warnzeichen, aber zwei Meldungen mit je eigener Übernahme. Die Übernahme gilt erst mit dem Speichern des Workflows; „Verwerfen“ stellt den alten Stand mit den Warnungen wieder her (Martin)
+  - F16 (Fortsetzung): Auf der Seite „Module“ gibt es keine Warnung und keine Übernahme, dort gelten immer die aktuellen Stände; ein neu in den Workflow gelegtes Modul trägt ebenfalls die aktuellen Stände (Beispiel: Transcode1 hat die Warnung zum Profil „Proxy“, das danach eingefügte Transcode2 nicht) (Martin)
+  - **E41** Warnzeichen auch in „Überwachen“; „Übernehmen“ nur in „Bearbeiten“, weil die Übernahme ein Speichern braucht (CodeZilla)
+  - **E42** Das Warnzeichen am Modul ist das bestehende Symbol neben dem Modulnamen; liegen zusätzlich Ordnerhinweise vor, bleibt es ein Symbol und der Tooltip nennt alle Meldungen (CodeZilla)
 
-**Workflow-Editor**
+**4. Workflow-Editor: Hauptmenüleiste**
 
 - [ ] „Starten“ und „Abbrechen“ sind so groß wie „Verwerfen“ und „Speichern“ (Martin)
 - [ ] Ein Workflow mit ungespeicherten Änderungen lässt sich nicht starten (Martin)
   - **E34** „Starten“ ist dann gesperrt mit dem Hinweis „Erst speichern oder verwerfen“ (CodeZilla)
 
-**Oberfläche**
+**5. Oberfläche gesamt**
 
-- [ ] Alle Hauptmenüleisten als HTML rendern zum Vergleich und zur Vereinheitlichung; Regel: es gibt immer einen Knopf, der orange oder rot hervorgehoben ist (Martin)
+- [ ] Alle Hauptmenüleisten vereinheitlichen; Regel: es gibt immer einen Knopf, der orange oder rot hervorgehoben ist (Martin)
   - Stand: Die Seite „Module“ hebt „Neues Preset“ und „Neues Profil“ vorerst bewusst beide hervor (Martin)
-  - Stand: HTML liegt Martin vor (21.12.2026, `.monarch/downloads/hauptmenueleisten.html`); Vereinheitlichung nach seiner Durchsicht - nein, die html bitte nochmal senden, ist nicht angekommen. 
+  - Stand: HTML mit allen Hauptmenüleisten erneut geliefert (21.12.2026, `.monarch/downloads/hauptmenueleisten.html`)
   - Stand: ohne hervorgehobenen Knopf sind Workflow-Ansicht „Überwachen“ und „Assets“, Leiste der Asset-Liste, Asset-Detail und Seite „Worker“; Dashboard, Assets und Reports haben keine Knöpfe
-  - Offen: welche Leisten welchen Knopf hervorheben (Martin)
+  - Offen: welche Leisten welchen Knopf hervorheben (Martin, nach Durchsicht der HTML)
 - [ ] Größenklassen: Das ganze UI auf einheitliche Größen prüfen; nebeneinanderstehende Elemente sind gleich groß; Maße kommen aus zentralen Größenklassen (klein, mittel, groß und nötige Zwischenstufen) statt aus Einzelmaßen je Element (Martin)
-- [ ] Seite „Module“, Hauptmenüleiste: „Löschen“ nicht rot, sondern normal (Martin)
-- [ ] Seite „Module“: Spalte „Besitzer“ in der Tabelle „Presets“ (Martin)
-  - Stand: Presets haben einen Besitzer; neue Presets legen nur Admins an (Anzeige „Admin“), Nutzer besitzen nur Presets aus Release A (`docs/spec/presets.md`)
-  - **E35** Die Spalte kommt unabhängig von der Frage nach Nutzer-Presets (CodeZilla)
-- [ ] Seite „Module“ für Nutzer: eigene Presets in der Übersicht sehen und bearbeiten (Martin)
-  - Stand: Die Seite ist für Nutzer sichtbar, Presets nur schreibgeschützt; Anlegen, Ändern und Löschen von Presets ist nur Admins erlaubt, „Als Preset speichern“ ebenso
-  - Offen: Dürfen Nutzer eigene Presets anlegen, ändern und löschen (Seite „Module“ und Preset-Knöpfe im Editor)? (Martin)
-    - a) ja; Sperren, Ausblenden und Teilen bleiben bei Admins
-    - b) ja, wie bei Profilen; Nutzer dürfen ihre eigenen Presets auch teilen
-    - c) nein; Presets bleiben bei Admins
-  - Vorschlag: a) – Nutzer arbeiten mit eigenen Vorlagen, was in den Paletten anderer erscheint, steuern weiter die Admins; Sperren und Ausblenden wirken nur gegenüber anderen Nutzern und sind bei eigenen Presets ohne Nutzen
-  - entscheidung: nutzer dürfen eigene presets und profile erstellen. Ein nutzer kann nur über die optionen im preset verfügen, die für ihn min. sichtbar sind. eine für den nutzer nur sichtbare einstellung kann von ihm auch nur max. sichtbar geteilt werden. kurz: wir nehmen ein kaskariendes berechtigungsmodell, ein drittnutzer kann nicht mehr als der zweitnutzer. profile lassen sich nie zur bearbeitung teilen, immer nur zur verwendung. das gilt auch für profile, die ein nutzer anlegt. Um die sicherheit zu wahren, muss "teilen" eine eigenschaft des Presets und profils werden. als besitzer kann ich entscheiden, ob das objekt von einem nutzer, dem ich es freigegeben habe, weitergeteilt werden darf.
-- [ ] Seite „Module“: Preset ebenfalls ausblendbar, falls kein Logikfehler (Martin)
-  - Offen: wo ausgeblendet (Palette, Moduleinstellungen?) und ob Name und Beschreibung des Presets im Modul trotzdem verfügbar bleiben (Martin)
-    - a) der Admin blendet im Preset das Feld „Preset“ aus (Auge wie bei anderen Einstellungen); für Nutzer ist es in den Moduleinstellungen unsichtbar und gesperrt; Palette, Modulname und Beschreibung bleiben
-    - b) wie a), zusätzlich zeigt das Modul Name und Beschreibung des Presets nicht mehr an
-  - Vorschlag: a) – die Palette braucht den Preset-Namen als Eintrag, ob ein Preset dort erscheint, regelt schon die Freigabe; Modulname und Beschreibung gehören dem Modul und bleiben lesbar
-  - entscheidung: variante a) - Name, Beschreibung sichtbar, in moduleinstellungen ist "preset" mit dropdown nicht sichtbar, wenn dieser eintrag ausgeblendet ist
-  - in den preset-einstellungen: wenn das schloßsymbol geschlossen ist, soll es rot sein (nicht der button, nur die linien vom icon). Sperre ich zusätzlich die Anzeige, wird das durchgestrichene Auge rot, das schloß bekommt wieder sein normales weiß - in anderen worten; die aktivierte sperrregel macht das Icon rot, das ist entweder das schloß oder das auge. 
-  - transcode-modul: die einstellungen zwischen modulseite und workflow unterscheiden sich in der reihenfolge. auf dem modulseite steht encoder ganz unten, im workflow steht es mit im oberen bereich. es gilt das layout vom workflow. Bitte prüfe alle module auf konsistenz und stelle sicher, dass eine solche abweichung nicht nochmal passieren kann. Das Layout des seitenmenüs ist im workflow und auf der modulseite immer gleich. auf der modulseite kommen noch die sichtbarkeits und sperrung als option hinzu.
-- dummy:
-  - vor einigen iterationen hatten wir mal besprochen, dass fortschrittsanzeigen im kopfbereich des moduls zu sehen sind, mit umschaltbaren einheiten (mb/s, eta, ...). Ich habe seit dem keinen Workflow produktiv laufen lassen, daher habe ich das noch nie gesehen. Ich werde auch in den nächsten Wochen keinen Workflow produktiv schalten, sondern weiter den funktiosumfang ausbauen. Dennoch will ich diese Fortschrittsanzeige mal sehen. Erstelle mir einen Dummy, dort ist ein Workflow mit allen Modulen, die heute so einen Fortschrittsanzeige können. Die Module verarbeiten Dummy-Assets in Schleife, so dass die Anzeigen sich bewegen. wenn es möglich ist, die einheiten der anzeigen umzustellen, in dem ich dort klicke, dann bau das in den Dummy mit ein. Der Workflow muss keinen Sinn ergeben, die einheiten müssen nicht stimmen, sollten aber in einem realistischen Maß liegen. Bleibe beim Code und in der Darstellung bitte so nah am echten Marathon, wie es techn. als einzelne HTML umsetzbar ist. 
+- [ ] Analyse zeigt in Palette und Modul ein Fragezeichen: Ihr Symbol `shield-check` fehlt in `ui/src/components/Icon.tsx` (CodeZilla, gefunden beim Dummy)
+
+**6. Dummy Fortschrittsanzeigen**
+
+- [ ] Einzelne HTML mit einem Workflow aus allen Modulen, die heute Fortschritt melden; Dummy-Assets laufen in Schleife, die Anzeige im Modulkopf wechselt per Klick die Einheit; Werte in realistischem Maß; Code und Darstellung so nah am echten Marathon wie als einzelne HTML möglich (Martin)
+  - Stand: geliefert (21.12.2026, `.monarch/downloads/fortschrittsanzeigen.html`) mit Watchfolder (Scan-Sekunden), Transcode (fps, ETA, %), Kopieren und Verschieben (MB/s, %), Analyse (x, %) und Warten (Restzeit); Feedback von Martin folgt im Log
 
 ### Module – übergreifende Entscheidungen
 
