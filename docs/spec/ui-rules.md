@@ -1,0 +1,97 @@
+# UI-Regelwerk
+
+Feste Regeln für die Oberfläche (`ui/src`). **Stand: Entwurf zur Durchsicht (Martin)**, Release „UI-Regelwerk“ im Mission-Log; offen sind C4 und C5.
+
+- **G** = gestalterisch, im Code erzwungen (Tokens, Basiskomponenten, Prüftest)
+- **B** = bedienerisch (Martin)
+- **H** = Hauptmenüleisten
+- Nummern werden nie neu vergeben. Wo eine andere Spec widerspricht, gilt dieses Regelwerk.
+
+## G – Gestaltung
+
+### G1 Größenklassen
+
+Maße kommen aus Tokens in `ui/src/theme/tokens.css`, nie aus Einzelwerten je Element. Nebeneinanderstehende Elemente haben dieselbe Größenklasse. Ein Wert ohne passende Klasse wird auf die nächste Stufe gesetzt (bei Gleichstand die kleinere); eine neue Stufe kommt nur mit Eintrag hier.
+
+**Bedienelemente** (Knopf, Feld, Auswahl, Schalter):
+
+| Klasse | Höhe | Schrift Knopf / Feld | Symbol | Einsatz |
+|---|---|---|---|---|
+| `sm` | `--control-sm: 24px` | `--font-size-xs` / `--font-size-sm` | `--icon-sm` | Symbole in Tabellenzeilen und Listenfeldern |
+| `md` | `--control-md: 28px` | `--font-size-sm` / `--font-size-md` | `--icon-sm` | Standard: Leisten, Panels, Formulare, Seitenleiste |
+| `lg` | `--control-lg: 36px` | `--font-size-md` / `--font-size-md` | `--icon-md` | Einzelaktion auf Anmelde- und Download-Seite |
+
+**Symbole:** `--icon-sm: 14px`, `--icon-md: 16px`, `--icon-lg: 20px`; Strichstärke `--icon-stroke: 1.75`.
+
+**Schrift:** `--font-size-xs` 11, `-sm` 12, `-md` 13, `-lg` 15, `-xl` 20, `-xxl` 28 px; Sperrschrift für Großbuchstaben `--letter-spacing-caps: 0.08em`.
+
+**Abstände:** `--space-0-5` 2, `--space-1` 4, `--space-1-5` 6, `--space-2` 8, `--space-3` 12, `--space-4` 16, `--space-5` 24, `--space-6` 32 px.
+
+**Radien:** `--radius-sm` 3, `--radius-md` 6, `--radius-lg` 10 px, `--radius-full` 999 px.
+
+**Linien:** Haarlinie `1px` (einzige erlaubte feste Breite für `border`, `outline`, Trennlinien); Markierung `--line-mark: 2px` (aktiver Reiter, aktiver Menüpunkt, Statuskante).
+
+**Breiten:**
+
+| Token | Wert | Einsatz |
+|---|---|---|
+| `--width-list` | 240px | Liste oder Navigation neben dem Inhalt |
+| `--width-label-sm` | 104px | Beschriftungsspalte der Seitenleiste |
+| `--width-label-md` | 200px | Beschriftungsspalte in Formularen |
+| `--width-panel-min` | 320px | Mindestbreite des Seitenpanels |
+| `--width-panel` | 520px | Seitenpanel |
+| `--width-page-sm` | 560px | schmale Seiten und Karten |
+| `--width-dialog` | 640px | Dialoge |
+| `--width-page` | 840px | Inhaltsseiten (Einstellungen, Nutzer, Module, Worker-Steuerung) |
+| `--width-dialog-lg` | 960px | Datei- und Ordner-Dialog |
+| `--width-page-lg` | 1100px | Asset-Detail |
+
+Tabellen- und Textspalten nutzen `ch` (Monospace-Schrift), `fr` oder `%`, keine Pixel. Rahmengrößen (`--sidebar-width`, `--header-height`) bleiben Tokens.
+
+### G2 Farben
+
+Farben nur aus Tokens in `ui/src/theme/tokens.css`; in Komponenten keine Farbwerte (Hex, `rgb()`, `hsl()`) und keine Farbwörter außer `transparent`, `currentColor`, `inherit`. `color-mix()` nur mit Tokens. Text auf Rot: `--text-on-danger`. Mit Laufzeitwerten gesetzte Farben (z. B. `--tab-color`) stammen aus `ui/src/theme/status.ts`, das nur Tokens liefert.
+
+### G3 Gesperrt ist ausgegraut
+
+- Gesperrt, deaktiviert und schreibgeschützt sind ein Zustand. Eine einzige Regel in `ui/src/theme/global.css` für `:disabled` und `[aria-disabled="true"]` setzt Deckkraft `--opacity-disabled: 0.45` und Mauszeiger `default`; Hover-Effekte entfallen (F21, E45).
+- Basiskomponenten setzen nur den Zustand: natives Element `disabled`; schreibgeschützte und zusammengesetzte Felder (Musterfeld, Zeilenfeld, Schalter) `aria-disabled="true"` am äußeren Element. Kein Element setzt eigene Deckkraft oder Farbe für den Zustand.
+- Verschachtelt wird nicht doppelt abgedunkelt.
+
+### G4 Knöpfe
+
+- Jeder Knopf und jeder Link, der wie ein Knopf aussieht, kommt aus der Knopf-Komponente `Button` (`ui/src/components/Button.tsx`); mit `href` wird sie zum Link mit Knopf-Textfarbe.
+- Variante: **normal**, **hervorgehoben** (orange gefüllt), **Gefahr** (rotes Symbol; rot gefüllt nur in Bestätigungen, siehe H0). Form: mit Text oder **nur Symbol** (Beschriftung dann als Tooltip). Größe: `sm`, `md` (Standard), `lg` aus G1.
+- Leisten, Panels und Bestätigungen (`Toolbar`, `SlidePanel`, `ConfirmDialog`) nutzen `Button`.
+
+### G5 Stile in Stylesheets
+
+Inline-Styles (`style=`) nur für Laufzeitwerte: Position, Größe aus Geometrie, Fortschritt, gesetzte Custom Properties. Feste Werte stehen im Stylesheet.
+
+### Prüftest
+
+`ui/tests/ui_rules.test.mjs` liest alle CSS-, TS- und TSX-Dateien unter `ui/src` außer `tokens.css` und meldet mit `pfad:zeile`:
+
+- feste Maße in `px`, `rem`, `em` außer der Haarlinie `1px` und Media-Breakpoints (G1)
+- Farbwerte und Farbwörter (G2)
+- eigene Deckkraft oder Farbe in Regeln für `:disabled`, `[aria-disabled]` und gesperrt-Klassen außerhalb von `global.css` (G3)
+- `<button>` und Links mit Knopfklasse außerhalb von `Button.tsx` (G4)
+- `style=` mit festem Wert (G5)
+
+Noch nicht umgestellte Stellen stehen in `ui/tests/ui_rules_baseline.json`. Eine neue Stelle lässt den Test scheitern, eine behobene Stelle, die noch in der Liste steht, ebenfalls; so wird die Liste nur kürzer. Ausgenommen sind SVG-Pfade und Koordinaten des Workflow-Canvas.
+
+## B – Bedienung (Martin)
+
+- **B1** Es gibt nur ein Seitenpanel; es darf Seiten haben.
+- **B2** Knöpfe sind kontextbezogen und dürfen je Kontext anders beschriftet sein (z. B. F14).
+- **B3** Wenige Klickschritte für häufige Einstellungen.
+
+## H – Hauptmenüleisten
+
+- **H0** Hervorhebung: Orange bedeutet immer „erschaffen“ und markiert nur die erschaffende oder speichernde Hauptaktion einer Seite, sonst gibt es keine Hervorhebung. Rot bedeutet immer „beenden“, rot gefüllt nur in Bestätigungen (z. B. „Workflow abbrechen“, „Endgültig löschen“ im Panel). Es muss nicht immer ein Knopf orange oder rot sein (F26).
+- **H1** Links erschaffen, rechts beenden: Die hervorgehobene Aktion steht ganz links, nie rechts; „Löschen“, „Entfernen“ und „Abbrechen“ stehen ganz rechts.
+- **H2** Play links, X rechts, direkt nebeneinander: „Starten“, „Freigeben“ bzw. „Pause“ steht unmittelbar links von „Abbrechen“.
+- **H3** Eine Aktion – ein Name – ein Symbol, und ein Symbol nur für eine Aktion.
+- **H4** Knöpfe springen nicht: Alle Aktionen einer Leiste sind immer sichtbar und gesperrt, wenn sie nicht passen; ausgeblendet wird nur, was der Nutzer nie darf.
+- **H5** Zeilensymbole folgen der Leiste: Tabellen mit Symbolen je Zeile nutzen dieselben Symbole in derselben Reihenfolge wie die Leiste; H1–H3 gelten auch dort.
+- **H6** Kein Pfad im Kopfbereich; im Asset-Detail bleibt „Zurück“.
