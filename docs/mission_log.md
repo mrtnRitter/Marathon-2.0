@@ -30,6 +30,63 @@ Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt. Entscheidungen: F = Martin, E = CodeZilla.
 
 
+### Release Transcode – Feinschliff & Oberfläche
+
+Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Punkte aus „Oberfläche“ und die Prüfung der Größen im ganzen UI.
+
+**Transcode im Workflow-Editor**
+
+- [ ] Ein Ausgang ohne Namen hat im Modul auf der Arbeitsfläche schon dieselbe Höhe wie ein benannter Ausgang; heute ist er kaum sichtbar (Martin)
+- [ ] Seitenleiste, Ausgangsliste: Ausgangsname ohne Unterstreichung bei Mouseover; mehr Abstand zwischen Ausgangsname und Profilname (Martin)
+- [ ] Profil bearbeiten: „Als neues Profil speichern“ entfällt; ein Knopf je nach Name: Name schon vergeben → das vorhandene Profil wird mit den aktuellen Einstellungen überschrieben, Name neu → neues Profil mit diesem Namen und diesen Einstellungen (Martin)
+  - Offen: Beschriftung der beiden Zustände, gemeinsam mit den Preset-Knöpfen (siehe dort, Martin)
+  - **E32** Maßgeblich ist der Name unter den Profilen derselben Art; gehört er einem Profil ohne Änderungsrecht, ist der Knopf gesperrt mit „Name bereits vergeben: {name}“; Umbenennen eines Profils geht damit nur noch über die Seite „Module“ (CodeZilla)
+- [ ] Profil bearbeiten: Der Speichern-Knopf des Profils steht in der Kopfzeile der Seitenleiste mit „Zurück“ und „Profil bearbeiten“; „Abbrechen“ entfällt, „Zurück“ bricht die Bearbeitung ab; es sind nie zwei Speichern-Knöpfe zu sehen (Martin)
+  - Offen: Was passiert mit der Hauptmenüleiste (Verwerfen, Speichern, Starten, Abbrechen, Reiter), solange die Profilmaske offen ist? (Martin)
+    - a) Knöpfe gesperrt und ausgegraut wie andere gesperrte Knöpfe; Reiter bleiben bedienbar
+    - b) ganze Leiste gedimmt und gesperrt, einschließlich Reiter
+    - c) die Seitenleiste reicht bis nach oben und überdeckt die Leiste
+  - Vorschlag: b) – kein Reiterwechsel verwirft unbemerkt die Profilbearbeitung, Titel und Status des Workflows bleiben lesbar; c) verdeckt Titel und Status und ist der größte Umbau
+- [ ] Unten in der Seitenleiste ersetzen zwei Knöpfe „Als Preset speichern“: Preset mit den aktuellen Einstellungen überschreiben und neues Preset (Maske für Name und Beschreibung) (Martin)
+  - Offen: Beschriftung, Umsetzung erst nach OK (Martin); „…“ heißt: danach öffnet sich die Maske für Name und Beschreibung; der Profil-Knopf (oben) folgt demselben Satz
+    - 1) Preset: „Preset aktualisieren“ / „Neues Preset …“ · Profil: „Profil aktualisieren“ / „Neues Profil anlegen“
+    - 2) Preset: „Preset überschreiben“ / „Als neues Preset …“ · Profil: „Profil überschreiben“ / „Als neues Profil anlegen“
+    - 3) Preset: „Preset speichern“ / „Preset speichern unter …“ · Profil: „Profil speichern“ / „Profil anlegen“
+  - Vorschlag: 1) – nah an Martins Wortwahl, „aktualisieren“ sagt, dass ein bestehender Eintrag einen neuen Stand bekommt; 3) kollidiert mit „Speichern“ in der Hauptmenüleiste, also genau der Verwechslung, die der Release beseitigt
+  - **E33** Preset überschreiben ohne Rückfrage; der Knopf erscheint nur, wenn das Modul ein Preset trägt, das man ändern darf; gesperrte und ausgeblendete Einstellungen bleiben; das Modul trägt danach den neuen Stand (CodeZilla)
+- [ ] Ein geändertes Preset zeigt im Workflow keinen neuen Stand an, der Workflow bleibt ohne Hinweis beim alten Stand (Martin); Soll laut `docs/spec/presets.md`: Hinweis „Preset „{Name}“ wurde geändert.“ mit „Übernehmen“ und „Preset geändert: {Modulnamen}“ in der Aktionsleiste
+
+**Workflow-Editor**
+
+- [ ] „Starten“ und „Abbrechen“ sind so groß wie „Verwerfen“ und „Speichern“ (Martin)
+- [ ] Ein Workflow mit ungespeicherten Änderungen lässt sich nicht starten (Martin)
+  - **E34** „Starten“ ist dann gesperrt mit dem Hinweis „Erst speichern oder verwerfen“ (CodeZilla)
+
+**Oberfläche**
+
+- [ ] Alle Hauptmenüleisten als HTML rendern zum Vergleich und zur Vereinheitlichung; Regel: es gibt immer einen Knopf, der orange oder rot hervorgehoben ist (Martin)
+  - Stand: Die Seite „Module“ hebt „Neues Preset“ und „Neues Profil“ vorerst bewusst beide hervor (Martin)
+  - Stand: HTML liegt Martin vor (21.12.2026, `.monarch/downloads/hauptmenueleisten.html`); Vereinheitlichung nach seiner Durchsicht
+  - Stand: ohne hervorgehobenen Knopf sind Workflow-Ansicht „Überwachen“ und „Assets“, Leiste der Asset-Liste, Asset-Detail und Seite „Worker“; Dashboard, Assets und Reports haben keine Knöpfe
+  - Offen: welche Leisten welchen Knopf hervorheben (Martin)
+- [ ] Größenklassen: Das ganze UI auf einheitliche Größen prüfen; nebeneinanderstehende Elemente sind gleich groß; Maße kommen aus zentralen Größenklassen (klein, mittel, groß und nötige Zwischenstufen) statt aus Einzelmaßen je Element (Martin)
+- [ ] Seite „Module“, Hauptmenüleiste: „Löschen“ nicht rot, sondern normal (Martin)
+- [ ] Seite „Module“: Spalte „Besitzer“ in der Tabelle „Presets“ (Martin)
+  - Stand: Presets haben einen Besitzer; neue Presets legen nur Admins an (Anzeige „Admin“), Nutzer besitzen nur Presets aus Release A (`docs/spec/presets.md`)
+  - **E35** Die Spalte kommt unabhängig von der Frage nach Nutzer-Presets (CodeZilla)
+- [ ] Seite „Module“ für Nutzer: eigene Presets in der Übersicht sehen und bearbeiten (Martin)
+  - Stand: Die Seite ist für Nutzer sichtbar, Presets nur schreibgeschützt; Anlegen, Ändern und Löschen von Presets ist nur Admins erlaubt, „Als Preset speichern“ ebenso
+  - Offen: Dürfen Nutzer eigene Presets anlegen, ändern und löschen (Seite „Module“ und Preset-Knöpfe im Editor)? (Martin)
+    - a) ja; Sperren, Ausblenden und Teilen bleiben bei Admins
+    - b) ja, wie bei Profilen; Nutzer dürfen ihre eigenen Presets auch teilen
+    - c) nein; Presets bleiben bei Admins
+  - Vorschlag: a) – Nutzer arbeiten mit eigenen Vorlagen, was in den Paletten anderer erscheint, steuern weiter die Admins; Sperren und Ausblenden wirken nur gegenüber anderen Nutzern und sind bei eigenen Presets ohne Nutzen
+- [ ] Seite „Module“: Preset ebenfalls ausblendbar, falls kein Logikfehler (Martin)
+  - Offen: wo ausgeblendet (Palette, Moduleinstellungen?) und ob Name und Beschreibung des Presets im Modul trotzdem verfügbar bleiben (Martin)
+    - a) der Admin blendet im Preset das Feld „Preset“ aus (Auge wie bei anderen Einstellungen); für Nutzer ist es in den Moduleinstellungen unsichtbar und gesperrt; Palette, Modulname und Beschreibung bleiben
+    - b) wie a), zusätzlich zeigt das Modul Name und Beschreibung des Presets nicht mehr an
+  - Vorschlag: a) – die Palette braucht den Preset-Namen als Eintrag, ob ein Preset dort erscheint, regelt schon die Freigabe; Modulname und Beschreibung gehören dem Modul und bleiben lesbar
+
 ### Module – übergreifende Entscheidungen
 
 - **E2** Metadaten – Schlüssel – `snake_case`: `clip_id`, `identifier`, `title`, `collection`, `veritone_id`, `masters`, `ffe_tafel`, `silence_expected`, `restore_master`
@@ -203,14 +260,6 @@ Niedrige Priorität, ganz hinten (F1).
 - [ ] Reparaturmodule: Ton belegen (hörbare Kanäle, Dubletten), schwarze Ränder entfernen, Deinterlacing mit Analyse; Transcode repariert nichts (Martin; Vorlage: Fixes im `PROGRESS-MAM/Transcoder`)
 - [ ] Bildrate wandeln: eigenes Modul, erst bei Bedarf (Martin)
 
-### Oberfläche
-
-- [ ] Alle Hauptmenüleisten als HTML rendern zum Vergleich und zur Vereinheitlichung; Regel: es gibt immer einen Knopf, der orange oder rot hervorgehoben ist (Martin)
-  - Stand: Die Seite „Module“ hebt „Neues Preset“ und „Neues Profil“ vorerst bewusst beide hervor (Martin)
-- [ ] Seite „Module“, Hauptmenüleiste: „Löschen“ nicht rot, sondern normal (Martin)
-- [ ] Seite „Module“: Preset ebenfalls ausblendbar, falls kein Logikfehler (Martin)
-  - Offen: wo ausgeblendet (Palette, Moduleinstellungen?) und ob Name und Beschreibung des Presets im Modul trotzdem verfügbar bleiben (Martin)
-
 ### Doku
 
 - [ ] Versionsregel vereinheitlichen: `AGENTS.md` (2.0.0 bis zum Produktivbetrieb) widerspricht `docs/spec/dev-prod.md` und README (ab 0.1.0, je Release letzte Stelle +1) – Offen: welche gilt (Martin) -- martin: versionsregel 2.0.0 bis Prod gilt, Regel 0.1.0 war mein Fehler, bitte verwerfen
@@ -229,17 +278,3 @@ Niedrige Priorität, ganz hinten (F1).
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
-. modul transcode in workflow editor: wenn ausgang noch keinen Namen hat, die höhe des Ausgangs dennoch schon richtig anlegen - aktuell hat Ausgang im UI ohne Namen kaum eine Höhe
-. transcode -> ausgang -> profil editieren -> als neues profil speichern entfällt - dafür:
-    . existieret der Name schon, wird das existierende Profil mit den aktuellen Einstellnugen überschreiben -> button könnte "profil aktualisieren" heißen
-    . existiert der Namen noch nicht, wird ein neues Profil mit diesem Namen und Einstellungen angelegt -> button könnte "neues Profil speichern" heißen
-. transcode seitenmenü name ausgang: nicht unterstreichen bei mouseover und name profil mit mehr abstand zum namen ausgang
-. transcode seitenmenü optionen unten: 
-    . preset aktualisieren -> das preset wird mit den aktuellen einstellnugen überschreiben
-    . preset als neu -> erstellt ein neues preset, es kommt die eingebemaske für name und beschreibung
-  . finde besser formulierungen für die benennungen der buttons, mache mir 3 Vorschläge, setzte erst um, wenn ich mein OK gegeben haben
-. ein geändertes Preset wird im Workflow nicht als update-bar angezeigt  - im Workflow bleibt der alte Stand
-. ist man im workflow-editor in den Profileinstellungen, wird es unklar, was der Button Speichern im oberen Menü macht - der speicherbutton für das Profil ist u.U. nicht zu sehen, da man die Liste erst zum Ende scrollen muss, so scheint es, dass der einzig sichtbare Speicherbutton oben die Profileinstellnugen speichert. Vorschlag: die optionen in der hauptmenüleiste sind deaktiviert, gedimmt oder werden vom seitenmenü überdeckt -- dazu wandert der Speichernbutton in die Leiste mit "zurück" und "profil bearbeiten". Die Option abbrechen entfällt, zurück bricht ebenfalls die bearbeitung ab. Wir müssen vermeiden, dass zwei speichernbuttons zu sehen sind.
-. workflow-editor: die buttons für starten und abbrechen sind kleiner als Verwerfen und speichern. Außerdem sollte ein nicht gespeicherter workflow nicht gestartet werden können.
-. prüfe bitte einmal global das ganze UI auf konsistente größen von allen elementen - objekte, die direkt beieinander stehen, sollen die gleiche größe bekommen - wir sollten im code mit größenklassen arbeiten (small, medium, big - und alle nötigen zwischenstufen), wir sollten nicht jedes element einzeln bemaßen, denn dann kommen genau diese inkonsistenzen raus
-. seite Module: es fehlt die Spalte Besitzer für Presets - ich meine, dass auch user presets besitzen können, prüf das aber bitte einmal
