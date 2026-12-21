@@ -39,7 +39,7 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
 - **C1** Weiterteilen über abgeleitete Presets: Nutzer B leitet aus Presets von A ein eigenes Preset ab (F17); es erbt Sperren und ausgeblendete Werte von A. Darf B das abgeleitete Preset teilen, wenn A das Weiterteilen nicht erlaubt hat (F18)?
   - a) nein: Das abgeleitete Preset erbt das Verbot; sonst ließe sich das Verbot durch Ableiten umgehen
   - b) ja: Das abgeleitete Preset gehört B; nur Sperren und Ausblenden bleiben erhalten
-  - Vorschlag: a) – sonst ist F18 mit einem Klick auf „Neues Preset …“ ausgehebelt, und ausgeblendete Werte von A landen bei Dritten
+  - Vorschlag: a) – sonst ist F18 mit einem Klick auf „Neues Preset …“ ausgehebelt, und ausgeblendete Werte von A landen bei Dritten - ja, absolut! Vorschlag a setzen wir um.
 
 **1. Rechte: Presets und Profile für Nutzer**
 
