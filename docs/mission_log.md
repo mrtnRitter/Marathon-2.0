@@ -87,6 +87,10 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
   - F16 (Fortsetzung): Auf der Seite „Module“ gibt es keine Warnung und keine Übernahme, dort gelten immer die aktuellen Stände; ein neu in den Workflow gelegtes Modul trägt ebenfalls die aktuellen Stände (Beispiel: Transcode1 hat die Warnung zum Profil „Proxy“, das danach eingefügte Transcode2 nicht) (Martin)
   - **E41** Warnzeichen auch in „Überwachen“; „Übernehmen“ nur in „Bearbeiten“, weil die Übernahme ein Speichern braucht (CodeZilla)
   - **E42** Das Warnzeichen am Modul ist das bestehende Symbol neben dem Modulnamen; liegen zusätzlich Ordnerhinweise vor, bleibt es ein Symbol und der Tooltip nennt alle Meldungen (CodeZilla)
+- seite workflows: wenn ich einen workflow öffne, steht in hauptmenüleiste oben der pfad workflows / tests - das ist der einzige ort, an dem das vorkommt und es hat insgesamt keinen sinn - auch ohne diesen Pfad, sieht man gut, wo man ist. Diesen Pfad entfernen. 
+Ansicht überwachen, wenn ich auf transcode modul klicke, -> Einstellungen: hier stimmt die reihenfolge der settings auch nicht (encoder steht unten), und die ausgänge sind alle ausgeklappt. Die ausgänge sollten dort nur eingeklappt dargestellt werden und ich auch nicht ausklappen lassen
+
+. ist das profil im preset gesperrt, sind alle einträge ausgegraut, außer Name. Das Namensfeld soll dann genauso ausgegraut sein, wie die anderen einträge - andere einträge (pfad, dateiname) sind ebenfalls nicht ausgegraut, obwohl diese einstellungen gesperrt sind (sie lassen sich nicht editieren - die sperre greift also). Bitte prüfe global, dass wir diese regel befolgen: gesperrte elemente sind ausgegraut, sowohl texte (sofern diese nicht schon grau sind), als auch texte in eingabefeldern. Das gilt immer. Programmiere es regel ein, setze diese Werte nicht für alle elemente einzeln (denn das führt zu diesem Fehler), sondern lass sie die regel befolgen.
 
 **4. Workflow-Editor: Hauptmenüleiste**
 
@@ -101,6 +105,16 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
   - Stand: HTML mit allen Hauptmenüleisten erneut geliefert (21.12.2026, `.monarch/downloads/hauptmenueleisten.html`)
   - Stand: ohne hervorgehobenen Knopf sind Workflow-Ansicht „Überwachen“ und „Assets“, Leiste der Asset-Liste, Asset-Detail und Seite „Worker“; Dashboard, Assets und Reports haben keine Knöpfe
   - Offen: welche Leisten welchen Knopf hervorheben (Martin, nach Durchsicht der HTML)
+    - entscheidung dazu: 
+      - 8. module: löschen ist nicht hervergehoben, sondern wie das löschen bei einem gewählten workflow, neues preset + neues profil bleibt in doppell-hervorhebung
+      - 14 nutzer: nicht die obere leiste, aber einträge in tabelle: alle abmelden und löschen als icons (so wie bei papierkorb)
+      - 3 workflows: löschen geht ganz nach rechts, teilen kommt zwischen duplizieren und starten/pause
+      - 18 Einstellungen: jetzt sichern nennen wir um in "Backup erstellen" (sonst fehlt die Abgrenzung zu "Speichern"). Speichern geht an die erste Position nach links. Wir haben eine orangene hervorhebung nie rechts, dafür ist löschen oder abbrechen immer rechts. Rechts also mit "beenden" assoziiert, links mit "erschaffen". 
+      - 12 abbrechen hat das falsche symbol - nimm das rote x wie sonst auch, außerdem wechseln freigeben und abbrechen die positionen (playbutton haben wir sonst überall links, x rechts).
+      - 15: wir sortieren um: von links nach rechts: client herunterladen, starten, jobs abbrechen, bearbeinen, version ausrollen, zulassen, entfernen
+        - client herunterladen ist eigentlich hervorgehoben (orange schrift), aber wir ändern den button auf normal. 
+    - analysiere die Hauptmenüleisten inklusive dieser Änderungen: kannst du weiter globale Regeln ableiten, die nicht einheitlich befolgt werden? 
+
 - [ ] Größenklassen: Das ganze UI auf einheitliche Größen prüfen; nebeneinanderstehende Elemente sind gleich groß; Maße kommen aus zentralen Größenklassen (klein, mittel, groß und nötige Zwischenstufen) statt aus Einzelmaßen je Element (Martin)
 - [ ] Analyse zeigt in Palette und Modul ein Fragezeichen: Ihr Symbol `shield-check` fehlt in `ui/src/components/Icon.tsx` (CodeZilla, gefunden beim Dummy)
 
@@ -108,6 +122,9 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
 
 - [ ] Einzelne HTML mit einem Workflow aus allen Modulen, die heute Fortschritt melden; Dummy-Assets laufen in Schleife, die Anzeige im Modulkopf wechselt per Klick die Einheit; Werte in realistischem Maß; Code und Darstellung so nah am echten Marathon wie als einzelne HTML möglich (Martin)
   - Stand: geliefert (21.12.2026, `.monarch/downloads/fortschrittsanzeigen.html`) mit Watchfolder (Scan-Sekunden), Transcode (fps, ETA, %), Kopieren und Verschieben (MB/s, %), Analyse (x, %) und Warten (Restzeit); Feedback von Martin folgt im Log
+- feedback:
+  - das am ausgang ein Zähler steht ist sicherlich ein Fehler? Falls nicht: das soll so nicht sein. Die Ausgänge haben nur namen, die Zähler stehen in der Tabelle in der Modulmitte
+  - die Fortschrittsanzeigen gefallen mir sehr gut! Nur die Änderung: der Text mit den Einheiten (MB/s, ETA, ...) wird etwas tiefer gesetzt und kleiner. wir können ihn einfach auf die Zeile vom Modultyp rechtsbündig setzen, gleich schriftgröße und grau verwenden, zum rechten modulrand hin den platz so wie jetzt beibehalten. 
 
 ### Module – übergreifende Entscheidungen
 
