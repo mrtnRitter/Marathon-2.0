@@ -74,3 +74,23 @@ a:hover { color: var(--accent-hover); }
 
 @keyframes blink { 50% { opacity: 0; } }
 @keyframes pulse { 50% { opacity: 0.35; } }
+
+.list-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: none;
+}
+.list-name:hover { color: var(--text-strong); }
+
+:where(:disabled, [aria-disabled="true"]) {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+:where(:disabled, [aria-disabled="true"]) :where(:disabled, [aria-disabled="true"]) {
+  opacity: 1;
+}

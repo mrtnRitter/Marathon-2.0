@@ -9,6 +9,16 @@
   --font-size-lg: 15px;
   --font-size-xl: 20px;
   --font-size-xxl: 28px;
+  --letter-spacing-caps: 0.08em;
+
+  --control-sm: 24px;
+  --control-md: 28px;
+  --control-lg: 36px;
+
+  --icon-sm: 14px;
+  --icon-md: 16px;
+  --icon-lg: 20px;
+  --icon-stroke: 1.75;
 
   --bg-app: #0e1014;
   --bg-sidebar: #0a0c0f;
@@ -25,11 +35,14 @@
   --border: #242a33;
   --border-strong: #343c48;
   --border-focus: #ff7a1a;
+  --line-mark: 2px;
 
   --text: #d5dae2;
   --text-muted: #8b95a4;
   --text-dim: #5a6370;
   --text-inverse: #111318;
+  --text-strong: #f4f6f9;
+  --text-on-danger: #ffffff;
 
   --accent: #ff7a1a;
   --accent-hover: #ff9447;
@@ -44,7 +57,9 @@
   --status-offline: #59616d;
   --status-updating: #2ccfc0;
 
+  --space-0-5: 2px;
   --space-1: 4px;
+  --space-1-5: 6px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
@@ -54,10 +69,23 @@
   --radius-sm: 3px;
   --radius-md: 6px;
   --radius-lg: 10px;
+  --radius-full: 999px;
+
+  --width-list: 240px;
+  --width-label-sm: 104px;
+  --width-label-md: 200px;
+  --width-panel-min: 320px;
+  --width-panel: 520px;
+  --width-page-sm: 560px;
+  --width-dialog: 640px;
+  --width-page: 840px;
+  --width-dialog-lg: 960px;
+  --width-page-lg: 1100px;
 
   --sidebar-width: 220px;
   --sidebar-width-collapsed: 56px;
   --header-height: 56px;
   --shadow-panel: 0 12px 40px #00000080;
+  --opacity-disabled: 0.45;
   --transition: 140ms ease;
 }

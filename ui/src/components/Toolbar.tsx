@@ -1,4 +1,5 @@
-import { Icon } from './Icon'
+import type { ButtonSize } from '../lib/button'
+import { Button as BaseButton } from './Button'
 import { not_available } from './Toast'
 import './Toolbar.css'
 
@@ -10,17 +11,22 @@ export interface ToolbarAction {
   primary?: boolean
   danger?: boolean
   title?: string
+  size?: ButtonSize
+  icon_only?: boolean
 }
 
-export function Button({ label, icon, on_click = not_available, disabled, primary, danger, title }: ToolbarAction) {
-  return (
-    <button type="button" className={`button${primary ? ' button-primary' : ''}${danger ? ' danger' : ''}`} onClick={on_click} disabled={disabled} title={title}>
-      <Icon name={icon} size={14} />
-      <span>{label}</span>
-    </button>
-  )
+function ActionButton({ action, confirm }: { action: ToolbarAction; confirm?: boolean }) {
+  const { primary, danger, on_click = not_available, title, ...props } = action
+  const variant = danger ? 'danger' : primary ? 'primary' : 'normal'
+  return <BaseButton {...props} on_click={on_click} variant={variant} confirm={confirm} title={title} />
 }
 
-export function Toolbar({ actions }: { actions: ToolbarAction[] }) {
-  return <div className="toolbar">{actions.map(action => <Button key={action.label} {...action} />)}</div>
+/** Keeps the standalone toolbar action interface available to existing callers. */
+export function Button(action: ToolbarAction) {
+  return <ActionButton action={action} />
+}
+
+/** Renders a group of actions; confirmation styling is opt-in. */
+export function Toolbar({ actions, confirm }: { actions: ToolbarAction[]; confirm?: boolean }) {
+  return <div className="toolbar">{actions.map(action => <ActionButton key={action.label} action={action} confirm={confirm} />)}</div>
 }

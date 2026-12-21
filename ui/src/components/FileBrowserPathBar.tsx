@@ -226,14 +226,15 @@ export function FileBrowserPathBar(props: FileBrowserPathBarProps) {
       {entries.length > 0 && (
         <div className="file-browser-path-suggestions" id={listbox_id} role="listbox">
           {entries.map((entry, index) => {
-            const selectable = is_selectable(entry, props.mode, props.accept_extensions)
+            const disabled = !entry.is_dir && !is_selectable(entry, props.mode, props.accept_extensions)
             const Icon = entry.is_dir ? Folder : File
             return (
               <div
-                className={`file-browser-path-suggestion${index === highlighted_index ? ' highlighted' : ''}${selectable ? '' : ' disabled'}`}
+                className={`file-browser-path-suggestion${index === highlighted_index ? ' highlighted' : ''}${disabled ? ' disabled' : ''}`}
                 key={entry.path}
                 role="option"
                 aria-selected={index === highlighted_index}
+                aria-disabled={disabled || undefined}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => finish_action(enter_action(input_value, entry, cache_ref.current?.entries ?? [], props.mode, props.accept_extensions), source_for_input(input_value) ?? props.source)}
               >

@@ -82,8 +82,9 @@
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
   color: var(--text);
-  cursor: pointer;
 }
+
+.file-browser-path-suggestion:not([aria-disabled="true"]) { cursor: pointer; }
 
 .file-browser-path-suggestion span {
   min-width: 0;
@@ -92,12 +93,8 @@
   white-space: nowrap;
 }
 
-.file-browser-path-suggestion:hover,
+.file-browser-path-suggestion:hover:not([aria-disabled="true"]),
 .file-browser-path-suggestion.highlighted {
   background: var(--bg-hover);
 }
 
-.file-browser-path-suggestion.disabled {
-  color: var(--text-muted);
-  opacity: 0.65;
-}

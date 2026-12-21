@@ -5,6 +5,6 @@
 .download-description { margin: 0 0 var(--space-4); color: var(--text-muted); }
 .download-card .button.primary { display: inline-flex; justify-content: center; width: 100%; padding: 8px var(--space-3); background: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius-sm); color: var(--text-inverse); font-size: var(--font-size-sm); font-weight: 500; cursor: pointer; transition: background var(--transition), border-color var(--transition); }
 .download-card .button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
-.download-card .button.primary:disabled { opacity: 0.4; cursor: default; }
+.download-card .button.primary:disabled { cursor: default; }
 .download-version, .download-detail, .download-error { margin: var(--space-3) 0 0; color: var(--text-muted); }
 .download-error { color: var(--status-failed); }

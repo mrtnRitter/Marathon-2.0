@@ -34,7 +34,7 @@ export function SlidePanel({ open, title, icon, on_close, actions = [], width = 
           <button type="button" className="slide-panel-close" onClick={on_close} aria-label="Schließen"><Icon name="close" /></button>
         </header>
         <div className={`slide-panel-body${body_class_name ? ` ${body_class_name}` : ''}`}>{children}</div>
-        {actions.length > 0 && <footer className="slide-panel-footer"><Toolbar actions={actions} /></footer>}
+        {actions.length > 0 && <footer className="slide-panel-footer"><Toolbar actions={actions} confirm /></footer>}
       </aside>
     </div>
   )

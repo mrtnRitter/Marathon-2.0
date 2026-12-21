@@ -77,7 +77,7 @@ export function FormField({ spec, value, on_change, disabled = false, error, add
   return (
     <div className="form-field">
       <label htmlFor={id} className="form-field-label">{spec.label}</label>
-      <div className="form-field-control">
+      <div className="form-field-control" aria-disabled={disabled || undefined}>
         {has_addon || unit ? (
           <div className="form-field-row">
             {control}

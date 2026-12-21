@@ -49,6 +49,7 @@ Basis ist der HEAD laut `SNAPSHOT.md` des angehängten Repo-Snapshots.
 - Kommentare nur, wo nötig: kurz, englisch.
 - Zeilenenden LF (`.gitattributes`: `* text=auto eol=lf`).
 - Kein Umbau nebenbei: Große Dateien nicht ungefragt aufteilen, nichts außerhalb von `FILES` ändern.
+- Oberfläche: `docs/spec/ui-rules.md` ist verbindlich (G = gestalterisch, B = bedienerisch, H = Hauptmenüleisten). Maße, Farben und Deckkraft nur aus `ui/src/theme/tokens.css`, Knöpfe nur über `ui/src/components/Button.tsx`, keine Unterstreichung, Inline-Styles nur für Laufzeitwerte.
 
 ## Ordnerkarte
 
@@ -121,6 +122,9 @@ marathon/server/engine/watch_scan.py Watchfolder-Scans als Nebenanfrage an Worke
 marathon/server/engine/share_reach.py Freigabezugriff je Worker für Jobs und Scans
 marathon/server/engine/path_translation.py Plattformbezogene Pfadzuordnungen anwenden
 ui/src/                     app/ (Rahmen, navigation.ts, routes.tsx), components/, data/ (api.ts, types.ts, live.ts),
+ui/src/theme/tokens.css Tokens für Maße, Farben und Zustände
+ui/src/components/Button.tsx Knopf-Komponente (G4)
+ui/src/lib/button.ts Klassen der Knopf-Komponente
 ui/src/components/RowsField.tsx Zeilenfeld für Moduleinstellungen
 ui/src/components/ConfirmDialog.tsx Bestätigungsdialog für Rückfragen
 ui/src/lib/local_worker.ts und ui/src/data/local_worker.ts Erkennung im Browser
@@ -152,6 +156,7 @@ ui/src/features/settings/RestorePanel.tsx Panel „Backup einspielen“
 ui/src/features/settings/UpdatePanel.tsx Panel „Update einspielen“
 tests/                      pytest; conftest.py, auth_helpers.py, records.py
 docs/                       spec/ (Vertrag; Einstieg index.md), mission_log.md (Fahrplan), approval.md (Prüfpläne für Martin; alle neuen Prüfpläne kommen dorthin)
+docs/spec/ui-rules.md UI-Regelwerk (G, B, H)
 ```
 
 ## Testkarte

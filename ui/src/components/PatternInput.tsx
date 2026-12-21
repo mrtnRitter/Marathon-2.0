@@ -227,7 +227,7 @@ export function PatternInput({ value, on_change, placeholders, read_only, invali
   }
 
   return (
-    <div className="pattern-input">
+    <div className="pattern-input" aria-disabled={read_only || undefined}>
       <input
         ref={input_ref}
         className={`input pattern-input-field${over_token && !read_only && !draft ? ' pattern-input-field-over-token' : ''}`}

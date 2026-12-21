@@ -1,0 +1,1566 @@
+[
+  {
+    "key": "G1|ui/src/components/AvailabilityEditor.css|.availability-add { justify-self: start; display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; font-size: var(--font-size-xs); }",
+    "count": 3
+  },
+  {
+    "key": "G1|ui/src/components/AvailabilityEditor.css|.availability-day > strong { padding-top: 6px; color: var(--text-muted); font-size: var(--font-size-sm); font-weight: 500; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/AvailabilityEditor.css|.availability-day { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: start; gap: var(--space-2); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/AvailabilityEditor.css|.availability-day { grid-template-columns: 1fr; gap: 4px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/AvailabilityEditor.css|.availability-idle-fields label { display: grid; gap: 5px; color: var(--text-muted); font-size: var(--font-size-xs); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/AvailabilityEditor.css|.availability-programs { display: block; resize: vertical; min-height: 76px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/AvailabilityEditor.css|.availability-remove { flex: 0 0 auto; padding: 4px 6px; }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/components/AvailabilityEditor.css|.availability-section h3 { margin: 0 0 var(--space-3); padding-bottom: var(--space-2); border-bottom: 1px solid var(--border); color: var(--accent); font-size: var(--font-size-sm); font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/AvailabilityEditor.css|.availability-window .input { min-width: 0; width: 82px; padding-inline: 5px; }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/components/AvailabilityEditor.css|.availability-window { display: flex; align-items: center; gap: 5px; min-width: 0; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/AvailabilityEditor.tsx|<button type=\"button\" className=\"button availability-add\" disabled={locked || windows.length >= 10} onClick={() => add_window(day.key)}><Icon name=\"plus\" size={13} /><span>Fenster hinzufügen</span></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/AvailabilityEditor.tsx|<button type=\"button\" className=\"button availability-remove\" aria-label={`${day.label} Zeitfenster entfernen`} title=\"Zeitfenster entfernen\" disabled={locked} onClick={() => remove_window(day.key, index)}><Icon name=\"close\" size={13} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/ConnectionOverlay.css|max-width: min(100%, 420px);",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/DataTable.css|.data-table tbody tr.selected { background: var(--bg-selected); box-shadow: inset 2px 0 0 var(--accent); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/DataTable.css|.data-table td { padding: 6px var(--space-3); border-bottom: 1px solid var(--border); white-space: nowrap; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/DataTable.css|.data-table-check { width: 34px; text-align: center; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/DataTable.css|.data-table-frame.busy { min-height: 120px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/DataTable.css|.data-table-sort { margin-left: 4px; color: var(--accent); font-size: 9px; }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/components/DataTable.css|font-weight: 500; text-align: left; text-transform: uppercase; letter-spacing: 0.06em; font-size: var(--font-size-xs);",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.css|.file-browser-dialog { display: flex; flex-direction: column; width: min(960px, 94vw); height: min(640px, 86vh); min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); color: var(--text); background: var(--bg-panel); box-shadow: 0 16px 48px #0008; outline: none; }",
+    "count": 4
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.css|.file-browser-dialog-close, .file-browser-dialog-navigation button, .file-browser-dialog-view-toggle button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--text-muted); background: transparent; cursor: pointer; }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.css|.file-browser-dialog-content { display: grid; grid-template-columns: 200px minmax(0, 1fr); flex: 1; min-height: 0; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.css|.file-browser-dialog-content { grid-template-columns: 150px minmax(0, 1fr); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.css|.file-browser-dialog-controls > .file-browser-path-bar { flex: 1; min-width: 100px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.css|.file-browser-dialog-controls > .file-browser-path-bar { order: 1; flex-basis: calc(100% - 12px); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.css|.file-browser-dialog-filter input { width: 100%; min-width: 0; padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--text); background: var(--bg-app); font: inherit; }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.css|.file-browser-dialog-filter { display: flex; align-items: center; gap: var(--space-2); flex: 0 0 220px; color: var(--text-muted); font-size: var(--font-size-sm); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.css|.file-browser-dialog-filter { flex: 1 1 150px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.css|.file-browser-dialog-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 52px; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.css|.file-browser-dialog-local-message button { padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--text); background: var(--bg-panel); font: inherit; cursor: pointer; }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.css|.file-browser-dialog-local-message { display: grid; justify-items: start; align-content: center; gap: var(--space-3); max-width: 36rem; min-height: 100%; margin: 0 auto; padding: var(--space-5); color: var(--text-muted); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.css|.file-browser-dialog-navigation { display: flex; flex: 0 0 auto; gap: 2px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.css|.file-browser-dialog-sidebar > button { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; margin: 2px 0; padding: var(--space-2); overflow: hidden; border: 0; border-radius: var(--radius-sm); color: var(--text); background: transparent; text-align: left; cursor: pointer; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.css|.file-browser-dialog-view-toggle { display: flex; gap: 2px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.tsx|<Icon name=\"close\" size={16} />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.tsx|<button type=\"button\" title=\"Details\" aria-label=\"Details\" aria-pressed={view === 'details'} onClick={() => handle_view_change('details')}><Table2 aria-hidden=\"true\" size={16} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.tsx|<button type=\"button\" title=\"Liste\" aria-label=\"Liste\" aria-pressed={view === 'list'} onClick={() => handle_view_change('list')}><List aria-hidden=\"true\" size={16} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.tsx|><Server aria-hidden=\"true\" size={16} /><span>{detected_worker?.worker_name ?? 'Dieser Rechner'}</span></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.tsx|><Server aria-hidden=\"true\" size={16} /><span>{server.name}</span></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.tsx|><Server aria-hidden=\"true\" size={16} /><span>{worker.name}</span></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.tsx|}}><ArrowLeft aria-hidden=\"true\" size={16} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.tsx|}}><ArrowRight aria-hidden=\"true\" size={16} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.tsx|}}><ArrowUp aria-hidden=\"true\" size={16} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserDialog.tsx|}}><RotateCw aria-hidden=\"true\" size={16} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserPathBar.css|max-height: 18rem;",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserPathBar.tsx|<Icon aria-hidden=\"true\" size={15} />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserPathBar.tsx|{index > 0 && <ChevronRight aria-hidden=\"true\" size={14} className=\"file-browser-path-chevron\" />}",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserView.css|.file-browser-details-header { position: sticky; top: 0; z-index: 1; height: 28px; border-bottom: 1px solid var(--border); background: var(--bg-panel); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserView.css|.file-browser-details-header, .file-browser-details-row > .file-browser-entry { display: grid; grid-template-columns: minmax(240px, 1fr) 150px 130px 90px; }",
+    "count": 4
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserView.css|.file-browser-details-row { position: absolute; inset-inline: 0; top: 0; height: 28px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserView.css|.file-browser-entry { display: flex; align-items: center; gap: var(--space-2); box-sizing: border-box; width: 100%; height: 28px; min-height: 28px; padding: 0 var(--space-2); overflow: hidden; border: 0; border-radius: var(--radius-sm); color: inherit; background: transparent; text-align: left; }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserView.tsx|: <ChevronDown size={14} strokeWidth={1.75} aria-hidden=\"true\" />)}",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/components/FileBrowserView.tsx|? <ChevronUp size={14} strokeWidth={1.75} aria-hidden=\"true\" />",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/components/FormField.css|.form-field { display: grid; grid-template-columns: 200px 1fr; gap: var(--space-3); align-items: start; padding: var(--space-2) 0; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FormField.css|.form-field-error { margin-top: 4px; font-size: var(--font-size-xs); color: var(--status-failed); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FormField.css|.form-field-help { margin-top: 4px; font-size: var(--font-size-xs); color: var(--text-dim); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FormField.css|.form-field-label { padding-top: 6px; color: var(--text-muted); font-size: var(--font-size-sm); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FormField.css|.form-field-path-chip { flex-shrink: 0; padding: 2px 7px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-muted); font-size: var(--font-size-xs); white-space: nowrap; }",
+    "count": 3
+  },
+  {
+    "key": "G1|ui/src/components/FormField.css|.form-section h3 { margin: 0 0 var(--space-3); padding-bottom: var(--space-2); border-bottom: 1px solid var(--border); font-size: var(--font-size-sm); font-weight: 500; color: var(--accent); text-transform: uppercase; letter-spacing: 0.08em; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FormField.css|.form-switch input:checked + .form-switch-track::before { transform: translateX(16px); background: var(--accent); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FormField.css|.form-switch { position: relative; display: inline-block; width: 36px; height: 20px; margin-top: 4px; }",
+    "count": 3
+  },
+  {
+    "key": "G1|ui/src/components/FormField.css|.form-switch-track { position: absolute; inset: 0; background: var(--bg-hover); border: 1px solid var(--border-strong); border-radius: 10px; cursor: pointer; transition: background var(--transition); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/FormField.css|.form-switch-track::before { content: ''; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--text-muted); transition: transform var(--transition), background var(--transition); }",
+    "count": 4
+  },
+  {
+    "key": "G1|ui/src/components/Icon.tsx|<svg width={size} height={size} viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" strokeWidth={1.75} strokeLinecap=\"round\" strokeLinejoin=\"round\" aria-hidden>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Icon.tsx|if (name === 'delete-forever') return <Trash2 className=\"text-error\" size={size} strokeWidth={1.75} aria-hidden />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Icon.tsx|if (name === 'jobs-cancel-red') return <X className=\"text-error\" size={size} strokeWidth={1.75} aria-hidden />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Icon.tsx|if (name === 'stop-red') return <Square className=\"text-error\" size={size} strokeWidth={1.75} aria-hidden />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Icon.tsx|return <Component size={size} strokeWidth={1.75} aria-hidden />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/IssueMark.tsx|return <span className=\"issue-mark\" title={title} aria-label={title}><Icon name=\"alert\" size={14} /></span>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/KeyValue.css|.key-value-row { display: grid; grid-template-columns: 150px 1fr; gap: var(--space-3); padding: 5px 0; border-bottom: 1px dashed var(--border); }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/components/LogView.css|.log-module-table th, .log-module-table td { padding: 6px var(--space-2); border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/LogView.css|.log-module-table { width: 100%; min-width: 560px; border-collapse: collapse; table-layout: fixed; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/LogView.css|letter-spacing: 0.06em;",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/LogView.css|max-height: 360px; overflow: auto;",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/PatternInput.css|max-height: 12rem;",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/PatternInput.css|padding: 6px 8px;",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/components/PrioListField.css|.priolist-action-button { width: 100%; justify-content: flex-start; gap: 4px; padding: 4px 6px; font-size: var(--font-size-xs); white-space: nowrap; }",
+    "count": 3
+  },
+  {
+    "key": "G1|ui/src/components/PrioListField.css|.priolist-icon-button { display: inline-flex; align-items: center; justify-content: center; padding: 5px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); cursor: pointer; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/PrioListField.css|.priolist-order-actions { display: flex; justify-content: flex-end; gap: 2px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/PrioListField.css|.priolist-table th:first-child { width: 48px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/PrioListField.css|.priolist-table th:last-child { width: 120px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/PrioListField.tsx|<Icon name=\"pencil\" size={14} /> Bearbeiten",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/PrioListField.tsx|<Icon name=\"plus\" size={14} />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/PrioListField.tsx|<Icon name=\"trash\" size={14} /> Entfernen",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/RowsField.css|.rows-field-actions { width: 38px; text-align: right; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/RowsField.css|.rows-field-block { padding: var(--space-3); border: 1px solid var(--border); border-radius: 6px; background: var(--bg-panel-raised); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/RowsField.css|.rows-field-remove { padding: 4px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/RowsField.css|.rows-field-table td { padding: 3px; vertical-align: top; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/RowsField.css|.rows-field-table th { padding: 0 4px 5px; color: var(--text-muted); font-size: var(--font-size-xs); font-weight: 500; text-align: left; }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/components/RowsField.tsx|{ boxShadow: 'inset 0 0 0 2px transparent' },",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/RowsField.tsx|{ boxShadow: 'inset 0 0 0 2px var(--accent)' },",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/ShareDialog.css|.share-dialog-level.button, .share-dialog-remove.button { min-width: 34px; min-height: 34px; padding: var(--space-1); justify-content: center; }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/components/ShareDialog.css|.share-dialog-suggestions { position: absolute; z-index: 5; top: calc(100% + var(--space-1)); right: 0; left: 0; max-height: 240px; overflow-y: auto; background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-panel); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Sidebar.css|.sidebar-bug { width: 100%; background: none; border: none; border-left: 2px solid transparent; font: inherit; text-align: left; cursor: pointer; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Sidebar.css|.sidebar-group-title { padding: 0 var(--space-2) var(--space-1); font-size: var(--font-size-xs); color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.1em; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Sidebar.css|.sidebar-logo { display: block; flex-shrink: 0; width: 30px; height: 30px; }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/components/Sidebar.css|.sidebar-name { display: flex; flex-direction: column; font-weight: 700; letter-spacing: 0.04em; line-height: 1.2; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Sidebar.css|.sidebar-sign-out { width: 100%; background: none; border: 0; border-left: 2px solid transparent; font: inherit; text-align: left; cursor: pointer; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Sidebar.css|border-left: 2px solid transparent;",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Sidebar.css|content: ''; position: absolute; left: 50%; bottom: -5px; width: 8px; height: 8px;",
+    "count": 3
+  },
+  {
+    "key": "G1|ui/src/components/Sidebar.css|padding: 7px var(--space-2); margin-bottom: 2px;",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/components/Sidebar.css|position: absolute; bottom: calc(100% + 6px); left: 50%; z-index: 51;",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Sidebar.css|transform: translateX(-50%); padding: 5px 9px;",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/components/Sidebar.tsx|<Icon name=\"cat\" size={17} />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Sidebar.tsx|<Icon name=\"log-out\" size={17} />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Sidebar.tsx|<Icon name={item.icon} size={17} />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/SkillListField.css|.skill-list-actions { display: flex; justify-content: flex-end; gap: 2px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/SkillListField.css|.skill-list-icon-button { display: inline-flex; align-items: center; justify-content: center; padding: 5px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); cursor: pointer; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/SkillListField.css|.skill-list-table th:first-child { width: 48px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/SkillListField.css|.skill-list-table th:last-child { width: 112px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/SkillListField.tsx|<Icon name=\"chevron-down\" size={16} />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/SkillListField.tsx|<Icon name=\"chevron-up\" size={16} />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/SkillListField.tsx|<Icon name=\"close\" size={16} />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/SlidePanel.css|.slide-panel-close { background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 4px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/SlidePanel.css|.slide-panel-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent); }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/components/SlidePanel.css|.slide-panel.fit { width: max-content; min-width: 320px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/SlidePanel.css|@keyframes slide-in { from { transform: translateX(40px); opacity: 0; } }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/SlidePanel.tsx|{icon && <span className=\"slide-panel-icon\"><Icon name={icon} size={16} /></span>}",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Spinner.css|gap: 6px;",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Spinner.css|height: 8px;",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Spinner.css|width: 8px;",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/StatusBadge.css|.status-badge { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-size-sm); white-space: nowrap; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/StatusBadge.css|.status-badge-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 6px currentColor; }",
+    "count": 3
+  },
+  {
+    "key": "G1|ui/src/components/StatusBar.css|.progress-bar { position: relative; display: inline-flex; align-items: center; width: 110px; height: 14px; background: var(--bg-hover); border-radius: var(--radius-sm); overflow: hidden; }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/components/StatusBar.css|.status-bar { display: flex; gap: 2px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--bg-hover); }",
+    "count": 3
+  },
+  {
+    "key": "G1|ui/src/components/StatusTabs.css|.status-tab-label { font-size: var(--font-size-xs); text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/StatusTabs.css|.status-tab.active { background: var(--bg-panel-raised); border-color: var(--tab-color); border-top-width: 3px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/StatusTabs.css|.status-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-2); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/StatusTabs.css|border-top: 3px solid var(--tab-color);",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/StatusTabs.css|display: flex; flex-direction: column; align-items: flex-start; gap: 2px;",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Tabs.css|.tab-count { padding: 0 6px; border-radius: var(--radius-lg); background: var(--bg-hover); font-size: var(--font-size-xs); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Tabs.css|background: none; border: none; border-bottom: 2px solid transparent;",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Tabs.css|display: inline-flex; align-items: center; gap: 6px;",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Tabs.tsx|{item.icon && <Icon name={item.icon} size={14} />}",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Toast.css|@keyframes toast-in { from { transform: translateY(8px); opacity: 0; } }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/components/Toast.css|border-left: 3px solid var(--accent);",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/assets/AssetList.css|.asset-list-search { width: 240px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/assets/AssetTimeline.css|.timeline-entry { position: relative; padding: 0 0 var(--space-4) var(--space-5); border-left: 1px solid var(--border-strong); margin-left: 6px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/assets/AssetTimeline.css|.timeline-entry::before { content: ''; position: absolute; left: -6px; top: 3px; width: 11px; height: 11px; border-radius: 50%; background: var(--bg-panel); border: 2px solid var(--entry-color); }",
+    "count": 5
+  },
+  {
+    "key": "G1|ui/src/features/assets/AssetTimeline.css|.timeline-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin-top: 2px; font-size: var(--font-size-xs); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/presets/PresetPanel.tsx|{flags.hidden ? <EyeOff size={15} strokeWidth={1.75} aria-hidden /> : <Icon name=\"eye\" />}",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/features/profiles/ProfileForm.css|min-height: 30px;",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/settings/FileServerPanel.tsx|<button type=\"button\" className=\"button\" aria-label={show_password ? 'Passwort verbergen' : 'Passwort anzeigen'} aria-pressed={show_password} onClick={() => set_show_password(value => !value)}>{show_password ? <EyeOff size={16} aria-hidden=\"true\" /> : <Eye size={16} aria-hidden=\"true\" />}</button>",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/ModuleNode.tsx|<Icon name={module.locked ? 'lock' : 'lock-open'} size={13} />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/ModuleNode.tsx|<span className=\"module-node-icon\"><Icon name={module_type.icon} size={16} /></span>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/ModuleNode.tsx|const lock_icon = <Icon name=\"lock\" size={13} />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/ModuleNode.tsx|{local_hint && <span className=\"module-node-local-warning\" title={local_hint.text} aria-label={local_hint.text}><Icon name=\"alert\" size={14} /></span>}",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/ModulePalette.tsx|<Icon name=\"search\" size={14} />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/ModulePalette.tsx|<Icon name={open ? 'chevron-down' : 'chevron-right'} size={14} />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/ModulePalette.tsx|<span className=\"module-node-icon\"><Icon name={entry.module_type.icon} size={14} /></span>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/ModuleSettingsPanel.tsx|<Icon name=\"arrow-left\" size={14} />Zurück",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/ModuleSettingsPanel.tsx|<Icon name=\"eye\" size={14} />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/ModuleSettingsPanel.tsx|<path d=\"M2 2l10 10\" stroke=\"currentColor\" strokeWidth=\"1.5\" />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/ModuleSettingsPanel.tsx|<span className=\"module-node-icon\"><Icon name={heading.icon} size={14} /></span>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/ModuleSettingsPanel.tsx|<svg width=\"14\" height=\"14\" viewBox=\"0 0 14 14\" style={{ position: 'absolute', inset: 0 }}>",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/ModuleSettingsPanel.tsx|if (icon === 'lock') return <Icon name=\"lock\" size={14} />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/ModuleSettingsPanel.tsx|{preset_selection_locked && <span className=\"form-field-help module-preset-setting-status\"><Icon name=\"lock\" size={14} />Gesperrt</span>}",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/ModuleSettingsPanel.tsx|{root && read_only && <Icon name=\"lock\" size={14} />}",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/OutputList.tsx|<Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={14} />",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/OutputList.tsx|{ boxShadow: 'inset 0 0 0 2px transparent' },",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/OutputList.tsx|{ boxShadow: 'inset 0 0 0 2px var(--accent)' },",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/WorkflowCanvas.tsx|<SlidePanel open={impact !== null} title={<><span className=\"issue-mark\"><Icon name=\"alert\" size={16} /></span> Warnung</>} on_close={close_impact}",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-activity-loading { position: relative; flex: 1; min-height: 120px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-counter span { font-size: 9px; color: var(--text-dim); white-space: nowrap; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-counter { display: flex; flex-direction: column; align-items: center; padding: 4px 2px; }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-handle { width: 10px; height: 10px; border: 2px solid currentColor; background: var(--bg-panel); }",
+    "count": 3
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-layer-output { position: relative; display: flex; align-items: center; justify-content: center; gap: var(--space-1); padding: 2px 8px 7px; font-size: var(--font-size-xs); }",
+    "count": 3
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-layer-output:not(.module-layer-output-wide) { padding-block: 4.5px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-node .react-flow__handle.module-input-handle.connecting { top: -5px; left: 0; right: 0; bottom: 0; width: auto; height: auto; min-width: 0; min-height: 0; transform: none; border: none; border-radius: 0; background: transparent; pointer-events: all; z-index: 1; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-node .react-flow__handle.module-input-handle.connecting::after { content: ''; position: absolute; top: 5px; left: 50%; width: 10px; height: 10px; box-sizing: border-box; transform: translate(-50%, -50%); border: 2px solid currentColor; border-radius: 50%; background: var(--bg-panel); pointer-events: none; }",
+    "count": 4
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-node .react-flow__handle.module-output-handle::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 10px; height: 10px; box-sizing: border-box; transform: translate(-50%, 50%); border: 2px solid currentColor; border-radius: 50%; background: var(--bg-panel); }",
+    "count": 3
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-node-desc { margin-top: 2px; font-size: var(--font-size-xs); color: var(--text-muted); overflow-wrap: anywhere; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-node-icon { display: grid; place-items: center; flex-shrink: 0; width: 28px; height: 28px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent); }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-node-lock { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; padding: 2px; background: none; border: none; color: var(--text-dim); cursor: pointer; }",
+    "count": 3
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-node.running { box-shadow: 0 4px 14px var(--bg-overlay); }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-node.running::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 3px; background: var(--status-in-progress); border-radius: var(--radius-md) 0 0 var(--radius-md); z-index: 2; pointer-events: none; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-node.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 4px 14px var(--bg-overlay); }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-output { position: relative; flex: 1; padding: 2px 4px 7px; text-align: center; font-size: var(--font-size-xs); cursor: help; }",
+    "count": 3
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-palette { display: flex; flex-direction: column; width: 240px; flex-shrink: 0; background: var(--bg-panel); border-right: 1px solid var(--border); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-palette-category { display: flex; align-items: center; gap: var(--space-1); width: 100%; margin: var(--space-3) 0 var(--space-1); padding: 0; border: 0; background: none; color: var(--text-dim); text-align: left; font: inherit; font-size: var(--font-size-xs); text-transform: uppercase; letter-spacing: 0.1em; cursor: pointer; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-palette-item .module-node-icon { width: 22px; height: 22px; }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-palette-item { display: flex; align-items: center; gap: var(--space-2); padding: 5px var(--space-2); margin-bottom: 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-panel-raised); cursor: grab; font-size: var(--font-size-sm); }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-settings .form-switch { margin-top: calc((var(--control-height) - 20px) / 2); vertical-align: top; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-settings .pattern-input-mirror { padding: calc((var(--control-height) - 1lh) / 2 - 1px) 8px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-settings { --sidebar-label-width: 104px; --control-height: 28px; }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-settings-resizer { position: absolute; top: 0; bottom: 0; left: -3px; width: 6px; z-index: 5; cursor: col-resize; touch-action: none; }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|box-shadow: 0 4px 14px var(--bg-overlay);",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0;",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|position: absolute; top: calc(100% + 10px); left: 50%; transform: translateX(-50%); z-index: 10;",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|width: 240px;",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/features/workflow-editor/editor.css|width: max-content; max-width: 240px; padding: 4px 8px;",
+    "count": 3
+  },
+  {
+    "key": "G1|ui/src/pages/AssetDetailPage.css|.asset-message { padding: var(--space-1) var(--space-3); margin-bottom: var(--space-2); border-left: 2px solid; font-size: var(--font-size-sm); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/AssetDetailPage.css|.page-content.asset-detail { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(320px, 1.4fr); grid-template-areas: 'head timeline' 'meta timeline' 'messages log'; align-content: start; }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/pages/DashboardPage.css|display: grid; grid-template-columns: minmax(240px, 1.2fr) 2fr auto; grid-template-areas: 'head counts actions' 'desc bar actions';",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/DashboardPage.tsx|: can_start_workflow(workflow) && <button type=\"button\" className=\"button\" title=\"Starten\" aria-label=\"Starten\" disabled={busy || stopping} onClick={() => { void toggle() }}><Icon name=\"play\" size={14} /></button>}",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/DashboardPage.tsx|<button type=\"button\" className=\"button\" title={workflow_cancel_action_label} aria-label={workflow_cancel_action_label} disabled={!can_stop_workflow(workflow) || busy || stopping} onClick={request_stop}><Icon name={workflow_cancel_action_icon} size={14} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/DashboardPage.tsx|? <button type=\"button\" className=\"button\" title=\"Pause\" aria-label=\"Pause\" disabled={busy || stopping} onClick={() => { void toggle() }}><Icon name=\"pause\" size={14} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/DownloadPage.css|.download-card .button.primary { display: inline-flex; justify-content: center; width: 100%; padding: 8px var(--space-3); background: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius-sm); color: var(--text-inverse); font-size: var(--font-size-sm); font-weight: 500; cursor: pointer; transition: background var(--transition), border-color var(--transition); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/DownloadPage.css|.download-card { width: min(100%, 560px); padding: var(--space-5); text-align: center; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/DownloadPage.css|.download-logo { display: block; width: 64px; height: 64px; margin: 0 auto var(--space-4); }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/pages/LoginPage.css|.login-card { width: min(100%, 440px); padding: var(--space-5); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/LoginPage.css|.login-code-input { letter-spacing: 0.3em; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/ModulesPage.css|.modules-category h2 { margin: 0 0 var(--space-2); padding: 0 var(--space-2); color: var(--text-dim); font-size: var(--font-size-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/ModulesPage.css|.modules-layout { display: grid; grid-template-columns: minmax(210px, 0.7fr) minmax(0, 2fr); gap: var(--space-5); align-items: start; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/ModulesPage.css|.modules-list-item.selected { background: var(--bg-selected); color: var(--accent); box-shadow: inset 2px 0 0 var(--accent); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/ModulesPage.css|.modules-lock-switch .form-switch-track { position: relative; inset: auto; flex: 0 0 36px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/ModulesPage.css|.modules-lock-switch { width: auto; height: auto; display: flex; align-items: center; gap: var(--space-2); margin: 6px 0 0; white-space: nowrap; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/ModulesPage.css|.modules-section h3, .modules-form-settings h3 { margin: 0 0 var(--space-3); color: var(--accent); font-size: var(--font-size-sm); font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/ModulesPage.css|@media (max-width: 900px) { .modules-layout { grid-template-columns: 1fr; } .modules-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--space-3); } }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/ModulesPage.tsx|<Icon name={module_type.icon} size={16} />",
+    "count": 3
+  },
+  {
+    "key": "G1|ui/src/pages/ModulesPage.tsx|onClick={event => { event.stopPropagation(); on_share(profile) }}><Icon name=\"users\" size={14} /></button>}</td>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/ModulesPage.tsx|onClick={event => { event.stopPropagation(); set_share_target({ type: 'preset', entry: preset }) }}><Icon name=\"users\" size={14} /></button></td>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/ReportsPage.css|.reports-filter .input { width: auto; min-width: 160px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/ReportsPage.css|.reports-hint { color: var(--status-on-hold); font-size: var(--font-size-sm); padding-bottom: 6px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/ReportsPage.tsx|download={`job-status_${dates.from}_${dates.to}.csv`}><Icon name=\"download\" size={14} /><span>CSV herunterladen</span></a>}",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/SettingsPage.css|.settings-panel { max-width: 820px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/SettingsPage.css|gap: 0.5rem;",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/pages/SettingsPage.css|grid-template-columns: minmax(5rem, 0.75fr) minmax(6rem, 0.9fr) minmax(7rem, 1fr) minmax(15rem, 1.8fr) auto;",
+    "count": 4
+  },
+  {
+    "key": "G1|ui/src/pages/SettingsPage.css|margin-bottom: 0.5rem;",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/TrashPage.tsx|<button type=\"button\" className=\"button\" title=\"Endgültig löschen\" aria-label=\"Endgültig löschen\" disabled={busy} onClick={event => { event.stopPropagation(); request_purge([item]) }} onDoubleClick={event => event.stopPropagation()}><Icon name=\"delete-forever\" size={16} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/TrashPage.tsx|<button type=\"button\" className=\"button\" title=\"Wiederherstellen\" aria-label=\"Wiederherstellen\" disabled={busy} onClick={event => { event.stopPropagation(); void restore([item]) }} onDoubleClick={event => event.stopPropagation()}><Icon name=\"restore\" size={16} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/UsersPage.css|.users-actions { display: flex; gap: 4px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/UsersPage.css|.users-role-select { min-width: 100px; padding: 3px 6px; }",
+    "count": 3
+  },
+  {
+    "key": "G1|ui/src/pages/UsersPage.css|.users-session-details { display: flex; align-items: center; gap: 6px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/UsersPage.css|.users-table-wrap .data-table { min-width: 850px; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/UsersPage.css|@media (max-width: 900px) { .users-sessions-table { min-width: 700px; } }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/UsersPage.css|letter-spacing: 0.06em; white-space: nowrap;",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/WorkerControlPage.css|.worker-control-card > h2 { margin: 0 0 var(--space-3); color: var(--text-muted); font-size: var(--font-size-sm); font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/WorkerControlPage.css|.worker-control-content { width: min(100%, 840px); margin: 0 auto; display: grid; gap: var(--space-4); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/WorkerControlPage.css|.worker-control-message { width: min(calc(100% - 2 * var(--space-5)), 840px); margin: var(--space-5) auto; overflow-wrap: anywhere; }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/WorkerControlPage.tsx|<button type=\"button\" className=\"button button-primary\" disabled={Boolean(busy) || !availability} onClick={() => { void save_availability() }}><Icon name=\"save\" size={14} /><span>Speichern</span></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/WorkerControlPage.tsx|<button type=\"button\" className=\"button\" title=\"Jobs abbrechen\" aria-label=\"Jobs abbrechen\" disabled={Boolean(busy) || !can_stop_now(worker)} onClick={request_stop_now}><Icon name=\"jobs-cancel-red\" size={14} /><span>Jobs abbrechen</span></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/WorkerControlPage.tsx|<button type=\"button\" className=\"button\" title={pause ? 'Keine neuen Jobs' : 'Starten'} aria-label={pause ? 'Keine neuen Jobs' : 'Starten'} disabled={Boolean(busy) || !(pause ? can_stop_drain(worker) : can_start(worker))} onClick={() => { void run_action(pause ? 'stop_drain' : 'start') }}><Icon name={pause ? 'jobs-drain' : 'play'} size={14} /><span>{pause ? 'Keine neuen Jobs' : 'Starten'}</span></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/WorkersPage.tsx|: <button type=\"button\" className=\"button\" title={client_unavailable_title} disabled><Icon name=\"download\" size={14} /><span>Client herunterladen</span></button>}",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/WorkersPage.tsx|<button type=\"button\" className=\"button\" title=\"Jobs abbrechen\" aria-label=\"Jobs abbrechen\" disabled={!can_stop_now(row) || busy_ids.includes(row.id)} onClick={event => { event.stopPropagation(); void run_worker_action(row, 'stop_now') }} onDoubleClick={event => event.stopPropagation()}><Icon name=\"jobs-cancel-red\" size={14} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/WorkersPage.tsx|<button type=\"button\" className=\"button\" title={pause ? 'Keine neuen Jobs' : 'Starten'} aria-label={pause ? 'Keine neuen Jobs' : 'Starten'} disabled={!(pause ? can_stop_drain(row) : can_start(row)) || busy_ids.includes(row.id)} onClick={event => { event.stopPropagation(); void run_worker_action(row, pause ? 'stop_drain' : 'start') }} onDoubleClick={event => event.stopPropagation()}><Icon name={pause ? 'jobs-drain' : 'play'} size={14} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/WorkersPage.tsx|? <a className=\"button\" href={client_download_url} download><Icon name=\"download\" size={14} /><span>Client herunterladen</span></a>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/WorkersPage.tsx|}}><Icon name=\"plus\" size={14} /><span>Zuordnung hinzufügen</span></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/WorkersPage.tsx|}}><Icon name=\"trash\" size={14} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/WorkflowsPage.tsx|: can_start_workflow(row) && <button type=\"button\" className=\"button\" title=\"Starten\" aria-label=\"Starten\" disabled={busy_ids.includes(row.id) || stopping || toggling} onClick={event => { event.stopPropagation(); toggle_active(row) }} onDoubleClick={event => event.stopPropagation()}><Icon name=\"play\" size={14} /></button>}",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/WorkflowsPage.tsx|<button type=\"button\" className=\"button\" title={workflow_cancel_action_label} aria-label={workflow_cancel_action_label} disabled={!can_stop_workflow(row) || busy_ids.includes(row.id) || stopping || toggling} onClick={event => { event.stopPropagation(); request_stop([row]) }} onDoubleClick={event => event.stopPropagation()}><Icon name={workflow_cancel_action_icon} size={14} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/pages/WorkflowsPage.tsx|? <button type=\"button\" className=\"button\" title=\"Pause\" aria-label=\"Pause\" disabled={busy_ids.includes(row.id) || stopping || toggling} onClick={event => { event.stopPropagation(); toggle_active(row) }} onDoubleClick={event => event.stopPropagation()}><Icon name=\"pause\" size={14} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/theme/global.css|::-webkit-scrollbar { width: 10px; height: 10px; }",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/theme/global.css|::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: var(--radius-lg); border: 2px solid var(--bg-app); }",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/theme/global.css|letter-spacing: 0.08em;",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/theme/global.css|margin: 0 4px 2px 0;",
+    "count": 2
+  },
+  {
+    "key": "G1|ui/src/theme/global.css|padding: 0 6px;",
+    "count": 1
+  },
+  {
+    "key": "G1|ui/src/theme/global.css|padding: 6px var(--space-2);",
+    "count": 1
+  },
+  {
+    "key": "G2|ui/src/components/FileBrowserDialog.css|.file-browser-dialog { display: flex; flex-direction: column; width: min(960px, 94vw); height: min(640px, 86vh); min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); color: var(--text); background: var(--bg-panel); box-shadow: 0 16px 48px #0008; outline: none; }",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/AvailabilityEditor.tsx|<button type=\"button\" className=\"button availability-add\" disabled={locked || windows.length >= 10} onClick={() => add_window(day.key)}><Icon name=\"plus\" size={13} /><span>Fenster hinzufügen</span></button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/AvailabilityEditor.tsx|<button type=\"button\" className=\"button availability-remove\" aria-label={`${day.label} Zeitfenster entfernen`} title=\"Zeitfenster entfernen\" disabled={locked} onClick={() => remove_window(day.key, index)}><Icon name=\"close\" size={13} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/EditLockNotice.tsx|<button type=\"button\" disabled={breaking} onClick={() => set_confirmation_name(holder_name ?? 'einem anderen Nutzer')}>Sperre aufheben</button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/FileBrowserDialog.tsx|<button",
+    "count": 3
+  },
+  {
+    "key": "G4|ui/src/components/FileBrowserDialog.tsx|<button className=\"file-browser-dialog-close\" type=\"button\" aria-label=\"Schließen\" onClick={close_dialog}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/FileBrowserDialog.tsx|<button type=\"button\" onClick={() => {",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/FileBrowserDialog.tsx|<button type=\"button\" title=\"Aktualisieren\" aria-label=\"Aktualisieren\" disabled={current_path === null} onClick={() => {",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/FileBrowserDialog.tsx|<button type=\"button\" title=\"Details\" aria-label=\"Details\" aria-pressed={view === 'details'} onClick={() => handle_view_change('details')}><Table2 aria-hidden=\"true\" size={16} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/FileBrowserDialog.tsx|<button type=\"button\" title=\"Liste\" aria-label=\"Liste\" aria-pressed={view === 'list'} onClick={() => handle_view_change('list')}><List aria-hidden=\"true\" size={16} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/FileBrowserDialog.tsx|<button type=\"button\" title=\"Nach oben\" aria-label=\"Nach oben\" disabled={current_path === null || (listing?.parent ?? (source?.kind === 'local' ? local_parent_path(current_path) : parent_path(current_path))) === null} onClick={() => {",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/FileBrowserDialog.tsx|<button type=\"button\" title=\"Vor\" aria-label=\"Vor\" disabled={!can_go_forward(history)} onClick={() => {",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/FileBrowserDialog.tsx|<button type=\"button\" title=\"Zurück\" aria-label=\"Zurück\" disabled={!can_go_back(history)} onClick={() => {",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/FileBrowserPathBar.tsx|<button type=\"button\" title={segment.label} onClick={(event) => { event.stopPropagation(); props.on_navigate(segment.path, props.source?.kind ?? 'server') }}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/FileBrowserView.tsx|<button className=\"file-browser-sort\" type=\"button\" aria-pressed={active} onClick={() => on_sort(key)}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/FormField.tsx|{!disabled && <button type=\"button\" className=\"button\" title=\"Ordner wählen\" aria-label=\"Ordner wählen\" onClick={() => set_folder_dialog_open(true)}><Icon name=\"folder-open\" /></button>}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/PrioListField.tsx|<button type=\"button\" className=\"button priolist-action-button\" disabled={disabled} onClick={() => name_refs.current[index]?.focus()}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/PrioListField.tsx|<button type=\"button\" className=\"button priolist-action-button\" disabled={disabled} onClick={() => on_change(value.filter((_, item_index) => item_index !== index))}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/PrioListField.tsx|<button type=\"button\" className=\"button priolist-add\" disabled={disabled} onClick={add_entry}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/PrioListField.tsx|<button type=\"button\" className=\"priolist-icon-button\" aria-label=\"Hoch\" disabled={disabled || index === 0} onClick={() => move_entry(index, -1)}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/PrioListField.tsx|<button type=\"button\" className=\"priolist-icon-button\" aria-label=\"Runter\" disabled={disabled || index === value.length - 1} onClick={() => move_entry(index, 1)}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/RowsField.tsx|<button type=\"button\" className=\"button rows-field-add\" disabled={read_only} onClick={() => on_change([...rows, new_block_row(setting, setting.row_id ? new_row_id() : '')])}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/RowsField.tsx|<button type=\"button\" className=\"button rows-field-add\" disabled={read_only} onClick={add_row}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/RowsField.tsx|<button type=\"button\" className=\"button rows-field-remove\" aria-label=\"Entfernen\" title=\"Entfernen\"",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/RowsField.tsx|<button type=\"button\" className=\"button rows-field-remove\" aria-label=\"Entfernen\" title=\"Entfernen\" disabled={read_only} onClick={() => remove_row(row_index)}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/RowsField.tsx|<button type=\"button\" className=\"button rows-field-remove\" aria-label=\"Nach oben\" title=\"Nach oben\"",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/RowsField.tsx|<button type=\"button\" className=\"button rows-field-remove\" aria-label=\"Nach unten\" title=\"Nach unten\"",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/RowsField.tsx|{!read_only && <button type=\"button\" className=\"button\" title=\"Ordner wählen\" aria-label=\"Ordner wählen\"",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/ShareDialog.tsx|<button",
+    "count": 4
+  },
+  {
+    "key": "G4|ui/src/components/Sidebar.tsx|<button type=\"button\" className=\"sidebar-link sidebar-bug\" onClick={open_bug_report} title={collapsed ? 'Bug melden' : undefined}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/Sidebar.tsx|<button type=\"button\" className=\"sidebar-link sidebar-sign-out\" onClick={() => { void sign_out() }} disabled={logging_out} title={collapsed ? `${user_name} · Abmelden` : undefined} aria-label=\"Abmelden\">",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/Sidebar.tsx|<button type=\"button\" className=\"sidebar-toggle\" onClick={on_toggle} title={collapsed ? 'Ausklappen' : 'Einklappen'}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/SkillListField.tsx|<button type=\"button\" className=\"button\" disabled={disabled || !new_skill || !available.includes(new_skill)} onClick={() => { on_change(add_skill(skills, new_skill)); set_new_skill('') }}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/SkillListField.tsx|<button type=\"button\" className=\"skill-list-icon-button\" aria-label=\"Hoch\" disabled={disabled || index === 0} onClick={() => on_change(move_skill(skills, index, -1))}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/SkillListField.tsx|<button type=\"button\" className=\"skill-list-icon-button\" aria-label=\"Runter\" disabled={disabled || index === skills.length - 1} onClick={() => on_change(move_skill(skills, index, 1))}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/SkillListField.tsx|<button type=\"button\" className=\"skill-list-icon-button\" aria-label={`Entfernen: ${module_name(id)}`} disabled={disabled} onClick={() => on_change(remove_skill(skills, index))}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/SlidePanel.tsx|<button type=\"button\" className=\"slide-panel-close\" onClick={on_close} aria-label=\"Schließen\"><Icon name=\"close\" /></button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/StatusTabs.tsx|<button",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/components/Tabs.tsx|<button key={item.id} type=\"button\" role=\"tab\" aria-selected={item.id === active}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/presets/PresetPanel.tsx|<button type=\"button\" className=\"button\" title={control_tooltip ?? (flags.hidden ? 'Ausgeblendet' : 'Sichtbar')}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/presets/PresetPanel.tsx|<button type=\"button\" className=\"button\" title={control_tooltip ?? (flags.locked ? 'Gesperrt' : 'Frei')}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/presets/PresetPanel.tsx|<button type=\"button\" className=\"button\" title={preset_locked ? 'Gesperrt' : 'Frei'}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/presets/PresetPanel.tsx|{can_accept && <button type=\"button\" className=\"button\" onClick={() => {",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/profiles/ProfileForm.tsx|<button type=\"button\" className=\"button\" aria-expanded={open} aria-controls={id} onClick={() => set_open(!open)}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/settings/BackupSection.tsx|<button type=\"button\" className=\"button button-primary\" disabled={busy} onClick={() => { void save_password() }}>Passwort speichern</button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/settings/BackupSection.tsx|<button type=\"button\" className=\"button\" disabled={!status || busy} onClick={() => set_folder_dialog_open(true)}>Durchsuchen …</button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/settings/BackupSection.tsx|<button type=\"button\" className=\"button\" disabled={!status || busy} onClick={() => { set_password_changing(!password_changing); set_password_error('') }}>Passwort ändern</button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/settings/BackupSection.tsx|{status?.password_set && <button type=\"button\" className=\"button\" disabled={busy} onClick={() => set_remove_panel_open(true)}>Passwort entfernen</button>}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/settings/FileServerPanel.tsx|<button type=\"button\" className=\"button\" aria-label={show_password ? 'Passwort verbergen' : 'Passwort anzeigen'} aria-pressed={show_password} onClick={() => set_show_password(value => !value)}>{show_password ? <EyeOff size={16} aria-hidden=\"true\" /> : <Eye size={16} aria-hidden=\"true\" />}</button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/settings/FileServerPanel.tsx|{server?.has_password && <button type=\"button\" className=\"button\" style={{ marginTop: 'var(--space-2)' }} onClick={() => { set_password(''); set_clear_password(true); set_save_error(null) }}>Passwort löschen</button>}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/settings/RestorePanel.tsx|<button type=\"button\" className=\"button\" disabled={busy} onClick={() => set_file_dialog_open(true)}>Durchsuchen …</button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/settings/UpdatePanel.tsx|<button type=\"button\" className=\"button\" disabled={loading || uploading || Boolean(status?.pending)}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/settings/UpdatePanel.tsx|{status?.pending?.state === 'waiting' && <button type=\"button\" className=\"button\" onClick={on_cancel_update}>Update abbrechen</button>}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/workflow-editor/ModuleNode.tsx|<button",
+    "count": 2
+  },
+  {
+    "key": "G4|ui/src/features/workflow-editor/ModulePalette.tsx|<button type=\"button\" className=\"module-palette-category\" aria-expanded={open} onClick={() => toggle_group(group.category)}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/workflow-editor/ModuleSettingsPanel.tsx|<button type=\"button\" className=\"button\" onClick={() => open_page({ kind: 'preset' })}>Als Preset speichern</button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/workflow-editor/ModuleSettingsPanel.tsx|{!read_only && <button type=\"button\" className=\"button\" disabled={applying_update} onClick={() => { void accept_preset_update() }}>Übernehmen</button>}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/workflow-editor/ModuleSettingsPanel.tsx|{!root && <button className=\"button\" type=\"button\" onClick={back} disabled={saving_preset || saving_profile}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/workflow-editor/ModuleSettingsPanel.tsx|{action?.kind === 'bind' && <span title={local_hints?.dirty ? 'Erst speichern oder verwerfen' : undefined}><button type=\"button\" className=\"button\" onClick={() => { void local_hints?.on_bind(action.worker_id) }} disabled={!local_hints?.can_edit || local_hints.dirty || local_hints.binding}>{action.label}</button></span>}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/workflow-editor/ModuleSettingsPanel.tsx|{action?.kind === 'link' && <a className=\"button\" href={action.href}>{action.label}</a>}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/workflow-editor/ModuleSettingsPanel.tsx|{can_accept && <button type=\"button\" className=\"button\" onClick={() => on_change?.({",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/workflow-editor/OutputList.tsx|<button type=\"button\" className=\"button\" disabled={at_limit} onClick={add}>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/workflow-editor/OutputList.tsx|<button type=\"button\" className=\"button\" title=\"Entfernen\" aria-label=\"Entfernen\" disabled={read_only}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/workflow-editor/OutputList.tsx|<button type=\"button\" className=\"button\" title=\"Nach oben\" aria-label=\"Nach oben\"",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/workflow-editor/OutputList.tsx|<button type=\"button\" className=\"button\" title=\"Nach unten\" aria-label=\"Nach unten\"",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/workflow-editor/OutputList.tsx|<button type=\"button\" className=\"button\" title=\"Profil bearbeiten\" aria-label=\"Profil bearbeiten\"",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/features/workflow-editor/OutputList.tsx|<button type=\"button\" className=\"module-output-toggle\" aria-expanded={expanded} disabled={row_id === null}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/DashboardPage.tsx|: can_start_workflow(workflow) && <button type=\"button\" className=\"button\" title=\"Starten\" aria-label=\"Starten\" disabled={busy || stopping} onClick={() => { void toggle() }}><Icon name=\"play\" size={14} /></button>}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/DashboardPage.tsx|<button type=\"button\" className=\"button\" title={workflow_cancel_action_label} aria-label={workflow_cancel_action_label} disabled={!can_stop_workflow(workflow) || busy || stopping} onClick={request_stop}><Icon name={workflow_cancel_action_icon} size={14} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/DashboardPage.tsx|? <button type=\"button\" className=\"button\" title=\"Pause\" aria-label=\"Pause\" disabled={busy || stopping} onClick={() => { void toggle() }}><Icon name=\"pause\" size={14} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/DownloadPage.tsx|<a className=\"button primary\" href={client_download_url} download>Client herunterladen</a>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/DownloadPage.tsx|<button className=\"button primary\" type=\"button\" disabled>Client herunterladen</button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/LoginPage.tsx|<button className=\"button button-primary\" type=\"submit\" disabled={submitting || !/^\\d{6}$/.test(code)}>Anmelden</button>",
+    "count": 2
+  },
+  {
+    "key": "G4|ui/src/pages/LoginPage.tsx|<button className=\"button button-primary\" type=\"submit\" disabled={submitting || !email.trim()}>Code senden</button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/LoginPage.tsx|<button type=\"button\" className=\"login-link\" disabled={submitting} onClick={() => switch_view('admin')}>Mit Admin-Code anmelden</button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/LoginPage.tsx|<button type=\"button\" className=\"login-link\" disabled={submitting} onClick={() => switch_view('email')}>Zurück zur Anmeldung per E-Mail</button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/LoginPage.tsx|<button type=\"button\" className=\"login-link\" disabled={submitting} onClick={() => { set_sent_detail(''); set_code(''); set_error('') }}>Andere Adresse</button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/LoginPage.tsx|<button type=\"button\" className=\"login-link\" disabled={submitting} onClick={() => { void send_code() }}>Neuen Code senden</button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/ModulesPage.tsx|<button type=\"button\" key={module_type.id}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/ModulesPage.tsx|<button type=\"button\" key={preset.id}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/ModulesPage.tsx|<td><button type=\"button\" className=\"button\" title=\"Teilen\" aria-label=\"Teilen\"",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/ModulesPage.tsx|<td><button type=\"button\" className=\"modules-preset-link\" onClick={event => { event.stopPropagation(); on_open(profile) }}>{profile.name}</button></td>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/ModulesPage.tsx|<td><button type=\"button\" className=\"modules-preset-link\" onClick={event => { event.stopPropagation(); set_panel_state({ module_type: selected_module, preset }) }}>{preset.name}</button></td>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/ModulesPage.tsx|<td>{can_select && <button type=\"button\" className=\"button\" title=\"Teilen\" aria-label=\"Teilen\"",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/ModulesPage.tsx|return [<button type=\"button\" key={module_type.id}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/ReportsPage.tsx|{range && <a className=\"button\" href={job_status_csv_url({ start: range.start, end: range.end, workflow_id: workflow_id || undefined })}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/SettingsPage.tsx|<button",
+    "count": 2
+  },
+  {
+    "key": "G4|ui/src/pages/SettingsPage.tsx|<button type=\"button\" className=\"button\" disabled={disabled || removing_server} onClick={() => set_server_dialog({ server })}><Icon name=\"pencil\" /> Bearbeiten</button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/SettingsPage.tsx|<button type=\"button\" className=\"button\" disabled={disabled || removing_server} onClick={() => set_server_to_remove(server)}><Icon name=\"trash\" /> Entfernen</button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/TrashPage.tsx|<button type=\"button\" className=\"button\" title=\"Endgültig löschen\" aria-label=\"Endgültig löschen\" disabled={busy} onClick={event => { event.stopPropagation(); request_purge([item]) }} onDoubleClick={event => event.stopPropagation()}><Icon name=\"delete-forever\" size={16} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/TrashPage.tsx|<button type=\"button\" className=\"button\" title=\"Wiederherstellen\" aria-label=\"Wiederherstellen\" disabled={busy} onClick={event => { event.stopPropagation(); void restore([item]) }} onDoubleClick={event => event.stopPropagation()}><Icon name=\"restore\" size={16} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/UsersPage.tsx|<button type=\"button\" className=\"button\" aria-expanded={expanded_session_users.includes(user.id)}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/UsersPage.tsx|<button type=\"button\" className=\"button\" disabled={busy_user_ids.includes(user.id) || user.protected || user.id === current_user?.id}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/UsersPage.tsx|<button type=\"button\" className=\"button\" disabled={busy_user_ids.includes(user.id) || user.session_count === 0}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/UsersPage.tsx|<td><button type=\"button\" className=\"button\" disabled={busy_session_id === session.id}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/UsersPage.tsx|{user.locked_until && <button type=\"button\" className=\"button\" disabled={busy_user_ids.includes(user.id)}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/WorkerControlPage.tsx|<button type=\"button\" className=\"button button-primary\" disabled={Boolean(busy) || !availability} onClick={() => { void save_availability() }}><Icon name=\"save\" size={14} /><span>Speichern</span></button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/WorkerControlPage.tsx|<button type=\"button\" className=\"button\" title=\"Jobs abbrechen\" aria-label=\"Jobs abbrechen\" disabled={Boolean(busy) || !can_stop_now(worker)} onClick={request_stop_now}><Icon name=\"jobs-cancel-red\" size={14} /><span>Jobs abbrechen</span></button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/WorkerControlPage.tsx|<button type=\"button\" className=\"button\" title={pause ? 'Keine neuen Jobs' : 'Starten'} aria-label={pause ? 'Keine neuen Jobs' : 'Starten'} disabled={Boolean(busy) || !(pause ? can_stop_drain(worker) : can_start(worker))} onClick={() => { void run_action(pause ? 'stop_drain' : 'start') }}><Icon name={pause ? 'jobs-drain' : 'play'} size={14} /><span>{pause ? 'Keine neuen Jobs' : 'Starten'}</span></button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/WorkersPage.tsx|: <button type=\"button\" className=\"button\" title={client_unavailable_title} disabled><Icon name=\"download\" size={14} /><span>Client herunterladen</span></button>}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/WorkersPage.tsx|<button type=\"button\" className=\"button\" disabled={saving} onClick={() => {",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/WorkersPage.tsx|<button type=\"button\" className=\"button\" title=\"Jobs abbrechen\" aria-label=\"Jobs abbrechen\" disabled={!can_stop_now(row) || busy_ids.includes(row.id)} onClick={event => { event.stopPropagation(); void run_worker_action(row, 'stop_now') }} onDoubleClick={event => event.stopPropagation()}><Icon name=\"jobs-cancel-red\" size={14} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/WorkersPage.tsx|<button type=\"button\" className=\"button\" title=\"Zuordnung entfernen\" aria-label=\"Zuordnung entfernen\" disabled={saving} onClick={() => {",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/WorkersPage.tsx|<button type=\"button\" className=\"button\" title={pause ? 'Keine neuen Jobs' : 'Starten'} aria-label={pause ? 'Keine neuen Jobs' : 'Starten'} disabled={!(pause ? can_stop_drain(row) : can_start(row)) || busy_ids.includes(row.id)} onClick={event => { event.stopPropagation(); void run_worker_action(row, pause ? 'stop_drain' : 'start') }} onDoubleClick={event => event.stopPropagation()}><Icon name={pause ? 'jobs-drain' : 'play'} size={14} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/WorkersPage.tsx|? <a className=\"button\" href={client_download_url} download><Icon name=\"download\" size={14} /><span>Client herunterladen</span></a>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/WorkflowDetailPage.tsx|{hint.action?.kind === 'bind' && <span title={dirty ? 'Erst speichern oder verwerfen' : undefined}><button type=\"button\" className=\"button\" onClick={() => { if (hint.action?.kind === 'bind') void bind_worker(hint.action.worker_id) }} disabled={!can_edit || dirty || binding}>{hint.action.label}</button></span>}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/WorkflowDetailPage.tsx|{hint.action?.kind === 'link' && <a className=\"button\" href={hint.action.href}>{hint.action.label}</a>}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/WorkflowDetailPage.tsx|{start_prompt?.here && <span title={dirty ? 'Erst speichern oder verwerfen' : undefined}><button type=\"button\" className=\"button button-primary\" onClick={() => { void choose_here() }} disabled={!can_edit || dirty || binding || busy}>{start_prompt.here.label}</button></span>}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/WorkflowsPage.tsx|: can_start_workflow(row) && <button type=\"button\" className=\"button\" title=\"Starten\" aria-label=\"Starten\" disabled={busy_ids.includes(row.id) || stopping || toggling} onClick={event => { event.stopPropagation(); toggle_active(row) }} onDoubleClick={event => event.stopPropagation()}><Icon name=\"play\" size={14} /></button>}",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/WorkflowsPage.tsx|<button type=\"button\" className=\"button\" title={workflow_cancel_action_label} aria-label={workflow_cancel_action_label} disabled={!can_stop_workflow(row) || busy_ids.includes(row.id) || stopping || toggling} onClick={event => { event.stopPropagation(); request_stop([row]) }} onDoubleClick={event => event.stopPropagation()}><Icon name={workflow_cancel_action_icon} size={14} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G4|ui/src/pages/WorkflowsPage.tsx|? <button type=\"button\" className=\"button\" title=\"Pause\" aria-label=\"Pause\" disabled={busy_ids.includes(row.id) || stopping || toggling} onClick={event => { event.stopPropagation(); toggle_active(row) }} onDoubleClick={event => event.stopPropagation()}><Icon name=\"pause\" size={14} /></button>",
+    "count": 1
+  },
+  {
+    "key": "G5|ui/src/components/ConfirmDialog.tsx|<p style={{ whiteSpace: 'pre-line' }}>{text}</p>",
+    "count": 1
+  },
+  {
+    "key": "G5|ui/src/components/ShortPath.tsx|style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}",
+    "count": 4
+  },
+  {
+    "key": "G5|ui/src/features/settings/BackupSection.tsx|<div className=\"form-field-control\" style={{ display: 'flex', gap: 'var(--space-2)' }}>",
+    "count": 2
+  },
+  {
+    "key": "G5|ui/src/features/settings/BackupSection.tsx|{error && <div className=\"form-field-help\" style={{ color: 'var(--status-failed)' }}>{error}</div>}",
+    "count": 1
+  },
+  {
+    "key": "G5|ui/src/features/settings/BackupSection.tsx|{status && !status.password_set && <p className=\"form-field-help\" style={{ color: 'var(--status-on-hold)' }}>Das Backup enthält Passwörter und Schlüssel. Ein Backup-Passwort wird dringend empfohlen.</p>}",
+    "count": 1
+  },
+  {
+    "key": "G5|ui/src/features/settings/FileServerPanel.tsx|<div className=\"form-field-control\" style={{ display: 'flex', gap: 'var(--space-2)' }}>",
+    "count": 2
+  },
+  {
+    "key": "G5|ui/src/features/settings/FileServerPanel.tsx|<input id=\"file-server-password\" className=\"input\" style={{ flex: 1, minWidth: 0 }} type={show_password ? 'text' : 'password'} autoComplete=\"new-password\" placeholder={server?.has_password && !clear_password ? 'gespeichert' : undefined} value={password} onChange={event => { set_password(event.target.value); set_clear_password(false); set_save_error(null) }} />",
+    "count": 2
+  },
+  {
+    "key": "G5|ui/src/features/settings/FileServerPanel.tsx|{server?.has_password && <button type=\"button\" className=\"button\" style={{ marginTop: 'var(--space-2)' }} onClick={() => { set_password(''); set_clear_password(true); set_save_error(null) }}>Passwort löschen</button>}",
+    "count": 1
+  },
+  {
+    "key": "G5|ui/src/features/settings/RestorePanel.tsx|<label style={{ marginLeft: 'var(--space-3)' }}><input type=\"checkbox\" checked={restore_data} disabled={busy} onChange={event => set_restore_data(event.target.checked)} /> Daten</label>",
+    "count": 1
+  },
+  {
+    "key": "G5|ui/src/features/workflow-editor/ModuleNode.tsx|<span className=\"module-node-progress\" style={{ color: \"var(--text-muted)\", fontSize: \"var(--font-size-xs)\", whiteSpace: \"nowrap\" }}>{progress_text}</span>",
+    "count": 3
+  },
+  {
+    "key": "G5|ui/src/features/workflow-editor/ModuleNode.tsx|style={{ appearance: 'none', background: 'none', border: 0, padding: 0, color: 'var(--text-muted)', fontSize: 'var(--font-size-xs)', whiteSpace: 'nowrap', cursor: 'pointer' }}",
+    "count": 8
+  },
+  {
+    "key": "G5|ui/src/features/workflow-editor/ModuleSettingsPanel.tsx|<span aria-hidden=\"true\" style={{ position: 'relative', display: 'inline-flex' }}>",
+    "count": 2
+  },
+  {
+    "key": "G5|ui/src/features/workflow-editor/ModuleSettingsPanel.tsx|<svg width=\"14\" height=\"14\" viewBox=\"0 0 14 14\" style={{ position: 'absolute', inset: 0 }}>",
+    "count": 2
+  },
+  {
+    "key": "G5|ui/src/features/workflows/ScheduleFields.tsx|<div className=\"form-field-control\" style={{ display: 'flex', gap: 'var(--space-2)' }}>",
+    "count": 2
+  },
+  {
+    "key": "G5|ui/src/features/workflows/ScheduleFields.tsx|{error && <div className=\"form-field-help\" style={{ color: 'var(--status-failed)' }}>{error}</div>}",
+    "count": 1
+  },
+  {
+    "key": "G5|ui/src/pages/AssetDetailPage.tsx|<section className=\"panel asset-detail-reports\" style={{ gridColumn: '1 / -1' }}>",
+    "count": 1
+  },
+  {
+    "key": "G5|ui/src/pages/AssetsPage.tsx|<select className=\"input\" style={{ width: 240 }} value={workflow_id}",
+    "count": 1
+  },
+  {
+    "key": "G5|ui/src/pages/SettingsPage.tsx|<div style={{ display: 'flex', gap: 'var(--space-2)' }}>",
+    "count": 2
+  },
+  {
+    "key": "G5|ui/src/pages/SettingsPage.tsx|<div style={{ overflowX: 'auto', marginTop: 'var(--space-3)' }}>",
+    "count": 2
+  },
+  {
+    "key": "G5|ui/src/pages/SettingsPage.tsx|<table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>",
+    "count": 3
+  },
+  {
+    "key": "G5|ui/src/pages/SettingsPage.tsx|<td style={{ padding: 'var(--space-2)', borderBottom: '1px solid var(--border)' }} title={detail}><StatusBadge meta={{ label: status.label, color }} /></td>",
+    "count": 2
+  },
+  {
+    "key": "G5|ui/src/pages/SettingsPage.tsx|<td style={{ padding: 'var(--space-2)', borderBottom: '1px solid var(--border)' }}>",
+    "count": 2
+  },
+  {
+    "key": "G5|ui/src/pages/SettingsPage.tsx|<td style={{ padding: 'var(--space-2)', borderBottom: '1px solid var(--border)' }}>{server.address}</td>",
+    "count": 2
+  },
+  {
+    "key": "G5|ui/src/pages/SettingsPage.tsx|<td style={{ padding: 'var(--space-2)', borderBottom: '1px solid var(--border)' }}>{server.name}</td>",
+    "count": 2
+  },
+  {
+    "key": "G5|ui/src/pages/SettingsPage.tsx|? <tr><td colSpan={4} style={{ padding: 'var(--space-2)' }}>Keine Dateiserver gespeichert.</td></tr>",
+    "count": 1
+  },
+  {
+    "key": "G5|ui/src/pages/SettingsPage.tsx|{['Name', 'Adresse', 'Status', 'Aktionen'].map(label => <th key={label} style={{ padding: 'var(--space-2)', borderBottom: '1px solid var(--border)' }}>{label}</th>)}",
+    "count": 2
+  },
+  {
+    "key": "G5|ui/src/pages/TrashPage.tsx|render: item => <div style={{ display: 'flex', gap: 4 }}>",
+    "count": 2
+  },
+  {
+    "key": "G5|ui/src/pages/WorkersPage.tsx|return <div style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>",
+    "count": 3
+  },
+  {
+    "key": "G5|ui/src/pages/WorkflowsPage.tsx|render: row => <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>",
+    "count": 3
+  },
+  {
+    "key": "G5|ui/src/pages/WorkflowsPage.tsx|{can_run_workflow(row) && <div style={{ display: 'flex', gap: 4 }}>",
+    "count": 2
+  },
+  {
+    "key": "G6|ui/src/features/workflow-editor/editor.css|.module-output-toggle:hover:not(:disabled) .module-output-name { text-decoration: underline; }",
+    "count": 1
+  },
+  {
+    "key": "G6|ui/src/pages/ModulesPage.css|.modules-preset-link:hover { text-decoration: underline; }",
+    "count": 1
+  }
+]

@@ -80,7 +80,7 @@ function RowsTable({ setting, value, on_change, read_only = false, error, profil
   return (
     <div className="form-field form-field-rows">
       <div className="form-field-label">{setting.label}</div>
-      <div className="form-field-control">
+      <div className="form-field-control" aria-disabled={read_only || undefined}>
         <table className="rows-field-table" aria-label={setting.label}>
           <thead>
             <tr>
@@ -225,7 +225,7 @@ function BlockRows({ setting, value, on_change, read_only = false, error, profil
     const index = rows.findIndex(row => row?.id === single_row_id)
     if (index < 0) return null
     const feedback = output_row_errors(setting, rows[index], index, error, path_error)
-    return <div className="rows-field-block">
+    return <div className="rows-field-block" aria-disabled={read_only || undefined}>
       {columns.filter(column => column.key !== 'name' && column.type !== 'profile')
         .map(column => render_cell(rows[index], index, column, feedback.fields))}
       {feedback.row && <div className="form-field-error">{feedback.row}</div>}
@@ -234,11 +234,11 @@ function BlockRows({ setting, value, on_change, read_only = false, error, profil
 
   return <div className="form-field form-field-rows">
     <div className="form-field-label">{setting.label}</div>
-    <div className="form-field-control">
+    <div className="form-field-control" aria-disabled={read_only || undefined}>
       <div className="rows-field-blocks" aria-label={setting.label} role="group">
         {rows.map((item, index) => {
           const row = item && typeof item === 'object' && !Array.isArray(item) ? item : {}
-          return <div className="rows-field-block" key={setting.row_id ? String(row.id ?? index) : index}>
+          return <div className="rows-field-block" aria-disabled={read_only || undefined} key={setting.row_id ? String(row.id ?? index) : index}>
             <div className="rows-field-block-header">
               {name_column && render_cell(row, index, name_column)}
               <div className="rows-field-block-actions">
@@ -311,7 +311,7 @@ function BlockCell({ column, row, row_index, read_only, invalid, profiles, refs,
       value={text} placeholders={column.placeholders ?? []} on_change={update_text} />
       : <input {...control_props} value={text} disabled={read_only} onChange={event => update_text(event.target.value)} />
   }
-  return <div className="rows-field-block-cell">
+  return <div className="rows-field-block-cell" aria-disabled={read_only || undefined}>
     <label className="form-field-label" htmlFor={id}>{column.label}</label>
     {path === null ? control : <div className="form-field-row form-field-path-row">
       {chip !== null && <span className="form-field-path-chip">{chip}</span>}

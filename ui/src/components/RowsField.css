@@ -6,6 +6,7 @@
 .rows-field-actions { width: 38px; text-align: right; }
 .rows-field-remove { padding: 4px; }
 .rows-field-add { display: inline-flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
+.form-field-rows [aria-disabled="true"] :is(.rows-field-add, .rows-field-remove):disabled { cursor: inherit; }
 .rows-field-blocks, .rows-field-block, .rows-field-block-cell { display: grid; gap: var(--space-2); min-width: 0; }
 .rows-field-block { padding: var(--space-3); border: 1px solid var(--border); border-radius: 6px; background: var(--bg-panel-raised); }
 .rows-field-block-cell { gap: var(--space-1); }

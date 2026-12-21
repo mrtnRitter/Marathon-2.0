@@ -9,5 +9,5 @@
 .login-code-input { letter-spacing: 0.3em; }
 .login-links { display: flex; justify-content: space-between; gap: var(--space-3); margin-top: var(--space-3); }
 .login-link { padding: 0; background: none; border: 0; color: var(--accent); font: inherit; font-size: var(--font-size-sm); cursor: pointer; }
-.login-link:disabled { opacity: 0.5; cursor: default; }
+.login-link:disabled { cursor: default; }
 .login-error { color: var(--status-failed) !important; }

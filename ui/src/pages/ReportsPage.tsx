@@ -96,7 +96,7 @@ export function ReportsPage() {
     <>
       <PageHeader title="Reports" />
       <div className="page-content reports-page">
-        <div className="reports-disabled" inert>
+        <div className="reports-disabled" aria-disabled="true" inert>
           <div className="reports-filter">
             <label>Von <input type="date" className="input" value={dates.from} max={dates.to}
               onChange={event => set_dates(previous => ({ ...previous, from: event.target.value }))} /></label>

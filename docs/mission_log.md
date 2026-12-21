@@ -44,6 +44,8 @@ Festes Regelwerk für die Oberfläche, vor dem Release „Transcode – Feinschl
 - [ ] **G4** Knöpfe nur über die Knopf-Komponente mit festen Varianten (normal, hervorgehoben, Gefahr, nur Symbol) und Größenklassen; auch Links, die wie Knöpfe aussehen, haben deren Textfarbe (CodeZilla)
   - Stand: „Client herunterladen“ ist ein Link mit Knopf-Klasse und erbt die orange Linkfarbe (Martin: wird normal)
   - **E46** Knopf-Komponente `Button` in `ui/src/components/Button.tsx` mit Variante (normal, hervorgehoben, Gefahr), Form (mit Text, nur Symbol) und Größe (`sm`, `md`, `lg`); Gefahr zeigt außerhalb von Bestätigungen nur ein rotes Symbol; „Entfernen“ in der Bestätigung auf der Seite „Worker“ wird rot statt orange (CodeZilla)
+  - **E51** „Nur Symbol“ ohne Rahmen und Fläche wie heute die Symbolknöpfe in Zeilen; Bedienelemente, die keine Knöpfe sind (Reiter, Menüpunkte, Listeneinträge, Namen, Ausklapper), bleiben native Elemente, ihre Klassen führt der Prüftest (CodeZilla)
+  - **E52** `Icon` mit Größenklassen `sm`/`md`/`lg` statt Pixelzahl, Größe und Strichstärke per CSS; 13 und 15 px werden `sm`, 17 px wird `md` (CodeZilla)
 - [ ] Prüftest: meldet feste Pixelwerte (außer Haarlinien), Farbwerte und Inline-Styles außerhalb der Tokens sowie Knöpfe ohne Komponente; neue Abweichungen lassen den Test scheitern (CodeZilla)
   - **E47** Zusätzlich **G5**: Inline-Styles nur für Laufzeitwerte, feste Werte im Stylesheet (CodeZilla)
   - **E48** Größenklassen, Breiten und Deckkraft wie im Entwurf `docs/spec/ui-rules.md` (Steuerhöhen 24/28/36 px, Symbole 14/16/20 px, Deckkraft 0,45); noch nicht umgestellte Stellen stehen in `ui/tests/ui_rules_baseline.json`, die Liste darf nur kürzer werden (CodeZilla)

@@ -21,7 +21,7 @@ Maße kommen aus Tokens in `ui/src/theme/tokens.css`, nie aus Einzelwerten je El
 | `md` | `--control-md: 28px` | `--font-size-sm` / `--font-size-md` | `--icon-sm` | Standard: Leisten, Panels, Formulare, Seitenleiste |
 | `lg` | `--control-lg: 36px` | `--font-size-md` / `--font-size-md` | `--icon-md` | Einzelaktion auf Anmelde- und Download-Seite |
 
-**Symbole:** `--icon-sm: 14px`, `--icon-md: 16px`, `--icon-lg: 20px`; Strichstärke `--icon-stroke: 1.75`.
+**Symbole:** `--icon-sm: 14px`, `--icon-md: 16px`, `--icon-lg: 20px`; Strichstärke `--icon-stroke: 1.75`. `Icon` nimmt `size="sm" | "md" | "lg"` (Standard `sm`); Größe und Strichstärke setzt CSS.
 
 **Schrift:** `--font-size-xs` 11, `-sm` 12, `-md` 13, `-lg` 15, `-xl` 20, `-xxl` 28 px; Sperrschrift für Großbuchstaben `--letter-spacing-caps: 0.08em`.
 
@@ -62,7 +62,9 @@ Farben nur aus Tokens in `ui/src/theme/tokens.css`; in Komponenten keine Farbwer
 
 - Jeder Knopf und jeder Link, der wie ein Knopf aussieht, kommt aus der Knopf-Komponente `Button` (`ui/src/components/Button.tsx`); mit `href` wird sie zum Link mit Knopf-Textfarbe.
 - Variante: **normal**, **hervorgehoben** (orange gefüllt), **Gefahr** (rotes Symbol; rot gefüllt nur in Bestätigungen, siehe H0). Form: mit Text oder **nur Symbol** (Beschriftung dann als Tooltip). Größe: `sm`, `md` (Standard), `lg` aus G1.
+- **Nur Symbol** ist ohne Rahmen und Fläche, mit Fläche bei Mouse-over, wie heute die Symbolknöpfe in Zeilen und Listen.
 - Leisten, Panels und Bestätigungen (`Toolbar`, `SlidePanel`, `ConfirmDialog`) nutzen `Button`.
+- Bedienelemente, die keine Knöpfe sind (Reiter, Menüpunkte, Listeneinträge, Namen in Listen, Ausklapper, Auswahloptionen), bleiben native Elemente mit eigener Klasse. Ihre Klassen stehen in `non_button_classes` in `ui/tests/ui_rules_scan.mjs`.
 
 ### G5 Stile in Stylesheets
 
@@ -83,7 +85,7 @@ Text, Namen und Links werden nie unterstrichen, auch nicht bei Mouse-over; Mouse
 - `style=` mit festem Wert (G5)
 - `text-decoration: underline` (G6)
 
-Noch nicht umgestellte Stellen stehen in `ui/tests/ui_rules_baseline.json`. Eine neue Stelle lässt den Test scheitern, eine behobene Stelle, die noch in der Liste steht, ebenfalls; so wird die Liste nur kürzer. Ausgenommen sind SVG-Pfade und Koordinaten des Workflow-Canvas.
+Noch nicht umgestellte Stellen stehen in `ui/tests/ui_rules_baseline.json`; neu geschrieben wird sie mit `.tools/node/bin/node ui/tests/ui_rules_scan.mjs --write-baseline`, der Befehl kürzt nur (`--allow-new` nur nach Freigabe durch CodeZilla). Eine neue Stelle lässt den Test scheitern, eine behobene Stelle, die noch in der Liste steht, ebenfalls; so wird die Liste nur kürzer. Ausgenommen sind SVG-Pfade und Koordinaten des Workflow-Canvas.
 
 ## B – Bedienung (Martin)
 

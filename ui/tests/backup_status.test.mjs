@@ -145,8 +145,10 @@ test('a late restore response cannot replace a newer poll result', async () => {
 test('backup toolbar action exposes and clears its disabled-reason tooltip', async () => {
   const toolbar = await readFile(new URL('../src/components/Toolbar.tsx', import.meta.url), 'utf8')
   const settings = await readFile(new URL('../src/pages/SettingsPage.tsx', import.meta.url), 'utf8')
+  const button = await readFile(new URL('../src/components/Button.tsx', import.meta.url), 'utf8')
   assert.match(toolbar, /title\?: string/)
-  assert.match(toolbar, /title=\{title\}/)
+  assert.match(toolbar, /<BaseButton\b[^>]*\btitle=\{title\}/)
+  assert.match(button, /<button\b[^>]*\btitle=\{title\}/)
   assert.match(settings, /label: 'Jetzt sichern',[\s\S]*?title: backup\.disabled_reason \?\? undefined/)
 })
 

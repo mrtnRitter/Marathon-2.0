@@ -21,6 +21,10 @@
   caret-color: var(--text);
 }
 
+.pattern-input[aria-disabled="true"] .pattern-input-field {
+  cursor: inherit;
+}
+
 .pattern-input .pattern-input-field-over-token {
   cursor: pointer;
 }
@@ -76,7 +80,7 @@
 }
 
 .pattern-input-option[aria-selected='true'],
-.pattern-input-option:hover {
+.pattern-input:not([aria-disabled="true"]) .pattern-input-option:hover {
   background: var(--bg-selected);
   color: var(--accent);
 }

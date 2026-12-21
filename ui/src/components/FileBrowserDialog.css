@@ -4,7 +4,7 @@
 .file-browser-dialog-header h2 { margin: 0; font-size: var(--font-size-md); font-weight: 600; }
 .file-browser-dialog-close, .file-browser-dialog-navigation button, .file-browser-dialog-view-toggle button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--text-muted); background: transparent; cursor: pointer; }
 .file-browser-dialog-close:hover, .file-browser-dialog-navigation button:hover:not(:disabled), .file-browser-dialog-view-toggle button:hover { color: var(--text); background: var(--bg-hover); }
-.file-browser-dialog-navigation button:disabled { opacity: .45; cursor: default; }
+.file-browser-dialog-navigation button:disabled { cursor: default; }
 .file-browser-dialog-controls { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); }
 .file-browser-dialog-navigation { display: flex; flex: 0 0 auto; gap: 2px; }
 .file-browser-dialog-controls > .file-browser-path-bar { flex: 1; min-width: 100px; }
