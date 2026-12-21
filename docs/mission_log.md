@@ -30,29 +30,16 @@ Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt. Entscheidungen: F = Martin, E = CodeZilla.
 
 
-### Release Transcode – Feinschliff & Oberfläche
+### Release UI-Regelwerk
 
-Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Punkte aus „Oberfläche“, Nutzer-Presets mit kaskadierenden Rechten und ein festes UI-Regelwerk. Reihenfolge der Abschnitte = Umsetzungsreihenfolge: erst Regelwerk, Rechte und Vertrag, dann Seite „Module“, Seitenleiste, Editor, zuletzt die Hauptmenüleisten.
-
-**Offene Fragen CodeZilla**
-
-- **C2** UI-Regelwerk (Abschnitt 0): eigener Release vor diesem oder Abschnitt dieses Releases?
-  - a) eigener Release „UI-Regelwerk“ direkt davor; dieser Release baut darauf auf
-  - b) Abschnitt 0 dieses Releases
-  - Vorschlag: a) – das Regelwerk berührt fast jede Datei unter `ui/src` und ist für sich prüfbar; ohne es würden Abschnitte 2–5 Maße, Farben und Sperren noch einmal einzeln setzen. Die Punkte von Abschnitt 0 wandern dann unverändert in den neuen Release
-- **C3** Hervorhebung: Die Regel „immer ein Knopf orange oder rot“ hält nach F22 an vielen Leisten nicht: Workflow-Ansicht, Asset-Liste, Asset-Detail, Worker und Nutzer haben keinen hervorgehobenen Knopf; „Endgültig löschen“ im Papierkorb ist rot
-  - a) Regel lockern: Orange nur für die erschaffende oder speichernde Hauptaktion einer Seite, sonst keine Hervorhebung; rot gefüllt nur in Bestätigungen (z. B. „Workflow abbrechen“, „Endgültig löschen“ im Panel)
-  - b) Regel halten: je Leiste genau eine Hervorhebung, Kandidaten: Workflow-Ansicht „Starten“ bzw. „Pause“, Asset-Liste und Asset-Detail „Erneut verarbeiten“, Worker „Starten“, Nutzer keiner, Papierkorb „Wiederherstellen“
-  - Vorschlag: a) – Orange markiert dann zuverlässig „hier entsteht oder speichert etwas“; bei b) wechselt die Bedeutung von Orange je Seite, und Steuerknöpfe wie „Starten“ wären an einer Stelle orange, an anderen nicht
-
-**0. UI-Regelwerk**
+Festes Regelwerk für die Oberfläche, vor dem Release „Transcode – Feinschliff & Oberfläche“; eigener Chat (Martin, **F25**, Vorschlag a aus C2). Gestalterische Regeln sind im Code abgebildet und durch einen Test abgesichert, bedienerische Regeln stehen als Text in `docs/spec/ui-rules.md`.
 
 - [ ] Die Oberfläche folgt einem festen Regelwerk; gestalterische Regeln (Farben, Größen, Abstände, Zustände) sind im Code abgebildet, bedienerische Regeln stehen als Text in der Spec (Martin)
   - Stand (Prüfung CodeZilla, 21.12.2026, 188 Dateien unter `ui/src`): 445 Stellen nutzen Tokens, daneben 328 feste Pixelwerte im CSS außerhalb von `tokens.css` (meist Rahmen 1–2 px, aber auch Höhen, Breiten und Innenabstände), 37 Farbwörter `white`/`black`, 54 Inline-Styles in TSX, 78 Knöpfe mit eigener Klasse gegenüber 10 Aufrufen der Knopf-Komponente; gesperrt und deaktiviert nutzen sechs verschiedene Deckkräfte (0,4 bis 0,7), ausgegraut werden Felder nur in schreibgeschützten Formularen; `var(--radius)` wird genutzt, ist aber nicht definiert; `--control-height` gilt nur in der Seitenleiste
   - **E43** Regelwerk in `docs/spec/ui-rules.md`, Verweis in `AGENTS.md`, damit jeder MiniZilla es erhält; nummerierte Regeln: G = gestalterisch (im Code erzwungen), B = bedienerisch (Martin), H = Hauptmenüleisten (CodeZilla)
-  - **E44** Ablauf: 1) vollständige Bestandsaufnahme mit Datei:Zeile durch einen lesenden MiniZilla, 2) Regelwerk-Entwurf von CodeZilla, Durchsicht durch Martin im Log, 3) Tokens, Basiskomponenten und Prüftest, 4) Umstellung je Bereich; die übrigen Abschnitte dieses Releases nutzen danach nur noch das Regelwerk (CodeZilla)
+  - **E44** Ablauf: 1) vollständige Bestandsaufnahme mit Datei:Zeile durch einen lesenden MiniZilla, 2) Regelwerk-Entwurf von CodeZilla, Durchsicht durch Martin im Log, 3) Tokens, Basiskomponenten und Prüftest, 4) Umstellung je Bereich; der Release „Transcode – Feinschliff & Oberfläche“ nutzt danach nur noch das Regelwerk (CodeZilla)
 - [ ] **G1** Größenklassen: Maße kommen aus zentralen Größenklassen (klein, mittel, groß und nötige Zwischenstufen) für Bedienelemente, Symbole, Schrift, Abstände und Radien statt aus Einzelmaßen je Element; nebeneinanderstehende Elemente sind gleich groß (Martin)
-  - Stand: „Starten“ und „Abbrechen“ im Editor sind kleiner als „Verwerfen“ und „Speichern“ (Martin; Abschnitt 4)
+  - Stand: „Starten“ und „Abbrechen“ im Editor sind kleiner als „Verwerfen“ und „Speichern“ (Martin; behoben im Release Feinschliff, Abschnitt 4)
 - [ ] **G2** Farben nur aus Tokens, keine Farbwörter oder Farbwerte in Komponenten (CodeZilla)
 - [ ] **G3** Gesperrt ist immer ausgegraut: Texte (sofern nicht schon grau) und Texte in Eingabefeldern, über eine einzige Regel, nie je Element (Martin)
   - **F21** Gilt immer und global; die Regel wird einprogrammiert, Elemente setzen keine eigenen Werte (Martin)
@@ -61,7 +48,17 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
 - [ ] **G4** Knöpfe nur über die Knopf-Komponente mit festen Varianten (normal, hervorgehoben, Gefahr, nur Symbol) und Größenklassen; auch Links, die wie Knöpfe aussehen, haben deren Textfarbe (CodeZilla)
   - Stand: „Client herunterladen“ ist ein Link mit Knopf-Klasse und erbt die orange Linkfarbe (Martin: wird normal)
 - [ ] Prüftest: meldet feste Pixelwerte (außer Haarlinien), Farbwerte und Inline-Styles außerhalb der Tokens sowie Knöpfe ohne Komponente; neue Abweichungen lassen den Test scheitern (CodeZilla)
-- [ ] **B-Regeln** (bedienerisch, von Martin, zum Ergänzen): **B1** Es gibt nur ein Seitenpanel, es darf Seiten haben; **B2** Knöpfe sind kontextbezogen und dürfen je Kontext anders beschriftet sein (z. B. F14); **B3** wenige Klickschritte für häufige Einstellungen (Martin)
+- [ ] **B-Regeln** (bedienerisch, von Martin): **B1** Es gibt nur ein Seitenpanel, es darf Seiten haben; **B2** Knöpfe sind kontextbezogen und dürfen je Kontext anders beschriftet sein (z. B. F14); **B3** wenige Klickschritte für häufige Einstellungen (Martin; vorerst keine Ergänzungen)
+- [ ] **H-Regeln** (Hauptmenüleisten) H1–H6 aus dem Release „Transcode – Feinschliff & Oberfläche“, Abschnitt 5, ins Regelwerk übernehmen; umgesetzt werden die Leisten im Feinschliff (Martin: alle Regeln OK)
+- [ ] **H0** Hervorhebung: Orange bedeutet immer „erschaffen“ und markiert nur die erschaffende oder speichernde Hauptaktion einer Seite, sonst gibt es keine Hervorhebung; rot bedeutet immer „beenden“, rot gefüllt nur in Bestätigungen (z. B. „Workflow abbrechen“, „Endgültig löschen“ im Panel); die Regel „immer ein Knopf orange oder rot“ entfällt (Martin, **F26**, Vorschlag a aus C3)
+
+### Release Transcode – Feinschliff & Oberfläche
+
+Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Punkte aus „Oberfläche“ und Nutzer-Presets mit kaskadierenden Rechten; baut auf dem Release „UI-Regelwerk“ auf und nutzt nur dessen Regeln; eigener Chat (Martin, F25). Reihenfolge der Abschnitte = Umsetzungsreihenfolge: erst Rechte und Vertrag, dann Seite „Module“, Seitenleiste, Editor, zuletzt die Hauptmenüleisten.
+
+**Offene Fragen CodeZilla**
+
+- keine
 
 **1. Rechte: Presets und Profile für Nutzer**
 
@@ -123,7 +120,7 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
 
 **5. Hauptmenüleisten und Kopfbereich**
 
-- [ ] Alle Hauptmenüleisten nach den Entscheidungen F22 und den Regeln H1–H6 vereinheitlichen (Martin)
+- [ ] Alle Hauptmenüleisten nach den Entscheidungen F22 und den Regeln H0–H6 vereinheitlichen (Martin); H0 (Hervorhebung, F26) steht im Release „UI-Regelwerk“
   - Stand: Die Seite „Module“ hebt „Neues Preset“ und „Neues Profil“ bewusst beide hervor (Martin)
   - **F22** Entscheidungen zur HTML (Nummern wie dort, Martin):
     - 3 Workflows: „Löschen“ ganz nach rechts, „Teilen“ zwischen „Duplizieren“ und „Starten“/„Pause“
@@ -132,7 +129,7 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
     - 14 Nutzer: obere Leiste bleibt; zusätzlich je Zeile „Alle abmelden“ und „Löschen“ als Symbole (wie im Papierkorb)
     - 15 Worker, von links: „Client herunterladen“, „Starten“, „Jobs abbrechen“, „Bearbeiten“, „Version ausrollen“, „Zulassen“, „Entfernen“; „Client herunterladen“ als normaler Knopf
     - 18 Einstellungen: „Jetzt sichern“ heißt „Backup erstellen“; „Speichern“ steht ganz links
-  - Regeln, abgeleitet aus F22 und der Durchsicht der Leisten (Vorschlag CodeZilla; gelten mit Martins OK):
+  - Regeln, abgeleitet aus F22 und der Durchsicht der Leisten (CodeZilla; Martin: alle OK):
     - **H1** Links erschaffen, rechts beenden: Die hervorgehobene Aktion steht ganz links, nie rechts; „Löschen“, „Entfernen“ und „Abbrechen“ stehen ganz rechts (aus F22, 18). Heute verletzt: Workflows („Teilen“ nach „Löschen“), Einstellungen („Speichern“ rechts)
     - **H2** Play links, X rechts, direkt nebeneinander: „Starten“, „Freigeben“ bzw. „Pause“ steht unmittelbar links von „Abbrechen“ (aus F22, 12). Heute verletzt: Asset-Liste und Asset-Detail
     - **H3** Eine Aktion – ein Name – ein Symbol, und ein Symbol nur für eine Aktion. Heute verletzt: „Abbrechen“ in der Asset-Liste mit Kreis-X (wie F22, 12); „Wiederherstellen“ im Papierkorb oben mit `undo`, in der Zeile mit Kreispfeil; derselbe Kreispfeil steht für „Erneut verarbeiten“; `save` für „Backup erstellen“ und „Speichern“; `upload` für „Backup einspielen“ und „Update einspielen“; Stift für „Öffnen“ (Workflows) und „Bearbeiten“ (Worker, Reiter)
