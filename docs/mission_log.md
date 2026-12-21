@@ -229,3 +229,14 @@ Niedrige Priorität, ganz hinten (F1).
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
+. modul transcode in workflow editor: wenn ausgang noch keinen Namen hat, die höhe des Ausgangs dennoch schon richtig anlegen - aktuell hat Ausgang im UI ohne Namen kaum eine Höhe
+. transcode -> ausgang -> profil editieren -> als neues profil speichern entfällt - dafür:
+    . existieret der Name schon, wird das existierende Profil mit den aktuellen Einstellnugen überschreiben -> button könnte "profil aktualisieren" heißen
+    . existiert der Namen noch nicht, wird ein neues Profil mit diesem Namen und Einstellungen angelegt -> button könnte "neues Profil speichern" heißen
+. transcode seitenmenü name ausgang: nicht unterstreichen bei mouseover und name profil mit mehr abstand zum namen ausgang
+. transcode seitenmenü optionen unten: 
+    . preset aktualisieren -> das preset wird mit den aktuellen einstellnugen überschreiben
+    . preset als neu -> erstellt ein neues preset, es kommt die eingebemaske für name und beschreibung
+  . finde besser formulierungen für die benennungen der buttons, mache mir 3 Vorschläge, setzte erst um, wenn ich mein OK gegeben haben
+
+. seite Module: es fehlt die Spalte Besitzer für Presets - ich meine, dass auch user presets besitzen können, prüf das aber bitte einmal
