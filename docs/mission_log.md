@@ -25,17 +25,9 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 
 Festes Regelwerk für die Oberfläche, vor dem Release „Transcode – Feinschliff & Oberfläche“; eigener Chat (Martin, **F25**, Vorschlag a aus C2). Gestalterische Regeln sind im Code abgebildet und durch einen Test abgesichert, bedienerische Regeln stehen als Text in `docs/spec/ui-rules.md`.
 
-**Offene Fragen CodeZilla** (Entwurf des Regelwerks: `docs/spec/ui-rules.md`, Durchsicht Martin)
+**Offene Fragen CodeZilla**
 
-- **C4** Orange außerhalb von Knöpfen: Heute sind orange der aktive Menüpunkt, aktive Reiter, die gewählte Quelle und Ansicht im Dateidialog, der Filter „geteilt“ bzw. „Mit mir geteilt“, alle Textlinks (z. B. Namen in den Tabellen auf „Module“, „Andere Adresse“ beim Login), Abschnittsüberschriften in Formularen, das Schloss am Modul und Palettensymbole. H0 sagt „sonst gibt es keine Hervorhebung“.
-  - a) H0 gilt für Aktionen: Orange bleibt nur als Markierung der aktuellen Auswahl (Menüpunkt, Reiter, gewählte Quelle oder Ansicht); Textlinks, Überschriften, Filter „geteilt“, Schloss und Palette werden neutral
-  - b) streng: Orange nur an der Hauptaktion; die Auswahl wird hell markiert, Textlinks in Textfarbe mit Unterstreichung
-  - Vorschlag: a; ohne farbige Auswahl sieht man in Navigation und Reitern schlechter, wo man ist
-  - entschieden: orange bleibt als hervorherbung besonderer elemente und zur strukturierung. wir weiten die regel auf. so wie orange jetzt bei marathon eingesetzt ist, finde ich es gut und stimmig - mit ausnahme der änderungen, die wir schon notiert haben.
-- **C5** Ausführende Hauptaktion, die weder anlegt noch speichert: „Öffnen“ und „Diesen Ordner wählen“ (Dateidialog), „Code senden“ und „Anmelden“ (Login), „Senden“ (Bug melden), „Backup einspielen“, „Update einspielen“, „Neu verarbeiten“, „Auf diesem Rechner starten“, „Client herunterladen“ (Download-Seite); heute alle orange gefüllt.
-  - a) Die ausführende Hauptaktion eines Panels, Dialogs oder einer Einzelseite zählt als „erschaffen“ und bleibt orange, höchstens eine je Panel
-  - b) Nur Anlegen und Speichern sind orange; die übrigen werden normal
-  - Vorschlag: a; sonst steht in diesen Panels neben „Abbrechen“ kein erkennbarer Ausführknopf
+- keine
   - entschieden: ja, a. Hauptaktion wird orange und zählt als "erschaffen" in einem weiten Sinne, bzw. als "weiter" oder zuminest als Gegensatz von "zurück", "beenden", "schließen", "demontieren". Orange ist der Weg nach vorn. Visuell soll es leiten, wo man hinklicken muss, um weiter zu kommen. 
 
 - [ ] Die Oberfläche folgt einem festen Regelwerk; gestalterische Regeln (Farben, Größen, Abstände, Zustände) sind im Code abgebildet, bedienerische Regeln stehen als Text in der Spec (Martin)
@@ -58,6 +50,14 @@ Festes Regelwerk für die Oberfläche, vor dem Release „Transcode – Feinschl
 - [ ] **B-Regeln** (bedienerisch, von Martin): **B1** Es gibt nur ein Seitenpanel, es darf Seiten haben; **B2** Knöpfe sind kontextbezogen und dürfen je Kontext anders beschriftet sein (z. B. F14); **B3** wenige Klickschritte für häufige Einstellungen (Martin; vorerst keine Ergänzungen)
 - [ ] **H-Regeln** (Hauptmenüleisten) H1–H6 aus dem Release „Transcode – Feinschliff & Oberfläche“, Abschnitt 5, ins Regelwerk übernehmen; umgesetzt werden die Leisten im Feinschliff (Martin: alle Regeln OK)
 - [ ] **H0** Hervorhebung: Orange bedeutet immer „erschaffen“ und markiert nur die erschaffende oder speichernde Hauptaktion einer Seite, sonst gibt es keine Hervorhebung; rot bedeutet immer „beenden“, rot gefüllt nur in Bestätigungen (z. B. „Workflow abbrechen“, „Endgültig löschen“ im Panel); die Regel „immer ein Knopf orange oder rot“ entfällt (Martin, **F26**, Vorschlag a aus C3)
+  - **F27** Orange bleibt zur Hervorhebung besonderer Elemente und zur Strukturierung; die Regel wird erweitert. So wie Orange heute in Marathon eingesetzt ist, ist es gut und stimmig, mit Ausnahme der schon notierten Änderungen (Martin, aus C4)
+  - **F28** Die Hauptaktion ist orange und zählt als „erschaffen“ im weiten Sinne bzw. als „weiter“, zumindest als Gegensatz zu „zurück“, „beenden“, „schließen“, „demontieren“. Orange ist der Weg nach vorn; es leitet visuell, wo man klicken muss, um weiterzukommen (Martin, Vorschlag a aus C5)
+  - Leitlinie: Mit dem Regelwerk sieht Marathon insgesamt aus wie heute, nur stringenter (Martin)
+  - **E49** H0 im Regelwerk zählt die heutigen orangen Stellen abschließend auf; eine neue orange Stelle kommt nur mit Eintrag dort (CodeZilla)
+- [ ] **B4** Listen: Ein Klick auf den Namen öffnet die Einstellungen des Eintrags, ein Doppelklick auf den Listeneintrag öffnet ihn; bei Workflows öffnet der Name die Eigenschaften und der Doppelklick den Workflow, bei den anderen Elementen ist beides dasselbe. Namen stehen in normaler Textfarbe; über dem Namen wird der Mauszeiger zur Hand und es gibt ein Mouse-over, aber keine Unterstreichung (Martin, **F29**)
+  - Stand: Auf der Seite „Module“ sind Preset- und Profilnamen orange und bei Mouse-over unterstrichen (`ui/src/pages/ModulesPage.css:17`–`18`); der Klick öffnet die Einstellungen (Martin: sehr praktisch, wird für alle Listen übernommen)
+  - **G6** Keine Unterstreichung, auch nicht bei Mouse-over; Unterstreichung ist grundsätzlich unschön und altbacken (Martin, F29)
+  - **E50** B4 gilt für Workflows (Liste und Dashboard), Module (Presets, Profile), Worker, Nutzer und Assets (Name und Doppelklick öffnen das Asset-Detail); der Papierkorb ist ausgenommen, weil seine Einträge nur wiederhergestellt oder gelöscht werden. Mouse-over über dem Namen: heller Text (`--text-strong`), gemeinsame Klasse `.list-name` (CodeZilla)
 
 ### Release Transcode – Feinschliff & Oberfläche
 

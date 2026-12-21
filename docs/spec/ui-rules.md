@@ -1,6 +1,6 @@
 # UI-Regelwerk
 
-Feste Regeln für die Oberfläche (`ui/src`). **Stand: Entwurf zur Durchsicht (Martin)**, Release „UI-Regelwerk“ im Mission-Log; offen sind C4 und C5.
+Feste Regeln für die Oberfläche (`ui/src`), Release „UI-Regelwerk“ im Mission-Log. Leitlinie: Mit dem Regelwerk sieht Marathon aus wie heute, nur stringenter (Martin).
 
 - **G** = gestalterisch, im Code erzwungen (Tokens, Basiskomponenten, Prüftest)
 - **B** = bedienerisch (Martin)
@@ -50,7 +50,7 @@ Tabellen- und Textspalten nutzen `ch` (Monospace-Schrift), `fr` oder `%`, keine 
 
 ### G2 Farben
 
-Farben nur aus Tokens in `ui/src/theme/tokens.css`; in Komponenten keine Farbwerte (Hex, `rgb()`, `hsl()`) und keine Farbwörter außer `transparent`, `currentColor`, `inherit`. `color-mix()` nur mit Tokens. Text auf Rot: `--text-on-danger`. Mit Laufzeitwerten gesetzte Farben (z. B. `--tab-color`) stammen aus `ui/src/theme/status.ts`, das nur Tokens liefert.
+Farben nur aus Tokens in `ui/src/theme/tokens.css`; in Komponenten keine Farbwerte (Hex, `rgb()`, `hsl()`) und keine Farbwörter außer `transparent`, `currentColor`, `inherit`. `color-mix()` nur mit Tokens. Text auf Rot: `--text-on-danger`; hervorgehobener Text bei Mouse-over: `--text-strong`. Mit Laufzeitwerten gesetzte Farben (z. B. `--tab-color`) stammen aus `ui/src/theme/status.ts`, das nur Tokens liefert.
 
 ### G3 Gesperrt ist ausgegraut
 
@@ -68,6 +68,10 @@ Farben nur aus Tokens in `ui/src/theme/tokens.css`; in Komponenten keine Farbwer
 
 Inline-Styles (`style=`) nur für Laufzeitwerte: Position, Größe aus Geometrie, Fortschritt, gesetzte Custom Properties. Feste Werte stehen im Stylesheet.
 
+### G6 Keine Unterstreichung
+
+Text, Namen und Links werden nie unterstrichen, auch nicht bei Mouse-over; Mouse-over zeigt sich über Farbe oder Fläche (F29).
+
 ### Prüftest
 
 `ui/tests/ui_rules.test.mjs` liest alle CSS-, TS- und TSX-Dateien unter `ui/src` außer `tokens.css` und meldet mit `pfad:zeile`:
@@ -77,6 +81,7 @@ Inline-Styles (`style=`) nur für Laufzeitwerte: Position, Größe aus Geometrie
 - eigene Deckkraft oder Farbe in Regeln für `:disabled`, `[aria-disabled]` und gesperrt-Klassen außerhalb von `global.css` (G3)
 - `<button>` und Links mit Knopfklasse außerhalb von `Button.tsx` (G4)
 - `style=` mit festem Wert (G5)
+- `text-decoration: underline` (G6)
 
 Noch nicht umgestellte Stellen stehen in `ui/tests/ui_rules_baseline.json`. Eine neue Stelle lässt den Test scheitern, eine behobene Stelle, die noch in der Liste steht, ebenfalls; so wird die Liste nur kürzer. Ausgenommen sind SVG-Pfade und Koordinaten des Workflow-Canvas.
 
@@ -85,10 +90,14 @@ Noch nicht umgestellte Stellen stehen in `ui/tests/ui_rules_baseline.json`. Eine
 - **B1** Es gibt nur ein Seitenpanel; es darf Seiten haben.
 - **B2** Knöpfe sind kontextbezogen und dürfen je Kontext anders beschriftet sein (z. B. F14).
 - **B3** Wenige Klickschritte für häufige Einstellungen.
+- **B4** Listen: Ein Klick auf den Namen öffnet die Einstellungen des Eintrags, ein Doppelklick auf den Listeneintrag öffnet ihn. Bei Workflows öffnet der Name die Eigenschaften und der Doppelklick den Workflow; bei den anderen Elementen ist beides dasselbe. Gilt für Workflows (Liste und Dashboard), Module (Presets, Profile), Worker, Nutzer und Assets (Asset-Detail), nicht für den Papierkorb. Namen stehen in normaler Textfarbe mit der gemeinsamen Klasse `.list-name`: Mauszeiger Hand, Mouse-over mit `--text-strong`, keine Unterstreichung (F29).
 
 ## H – Hauptmenüleisten
 
-- **H0** Hervorhebung: Orange bedeutet immer „erschaffen“ und markiert nur die erschaffende oder speichernde Hauptaktion einer Seite, sonst gibt es keine Hervorhebung. Rot bedeutet immer „beenden“, rot gefüllt nur in Bestätigungen (z. B. „Workflow abbrechen“, „Endgültig löschen“ im Panel). Es muss nicht immer ein Knopf orange oder rot sein (F26).
+- **H0** Hervorhebung (F26, F27, F28): Orange ist der Weg nach vorn, Rot bedeutet „beenden“.
+  - Die Hauptaktion einer Seite, eines Panels oder Dialogs ist orange gefüllt: anlegen, speichern, ausführen, weiter, also das Gegenteil von zurück, beenden, schließen. Höchstens eine je Panel oder Dialog; auf der Seite „Module“ sind „Neues Preset“ und „Neues Profil“ beide hervorgehoben (F22). Es muss nicht immer ein Knopf orange oder rot sein.
+  - Außerdem markiert Orange, wie heute: die aktuelle Auswahl (aktiver Menüpunkt, aktiver Reiter, gewählter Listeneintrag, gewählte Quelle, Ansicht oder Freigabestufe), die Struktur (Abschnittsüberschriften, Symbol im Panelkopf, Sortierpfeil, Fokusrahmen, gesetzte Checkbox und Schalter) und besondere Elemente (Filter „geteilt“ bzw. „Mit mir geteilt“, Platzhalter im Musterfeld, Symbole der Palette, Schloss am Modul, Linie beim Verbinden, Textlinks in Hinweisen und Texten). Namen in Listen sind nicht orange (B4). Eine neue orange Stelle kommt nur mit Eintrag hier.
+  - Rot gefüllt nur in Bestätigungen (z. B. „Workflow abbrechen“, „Endgültig löschen“ im Panel); sonst zeigt Gefahr nur ein rotes Symbol.
 - **H1** Links erschaffen, rechts beenden: Die hervorgehobene Aktion steht ganz links, nie rechts; „Löschen“, „Entfernen“ und „Abbrechen“ stehen ganz rechts.
 - **H2** Play links, X rechts, direkt nebeneinander: „Starten“, „Freigeben“ bzw. „Pause“ steht unmittelbar links von „Abbrechen“.
 - **H3** Eine Aktion – ein Name – ein Symbol, und ein Symbol nur für eine Aktion.

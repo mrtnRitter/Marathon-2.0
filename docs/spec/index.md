@@ -52,7 +52,7 @@ Der Server entscheidet, der Worker führt aus. Ein Worker kennt keinen Workflow,
 | Freigaben und Besitz | [access.md](access.md) | umgesetzt | `0001_initial` |
 | Workflows | [workflows.md](workflows.md) | umgesetzt | `0001_initial` |
 | Oberfläche | [ui.md](ui.md) | umgesetzt | — |
-| UI-Regelwerk | [ui-rules.md](ui-rules.md) | Entwurf (Release UI-Regelwerk); hat Vorrang vor ui.md bei Gestaltung, Knöpfen und Hauptmenüleisten | — |
+| UI-Regelwerk | [ui-rules.md](ui-rules.md) | gilt; Umsetzung im Release UI-Regelwerk; hat Vorrang vor ui.md bei Gestaltung, Knöpfen und Hauptmenüleisten | — |
 | Presets, Varianten und Sperren | [presets.md](presets.md) | Release A umgesetzt, Release B umgesetzt; Release Profile & Presets geplant | `0002_presets`, `0006_release_a`, `0007_release_b` |
 | Profile | [profiles.md](profiles.md) | geplant (Release Profile & Presets) | `0011_profiles` |
 | Zugangsdaten für Dateiserver | [share-credentials.md](share-credentials.md) | geplant (Release Profile & Presets) | keine Migration; Worker-Protokoll 3 mit optionalem `credentials` |
