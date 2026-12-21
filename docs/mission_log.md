@@ -114,6 +114,7 @@ Ansicht überwachen, wenn ich auf transcode modul klicke, -> Einstellungen: hier
       - 15: wir sortieren um: von links nach rechts: client herunterladen, starten, jobs abbrechen, bearbeinen, version ausrollen, zulassen, entfernen
         - client herunterladen ist eigentlich hervorgehoben (orange schrift), aber wir ändern den button auf normal. 
     - analysiere die Hauptmenüleisten inklusive dieser Änderungen: kannst du weiter globale Regeln ableiten, die nicht einheitlich befolgt werden? 
+- Hauptleiste links (workflows, module, etc): Über Abmelden steht "Server", vermutlich mein angemeldeter name. Dieser text soll dort entfallen. 
 
 - [ ] Größenklassen: Das ganze UI auf einheitliche Größen prüfen; nebeneinanderstehende Elemente sind gleich groß; Maße kommen aus zentralen Größenklassen (klein, mittel, groß und nötige Zwischenstufen) statt aus Einzelmaßen je Element (Martin)
 - [ ] Analyse zeigt in Palette und Modul ein Fragezeichen: Ihr Symbol `shield-check` fehlt in `ui/src/components/Icon.tsx` (CodeZilla, gefunden beim Dummy)
