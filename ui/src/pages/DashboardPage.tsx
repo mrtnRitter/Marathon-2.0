@@ -3,12 +3,11 @@ import { useNavigate } from 'react-router-dom'
 import { DataTable, type Column } from '../components/DataTable'
 import { PageHeader } from '../components/PageHeader'
 import { SlidePanel } from '../components/SlidePanel'
-import { Icon } from '../components/Icon'
 import { IssueMark } from '../components/IssueMark'
 import { StatusBadge } from '../components/StatusBadge'
 import { StatusBar } from '../components/StatusBar'
 import { StatusTabs } from '../components/StatusTabs'
-import { Button } from '../components/Toolbar'
+import { Button } from '../components/Button'
 import { get_dashboard } from '../data/api'
 import { set_workflows_active, stop_workflows } from '../lib/workflows'
 import { can_pause_workflow, can_start_workflow, can_stop_workflow, open_asset_count, stop_confirm_text, stop_panel_title, workflow_cancel_action_icon, workflow_cancel_action_label, workflow_cancel_back_label, workflow_cancel_confirm_label } from '../lib/workflow_control'
@@ -45,7 +44,7 @@ function WorkflowRow({ workflow, on_changed }: { workflow: Workflow; on_changed:
     set_stop_panel_open(true)
   }
   return (
-    <div className="dashboard-row" onClick={() => navigate(`/workflows/${workflow.id}/modules`)}>
+    <div className="dashboard-row" onDoubleClick={() => open('modules')}>
       <div className="dashboard-row-head">
         <strong>{workflow.name}</strong><IssueMark issues={workflow.issues} />
         <StatusBadge meta={workflow_state_meta(workflow)} />
@@ -54,23 +53,24 @@ function WorkflowRow({ workflow, on_changed }: { workflow: Workflow; on_changed:
       <StatusBar counts={workflow.asset_counts} />
       <div className="dashboard-row-counts">
         {asset_statuses.map(status => (
-          <span key={status} style={{ color: asset_status_meta[status].color }}>
+          <span key={status} data-status={status}>
             <b>{workflow.asset_counts[status]}</b> {asset_status_meta[status].label}
           </span>
         ))}
       </div>
-      <div className="dashboard-row-actions" onClick={event => event.stopPropagation()}>
+      <div className="dashboard-row-actions" onDoubleClick={event => event.stopPropagation()}>
         {can_run && <>
           {can_pause_workflow(workflow)
-            ? <button type="button" className="button" title="Pause" aria-label="Pause" disabled={busy || stopping} onClick={() => { void toggle() }}><Icon name="pause" size={14} /></button>
-            : can_start_workflow(workflow) && <button type="button" className="button" title="Starten" aria-label="Starten" disabled={busy || stopping} onClick={() => { void toggle() }}><Icon name="play" size={14} /></button>}
-          <button type="button" className="button" title={workflow_cancel_action_label} aria-label={workflow_cancel_action_label} disabled={!can_stop_workflow(workflow) || busy || stopping} onClick={request_stop}><Icon name={workflow_cancel_action_icon} size={14} /></button>
+            ? <Button label="Pause" icon="pause" icon_only size="sm" disabled={busy || stopping} on_click={() => { void toggle() }} />
+            : can_start_workflow(workflow) && <Button label="Starten" icon="play" icon_only size="sm" disabled={busy || stopping} on_click={() => { void toggle() }} />}
+          <Button label={workflow_cancel_action_label} icon={workflow_cancel_action_icon} icon_only size="sm" variant="danger"
+            disabled={!can_stop_workflow(workflow) || busy || stopping} on_click={request_stop} />
         </>}
-        <Button label="Assets" icon="files" on_click={() => open('assets')} />
+        <Button label="Assets" icon="files" size="sm" on_click={() => open('assets')} />
         <SlidePanel open={stop_panel_open} title={stop_panel_title(1)} icon={workflow_cancel_action_icon}
           on_close={() => { if (!stopping) set_stop_panel_open(false) }} actions={[
             { label: workflow_cancel_back_label, icon: 'close', on_click: () => set_stop_panel_open(false), disabled: stopping },
-            { label: workflow_cancel_confirm_label(1), icon: workflow_cancel_action_icon, danger: true, on_click: () => { void run_stop() }, disabled: stopping },
+            { label: workflow_cancel_confirm_label(1), icon: 'close', danger: true, on_click: () => { void run_stop() }, disabled: stopping },
           ]}>
           <p>{stop_confirm_text(open_asset_count([workflow]))}</p>
         </SlidePanel>

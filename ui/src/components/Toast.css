@@ -3,9 +3,9 @@
   padding: var(--space-2) var(--space-4);
   background: var(--bg-panel-raised);
   border: 1px solid var(--border-strong);
-  border-left: 3px solid var(--accent);
+  border-left: var(--line-mark) solid var(--accent);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-panel);
   animation: toast-in 160ms ease;
 }
-@keyframes toast-in { from { transform: translateY(8px); opacity: 0; } }
+@keyframes toast-in { from { transform: translateY(var(--space-2)); opacity: 0; } }

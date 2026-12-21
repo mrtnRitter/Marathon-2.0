@@ -12,7 +12,7 @@ import { AssetTimeline } from '../features/assets/AssetTimeline'
 import { format_datetime, format_metadata } from '../lib/format'
 import { prepare_asset_report, type AssetReportRow } from '../lib/asset_reports'
 import { has_access } from '../lib/access'
-import { asset_status_meta, message_kind_color, step_status_meta } from '../theme/status'
+import { asset_status_meta, step_status_meta } from '../theme/status'
 import './AssetDetailPage.css'
 
 const report_columns: Column<AssetReportRow>[] = [
@@ -90,7 +90,7 @@ export function AssetDetailPage() {
           <div className="panel-body"><AssetTimeline entries={asset.timeline} /></div>
         </section>
         {asset.reports.length > 0 && (
-          <section className="panel asset-detail-reports" style={{ gridColumn: '1 / -1' }}>
+          <section className="panel asset-detail-reports">
             <h2 className="panel-title">Prüfberichte</h2>
             <div className="panel-body">
               {asset.reports.map(report => {
@@ -112,7 +112,7 @@ export function AssetDetailPage() {
           <h2 className="panel-title">Meldungen</h2>
           <div className="panel-body">
             {asset.messages.map((message, index) => (
-              <div key={index} className={`asset-message${message.kind === 'error' ? ' error' : ''}`} style={{ borderLeftColor: message_kind_color[message.kind] }}>
+              <div key={index} className="asset-message" data-kind={message.kind}>
                 <span className="dim">{format_datetime(message.ts)}</span> {message.text}
               </div>
             ))}

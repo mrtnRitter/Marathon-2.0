@@ -9,7 +9,7 @@ export function AssetTimeline({ entries }: { entries: TimelineEntry[] }) {
   return (
     <ol className="timeline">
       {entries.map(entry => (
-        <li key={entry.job_id} className="timeline-entry" style={{ ['--entry-color' as string]: job_status_meta[entry.status].color }}>
+        <li key={entry.job_id} className="timeline-entry" data-status={entry.status}>
           <div className="timeline-head">
             <strong>{entry.module_name}</strong>
             <StatusBadge meta={job_status_meta[entry.status]} />

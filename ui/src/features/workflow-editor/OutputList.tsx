@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
 import { SingleRowBlock } from '../../components/RowsField'
 import { ShortPath } from '../../components/ShortPath'
@@ -82,15 +83,15 @@ export function OutputList({ setting, rows, read_only, profiles, refs, error, pa
         }).catch(() => {})
     }
   }, [profile_column, profiles, rows])
-  const move = (event: MouseEvent<HTMLButtonElement>, index: number, direction: -1 | 1) => {
+  const move = (index: number, direction: -1 | 1) => {
     const moved = move_block_row(rows, index, direction)
     if (moved === rows) return
     flash.current?.cancel()
-    const item = event.currentTarget.closest('.module-output-row')
+    const item = list.current?.children.item(index)
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       flash.current = item?.animate?.([
-        { boxShadow: 'inset 0 0 0 2px var(--accent)' },
-        { boxShadow: 'inset 0 0 0 2px transparent' },
+        { boxShadow: 'inset 0 0 0 var(--line-mark) var(--accent)' },
+        { boxShadow: 'inset 0 0 0 var(--line-mark) transparent' },
       ], { duration: 1000 }) ?? null
     }
     on_change(moved)
@@ -126,7 +127,7 @@ export function OutputList({ setting, rows, read_only, profiles, refs, error, pa
             <button type="button" className="module-output-toggle" aria-expanded={expanded} disabled={row_id === null}
               onClick={() => { if (row_id !== null) on_open_row_change(toggle_output(open_row_id, row_id)) }}>
               <span className="module-output-heading">
-                <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={14} />
+                <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size="sm" />
                 <span className={`module-output-name${name ? '' : ' dim'}`} title={name || 'Ohne Name'}>{name || 'Ohne Name'}</span>
                 <span className={`module-output-profile${profile_text.dim ? ' dim' : ''}`} title={profile_text.text}>{profile_text.text}</span>
               </span>
@@ -134,13 +135,13 @@ export function OutputList({ setting, rows, read_only, profiles, refs, error, pa
                 {path_label ? <ShortPath path={path_label} /> : 'Kein Ordner'}
               </span>
             </button>
-            <div className="module-output-actions">
-              <button type="button" className="button" title="Nach oben" aria-label="Nach oben"
-                disabled={read_only || index === 0} onClick={event => move(event, index, -1)}><Icon name="chevron-up" /></button>
-              <button type="button" className="button" title="Nach unten" aria-label="Nach unten"
-                disabled={read_only || index === rows.length - 1} onClick={event => move(event, index, 1)}><Icon name="chevron-down" /></button>
-              <button type="button" className="button" title="Entfernen" aria-label="Entfernen" disabled={read_only}
-                onClick={() => on_change(rows.filter((_, position) => position !== index))}><Icon name="trash" /></button>
+            <div className="module-output-actions rows-field-block-actions">
+              <Button label="Nach oben" icon="chevron-up" icon_only size="sm"
+                disabled={read_only || index === 0} on_click={() => move(index, -1)} />
+              <Button label="Nach unten" icon="chevron-down" icon_only size="sm"
+                disabled={read_only || index === rows.length - 1} on_click={() => move(index, 1)} />
+              <Button label="Entfernen" icon="trash" icon_only size="sm" disabled={read_only}
+                on_click={() => on_change(rows.filter((_, position) => position !== index))} />
             </div>
           </div>
           {expanded && <div className="module-output-detail">
@@ -176,10 +177,10 @@ export function OutputList({ setting, rows, read_only, profiles, refs, error, pa
                     {options.map(({ reference, label }) => <option key={reference.id} value={reference.id}>{label}</option>)}
                     {offer_new && <option value={new_profile_value}>Neues Profil</option>}
                   </select>
-                  <button type="button" className="button" title="Profil bearbeiten" aria-label="Profil bearbeiten"
-                    disabled={!reference || kind === null} onClick={() => {
+                  <Button label="Profil bearbeiten" icon="pencil" icon_only size="md" title="Profil bearbeiten"
+                    disabled={!reference || kind === null} on_click={() => {
                       if (reference && profile_column && kind !== null) on_edit_profile(row_id, profile_column.key, kind)
-                    }}><Icon name="pencil" /></button>
+                    }} />
                 </div>
                 {feedback.fields.profile && <div className="form-field-error">{feedback.fields.profile}</div>}
               </div>
@@ -190,9 +191,7 @@ export function OutputList({ setting, rows, read_only, profiles, refs, error, pa
       })}
     </ul>
     {!read_only && <div className="module-output-add">
-      <button type="button" className="button" disabled={at_limit} onClick={add}>
-        <Icon name="plus" />{setting.add_label ?? 'Ausgang hinzufügen'}
-      </button>
+      <Button label={setting.add_label ?? 'Ausgang hinzufügen'} icon="plus" size="md" disabled={at_limit} on_click={add} />
       {at_limit && <span className="form-field-help">Höchstens {setting.max_rows} Ausgänge</span>}
     </div>}
     {error && !rows.some((row, index) => typeof row?.id === 'string' && error.startsWith(`Ausgang ${index + 1}: `))

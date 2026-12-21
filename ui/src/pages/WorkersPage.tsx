@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react'
 import { AvailabilityEditor } from '../components/AvailabilityEditor'
 import { DataTable, type Column } from '../components/DataTable'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormField, FormSection } from '../components/FormField'
-import { Icon } from '../components/Icon'
+import { Button } from '../components/Button'
 import { PageHeader } from '../components/PageHeader'
 import { SkillListField } from '../components/SkillListField'
 import { SlidePanel } from '../components/SlidePanel'
@@ -21,6 +21,7 @@ import { can_delete, can_start, can_stop_drain, can_stop_now, worker_action_mess
 import { shown_skills } from '../lib/skills'
 import { clean_path_mappings, path_mappings_changed, platform_label, remove_path_mapping, update_path_mapping, uses_path_mappings } from '../lib/worker_path_mappings'
 import { worker_display_meta } from '../theme/status'
+import './WorkersPage.css'
 
 const name_field: FieldSpec = { key: 'name', label: 'Name', type: 'text' }
 const status_tiles: WorkerDisplayStatus[] = ['ready', 'unavailable', 'draining', 'stopped', 'offline', 'pending_approval']
@@ -28,6 +29,10 @@ const skills_help = 'Weiter oben = höhere Priorität. Nicht in der Liste = übe
 type WorkerAction = 'start' | 'stop_drain' | 'stop_now' | 'approve'
 
 const worker_message_action = { start: 'start', stop_drain: 'pause', stop_now: 'stop' } as const
+
+function stop_row_button_event(event: MouseEvent<HTMLDivElement>) {
+  if (event.target instanceof Element && event.target.closest('button')) event.stopPropagation()
+}
 
 const action_allowed: Record<WorkerAction, (worker: Worker) => boolean> = {
   start: can_start,
@@ -88,16 +93,16 @@ export function WorkersPage() {
     return () => { active = false }
   }, [editing_worker?.id, is_admin])
 
-  const edit = (worker: Worker, read_only = false) => {
+  const edit = useCallback((worker: Worker) => {
     set_editing_worker(worker)
-    set_panel_read_only(read_only || !is_admin)
+    set_panel_read_only(!is_admin)
     set_form({ name: worker.name, skills: shown_skills(worker.skills, worker.capabilities) })
     set_availability_config(worker.availability_config)
     set_path_mappings(null)
     set_initial_path_mappings(null)
     set_path_mappings_loading(is_admin)
     set_path_mappings_error(null)
-  }
+  }, [is_admin])
 
   const save = async () => {
     if (!is_admin || panel_read_only || !editing_worker || !form || !availability_config || saving || !form.name.trim() || path_mappings_loading || !initial_path_mappings || !path_mappings) return
@@ -236,15 +241,20 @@ export function WorkersPage() {
   }
 
   const columns = useMemo<Column<Worker>[]>(() => [
-    { key: 'name', label: 'Name', render: row => <strong>{row.name}</strong> },
+    { key: 'name', label: 'Name', render: row => (
+      <button type="button" className="list-name" onClick={event => { event.stopPropagation(); edit(row) }}
+        onDoubleClick={event => event.stopPropagation()}>{row.name}</button>
+    ) },
     { key: 'status', label: 'Status', render: row => {
       const toggle_action = worker_toggle_action(row)
       const pause = toggle_action === 'pause'
-      return <div style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
+      return <div className="worker-list-status">
         <span title={worker_status_title(row, connected)}><StatusBadge meta={worker_display_meta[worker_display_status(row, connected)]} /></span>
-        {is_admin && <div className="toolbar">
-          <button type="button" className="button" title={pause ? 'Keine neuen Jobs' : 'Starten'} aria-label={pause ? 'Keine neuen Jobs' : 'Starten'} disabled={!(pause ? can_stop_drain(row) : can_start(row)) || busy_ids.includes(row.id)} onClick={event => { event.stopPropagation(); void run_worker_action(row, pause ? 'stop_drain' : 'start') }} onDoubleClick={event => event.stopPropagation()}><Icon name={pause ? 'jobs-drain' : 'play'} size={14} /></button>
-          <button type="button" className="button" title="Jobs abbrechen" aria-label="Jobs abbrechen" disabled={!can_stop_now(row) || busy_ids.includes(row.id)} onClick={event => { event.stopPropagation(); void run_worker_action(row, 'stop_now') }} onDoubleClick={event => event.stopPropagation()}><Icon name="jobs-cancel-red" size={14} /></button>
+        {is_admin && <div className="toolbar" onClick={stop_row_button_event} onDoubleClick={stop_row_button_event}>
+          <Button label={pause ? 'Keine neuen Jobs' : 'Starten'} icon={pause ? 'jobs-drain' : 'play'} icon_only size="sm"
+            disabled={!(pause ? can_stop_drain(row) : can_start(row)) || busy_ids.includes(row.id)} on_click={() => { void run_worker_action(row, pause ? 'stop_drain' : 'start') }} />
+          <Button label="Jobs abbrechen" icon="jobs-cancel-red" icon_only size="sm" variant="danger"
+            disabled={!can_stop_now(row) || busy_ids.includes(row.id)} on_click={() => { void run_worker_action(row, 'stop_now') }} />
         </div>}
       </div>
     }, sort_value: row => worker_display_order.indexOf(worker_display_status(row, connected)) },
@@ -252,7 +262,7 @@ export function WorkersPage() {
     { key: 'running_jobs', label: 'Jobs', render: row => row.running_jobs, sort_value: row => row.running_jobs, align: 'right' },
     { key: 'client_version', label: 'Client-Version' },
     { key: 'last_seen', label: 'Zuletzt gesehen', render: row => <span title={format_datetime(row.last_seen)}>{format_relative(row.last_seen)}</span>, sort_value: row => row.last_seen },
-  ], [busy_ids, connected, is_admin, module_types])
+  ], [busy_ids, connected, edit, is_admin, module_types])
 
   const status_items = status_tiles.map(status => ({
     id: status,
@@ -273,15 +283,14 @@ export function WorkersPage() {
         { label: 'Bearbeiten', icon: 'pencil', disabled: selected_workers.length !== 1 || !workers, on_click: () => { const worker = selected_workers[0]; if (worker) edit(worker) } },
         { label: 'Version ausrollen', icon: 'rocket', disabled: none, on_click: not_available },
       ] : []}>
-        {client_info?.available
-          ? <a className="button" href={client_download_url} download><Icon name="download" size={14} /><span>Client herunterladen</span></a>
-          : <button type="button" className="button" title={client_unavailable_title} disabled><Icon name="download" size={14} /><span>Client herunterladen</span></button>}
+        <Button label="Client herunterladen" icon="download" href={client_download_url} download
+          disabled={!client_info?.available} title={client_info?.available ? undefined : client_unavailable_title} />
       </PageHeader>
       <div className="page-content">
         {!workers ? <div className="loading">Lade</div> : (
           <>
             <StatusTabs items={status_items} />
-            <DataTable columns={columns} rows={workers} row_key={row => row.id} selected={selected} on_selection_change={set_selected} on_row_open={worker => edit(worker, !is_admin)} />
+            <DataTable columns={columns} rows={workers} row_key={row => row.id} selected={selected} on_selection_change={set_selected} on_row_open={edit} />
           </>
         )}
       </div>
@@ -346,18 +355,18 @@ export function WorkersPage() {
                               set_path_mappings_error(null)
                             }} />
                           </label>
-                          <button type="button" className="button" title="Zuordnung entfernen" aria-label="Zuordnung entfernen" disabled={saving} onClick={() => {
+                          <Button label="Zuordnung entfernen" icon="trash" icon_only size="sm" variant="danger" disabled={saving} on_click={() => {
                             set_path_mappings(rows => rows === null ? rows : remove_path_mapping(rows, index))
                             set_path_mappings_error(null)
-                          }}><Icon name="trash" size={14} /></button>
+                          }} />
                         </div>
                       </div>
                     ))}
                     {path_mappings_error && <p className="form-field-error">{path_mappings_error}</p>}
-                    <button type="button" className="button" disabled={saving} onClick={() => {
+                    <Button label="Zuordnung hinzufügen" icon="plus" disabled={saving} on_click={() => {
                       set_path_mappings(rows => [...(rows ?? []), { share: '', local: '' }])
                       set_path_mappings_error(null)
-                    }}><Icon name="plus" size={14} /><span>Zuordnung hinzufügen</span></button>
+                    }} />
                   </>
             ) : <p>Windows-Worker erreichen Freigaben direkt</p>}
           </FormSection>
@@ -377,7 +386,7 @@ export function WorkersPage() {
       <SlidePanel open={removal_workers !== null} title="Worker entfernen" icon="trash" on_close={close_removal}
         actions={[
           { label: 'Abbrechen', icon: 'close', on_click: close_removal, disabled: removing },
-          { label: 'Entfernen', icon: 'trash', primary: true, on_click: confirm_removal, disabled: removing || !removal_workers?.length },
+          { label: 'Entfernen', icon: 'trash', danger: true, on_click: confirm_removal, disabled: removing || !removal_workers?.length },
         ]}>
         {removal_workers?.length === 1
           ? <p>{removal_workers[0].name} wird entfernt. Meldet sich der Rechner erneut an, erscheint er als neuer Worker.</p>

@@ -1,42 +1,43 @@
 .file-browser-dialog-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 3vh 3vw; background: var(--bg-overlay); }
-.file-browser-dialog { display: flex; flex-direction: column; width: min(960px, 94vw); height: min(640px, 86vh); min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); color: var(--text); background: var(--bg-panel); box-shadow: 0 16px 48px #0008; outline: none; }
+.file-browser-dialog { display: flex; flex-direction: column; width: min(var(--width-dialog-lg), 94vw); height: min(var(--width-dialog), 86vh); min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); color: var(--text); background: var(--bg-panel); box-shadow: var(--shadow-panel); outline: none; }
 .file-browser-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
 .file-browser-dialog-header h2 { margin: 0; font-size: var(--font-size-md); font-weight: 600; }
-.file-browser-dialog-close, .file-browser-dialog-navigation button, .file-browser-dialog-view-toggle button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--text-muted); background: transparent; cursor: pointer; }
-.file-browser-dialog-close:hover, .file-browser-dialog-navigation button:hover:not(:disabled), .file-browser-dialog-view-toggle button:hover { color: var(--text); background: var(--bg-hover); }
-.file-browser-dialog-navigation button:disabled { cursor: default; }
+.file-browser-view-option { display: inline-flex; align-items: center; justify-content: center; width: var(--control-md); height: var(--control-md); padding: 0; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--text-muted); background: transparent; cursor: pointer; }
+.file-browser-view-option:hover { color: var(--text-strong); background: var(--bg-hover); }
 .file-browser-dialog-controls { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); }
-.file-browser-dialog-navigation { display: flex; flex: 0 0 auto; gap: 2px; }
-.file-browser-dialog-controls > .file-browser-path-bar { flex: 1; min-width: 100px; }
-.file-browser-dialog-filter { display: flex; align-items: center; gap: var(--space-2); flex: 0 0 220px; color: var(--text-muted); font-size: var(--font-size-sm); }
-.file-browser-dialog-filter input { width: 100%; min-width: 0; padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--text); background: var(--bg-app); font: inherit; }
-.file-browser-dialog-content { display: grid; grid-template-columns: 200px minmax(0, 1fr); flex: 1; min-height: 0; }
+.file-browser-dialog-navigation { display: flex; flex: 0 0 auto; gap: var(--space-0-5); }
+.file-browser-dialog-navigation > span { display: contents; }
+/* Keep the existing directions with the shared icon names. */
+.file-browser-dialog-forward .icon, .file-browser-dialog-refresh .icon { transform: scaleX(-1); }
+.file-browser-dialog-up .icon { transform: rotate(90deg); }
+.file-browser-dialog-controls > .file-browser-path-bar { flex: 1; min-width: var(--width-label-sm); }
+.file-browser-dialog-filter { display: flex; align-items: center; gap: var(--space-2); flex: 0 0 var(--width-label-md); color: var(--text-muted); font-size: var(--font-size-sm); }
+.file-browser-dialog-filter input { width: 100%; min-width: 0; height: var(--control-md); padding: 0 var(--space-2); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--text); background: var(--bg-app); font: inherit; }
+.file-browser-dialog-content { display: grid; grid-template-columns: var(--width-label-md) minmax(0, 1fr); flex: 1; min-height: 0; }
 .file-browser-dialog-sidebar { min-width: 0; overflow: auto; padding: var(--space-3); border-right: 1px solid var(--border); }
 .file-browser-dialog-sidebar h3 { margin: 0 0 var(--space-2); color: var(--text-muted); font-size: var(--font-size-sm); font-weight: 600; }
-.file-browser-dialog-sidebar > button { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; margin: 2px 0; padding: var(--space-2); overflow: hidden; border: 0; border-radius: var(--radius-sm); color: var(--text); background: transparent; text-align: left; cursor: pointer; }
-.file-browser-dialog-sidebar > button:hover, .file-browser-dialog-sidebar > button.active { background: var(--bg-hover); }
-.file-browser-dialog-sidebar > button.active { color: var(--accent); }
-.file-browser-dialog-sidebar > button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-browser-source { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; margin: var(--space-0-5) 0; padding: var(--space-2); overflow: hidden; border: 0; border-radius: var(--radius-sm); color: var(--text); background: transparent; text-align: left; cursor: pointer; }
+.file-browser-source:hover, .file-browser-source.active { background: var(--bg-hover); }
+.file-browser-source.active { color: var(--accent); }
+.file-browser-source span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-browser-dialog-no-servers { display: grid; gap: var(--space-2); color: var(--text-muted); font-size: var(--font-size-sm); }
 .file-browser-dialog-no-servers p { margin: 0; }
 .file-browser-dialog-no-servers a { color: var(--accent); }
-.file-browser-dialog-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 52px; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); }
+.file-browser-dialog-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: calc(var(--control-md) + 2 * var(--space-3)); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); }
 .file-browser-dialog-footer-left { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .file-browser-dialog-status { overflow: hidden; color: var(--text-muted); font-size: var(--font-size-sm); text-overflow: ellipsis; white-space: nowrap; }
-.file-browser-dialog-view-toggle { display: flex; gap: 2px; }
-.file-browser-dialog-view-toggle button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+.file-browser-dialog-view-toggle { display: flex; gap: var(--space-0-5); }
+.file-browser-view-option[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
 @media (max-width: 720px) {
   .file-browser-dialog-backdrop { padding: 2vh 2vw; }
   .file-browser-dialog { width: 96vw; height: 92vh; }
   .file-browser-dialog-controls { flex-wrap: wrap; }
-  .file-browser-dialog-controls > .file-browser-path-bar { order: 1; flex-basis: calc(100% - 12px); }
-  .file-browser-dialog-filter { flex: 1 1 150px; }
-  .file-browser-dialog-content { grid-template-columns: 150px minmax(0, 1fr); }
+  .file-browser-dialog-controls > .file-browser-path-bar { order: 1; flex-basis: calc(100% - var(--space-3)); }
+  .file-browser-dialog-filter { flex: 1 1 calc(0.75 * var(--width-label-md)); }
+  .file-browser-dialog-content { grid-template-columns: calc(0.75 * var(--width-label-md)) minmax(0, 1fr); }
   .file-browser-dialog-status { max-width: 35vw; }
 }
 
-.file-browser-dialog-local-message { display: grid; justify-items: start; align-content: center; gap: var(--space-3); max-width: 36rem; min-height: 100%; margin: 0 auto; padding: var(--space-5); color: var(--text-muted); }
+.file-browser-dialog-local-message { display: grid; justify-items: start; align-content: center; gap: var(--space-3); max-width: var(--width-page-sm); min-height: 100%; margin: 0 auto; padding: var(--space-5); color: var(--text-muted); }
 .file-browser-dialog-local-message p { margin: 0; }
 .file-browser-dialog-local-message a { color: var(--accent); }
-.file-browser-dialog-local-message button { padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--text); background: var(--bg-panel); font: inherit; cursor: pointer; }
-.file-browser-dialog-local-message button:hover { background: var(--bg-hover); }

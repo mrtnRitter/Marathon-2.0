@@ -77,7 +77,7 @@ export function Sidebar({ collapsed, on_toggle }: { collapsed: boolean; on_toggl
   return (
     <nav className={`sidebar${collapsed ? ' collapsed' : ''}`}>
       <div className="sidebar-brand">
-        <img className="sidebar-logo" src="/favicon.svg" alt="" width={30} height={30} />
+        <img className="sidebar-logo" src="/favicon.svg" alt="" />
         {!collapsed && <span className="sidebar-name">marathon<small>{`v${__APP_VERSION__}`}</small></span>}
       </div>
       {dev_banner && <div className="sidebar-dev-banner" title="Dev-Server">{dev_banner}</div>}
@@ -86,7 +86,7 @@ export function Sidebar({ collapsed, on_toggle }: { collapsed: boolean; on_toggl
           {!collapsed && <div className="sidebar-group-title">{group.title}</div>}
           {group.items.map(item => (
             <NavLink key={item.path} to={item.path} className={`sidebar-link${item.disabled ? ' sidebar-link-disabled' : ''}`} aria-disabled={item.disabled ? 'true' : undefined} title={collapsed ? item.label : undefined}>
-              <Icon name={item.icon} size={17} />
+              <Icon name={item.icon} size="md" />
               {!collapsed && <span>{item.label}</span>}
             </NavLink>
           ))}
@@ -96,14 +96,14 @@ export function Sidebar({ collapsed, on_toggle }: { collapsed: boolean; on_toggl
         <div className="sidebar-account">
           {!collapsed && <span className="sidebar-email" title={user_name}>{user_name}</span>}
           <button type="button" className="sidebar-link sidebar-sign-out" onClick={() => { void sign_out() }} disabled={logging_out} title={collapsed ? `${user_name} · Abmelden` : undefined} aria-label="Abmelden">
-            <Icon name="log-out" size={17} />
+            <Icon name="log-out" size="md" />
             {!collapsed && <span>Abmelden</span>}
           </button>
         </div>
         <div className="sidebar-bug-container">
           {cat_bubble && <div className={`sidebar-cat-bubble${cat_bubble.fading ? ' fading' : ''}`} aria-live="polite">{cat_bubble.sound}</div>}
           <button type="button" className="sidebar-link sidebar-bug" onClick={open_bug_report} title={collapsed ? 'Bug melden' : undefined}>
-            <Icon name="cat" size={17} />
+            <Icon name="cat" size="md" />
             {!collapsed && <span>Bug melden</span>}
           </button>
         </div>

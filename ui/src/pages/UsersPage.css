@@ -1,17 +1,23 @@
-.users-table-wrap .data-table { min-width: 850px; }
-.users-role-select { min-width: 100px; padding: 3px 6px; }
-.users-session-details { display: flex; align-items: center; gap: 6px; }
-.users-actions { display: flex; gap: 4px; }
-.users-actions .button { flex: 0 0 auto; }
+.users-table-wrap .data-table { min-width: var(--width-page); }
+.users-role-select { min-width: 14ch; padding: var(--space-0-5) var(--space-1-5); }
+.users-session-details { display: flex; align-items: center; gap: var(--space-1-5); }
+.users-session-toggle {
+  display: inline-flex; align-items: center; height: var(--control-md); padding: 0 var(--space-2);
+  background: var(--bg-panel-raised); border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  font-size: var(--font-size-sm); cursor: pointer; transition: background var(--transition), border-color var(--transition);
+}
+.users-session-toggle:hover { background: var(--bg-hover); border-color: var(--text-dim); }
+.users-actions { display: flex; gap: var(--space-1); }
+.users-row-action { display: inline-flex; }
 .users-sessions-cell { padding: var(--space-3) !important; background: var(--bg-panel-raised); }
 .users-sessions-table { width: 100%; border-collapse: collapse; font-size: var(--font-size-sm); }
 .users-sessions-table th {
   padding: var(--space-2) var(--space-3); background: var(--bg-panel-raised); border-bottom: 1px solid var(--border-strong);
   color: var(--text-muted); font-size: var(--font-size-xs); font-weight: 500; text-align: left; text-transform: uppercase;
-  letter-spacing: 0.06em; white-space: nowrap;
+  letter-spacing: var(--letter-spacing-caps); white-space: nowrap;
 }
 .users-sessions-table td { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); vertical-align: top; }
 .users-sessions-table tbody tr:nth-child(even) { background: var(--bg-zebra); }
 .users-sessions-empty { padding: var(--space-4); color: var(--text-dim); text-align: center; }
 .users-error { margin: 0; color: var(--status-failed); }
-@media (max-width: 900px) { .users-sessions-table { min-width: 700px; } }
+@media (max-width: 900px) { .users-sessions-table { min-width: 97ch; } }

@@ -1,0 +1,2 @@
+.workflow-list-status { display: flex; align-items: center; gap: var(--space-3); }
+.workflow-list-actions { display: flex; gap: var(--space-1); }

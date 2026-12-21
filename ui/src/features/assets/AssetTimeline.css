@@ -1,6 +1,12 @@
 .timeline { list-style: none; margin: 0; padding: 0; }
-.timeline-entry { position: relative; padding: 0 0 var(--space-4) var(--space-5); border-left: 1px solid var(--border-strong); margin-left: 6px; }
+.timeline-entry { position: relative; padding: 0 0 var(--space-4) var(--space-5); border-left: 1px solid var(--border-strong); margin-left: var(--space-1-5); }
 .timeline-entry:last-child { border-left-color: transparent; padding-bottom: 0; }
-.timeline-entry::before { content: ''; position: absolute; left: -6px; top: 3px; width: 11px; height: 11px; border-radius: 50%; background: var(--bg-panel); border: 2px solid var(--entry-color); }
+.timeline-entry::before { content: ''; position: absolute; left: calc(var(--space-3) / -2); top: var(--space-0-5); width: var(--space-3); height: var(--space-3); border-radius: 50%; background: var(--bg-panel); border: var(--line-mark) solid var(--entry-color); }
+.timeline-entry[data-status='open'], .timeline-entry[data-status='assigned'] { --entry-color: var(--status-pending); }
+.timeline-entry[data-status='running'] { --entry-color: var(--status-in-progress); }
+.timeline-entry[data-status='cancelling'] { --entry-color: var(--status-on-hold); }
+.timeline-entry[data-status='succeeded'] { --entry-color: var(--status-done); }
+.timeline-entry[data-status='failed'], .timeline-entry[data-status='interrupted'] { --entry-color: var(--status-failed); }
+.timeline-entry[data-status='cancelled'] { --entry-color: var(--status-offline); }
 .timeline-head { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
-.timeline-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin-top: 2px; font-size: var(--font-size-xs); }
+.timeline-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin-top: var(--space-0-5); font-size: var(--font-size-xs); }

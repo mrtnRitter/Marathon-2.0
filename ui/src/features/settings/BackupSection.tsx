@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Button } from '../../components/Button'
 import { FormSection } from '../../components/FormField'
 import { FileBrowserDialog } from '../../components/FileBrowserDialog'
 import { SlidePanel } from '../../components/SlidePanel'
@@ -51,7 +52,7 @@ function BackupScheduleFields({ value, on_change, disabled }: { value: ScheduleI
       {value && <>
         <div className="form-field">
           <label htmlFor="backup-schedule-every" className="form-field-label">Alle</label>
-          <div className="form-field-control" style={{ display: 'flex', gap: 'var(--space-2)' }}>
+          <div className="form-field-control settings-backup-interval">
             <input id="backup-schedule-every" className="input" type="number" min={1} max={schedule_unit_meta[value.unit].max} value={every_text} disabled={disabled} onChange={event => {
               set_every_text(event.target.value)
               on_change({ ...value, every: event.target.value.trim() === '' ? Number.NaN : Number(event.target.value) })
@@ -67,7 +68,7 @@ function BackupScheduleFields({ value, on_change, disabled }: { value: ScheduleI
             <input id="backup-schedule-start" className="input" type="datetime-local" value={to_local_input(value.start)} disabled={disabled} onChange={event => on_change({ ...value, start: from_local_input(event.target.value) })} />
           </div>
         </div>
-        {error && <div className="form-field-help" style={{ color: 'var(--status-failed)' }}>{error}</div>}
+        {error && <div className="form-field-error">{error}</div>}
       </>}
     </>
   )
@@ -136,7 +137,7 @@ export function BackupSection({ backup, disabled }: { backup: BackupController; 
         <div className="form-field-control">
           <div className="form-field-row">
             <input id="backup-path" className="input" type="text" value={backup.path} disabled={!status || busy} onChange={event => backup.set_path(event.target.value)} />
-            <button type="button" className="button" disabled={!status || busy} onClick={() => set_folder_dialog_open(true)}>Durchsuchen …</button>
+            <Button label="Durchsuchen …" disabled={!status || busy} on_click={() => set_folder_dialog_open(true)} />
           </div>
           <FileBrowserDialog open={folder_dialog_open} mode="folder" initial_path={backup.path} on_select={backup.set_path} on_close={() => set_folder_dialog_open(false)} />
         </div>
@@ -152,10 +153,10 @@ export function BackupSection({ backup, disabled }: { backup: BackupController; 
 
       <h4>Backup-Passwort</h4>
       <p>{status ? (status.password_set ? 'gesetzt' : 'nicht gesetzt') : '…'}</p>
-      {status && !status.password_set && <p className="form-field-help" style={{ color: 'var(--status-on-hold)' }}>Das Backup enthält Passwörter und Schlüssel. Ein Backup-Passwort wird dringend empfohlen.</p>}
+      {status && !status.password_set && <p className="form-field-help settings-backup-password-warning">Das Backup enthält Passwörter und Schlüssel. Ein Backup-Passwort wird dringend empfohlen.</p>}
       <div className="form-field-help">Bewahre das Passwort außerhalb von Marathon auf, z. B. in einem Tresor. Ohne Passwort lässt sich ein verschlüsseltes Backup nicht einspielen. Ein neues Passwort gilt für künftige Backups; ältere behalten ihr Passwort.</div>
-      <button type="button" className="button" disabled={!status || busy} onClick={() => { set_password_changing(!password_changing); set_password_error('') }}>Passwort ändern</button>
-      {status?.password_set && <button type="button" className="button" disabled={busy} onClick={() => set_remove_panel_open(true)}>Passwort entfernen</button>}
+      <Button label="Passwort ändern" disabled={!status || busy} on_click={() => { set_password_changing(!password_changing); set_password_error('') }} />
+      {status?.password_set && <Button label="Passwort entfernen" icon="trash" variant="danger" disabled={busy} on_click={() => set_remove_panel_open(true)} />}
       {password_changing && <>
         <div className="form-field">
           <label htmlFor="backup-new-password" className="form-field-label">Neues Passwort</label>
@@ -169,7 +170,7 @@ export function BackupSection({ backup, disabled }: { backup: BackupController; 
             <input id="backup-password-confirmation" className="input" type="password" autoComplete="new-password" value={password_confirmation} disabled={busy} onChange={event => set_password_confirmation(event.target.value)} />
           </div>
         </div>
-        <button type="button" className="button button-primary" disabled={busy} onClick={() => { void save_password() }}>Passwort speichern</button>
+        <Button label="Passwort speichern" variant="primary" disabled={busy} on_click={() => { void save_password() }} />
       </>}
       <SlidePanel open={remove_panel_open} title="Backup-Passwort entfernen?" icon="close" on_close={() => set_remove_panel_open(false)} actions={[
         { label: 'Abbrechen', icon: 'close', on_click: () => set_remove_panel_open(false) },

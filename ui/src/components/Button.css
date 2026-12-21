@@ -25,3 +25,9 @@
 .button.danger:hover:not(:disabled):not([aria-disabled="true"]) { filter: brightness(0.9); }
 .button-danger-symbol svg { color: var(--status-failed); }
 a.button:not(.button-primary, .danger) { color: var(--text); }
+.button.button-icon-only:not(.button-primary, .danger) {
+  background: transparent; border-color: transparent; color: var(--text-muted);
+}
+.button.button-icon-only:not(.button-primary, .danger):hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--bg-hover); border-color: transparent; color: var(--text);
+}

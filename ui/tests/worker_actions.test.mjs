@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { transformSync } from 'rolldown/utils'
+import { button_class_name } from '../src/lib/button.ts'
+import * as worker_actions from '../src/lib/worker_actions.ts'
 import { can_delete, can_start, can_stop_drain, can_stop_now, worker_action_message, worker_display_order, worker_display_status, worker_status_title, worker_stop_confirm_text, worker_toggle_action } from '../src/lib/worker_actions.ts'
 
 const worker = (overrides = {}) => ({
@@ -79,4 +83,128 @@ test('worker_action_message uses singular and plural worker wording', () => {
   assert.equal(worker_action_message('pause', 3), '3 Worker nehmen keine neuen Jobs an')
   assert.equal(worker_action_message('stop', 1), 'Jobs werden abgebrochen')
   assert.equal(worker_action_message('stop', 4), 'Jobs werden abgebrochen')
+})
+
+
+const jsx = (type, props) => ({ type, props })
+
+function load_component(path, dependencies) {
+  const name = path.split('/').at(-1).replace('.tsx', '')
+  const source = transformSync(path, readFileSync(new URL(path, import.meta.url), 'utf8'), { jsx: { runtime: 'automatic' } }).code
+    .replace(/export function /g, 'function ')
+    .replace(/^import ["'][^"']+\.css["'];$/gm, '')
+    .replace(/import \{([^}]+)\} from ["']([^"']+)["'];/g, (_, members, dependency) =>
+      `const {${members.replace(/\s+as\s+/g, ': ')}} = require(${JSON.stringify(dependency)});`)
+  const require_mock = dependency => {
+    if (dependency === 'react/jsx-runtime') return { jsx, jsxs: jsx }
+    const component = dependency.split('/').at(-1)
+    return dependencies[component] ?? { [component]: component }
+  }
+  return new Function('require', `${source}\nreturn ${name}`)(require_mock)
+}
+
+function find(node, matches) {
+  if (Array.isArray(node)) return node.map(child => find(child, matches)).find(Boolean)
+  if (!node?.props) return undefined
+  return matches(node) ? node : find(node.props.children, matches)
+}
+
+function worker_page() {
+  const workers = [worker({ name: 'Erster Worker', skills: [], capabilities: [] }), worker({ id: 'worker-2', name: 'Zweiter Worker', skills: [], capabilities: [] })]
+  const values = []
+  let cursor = 0
+  const react = {
+    useState(initial) {
+      const index = cursor++
+      if (!(index in values)) values[index] = initial
+      return [values[index], value => { values[index] = value }]
+    },
+    useEffect() {},
+    useMemo: compute => compute(),
+    useCallback: callback => callback,
+  }
+  const api = { get_client_info() {} }
+  const WorkersPage = load_component('../src/pages/WorkersPage.tsx', {
+    react, api, worker_actions,
+    auth: { use_auth_user: () => ({ role: 'admin' }) },
+    use_connection: { use_server_connected: () => true },
+    use_data: { use_data: request => ({ data: request === api.get_client_info ? null : [workers, []] }) },
+    status: { worker_display_meta: {} },
+    skills: { shown_skills: skills => skills },
+    worker_path_mappings: { platform_label: () => '', uses_path_mappings: () => false },
+  })
+  const render = () => { cursor = 0; return WorkersPage() }
+  return { render, workers }
+}
+
+const table_in = tree => find(tree, node => node.type === 'DataTable').props
+const panel_in = tree => find(tree, node => node.type === 'SlidePanel' && node.props.open)
+const toolbar_in = tree => find(tree, node => node.type === 'PageHeader').props.actions
+
+test('B4: Der Namensknopf öffnet das Bearbeitungspanel ohne Zeilenauswahl', () => {
+  const { render, workers } = worker_page()
+  table_in(render()).on_selection_change([workers[0].id])
+  const name = table_in(render()).columns.find(column => column.key === 'name').render(workers[1])
+  assert.equal(name.type, 'button')
+  assert.equal(name.props.className, 'list-name')
+  let bubbles = true
+  name.props.onClick({ stopPropagation() { bubbles = false } })
+  if (bubbles) table_in(render()).on_selection_change([workers[1].id])
+  assert.deepEqual(table_in(render()).selected, [workers[0].id])
+  assert.equal(panel_in(render()).props.title, workers[1].name)
+})
+
+test('B4: Der Zeilen-Doppelklick öffnet dasselbe Panel wie Bearbeiten', () => {
+  const { render, workers } = worker_page()
+  const table = table_in(render())
+  const DataTable = load_component('../src/components/DataTable.tsx', {
+    react: {
+      useState: initial => [initial, () => {}], useMemo: compute => compute(),
+      useDeferredValue: value => value, useTransition: () => [false, () => {}],
+    },
+  })
+  const row = find(DataTable({ ...table, columns: [] }), node => node.type === 'tr' && node.props.onDoubleClick)
+  row.props.onClick()
+  row.props.onDoubleClick()
+  const by_row = panel_in(render()).props
+  assert.equal(by_row.title, workers[0].name)
+  by_row.on_close()
+  toolbar_in(render()).find(action => action.label === 'Bearbeiten').on_click()
+  const by_toolbar = panel_in(render()).props
+  assert.equal(by_toolbar.title, by_row.title)
+  assert.deepEqual(by_toolbar.actions.map(action => action.label), by_row.actions.map(action => action.label))
+})
+
+test('E46: Die Bestätigung Entfernen ist rot gefüllt und nicht orange', () => {
+  const { render, workers } = worker_page()
+  table_in(render()).on_selection_change([workers[0].id])
+  toolbar_in(render()).find(action => action.label === 'Entfernen').on_click()
+  const panel = panel_in(render())
+  assert.equal(panel.props.title, 'Worker entfernen')
+  const SlidePanel = load_component('../src/components/SlidePanel.tsx', { react: { useEffect() {} } })
+  const Toolbar = load_component('../src/components/Toolbar.tsx', { Button: { Button: 'BaseButton' } })
+  const Button = load_component('../src/components/Button.tsx', { button: { button_class_name } })
+  const toolbar = find(SlidePanel(panel.props), node => node.type === 'Toolbar')
+  const action = find(Toolbar(toolbar.props), node => node.props?.action?.label === 'Entfernen')
+  const button = Button(action.type(action.props).props)
+  assert.deepEqual(button.props.className.split(' '), ['button', 'danger'])
+})
+
+test('B4: Doppelklick auf die Auswahl öffnet kein Worker-Panel', () => {
+  const { render } = worker_page()
+  const DataTable = load_component('../src/components/DataTable.tsx', {
+    react: {
+      useState: initial => [initial, () => {}], useMemo: compute => compute(),
+      useDeferredValue: value => value, useTransition: () => [false, () => {}],
+    },
+  })
+  const row = find(DataTable({ ...table_in(render()), columns: [] }), node => node.type === 'tr' && node.props.onDoubleClick)
+  const cell = find(row, node => node.type === 'td' && node.props.className === 'data-table-check')
+  let stopped = false
+  const event = { stopPropagation() { stopped = true } }
+  cell.props.onDoubleClick?.(event)
+  if (!stopped) row.props.onDoubleClick(event)
+  assert.equal(panel_in(render()), undefined)
+  row.props.onDoubleClick()
+  assert.ok(panel_in(render()))
 })

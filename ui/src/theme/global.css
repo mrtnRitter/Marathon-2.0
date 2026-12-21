@@ -18,9 +18,9 @@ a:hover { color: var(--accent-hover); }
 
 ::selection { background: var(--accent-soft); }
 
-::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar { width: calc(var(--space-2) + var(--space-0-5)); height: calc(var(--space-2) + var(--space-0-5)); }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: var(--radius-lg); border: 2px solid var(--bg-app); }
+::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: var(--radius-lg); border: var(--line-mark) solid var(--bg-app); }
 
 :focus-visible { outline: 1px solid var(--border-focus); outline-offset: 1px; }
 
@@ -42,7 +42,7 @@ a:hover { color: var(--accent-hover); }
   font-size: var(--font-size-sm);
   font-weight: 500;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: var(--letter-spacing-caps);
   color: var(--text-muted);
 }
 
@@ -50,7 +50,7 @@ a:hover { color: var(--accent-hover); }
 
 .input {
   width: 100%;
-  padding: 6px var(--space-2);
+  padding: var(--space-1-5) var(--space-2);
   background: var(--bg-input);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -61,8 +61,8 @@ a:hover { color: var(--accent-hover); }
 
 .chip {
   display: inline-block;
-  padding: 0 6px;
-  margin: 0 4px 2px 0;
+  padding: 0 var(--space-1-5);
+  margin: 0 var(--space-1) var(--space-0-5) 0;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   font-size: var(--font-size-xs);

@@ -21,7 +21,7 @@ function AdvancedFields({ children, error_signature }: { children: ReactNode; er
   }, [error_signature])
 
   return <div className="profile-advanced">
-    <button type="button" className="button" aria-expanded={open} aria-controls={id} onClick={() => set_open(!open)}>
+    <button type="button" className="form-section-toggle" aria-expanded={open} aria-controls={id} onClick={() => set_open(!open)}>
       <Icon name={open ? 'chevron-down' : 'chevron-right'} />
       Erweitert
     </button>

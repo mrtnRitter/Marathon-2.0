@@ -18,7 +18,7 @@ export function ConfirmDialog({ open, title, text, confirm_label, cancel_label =
       { label: cancel_label, icon: 'close', on_click: on_cancel, disabled: busy },
       { label: confirm_label, icon: danger ? 'trash' : 'check', on_click: on_confirm, danger, primary: !danger, disabled: busy },
     ]}>
-      <p style={{ whiteSpace: 'pre-line' }}>{text}</p>
+      <p className="confirm-dialog-text">{text}</p>
     </SlidePanel>
   )
 }

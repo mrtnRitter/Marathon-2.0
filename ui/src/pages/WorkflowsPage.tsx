@@ -5,7 +5,7 @@ import { EditLockNotice } from '../components/EditLockNotice'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormField } from '../components/FormField'
 import { AutoTextarea } from '../components/AutoTextarea'
-import { Icon } from '../components/Icon'
+import { Button } from '../components/Button'
 import { PageHeader } from '../components/PageHeader'
 import { SlidePanel } from '../components/SlidePanel'
 import { ShareDialog } from '../components/ShareDialog'
@@ -28,6 +28,7 @@ import { can_pause_workflow, can_start_workflow, can_stop_workflow, open_asset_c
 import { matches_workflow_filter, workflow_filter_items, type WorkflowFilter } from '../lib/workflow_filter'
 import { workflow_state_meta, asset_statuses } from '../theme/status'
 import type { ToolbarAction } from '../components/Toolbar'
+import './WorkflowsPage.css'
 
 const total = (workflow: Workflow) => asset_statuses.reduce((sum, status) => sum + workflow.asset_counts[status], 0)
 const can_run_workflow = (workflow: Workflow) => has_access(workflow.access, 'use')
@@ -92,9 +93,8 @@ export function WorkflowsPage() {
     set_form({ ...empty_form })
     set_panel_open(true)
   }
-  const open_properties = () => {
-    const workflow = data?.find(item => item.id === selected[0])
-    if (!workflow || !can_edit_workflow(workflow)) return
+  const open_properties = (workflow: Workflow) => {
+    if (!can_edit_workflow(workflow)) return
     set_save_lock_lost(null)
     set_server_name_error(null)
     set_editing(workflow)
@@ -230,16 +230,22 @@ export function WorkflowsPage() {
   }
 
   const columns: Column<Workflow>[] = [
-    { key: 'name', label: 'Name', render: row => <><strong>{row.name}</strong><IssueMark issues={row.issues} /></> },
+    { key: 'name', label: 'Name', render: row => <>
+      <strong>{can_edit_workflow(row)
+        ? <button type="button" className="list-name" onClick={event => { event.stopPropagation(); open_properties(row) }}
+            onDoubleClick={event => event.stopPropagation()}>{row.name}</button>
+        : row.name}</strong><IssueMark issues={row.issues} />
+    </> },
     {
       key: 'active', label: 'Status',
-      render: row => <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+      render: row => <div className="workflow-list-status">
         <StatusBadge meta={workflow_state_meta(row)} />
-        {can_run_workflow(row) && <div style={{ display: 'flex', gap: 4 }}>
+        {can_run_workflow(row) && <div className="workflow-list-actions" onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
           {can_pause_workflow(row)
-            ? <button type="button" className="button" title="Pause" aria-label="Pause" disabled={busy_ids.includes(row.id) || stopping || toggling} onClick={event => { event.stopPropagation(); toggle_active(row) }} onDoubleClick={event => event.stopPropagation()}><Icon name="pause" size={14} /></button>
-            : can_start_workflow(row) && <button type="button" className="button" title="Starten" aria-label="Starten" disabled={busy_ids.includes(row.id) || stopping || toggling} onClick={event => { event.stopPropagation(); toggle_active(row) }} onDoubleClick={event => event.stopPropagation()}><Icon name="play" size={14} /></button>}
-          <button type="button" className="button" title={workflow_cancel_action_label} aria-label={workflow_cancel_action_label} disabled={!can_stop_workflow(row) || busy_ids.includes(row.id) || stopping || toggling} onClick={event => { event.stopPropagation(); request_stop([row]) }} onDoubleClick={event => event.stopPropagation()}><Icon name={workflow_cancel_action_icon} size={14} /></button>
+            ? <Button label="Pause" icon="pause" icon_only size="sm" disabled={busy_ids.includes(row.id) || stopping || toggling} on_click={() => toggle_active(row)} />
+            : can_start_workflow(row) && <Button label="Starten" icon="play" icon_only size="sm" disabled={busy_ids.includes(row.id) || stopping || toggling} on_click={() => toggle_active(row)} />}
+          <Button label={workflow_cancel_action_label} icon={workflow_cancel_action_icon} icon_only size="sm" variant="danger"
+            disabled={!can_stop_workflow(row) || busy_ids.includes(row.id) || stopping || toggling} on_click={() => request_stop([row])} />
         </div>}
       </div>,
       sort_value: row => Number(row.active),
@@ -256,7 +262,7 @@ export function WorkflowsPage() {
     { label: 'Neu', icon: 'plus', primary: true, on_click: open_new },
     { label: 'Öffnen', icon: 'pencil', on_click: open, disabled: selected.length !== 1 },
     ...(selected_workflows.length === 1 && can_edit_workflow(selected_workflows[0])
-      ? [{ label: 'Eigenschaften', icon: 'settings', on_click: open_properties }]
+      ? [{ label: 'Eigenschaften', icon: 'settings', on_click: () => open_properties(selected_workflows[0]) }]
       : []),
     { label: 'Duplizieren', icon: 'copy', on_click: duplicate_selected, disabled: selected.length !== 1 || selected_workflows.length !== 1 || !selected_workflows.every(workflow => has_access(workflow.access, 'view')) || duplicating },
     { label: activate ? 'Starten' : 'Pause', icon: activate ? 'play' : 'pause', on_click: toggle_selected, disabled: !selected.length || selected_workflows.length !== selected.length || !selected_workflows.every(can_run_workflow) || toggling || stopping },
@@ -288,7 +294,7 @@ export function WorkflowsPage() {
       <SlidePanel open={stop_targets.length > 0} title={stop_panel_title(stop_targets.length)} icon={workflow_cancel_action_icon}
         on_close={() => { if (!stopping) close_stop_panel() }} actions={[
           { label: workflow_cancel_back_label, icon: 'close', on_click: close_stop_panel, disabled: stopping },
-          { label: workflow_cancel_confirm_label(stop_targets.length), icon: workflow_cancel_action_icon, danger: true, on_click: () => { void run_stop(stop_targets) }, disabled: stopping },
+          { label: workflow_cancel_confirm_label(stop_targets.length), icon: 'close', danger: true, on_click: () => { void run_stop(stop_targets) }, disabled: stopping },
         ]}>
         <p>{stop_confirm_text(open_asset_count(stop_targets))}</p>
       </SlidePanel>

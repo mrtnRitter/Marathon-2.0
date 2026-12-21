@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AvailabilityEditor } from '../components/AvailabilityEditor'
-import { Icon } from '../components/Icon'
+import { Button } from '../components/Button'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { StatusBadge } from '../components/StatusBadge'
 import { WorkerControlError, exchange_worker_control_token, get_worker_control_self, start_worker_control, stop_drain_worker_control, stop_now_worker_control, update_worker_control_availability, type WorkerControlView } from '../data/worker_control'
@@ -195,6 +195,7 @@ export function WorkerControlPage() {
 
   const toggle_action = worker_toggle_action(worker)
   const pause = toggle_action === 'pause'
+  const toggle_label = pause ? 'Keine neuen Jobs' : 'Starten'
 
   return (
     <main className="worker-control-page">
@@ -210,8 +211,10 @@ export function WorkerControlPage() {
           </div>
           {!worker.approved && <p className="worker-control-pending">Dieser Worker wartet auf Freigabe durch einen Administrator</p>}
           <div className="worker-control-actions">
-            <button type="button" className="button" title={pause ? 'Keine neuen Jobs' : 'Starten'} aria-label={pause ? 'Keine neuen Jobs' : 'Starten'} disabled={Boolean(busy) || !(pause ? can_stop_drain(worker) : can_start(worker))} onClick={() => { void run_action(pause ? 'stop_drain' : 'start') }}><Icon name={pause ? 'jobs-drain' : 'play'} size={14} /><span>{pause ? 'Keine neuen Jobs' : 'Starten'}</span></button>
-            <button type="button" className="button" title="Jobs abbrechen" aria-label="Jobs abbrechen" disabled={Boolean(busy) || !can_stop_now(worker)} onClick={request_stop_now}><Icon name="jobs-cancel-red" size={14} /><span>Jobs abbrechen</span></button>
+            <Button label={toggle_label} title={toggle_label} icon={pause ? 'jobs-drain' : 'play'}
+              disabled={Boolean(busy) || !(pause ? can_stop_drain(worker) : can_start(worker))} on_click={() => { void run_action(pause ? 'stop_drain' : 'start') }} />
+            <Button label="Jobs abbrechen" title="Jobs abbrechen" icon="jobs-cancel-red"
+              disabled={Boolean(busy) || !can_stop_now(worker)} on_click={request_stop_now} />
           </div>
         </section>
 
@@ -230,7 +233,7 @@ export function WorkerControlPage() {
           }} />}
           <div className="worker-control-save">
             {saved && <span role="status">Gespeichert</span>}
-            <button type="button" className="button button-primary" disabled={Boolean(busy) || !availability} onClick={() => { void save_availability() }}><Icon name="save" size={14} /><span>Speichern</span></button>
+            <Button label="Speichern" icon="save" variant="primary" disabled={Boolean(busy) || !availability} on_click={() => { void save_availability() }} />
           </div>
         </section>
         <ConfirmDialog

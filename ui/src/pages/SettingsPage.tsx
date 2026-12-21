@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { FormSection } from '../components/FormField'
 import { ConfirmDialog } from '../components/ConfirmDialog'
-import { Icon } from '../components/Icon'
+import { Button } from '../components/Button'
 import { PageHeader } from '../components/PageHeader'
 import { StatusBadge } from '../components/StatusBadge'
 import { SlidePanel } from '../components/SlidePanel'
@@ -337,35 +337,36 @@ export function SettingsPage() {
         <div className="panel settings-panel" aria-busy={disabled}>
           <div className="panel-body">
             <FormSection title="Dateiserver" id="dateiserver">
-              <button
-                type="button"
-                className="button"
+              <Button
+                label="Dateiserver hinzufügen"
+                icon="plus"
+                size="md"
                 disabled={disabled || !can_add_server(servers.length)}
-                onClick={() => set_server_dialog({ server: null })}
-              ><Icon name="plus" /> Dateiserver hinzufügen</button>
-              <div style={{ overflowX: 'auto', marginTop: 'var(--space-3)' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                on_click={() => set_server_dialog({ server: null })}
+              />
+              <div className="settings-server-table-scroll">
+                <table className="settings-server-table">
                   <thead>
                     <tr>
-                      {['Name', 'Adresse', 'Status', 'Aktionen'].map(label => <th key={label} style={{ padding: 'var(--space-2)', borderBottom: '1px solid var(--border)' }}>{label}</th>)}
+                      {['Name', 'Adresse', 'Status', 'Aktionen'].map(label => <th key={label}>{label}</th>)}
                     </tr>
                   </thead>
                   <tbody>
                     {servers.length === 0
-                      ? <tr><td colSpan={4} style={{ padding: 'var(--space-2)' }}>Keine Dateiserver gespeichert.</td></tr>
+                      ? <tr><td colSpan={4}>Keine Dateiserver gespeichert.</td></tr>
                       : servers.map(server => {
                         const result = file_server_checks[server.address] ?? null
                         const status = file_server_status(result)
                         const color = status.tone === 'success' ? 'var(--status-done)' : status.tone === 'danger' ? 'var(--status-failed)' : 'var(--text-muted)'
                         const detail = result && result !== 'pending' && !result.reachable ? result.detail : undefined
                         return <tr key={server.address}>
-                          <td style={{ padding: 'var(--space-2)', borderBottom: '1px solid var(--border)' }}>{server.name}</td>
-                          <td style={{ padding: 'var(--space-2)', borderBottom: '1px solid var(--border)' }}>{server.address}</td>
-                          <td style={{ padding: 'var(--space-2)', borderBottom: '1px solid var(--border)' }} title={detail}><StatusBadge meta={{ label: status.label, color }} /></td>
-                          <td style={{ padding: 'var(--space-2)', borderBottom: '1px solid var(--border)' }}>
-                            <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-                              <button type="button" className="button" disabled={disabled || removing_server} onClick={() => set_server_dialog({ server })}><Icon name="pencil" /> Bearbeiten</button>
-                              <button type="button" className="button" disabled={disabled || removing_server} onClick={() => set_server_to_remove(server)}><Icon name="trash" /> Entfernen</button>
+                          <td>{server.name}</td>
+                          <td>{server.address}</td>
+                          <td title={detail}><StatusBadge meta={{ label: status.label, color }} /></td>
+                          <td>
+                            <div className="settings-server-actions">
+                              <Button label="Bearbeiten" icon="pencil" icon_only size="sm" disabled={disabled || removing_server} on_click={() => set_server_dialog({ server })} />
+                              <Button label="Entfernen" icon="trash" icon_only size="sm" disabled={disabled || removing_server} on_click={() => set_server_to_remove(server)} />
                             </div>
                           </td>
                         </tr>
@@ -553,12 +554,12 @@ export function SettingsPage() {
               </div>
               <div className="form-field">
                 <div className="form-field-control">
-                  <button
-                    type="button"
-                    className="button"
+                  <Button
+                    label="Testmail senden"
+                    size="md"
                     disabled={disabled || sending_test || !test_address.trim()}
-                    onClick={() => { void send_test_mail() }}
-                  >Testmail senden</button>
+                    on_click={() => { void send_test_mail() }}
+                  />
                   <p className="form-field-help">Verwendet die gespeicherten Einstellungen</p>
                 </div>
               </div>

@@ -1,4 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
+import { Button } from '../../components/Button'
 import { FormField, FormSection } from '../../components/FormField'
 import { Icon } from '../../components/Icon'
 import { RowsField } from '../../components/RowsField'
@@ -68,12 +69,12 @@ function cached_preset_revision(id: string, revision: number): Promise<PresetRev
 
 
 function PresetSettingIndicator({ icon }: { icon: 'lock' | 'eye-off' }) {
-  if (icon === 'lock') return <Icon name="lock" size={14} />
+  if (icon === 'lock') return <Icon name="lock" size="sm" />
   return (
-    <span aria-hidden="true" style={{ position: 'relative', display: 'inline-flex' }}>
-      <Icon name="eye" size={14} />
-      <svg width="14" height="14" viewBox="0 0 14 14" style={{ position: 'absolute', inset: 0 }}>
-        <path d="M2 2l10 10" stroke="currentColor" strokeWidth="1.5" />
+    <span aria-hidden="true" className="module-preset-eye-off">
+      <Icon name="eye" size="sm" />
+      <svg className="icon icon-sm module-preset-eye-slash" viewBox="0 0 14 14">
+        <path d="M2 2l10 10" stroke="currentColor" />
       </svg>
     </span>
   )
@@ -323,8 +324,11 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
           const action = hint.action
           return <div className="module-settings-local-hint" key={`${key}-${index}`}>
             <span>{hint.text}</span>
-            {action?.kind === 'bind' && <span title={local_hints?.dirty ? 'Erst speichern oder verwerfen' : undefined}><button type="button" className="button" onClick={() => { void local_hints?.on_bind(action.worker_id) }} disabled={!local_hints?.can_edit || local_hints.dirty || local_hints.binding}>{action.label}</button></span>}
-            {action?.kind === 'link' && <a className="button" href={action.href}>{action.label}</a>}
+            {action?.kind === 'bind' && <span title={local_hints?.dirty ? 'Erst speichern oder verwerfen' : undefined}>
+              <Button label={action.label} size="md" on_click={() => { void local_hints?.on_bind(action.worker_id) }}
+                disabled={!local_hints?.can_edit || local_hints.dirty || local_hints.binding} />
+            </span>}
+            {action?.kind === 'link' && <Button label={action.label} size="md" href={action.href} />}
           </div>
         })}
       </div>}
@@ -337,7 +341,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
               {!selected_preset_id && <option value="" disabled>Preset wählen</option>}
               {preset_options.map(option => <option key={option.preset.id} value={option.preset.id}>{option.label}</option>)}
             </select>
-            {preset_selection_locked && <span className="form-field-help module-preset-setting-status"><Icon name="lock" size={14} />Gesperrt</span>}
+            {preset_selection_locked && <span className="form-field-help module-preset-setting-status"><Icon name="lock" size="sm" />Gesperrt</span>}
           </div>
         </div>}
         {graph_preset?.deleted && current_preset_ref && <div className="module-settings-local-hints" role="status">
@@ -346,7 +350,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
         {has_preset_update && <div className="module-settings-local-hints" role="status">
           <div className="module-settings-local-hint">
             <span>Preset „{data.module.preset!.name}“ wurde geändert.</span>
-            {!read_only && <button type="button" className="button" disabled={applying_update} onClick={() => { void accept_preset_update() }}>Übernehmen</button>}
+            {!read_only && <Button label="Übernehmen" size="md" disabled={applying_update} on_click={() => { void accept_preset_update() }} />}
           </div>
           {preset_update_error && <div className="form-field-error" role="alert">{preset_update_error}</div>}
         </div>}
@@ -384,10 +388,10 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
                     const can_accept = hint.can_accept && current_revision !== undefined && !read_only && !is_locked && Boolean(on_change)
                     return <div className="module-settings-local-hint" key={hint.id}>
                       <span>{hint.text}</span>
-                      {can_accept && <button type="button" className="button" onClick={() => on_change?.({
+                      {can_accept && <Button label="Übernehmen" size="md" on_click={() => on_change?.({
                         ...data.module,
                         settings: accept_profile_update(data.module.settings, data.module_type, hint.id, current_revision),
-                      })}>Übernehmen</button>}
+                      })} />}
                     </div>
                   })}
                 </div>}
@@ -428,7 +432,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
       </FormSection>
     </div>
     {sidebar && can_save_preset && <div className="module-settings-preset-save">
-      <button type="button" className="button" onClick={() => open_page({ kind: 'preset' })}>Als Preset speichern</button>
+      <Button label="Als Preset speichern" size="md" on_click={() => open_page({ kind: 'preset' })} />
     </div>}
   </div>
 
@@ -442,12 +446,10 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const direction = page_valid ? navigation.direction : 'back'
   return <>
     <header className="module-settings-header">
-      {!root && <button className="button" type="button" onClick={back} disabled={saving_preset || saving_profile}>
-        <Icon name="arrow-left" size={14} />Zurück
-      </button>}
-      <span className="module-node-icon"><Icon name={heading.icon} size={14} /></span>
+      {!root && <Button label="Zurück" icon="arrow-left" size="md" on_click={back} disabled={saving_preset || saving_profile} />}
+      <span className="module-node-icon"><Icon name={heading.icon} size="sm" /></span>
       <span>{heading.title}</span>
-      {root && read_only && <Icon name="lock" size={14} />}
+      {root && read_only && <Icon name="lock" size="sm" />}
     </header>
     <div className="module-settings-viewport">
       <div key={JSON.stringify(displayed_page)} className={`module-settings-body${direction ? ` page-${direction}` : ''}`}>

@@ -1,7 +1,6 @@
 import { useState } from 'react'
-import { EyeOff } from 'lucide-react'
+import { Button } from '../../components/Button'
 import { FormField } from '../../components/FormField'
-import { Icon } from '../../components/Icon'
 import { RowsField } from '../../components/RowsField'
 import { SlidePanel } from '../../components/SlidePanel'
 import { ApiError, create_preset, get_module_types, get_profile_refs, list_presets, list_profiles, update_preset } from '../../data/api'
@@ -141,7 +140,7 @@ export function PresetPanel({ module_type, preset, on_close, on_changed }: Prese
 
   return (
     <>
-      <SlidePanel open title={preset?.name ?? 'Neues Preset'} icon="presets" on_close={close} width={650} actions={[
+      <SlidePanel open title={preset?.name ?? 'Neues Preset'} icon="presets" on_close={close} actions={[
         { label: 'Abbrechen', icon: 'close', on_click: close, disabled: saving },
         { label: preset ? 'Speichern' : 'Anlegen', icon: preset ? 'save' : 'plus', primary: true, on_click: save, disabled: saving || !name_check_ready || Boolean(name_conflict) },
       ]}>
@@ -172,11 +171,9 @@ export function PresetPanel({ module_type, preset, on_close, on_changed }: Prese
           <div className="modules-setting-row">
             <div className="modules-setting-field"><span className="form-field-label">Preset</span></div>
             <div className="modules-setting-controls">
-              <button type="button" className="button" title={preset_locked ? 'Gesperrt' : 'Frei'}
-                aria-label={`Preset: ${preset_locked ? 'Gesperrt' : 'Frei'}`} disabled={saving}
-                onClick={() => change_setting_rule('_preset', 'lock', !preset_locked)}>
-                <Icon name={preset_locked ? 'lock' : 'lock-open'} />
-              </button>
+              <Button label={`Preset: ${preset_locked ? 'Gesperrt' : 'Frei'}`} title={preset_locked ? 'Gesperrt' : 'Frei'}
+                icon={preset_locked ? 'lock' : 'lock-open'} icon_only size="sm" disabled={saving}
+                on_click={() => change_setting_rule('_preset', 'lock', !preset_locked)} />
             </div>
           </div>
           {module_type.settings.map(setting => {
@@ -187,6 +184,7 @@ export function PresetPanel({ module_type, preset, on_close, on_changed }: Prese
             const display_value = setting.type === 'path' && value !== undefined ? to_path_ref(value).path : value
             const flags = preset_setting_flags(setting.key, locked_keys, hidden_keys, required_empty)
             const control_tooltip = required_empty ? 'Erst einen Wert eintragen' : undefined
+            const eye_disabled = saving || flags.eye_disabled
             const on_change = (new_value: FieldValue) => update_setting(setting.key, preset_setting_value(setting, new_value))
             const field_error = server_setting_errors[setting.key] ?? form_setting_errors[setting.key]
             const setting_refs = setting.type === 'rows' ? module_profile_refs({ ...module_type, settings: [setting] }, settings) : []
@@ -210,11 +208,11 @@ export function PresetPanel({ module_type, preset, on_close, on_changed }: Prese
                           const can_accept = hint.can_accept && current_revision !== undefined && !flags.locked && !flags.hidden && !saving
                           return <div className="module-settings-local-hint" key={hint.id}>
                             <span>{hint.text}</span>
-                            {can_accept && <button type="button" className="button" onClick={() => {
+                            {can_accept && <Button label="Übernehmen" on_click={() => {
                               set_settings(accept_profile_update(settings, module_type, hint.id, current_revision))
                               set_server_setting_errors({})
                               set_form_error('')
-                            }}>Übernehmen</button>}
+                            }} />}
                           </div>
                         })}
                       </div>}
@@ -225,18 +223,13 @@ export function PresetPanel({ module_type, preset, on_close, on_changed }: Prese
                   )}
                 </div>
                 {flags.show_controls && <div className="modules-setting-controls" title={control_tooltip}>
-                  <button type="button" className="button" title={control_tooltip ?? (flags.locked ? 'Gesperrt' : 'Frei')}
-                    aria-label={`${setting.label}: ${flags.locked ? 'Gesperrt' : 'Frei'}`}
-                    disabled={saving || flags.lock_disabled}
-                    onClick={() => change_setting_rule(setting.key, 'lock', !flags.locked)}>
-                    <Icon name={flags.locked ? 'lock' : 'lock-open'} />
-                  </button>
-                  <button type="button" className="button" title={control_tooltip ?? (flags.hidden ? 'Ausgeblendet' : 'Sichtbar')}
-                    aria-label={`${setting.label}: ${flags.hidden ? 'Ausgeblendet' : 'Sichtbar'}`}
-                    disabled={saving || flags.eye_disabled}
-                    onClick={() => change_setting_rule(setting.key, 'eye', !flags.hidden)}>
-                    {flags.hidden ? <EyeOff size={15} strokeWidth={1.75} aria-hidden /> : <Icon name="eye" />}
-                  </button>
+                  <Button label={`${setting.label}: ${flags.locked ? 'Gesperrt' : 'Frei'}`}
+                    title={control_tooltip ?? (flags.locked ? 'Gesperrt' : 'Frei')} icon={flags.locked ? 'lock' : 'lock-open'}
+                    icon_only size="sm" disabled={saving || flags.lock_disabled}
+                    on_click={() => change_setting_rule(setting.key, 'lock', !flags.locked)} />
+                  <Button label={`${setting.label}: ${flags.hidden ? 'Ausgeblendet' : 'Sichtbar'}`}
+                    title={control_tooltip ?? (flags.hidden ? 'Ausgeblendet' : 'Sichtbar')} icon={flags.hidden ? 'eye-off' : 'eye'}
+                    icon_only size="sm" disabled={eye_disabled} on_click={() => change_setting_rule(setting.key, 'eye', !flags.hidden)} />
                 </div>}
               </div>
             )

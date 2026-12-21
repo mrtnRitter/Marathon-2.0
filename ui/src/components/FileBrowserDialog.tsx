@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, ArrowRight, ArrowUp, List, RotateCw, Server, Table2 } from 'lucide-react'
+import { List, Table2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { ApiError, client_download_url, get_settings, get_workers, list_entries } from '../data/api'
 import type { EntryListing, Worker } from '../data/types'
@@ -9,6 +9,7 @@ import { use_auth_user } from '../data/auth'
 import { denied_message, no_client_message } from '../lib/local_worker'
 import type { LocalWorker } from '../lib/local_worker'
 import { LocalWorkerError, detect_local_worker, list_local_entries } from '../data/local_worker'
+import { Button } from './Button'
 import { FileBrowserPathBar } from './FileBrowserPathBar'
 import type { FileBrowserPathBarProps } from './FileBrowserPathBar'
 import { FileBrowserView } from './FileBrowserView'
@@ -507,34 +508,38 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
       >
         <header className="file-browser-dialog-header">
           <h2 id={title_id}>{props.title ?? default_title(props.mode)}</h2>
-          <button className="file-browser-dialog-close" type="button" aria-label="Schließen" onClick={close_dialog}>
-            <Icon name="close" size={16} />
-          </button>
+          <Button label="Schließen" icon="close" icon_only size="md" on_click={close_dialog} />
         </header>
         <div className="file-browser-dialog-controls">
           <div className="file-browser-dialog-navigation">
-            <button type="button" title="Zurück" aria-label="Zurück" disabled={!can_go_back(history)} onClick={() => {
+            <Button label="Zurück" icon="arrow-left" icon_only size="md" disabled={!can_go_back(history)} on_click={() => {
               const next = history_back(history_ref.current)
               set_history_value(next)
               const path = next.entries[next.index]
               if (path !== undefined) open_path(path, false)
-            }}><ArrowLeft aria-hidden="true" size={16} /></button>
-            <button type="button" title="Vor" aria-label="Vor" disabled={!can_go_forward(history)} onClick={() => {
-              const next = history_forward(history_ref.current)
-              set_history_value(next)
-              const path = next.entries[next.index]
-              if (path !== undefined) open_path(path, false)
-            }}><ArrowRight aria-hidden="true" size={16} /></button>
-            <button type="button" title="Nach oben" aria-label="Nach oben" disabled={current_path === null || (listing?.parent ?? (source?.kind === 'local' ? local_parent_path(current_path) : parent_path(current_path))) === null} onClick={() => {
-              if (current_path === null) return
-              const parent = listing?.parent ?? (source?.kind === 'local' ? local_parent_path(current_path) : parent_path(current_path))
-              if (parent !== null) open_path(parent, true)
-            }}><ArrowUp aria-hidden="true" size={16} /></button>
-            <button type="button" title="Aktualisieren" aria-label="Aktualisieren" disabled={current_path === null} onClick={() => {
-              if (current_path === null || source === null) return
-              cache_ref.current.delete(listing_cache_key(current_path, source))
-              open_path(current_path, false, true)
-            }}><RotateCw aria-hidden="true" size={16} /></button>
+            }} />
+            <span className="file-browser-dialog-forward">
+              <Button label="Vor" icon="arrow-left" icon_only size="md" disabled={!can_go_forward(history)} on_click={() => {
+                const next = history_forward(history_ref.current)
+                set_history_value(next)
+                const path = next.entries[next.index]
+                if (path !== undefined) open_path(path, false)
+              }} />
+            </span>
+            <span className="file-browser-dialog-up">
+              <Button label="Nach oben" icon="arrow-left" icon_only size="md" disabled={current_path === null || (listing?.parent ?? (source?.kind === 'local' ? local_parent_path(current_path) : parent_path(current_path))) === null} on_click={() => {
+                if (current_path === null) return
+                const parent = listing?.parent ?? (source?.kind === 'local' ? local_parent_path(current_path) : parent_path(current_path))
+                if (parent !== null) open_path(parent, true)
+              }} />
+            </span>
+            <span className="file-browser-dialog-refresh">
+              <Button label="Aktualisieren" icon="reprocess" icon_only size="md" disabled={current_path === null} on_click={() => {
+                if (current_path === null || source === null) return
+                cache_ref.current.delete(listing_cache_key(current_path, source))
+                open_path(current_path, false, true)
+              }} />
+            </span>
           </div>
           <FileBrowserPathBar {...path_bar_props} />
           <label className="file-browser-dialog-filter">
@@ -549,7 +554,7 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
               type="button"
               title={detected_worker?.worker_name ?? 'Dieser Rechner'}
               aria-pressed={source?.kind === 'local' && source.worker_id === detected_worker?.worker_id}
-              className={source?.kind === 'local' && source.worker_id === detected_worker?.worker_id ? 'active' : ''}
+              className={`file-browser-source${source?.kind === 'local' && source.worker_id === detected_worker?.worker_id ? ' active' : ''}`}
               onClick={() => {
                 user_source_action_ref.current = true
                 if (detected_worker !== null) {
@@ -559,7 +564,7 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
                   open_path_for_source('', true, local_source, false, true)
                 } else start_local_detection(true)
               }}
-            ><Server aria-hidden="true" size={16} /><span>{detected_worker?.worker_name ?? 'Dieser Rechner'}</span></button>
+            ><Icon name="server" size="md" /><span>{detected_worker?.worker_name ?? 'Dieser Rechner'}</span></button>
             <h3>Server</h3>
             {servers.length === 0 ? (
               <div className="file-browser-dialog-no-servers">
@@ -572,12 +577,12 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
                 type="button"
                 title={server.name}
                 aria-pressed={active_server === server}
-                className={active_server === server ? 'active' : ''}
+                className={`file-browser-source${active_server === server ? ' active' : ''}`}
                 onClick={() => {
                   user_source_action_ref.current = true
                   open_path_for_source(`\\\\${server.address}`, true, { kind: 'server' }, false, true)
                 }}
-              ><Server aria-hidden="true" size={16} /><span>{server.name}</span></button>
+              ><Icon name="server" size="md" /><span>{server.name}</span></button>
             ))}
             {user?.role === 'admin' && visible_workers.length > 0 && <>
               <h3>Worker</h3>
@@ -587,12 +592,12 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
                   type="button"
                   title={worker.name}
                   aria-pressed={source?.kind === 'local' && source.worker_id === worker.id}
-                  className={source?.kind === 'local' && source.worker_id === worker.id ? 'active' : ''}
+                  className={`file-browser-source${source?.kind === 'local' && source.worker_id === worker.id ? ' active' : ''}`}
                   onClick={() => {
                     user_source_action_ref.current = true
                     open_path_for_source('', true, { kind: 'local', worker_id: worker.id, worker_name: worker.name }, false, true)
                   }}
-                ><Server aria-hidden="true" size={16} /><span>{worker.name}</span></button>
+                ><Icon name="server" size="md" /><span>{worker.name}</span></button>
               ))}
             </>}
           </aside>
@@ -601,10 +606,10 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
               <div className="file-browser-dialog-local-message" role="status">
                 <p>{local_problem_text}</p>
                 {local_problem.kind === 'no_client' && <a href={client_download_url}>Client herunterladen</a>}
-                <button type="button" onClick={() => {
+                <Button label="Erneut versuchen" on_click={() => {
                   if (retry_detection) start_local_detection(true)
                   else if (source?.kind === 'local' && current_path !== null) open_path_for_source(current_path, false, source, true)
-                }}>Erneut versuchen</button>
+                }} />
               </div>
             </div>
           ) : (
@@ -629,8 +634,8 @@ export function FileBrowserDialog(props: FileBrowserDialogProps) {
           <div className="file-browser-dialog-footer-left">
             {listing !== null && <span className="file-browser-dialog-status">{status_text(visible_entries.length, selectable_entries.length, listing.truncated).join(' · ')}</span>}
             <div className="file-browser-dialog-view-toggle">
-              <button type="button" title="Liste" aria-label="Liste" aria-pressed={view === 'list'} onClick={() => handle_view_change('list')}><List aria-hidden="true" size={16} /></button>
-              <button type="button" title="Details" aria-label="Details" aria-pressed={view === 'details'} onClick={() => handle_view_change('details')}><Table2 aria-hidden="true" size={16} /></button>
+              <button className="file-browser-view-option" type="button" title="Liste" aria-label="Liste" aria-pressed={view === 'list'} onClick={() => handle_view_change('list')}><List className="icon icon-md" aria-hidden /></button>
+              <button className="file-browser-view-option" type="button" title="Details" aria-label="Details" aria-pressed={view === 'details'} onClick={() => handle_view_change('details')}><Table2 className="icon icon-md" aria-hidden /></button>
             </div>
           </div>
           <Toolbar actions={[

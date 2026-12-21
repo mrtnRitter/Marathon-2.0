@@ -84,3 +84,18 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 14. [ ] Einen Ausgangsordner auf einem anderen Rechner wählen und den Workflow dort bzw. von einem anderen Rechner aus prüfen. **Erwartet:** Der Rechnerbezug bleibt erhalten; die Prüfung benennt das Feld „Ausgänge 1: Ordner“.
 1. [ ] Eine Nicht-Mediendatei (z. B. `.txt`) durch Transcode schicken. **Erwartet:** Das Asset läuft sofort über „Fehler“ mit „Nicht verarbeitbar: Datei nicht lesbar: …“; es gibt keinen Ausgang „Abgelehnt“ mehr.
 6. [ ] Lauf mit Bitrate `0,5`, Puffer `auto` und Audio `320`. **Erwartet:** Datei mit ca. 0,5 Mbit/s Video und 320 kbit/s Ton; MP4 mit Faststart.
+
+## Release UI-Regelwerk – Sichtprüfung
+
+Seite → was prüfen → erwartetes Ergebnis:
+- Workflow-Liste → Name und Doppelklick → Name: Hand, heller bei Mouse-over, keine Unterstreichung, Klick öffnet Eigenschaften; Doppelklick auf die Zeile öffnet den Workflow.
+- Module (Presets und Profile) → Name und Doppelklick → Name: Hand, heller bei Mouse-over, keine Unterstreichung; Klick und Zeilendoppelklick öffnen Einstellungen.
+- Worker → Name und Doppelklick → Name: Hand, heller bei Mouse-over, keine Unterstreichung; Klick und Zeilendoppelklick öffnen Einstellungen.
+- Assets und Modul-Aktivität im Editor → Name und Doppelklick → Name: Hand, heller bei Mouse-over, keine Unterstreichung; Klick und Zeilendoppelklick öffnen das Asset-Detail.
+- Dashboard → Workflow-Zeile → Name bleibt Text; Doppelklick öffnet den Workflow.
+- Listen mit Auswahlspalte → Doppelklick auf Auswahl → wählt nur aus, öffnet nichts.
+- Nutzer und Papierkorb → Zeilenaktionen → Nutzer: neutrale Textknöpfe, kein B4; Papierkorb: ausgenommen.
+- Seiten, Panels und Dialoge → Hauptaktionen und Bestätigungen → Hauptaktionen orange, Bestätigungen rot gefüllt; Abbruch-Bestätigung mit weißem X auf Rot.
+- Gesperrte Elemente → Darstellung → einheitlich ausgegraut, ohne doppelte Abdunkelung.
+- Listen und Tabellen → Symbolknöpfe in Zeilen → ohne Rahmen und gleich groß; rote Symbole nur für Abbrechen, ‚Jobs abbrechen‘ und das Entfernen eines Eintrags aus einem Feld (Zeitfenster, Zeilen, Freigaben, Pfadzuordnung) sowie ‚Endgültig löschen‘ im Papierkorb (wie heute); Löschen und Wiederherstellen in Listen bleiben normal.
+- Gesamtbild → Oberfläche vergleichen → „wie heute, nur stringenter“; Leisten unverändert.

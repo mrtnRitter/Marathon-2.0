@@ -35,8 +35,11 @@ const activity_window_colors: Record<ActivityWindow, string> = {
   minute: 'var(--status-pending)',
 }
 
-const asset_columns: Column<Asset>[] = [
-  { key: 'name', label: 'Name' },
+const asset_columns = (open_asset: (row: Asset) => void): Column<Asset>[] => [
+  { key: 'name', label: 'Name', render: row => (
+    <button type="button" className="list-name" onClick={event => { event.stopPropagation(); open_asset(row) }}
+      onDoubleClick={event => event.stopPropagation()}>{row.name}</button>
+  ) },
   { key: 'status', label: 'Gesamtstatus', render: row => <StatusBadge meta={asset_status_meta[row.status]} /> },
   { key: 'step_status', label: 'Schritt', render: row => (row.step_status ? <StatusBadge meta={step_status_meta[row.step_status]} /> : '–') },
   { key: 'updated_at', label: 'Geändert', render: row => format_relative(row.updated_at) },
@@ -46,6 +49,7 @@ const asset_columns: Column<Asset>[] = [
 /** Module view in monitor mode: jobs, affected assets, involved workers and logs. */
 export function ModuleActivityPanel({ workflow_id, data, on_close }: { workflow_id: string; data: ModuleNodeData; on_close: () => void }) {
   const navigate = useNavigate()
+  const open_asset = (row: Asset) => navigate(`/assets/${row.id}`)
   const [tab, set_tab] = useState<'jobs' | 'assets' | 'workers' | 'logs' | 'settings'>('jobs')
   const tabs_ref = useRef<HTMLDivElement>(null)
   const [panel_width, set_panel_width] = useState(320)
@@ -105,7 +109,7 @@ export function ModuleActivityPanel({ workflow_id, data, on_close }: { workflow_
           />
           {!activity ? (loading ? <div className="module-activity-loading"><Spinner active={loading} /></div> : <div className="loading">Lade</div>) : ({
             jobs: <DataTable columns={job_columns} rows={activity.jobs} row_key={row => row.id} empty_text="Keine Jobs an diesem Modul" />,
-            assets: <DataTable columns={asset_columns} rows={activity.assets} row_key={row => row.id} on_row_open={row => navigate(`/assets/${row.id}`)} empty_text="Keine Assets an diesem Modul" />,
+            assets: <DataTable columns={asset_columns(open_asset)} rows={activity.assets} row_key={row => row.id} on_row_open={open_asset} empty_text="Keine Assets an diesem Modul" />,
             workers: <DataTable columns={worker_columns} rows={activity.workers} row_key={row => row.id} empty_text="Keine Worker beteiligt" />,
             logs: <LogView lines={activity.logs} live={data.module.counters.running > 0} module_log />,
           }[tab])}

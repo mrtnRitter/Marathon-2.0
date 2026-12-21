@@ -2,15 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
-  ChevronDown,
-  ChevronUp,
   File,
   FileArchive,
   FileImage,
   FileMusic,
   FileText,
   FileVideoCamera,
-  Folder,
 } from 'lucide-react'
 import { icon_group } from '../lib/file_browser'
 import type { BrowserEntry, BrowserView as BrowserViewKind, SortDirection, SortKey } from '../lib/file_browser'
@@ -24,6 +21,7 @@ import {
   size_label,
   type_label,
 } from '../lib/file_browser_view'
+import { Icon } from './Icon'
 import './FileBrowserView.css'
 
 export interface FileBrowserViewProps {
@@ -40,15 +38,15 @@ export interface FileBrowserViewProps {
 }
 
 function EntryIcon({ entry }: { entry: BrowserEntry }) {
-  const props = { size: 16, strokeWidth: 1.75, 'aria-hidden': true as const }
+  const icon_props = { className: 'icon icon-md', 'aria-hidden': true } as const
   switch (icon_group(entry)) {
-    case 'folder': return <Folder {...props} className="file-browser-icon-folder" />
-    case 'video': return <FileVideoCamera {...props} />
-    case 'audio': return <FileMusic {...props} />
-    case 'image': return <FileImage {...props} />
-    case 'document': return <FileText {...props} />
-    case 'archive': return <FileArchive {...props} />
-    default: return <File {...props} />
+    case 'folder': return <span className="file-browser-icon-folder"><Icon name="folder" size="md" /></span>
+    case 'video': return <FileVideoCamera {...icon_props} />
+    case 'audio': return <FileMusic {...icon_props} />
+    case 'image': return <FileImage {...icon_props} />
+    case 'document': return <FileText {...icon_props} />
+    case 'archive': return <FileArchive {...icon_props} />
+    default: return <File {...icon_props} />
   }
 }
 
@@ -171,9 +169,7 @@ export function FileBrowserView({
     return (
       <button className="file-browser-sort" type="button" aria-pressed={active} onClick={() => on_sort(key)}>
         <span>{label}</span>
-        {active && (sort_direction === 'asc'
-          ? <ChevronUp size={14} strokeWidth={1.75} aria-hidden="true" />
-          : <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />)}
+        {active && <Icon name={sort_direction === 'asc' ? 'chevron-up' : 'chevron-down'} size="sm" />}
       </button>
     )
   }

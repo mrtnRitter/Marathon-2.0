@@ -37,7 +37,10 @@ export function AssetList({ workflow_id, workflows, initial_status, workflow_acc
   const workflow_name = (id: string) => workflows?.find(workflow => workflow.id === id)?.name ?? id
   const open = (id: string) => navigate(`/assets/${id}`)
   const columns: Column<Asset>[] = [
-    { key: 'name', label: 'Name', render: row => <strong>{row.name}</strong> },
+    { key: 'name', label: 'Name', render: row => (
+      <button type="button" className="list-name" onClick={event => { event.stopPropagation(); open(row.id) }}
+        onDoubleClick={event => event.stopPropagation()}>{row.name}</button>
+    ) },
     ...(workflows ? [{ key: 'workflow_id', label: 'Workflow', render: (row: Asset) => workflow_name(row.workflow_id) }] : []),
     { key: 'status', label: 'Gesamtstatus', render: row => <StatusBadge meta={asset_status_meta[row.status]} /> },
     { key: 'current_module', label: 'Aktuelles Modul', render: row => row.current_module ?? <span className="dim">–</span> },

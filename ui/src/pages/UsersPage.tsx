@@ -1,4 +1,5 @@
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
+import { Button, type ButtonProps } from '../components/Button'
 import { PageHeader } from '../components/PageHeader'
 import { Spinner } from '../components/Spinner'
 import { SlidePanel } from '../components/SlidePanel'
@@ -14,6 +15,12 @@ import './UsersPage.css'
 
 function error_detail(error: unknown): string {
   return error instanceof ApiError ? error.detail : String(error)
+}
+
+function row_action(props: Pick<ButtonProps, 'label' | 'disabled' | 'on_click'>): ReactNode {
+  return <span className="users-row-action" onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
+    <Button {...props} size="sm" />
+  </span>
 }
 
 export function UsersPage() {
@@ -160,7 +167,7 @@ export function UsersPage() {
     {
       key: 'session_count', label: 'Sitzungen', render: user => <div className="users-session-details">
         <span>{user.session_count}</span>
-        <button type="button" className="button" aria-expanded={expanded_session_users.includes(user.id)}
+        <button type="button" className="users-session-toggle" aria-expanded={expanded_session_users.includes(user.id)}
           aria-controls={`users-sessions-${user.id}`} aria-label={`Details zu ${user.session_count} Sitzungen von ${account_label(user)}`}
           onClick={event => { event.stopPropagation(); open_sessions(user) }}
           onDoubleClick={event => event.stopPropagation()}>Details</button>
@@ -170,15 +177,13 @@ export function UsersPage() {
     { key: 'locked_until', label: 'Status', render: user => user.locked_until ? `Gesperrt bis ${format_datetime(user.locked_until)}` : '', sort_value: user => user.locked_until ?? '' },
     {
       key: 'actions', label: 'Aktionen', render: user => <div className="users-actions">
-        <button type="button" className="button" disabled={busy_user_ids.includes(user.id) || user.session_count === 0}
-          onClick={event => { event.stopPropagation(); void perform_user_action(user.id, () => sign_out_all(user.id)) }}
-          onDoubleClick={event => event.stopPropagation()}>Alle abmelden</button>
-        {user.locked_until && <button type="button" className="button" disabled={busy_user_ids.includes(user.id)}
-          onClick={event => { event.stopPropagation(); void perform_user_action(user.id, () => unlock_user(user.id)) }}
-          onDoubleClick={event => event.stopPropagation()}>Sperre aufheben</button>}
-        <button type="button" className="button" disabled={busy_user_ids.includes(user.id) || user.protected || user.id === current_user?.id}
-          onClick={event => { event.stopPropagation(); request_delete([user]) }}
-          onDoubleClick={event => event.stopPropagation()}>Löschen</button>
+        {row_action({ label: 'Alle abmelden',
+          disabled: busy_user_ids.includes(user.id) || user.session_count === 0,
+          on_click: () => { void perform_user_action(user.id, () => sign_out_all(user.id)) } })}
+        {user.locked_until && row_action({ label: 'Sperre aufheben', disabled: busy_user_ids.includes(user.id),
+          on_click: () => { void perform_user_action(user.id, () => unlock_user(user.id)) } })}
+        {row_action({ label: 'Löschen', disabled: busy_user_ids.includes(user.id) || user.protected || user.id === current_user?.id,
+          on_click: () => request_delete([user]) })}
       </div>,
       sort_value: () => '',
     },
@@ -250,9 +255,8 @@ export function UsersPage() {
                                   <td>{format_datetime(session.created_at)}</td>
                                   <td>{format_datetime(session.last_seen_at)}</td>
                                   <td>{format_datetime(session.expires_at)}</td>
-                                  <td><button type="button" className="button" disabled={busy_session_id === session.id}
-                                    onClick={event => { event.stopPropagation(); void remove_session(user.id, session.id) }}
-                                    onDoubleClick={event => event.stopPropagation()}>Abmelden</button></td>
+                                  <td>{row_action({ label: 'Abmelden', disabled: busy_session_id === session.id,
+                                    on_click: () => { void remove_session(user.id, session.id) } })}</td>
                                 </tr>)}</tbody>
                               </table>}
                         </td>

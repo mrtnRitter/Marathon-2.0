@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { FieldSpec, FieldValue, ModuleSettingColumn, Profile, ProfileRef, ProfileReference, RowCellValue, RowValue } from '../data/types'
 import { column_profile_kind, profile_options } from '../lib/profiles'
 import { new_row_id } from '../lib/module_outputs'
@@ -7,7 +7,7 @@ import { get_workers } from '../data/api'
 import { path_chip, selected_path_ref, to_path_ref, typed_path_ref } from '../lib/path_ref'
 import { FileBrowserDialog } from './FileBrowserDialog'
 import { PatternInput } from './PatternInput'
-import { Icon } from './Icon'
+import { Button } from './Button'
 import './RowsField.css'
 
 interface Props {
@@ -85,7 +85,7 @@ function RowsTable({ setting, value, on_change, read_only = false, error, profil
           <thead>
             <tr>
               {columns.map(column => <th key={column.key} scope="col">{column.label}</th>)}
-              <th scope="col" aria-label="Aktionen" />
+              <th className="rows-field-actions" scope="col" aria-label="Aktionen" />
             </tr>
           </thead>
           <tbody>
@@ -134,19 +134,16 @@ function RowsTable({ setting, value, on_change, read_only = false, error, profil
                     )
                   })}
                   <td className="rows-field-actions">
-                    <button type="button" className="button rows-field-remove" aria-label="Entfernen" title="Entfernen" disabled={read_only} onClick={() => remove_row(row_index)}>
-                      <Icon name="trash" />
-                    </button>
+                    <Button label="Entfernen" icon="trash" icon_only variant="danger" size="sm" disabled={read_only} on_click={() => remove_row(row_index)} />
                   </td>
                 </tr>
               )
             })}
           </tbody>
         </table>
-        <button type="button" className="button rows-field-add" disabled={read_only} onClick={add_row}>
-          <Icon name="plus" />
-          {setting.add_label ?? 'Hinzufügen'}
-        </button>
+        <div className="rows-field-add">
+          <Button label={setting.add_label ?? 'Hinzufügen'} icon="plus" size="md" disabled={read_only} on_click={add_row} />
+        </div>
         {has_error && <div className="form-field-error">{error}</div>}
         {setting.help && <div className="form-field-help">{setting.help}</div>}
       </div>
@@ -177,18 +174,19 @@ function BlockRows({ setting, value, on_change, read_only = false, error, profil
     }).catch(() => {})
     return () => { active = false }
   }, [needs_worker_names])
+  const blocks = useRef<HTMLDivElement>(null)
   const flash = useRef<Animation | null>(null)
   useEffect(() => () => { flash.current?.cancel() }, [])
 
   const update_row = (index: number, row: RowValue) => on_change(rows.map((item, position) => position === index ? row : item))
-  const move = (event: MouseEvent<HTMLButtonElement>, index: number, direction: -1 | 1) => {
+  const move = (index: number, direction: -1 | 1) => {
     const next = move_block_row(rows, index, direction)
     if (next === rows) return
     flash.current?.cancel()
-    const block = event.currentTarget.closest('.rows-field-block')
+    const block = blocks.current?.children.item(index)
     if (block?.animate) flash.current = block.animate([
-      { boxShadow: 'inset 0 0 0 2px var(--accent)' },
-      { boxShadow: 'inset 0 0 0 2px transparent' },
+      { boxShadow: 'inset 0 0 0 var(--line-mark) var(--accent)' },
+      { boxShadow: 'inset 0 0 0 var(--line-mark) transparent' },
     ], { duration: 1000 })
     on_change(next)
   }
@@ -235,28 +233,29 @@ function BlockRows({ setting, value, on_change, read_only = false, error, profil
   return <div className="form-field form-field-rows">
     <div className="form-field-label">{setting.label}</div>
     <div className="form-field-control" aria-disabled={read_only || undefined}>
-      <div className="rows-field-blocks" aria-label={setting.label} role="group">
+      <div className="rows-field-blocks" ref={blocks} aria-label={setting.label} role="group">
         {rows.map((item, index) => {
           const row = item && typeof item === 'object' && !Array.isArray(item) ? item : {}
           return <div className="rows-field-block" aria-disabled={read_only || undefined} key={setting.row_id ? String(row.id ?? index) : index}>
             <div className="rows-field-block-header">
               {name_column && render_cell(row, index, name_column)}
               <div className="rows-field-block-actions">
-                <button type="button" className="button rows-field-remove" aria-label="Nach oben" title="Nach oben"
-                  disabled={read_only || index === 0} onClick={event => move(event, index, -1)}><Icon name="chevron-up" /></button>
-                <button type="button" className="button rows-field-remove" aria-label="Nach unten" title="Nach unten"
-                  disabled={read_only || index === rows.length - 1} onClick={event => move(event, index, 1)}><Icon name="chevron-down" /></button>
-                <button type="button" className="button rows-field-remove" aria-label="Entfernen" title="Entfernen"
-                  disabled={read_only} onClick={() => on_change(rows.filter((_, position) => position !== index))}><Icon name="trash" /></button>
+                <Button label="Nach oben" icon="chevron-up" icon_only size="sm"
+                  disabled={read_only || index === 0} on_click={() => move(index, -1)} />
+                <Button label="Nach unten" icon="chevron-down" icon_only size="sm"
+                  disabled={read_only || index === rows.length - 1} on_click={() => move(index, 1)} />
+                <Button label="Entfernen" icon="trash" icon_only variant="danger" size="sm"
+                  disabled={read_only} on_click={() => on_change(rows.filter((_, position) => position !== index))} />
               </div>
             </div>
             {columns.filter(column => column !== name_column).map(column => render_cell(row, index, column))}
           </div>
         })}
       </div>
-      <button type="button" className="button rows-field-add" disabled={read_only} onClick={() => on_change([...rows, new_block_row(setting, setting.row_id ? new_row_id() : '')])}>
-        <Icon name="plus" />{setting.add_label ?? 'Hinzufügen'}
-      </button>
+      <div className="rows-field-add">
+        <Button label={setting.add_label ?? 'Hinzufügen'} icon="plus" size="md" disabled={read_only}
+          on_click={() => on_change([...rows, new_block_row(setting, setting.row_id ? new_row_id() : '')])} />
+      </div>
       {error && <div className="form-field-error">{error}</div>}
       {setting.help && <div className="form-field-help">{setting.help}</div>}
     </div>
@@ -316,8 +315,8 @@ function BlockCell({ column, row, row_index, read_only, invalid, profiles, refs,
     {path === null ? control : <div className="form-field-row form-field-path-row">
       {chip !== null && <span className="form-field-path-chip">{chip}</span>}
       {control}
-      {!read_only && <button type="button" className="button" title="Ordner wählen" aria-label="Ordner wählen"
-        onClick={() => set_dialog_open(true)}><Icon name="folder-open" /></button>}
+      {!read_only && <Button label="Ordner wählen" icon="folder-open" icon_only size="md"
+        on_click={() => set_dialog_open(true)} />}
       {dialog_open && !read_only && <FileBrowserDialog open mode="folder" initial_path={path}
         on_select={(selected, worker) => on_change(selected_path_ref(selected, worker))} on_close={() => set_dialog_open(false)} />}
     </div>}

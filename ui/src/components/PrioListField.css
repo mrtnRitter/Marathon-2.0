@@ -1,16 +1,12 @@
 .priolist-field { min-width: 0; }
 .priolist-table { width: 100%; border-collapse: collapse; font-size: var(--font-size-sm); }
 .priolist-table th { padding: 0 var(--space-1) var(--space-1); text-align: left; color: var(--text-muted); font-size: var(--font-size-xs); font-weight: 500; }
-.priolist-table th:first-child { width: 48px; }
-.priolist-table th:last-child { width: 120px; }
+.priolist-table th:first-child { width: 7ch; }
+.priolist-table th:last-child { width: 18ch; }
 .priolist-table td { padding: var(--space-1); border-top: 1px solid var(--border); }
 .priolist-number { color: var(--text-muted); text-align: center; }
-.priolist-table .input { width: 100%; min-width: 0; }
-.priolist-actions { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1); }
-.priolist-icon-button { display: inline-flex; align-items: center; justify-content: center; padding: 5px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); cursor: pointer; }
-.priolist-icon-button:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
-.priolist-icon-button:disabled { cursor: default; }
-.priolist-order-actions { display: flex; justify-content: flex-end; gap: 2px; }
-.priolist-action-button { width: 100%; justify-content: flex-start; gap: 4px; padding: 4px 6px; font-size: var(--font-size-xs); white-space: nowrap; }
+.priolist-table .input { width: 100%; min-width: 0; height: var(--control-md); padding-block: 0; }
+.priolist-actions { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); }
+.priolist-order-actions { display: flex; gap: var(--space-0-5); }
 .priolist-empty { padding: var(--space-2) 0; color: var(--text-dim); font-size: var(--font-size-sm); }
 .priolist-add { margin-top: var(--space-2); }

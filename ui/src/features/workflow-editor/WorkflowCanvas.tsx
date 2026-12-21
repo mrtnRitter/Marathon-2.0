@@ -616,7 +616,7 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
             )}
           </div>
         </div>
-        <SlidePanel open={impact !== null} title={<><span className="issue-mark"><Icon name="alert" size={16} /></span> Warnung</>} on_close={close_impact}
+        <SlidePanel open={impact !== null} title={<><span className="issue-mark"><Icon name="alert" size="md" /></span> Warnung</>} on_close={close_impact}
           actions={[
             { label: 'Abbrechen', icon: 'close', on_click: close_impact, disabled: saving },
             { label: 'Speichern', icon: 'save', primary: true, on_click: confirm_save, disabled: saving || pending_graph_input === null || !editing },

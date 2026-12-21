@@ -3,6 +3,7 @@ import { FormField } from '../../components/FormField'
 import type { ScheduleInput, ScheduleUnit } from '../../data/types'
 import { default_schedule, from_local_input, normalize_interval, schedule_error, schedule_unit_meta, to_local_input } from '../../lib/schedule'
 import { format_datetime } from '../../lib/format'
+import './ScheduleFields.css'
 
 export function ScheduleFields({ value, on_change, disabled, next_run_at }: { value: ScheduleInput | null; on_change: (value: ScheduleInput | null) => void; disabled?: boolean; next_run_at?: string | null }) {
   const [every_text, set_every_text] = useState(value ? String(value.every) : '')
@@ -48,7 +49,7 @@ export function ScheduleFields({ value, on_change, disabled, next_run_at }: { va
         <>
           <div className="form-field">
             <label className="form-field-label" htmlFor="schedule-every">Alle</label>
-            <div className="form-field-control" style={{ display: 'flex', gap: 'var(--space-2)' }}>
+            <div className="form-field-control workflow-schedule-interval">
               <input id="schedule-every" className="input" type="number" min={1} max={schedule_unit_meta[value.unit].max} value={every_text} disabled={disabled} onChange={event => on_every_change(event.target.value)} onBlur={normalize_current_interval} />
               <select className="input" aria-label="Zeiteinheit" value={value.unit} disabled={disabled} onChange={event => change_unit(event.target.value as ScheduleUnit)}>
                 {(Object.keys(schedule_unit_meta) as ScheduleUnit[]).map(unit => <option key={unit} value={unit}>{schedule_unit_meta[unit].label}</option>)}
@@ -61,7 +62,7 @@ export function ScheduleFields({ value, on_change, disabled, next_run_at }: { va
               <input id="schedule-start" className="input" type="datetime-local" value={to_local_input(value.start)} disabled={disabled} onChange={event => on_change({ ...value, start: from_local_input(event.target.value) })} />
             </div>
           </div>
-          {error && <div className="form-field-help" style={{ color: 'var(--status-failed)' }}>{error}</div>}
+          {error && <div className="form-field-error">{error}</div>}
           {!error && next_run_at && <div className="form-field-help">Nächster Start: {format_datetime(next_run_at)}</div>}
         </>
       )}

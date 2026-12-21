@@ -62,7 +62,7 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
   const layered_rows = layered_output_rows(output_groups, module_type.outputs_from)
   const description = module.description?.trim() ?? ''
   const running = module.counters.running > 0
-  const lock_icon = <Icon name="lock" size={13} />
+  const lock_icon = <Icon name="lock" size="sm" />
   useEffect(() => {
     if (previous_connection_state.current === connection_in_progress) return
     previous_connection_state.current = connection_in_progress
@@ -80,20 +80,20 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
           onMouseDown={event => event.stopPropagation()}
           onClick={event => { event.stopPropagation(); actions?.toggle_lock(module.id) }}
         >
-          <Icon name={module.locked ? 'lock' : 'lock-open'} size={13} />
+          <Icon name={module.locked ? 'lock' : 'lock-open'} size="sm" />
         </button>
       ) : module.locked ? (
         <span className="module-node-lock locked" title="Gesperrt" aria-label="Gesperrt">{lock_icon}</span>
       ) : null}
       {module_type.has_input && <Handle type="target" id="in" position={Position.Top} className={`module-handle module-input-handle${connection_in_progress ? ' connecting' : ''}`} isConnectable={mode === 'edit' && !module.locked} isConnectableStart={false} isConnectableEnd={mode === 'edit' && !module.locked} />}
       <div className="module-node-head" style={progress_amount === null ? undefined : { backgroundImage: progress_background(progress_amount) }}>
-        <span className="module-node-icon"><Icon name={module_type.icon} size={16} /></span>
+        <span className="module-node-icon"><Icon name={module_type.icon} size="md" /></span>
         <div className="module-node-title">
           <div className="module-node-name" title={module.name}>{module.name}</div>
           <div className="module-node-type">{module_type.name}</div>
           {description && <div className="module-node-desc" title={description}>{description}</div>}
         </div>
-        {local_hint && <span className="module-node-local-warning" title={local_hint.text} aria-label={local_hint.text}><Icon name="alert" size={14} /></span>}
+        {local_hint && <span className="module-node-local-warning" title={local_hint.text} aria-label={local_hint.text}><Icon name="alert" size="sm" /></span>}
         {displayed_progress_view !== null && progress_text && progress_entry && (progress_entry.kind === 'job' ? (
           <button
             type="button"
@@ -107,10 +107,9 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
               set_progress_view(next_view)
               save_progress_view(progress_storage(), progress_key, next_view)
             }}
-            style={{ appearance: 'none', background: 'none', border: 0, padding: 0, color: 'var(--text-muted)', fontSize: 'var(--font-size-xs)', whiteSpace: 'nowrap', cursor: 'pointer' }}
           >{progress_text}</button>
         ) : (
-          <span className="module-node-progress" style={{ color: "var(--text-muted)", fontSize: "var(--font-size-xs)", whiteSpace: "nowrap" }}>{progress_text}</span>
+          <span className="module-node-progress">{progress_text}</span>
         ))}
       </div>
       {mode === 'monitor' && (

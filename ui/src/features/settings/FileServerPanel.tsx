@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Eye, EyeOff } from 'lucide-react'
+import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
 import { SlidePanel } from '../../components/SlidePanel'
 import { check_file_server } from '../../data/api'
@@ -109,11 +109,13 @@ export function FileServerPanel({ open, server, on_close, on_save }: Props) {
       </div>
       <div className="form-field">
         <label className="form-field-label" htmlFor="file-server-password">Passwort</label>
-        <div className="form-field-control" style={{ display: 'flex', gap: 'var(--space-2)' }}>
-          <input id="file-server-password" className="input" style={{ flex: 1, minWidth: 0 }} type={show_password ? 'text' : 'password'} autoComplete="new-password" placeholder={server?.has_password && !clear_password ? 'gespeichert' : undefined} value={password} onChange={event => { set_password(event.target.value); set_clear_password(false); set_save_error(null) }} />
-          <button type="button" className="button" aria-label={show_password ? 'Passwort verbergen' : 'Passwort anzeigen'} aria-pressed={show_password} onClick={() => set_show_password(value => !value)}>{show_password ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}</button>
+        <div className="form-field-control settings-server-password">
+          <input id="file-server-password" className="input" type={show_password ? 'text' : 'password'} autoComplete="new-password" placeholder={server?.has_password && !clear_password ? 'gespeichert' : undefined} value={password} onChange={event => { set_password(event.target.value); set_clear_password(false); set_save_error(null) }} />
+          <Button label={show_password ? 'Passwort verbergen' : 'Passwort anzeigen'} icon="eye" icon_only size="sm" on_click={() => set_show_password(value => !value)} />
         </div>
-        {server?.has_password && <button type="button" className="button" style={{ marginTop: 'var(--space-2)' }} onClick={() => { set_password(''); set_clear_password(true); set_save_error(null) }}>Passwort löschen</button>}
+        {server?.has_password && <div className="settings-server-password-clear">
+          <Button label="Passwort löschen" on_click={() => { set_password(''); set_clear_password(true); set_save_error(null) }} />
+        </div>}
       </div>
       {check_result === 'pending' && <div role="status" style={{ color: check_color }}>Wird geprüft …</div>}
       {check_result && check_result !== 'pending' && <div role="status" style={{ color: check_color }}><Icon name={check_result.reachable ? 'check' : 'close'} /> {check_result.reachable ? 'Erreichbar' : 'Nicht erreichbar'} · {check_result.detail}</div>}

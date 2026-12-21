@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { ModuleType } from '../data/types'
 import { add_skill, available_skills, move_skill, remove_skill, shown_skills } from '../lib/skills'
-import { Icon } from './Icon'
+import { Button } from './Button'
 import './SkillListField.css'
 
 interface Props {
@@ -30,15 +30,12 @@ export function SkillListField({ value, capabilities, modules, on_change, disabl
                 <td>{module_name(id)}</td>
                 <td>
                   <div className="skill-list-actions">
-                    <button type="button" className="skill-list-icon-button" aria-label="Hoch" disabled={disabled || index === 0} onClick={() => on_change(move_skill(skills, index, -1))}>
-                      <Icon name="chevron-up" size={16} />
-                    </button>
-                    <button type="button" className="skill-list-icon-button" aria-label="Runter" disabled={disabled || index === skills.length - 1} onClick={() => on_change(move_skill(skills, index, 1))}>
-                      <Icon name="chevron-down" size={16} />
-                    </button>
-                    <button type="button" className="skill-list-icon-button" aria-label={`Entfernen: ${module_name(id)}`} disabled={disabled} onClick={() => on_change(remove_skill(skills, index))}>
-                      <Icon name="close" size={16} />
-                    </button>
+                    <Button label="Hoch" icon="chevron-up" icon_only size="sm"
+                      disabled={disabled || index === 0} on_click={() => on_change(move_skill(skills, index, -1))} />
+                    <Button label="Runter" icon="chevron-down" icon_only size="sm"
+                      disabled={disabled || index === skills.length - 1} on_click={() => on_change(move_skill(skills, index, 1))} />
+                    <Button label={`Entfernen: ${module_name(id)}`} icon="close" icon_only variant="danger" size="sm"
+                      disabled={disabled} on_click={() => on_change(remove_skill(skills, index))} />
                   </div>
                 </td>
               </tr>
@@ -51,9 +48,8 @@ export function SkillListField({ value, capabilities, modules, on_change, disabl
           <option value="">Modultyp wählen</option>
           {available.map(id => <option key={id} value={id}>{module_name(id)}</option>)}
         </select>
-        <button type="button" className="button" disabled={disabled || !new_skill || !available.includes(new_skill)} onClick={() => { on_change(add_skill(skills, new_skill)); set_new_skill('') }}>
-          Fähigkeit hinzufügen
-        </button>
+        <Button label="Fähigkeit hinzufügen" size="md" disabled={disabled || !new_skill || !available.includes(new_skill)}
+          on_click={() => { on_change(add_skill(skills, new_skill)); set_new_skill('') }} />
       </div>
     </div>
   )

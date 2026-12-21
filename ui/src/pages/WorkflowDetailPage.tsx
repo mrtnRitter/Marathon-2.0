@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
+import { Button } from '../components/Button'
 import { IssueMark } from '../components/IssueMark'
 import { StatusBadge } from '../components/StatusBadge'
 import { Tabs } from '../components/Tabs'
@@ -224,8 +225,8 @@ export function WorkflowDetailPage() {
       </PageHeader>
       {hint && <div className="workflow-local-hint-banner" role="status">
         <span>{hint.text}</span>
-        {hint.action?.kind === 'bind' && <span title={dirty ? 'Erst speichern oder verwerfen' : undefined}><button type="button" className="button" onClick={() => { if (hint.action?.kind === 'bind') void bind_worker(hint.action.worker_id) }} disabled={!can_edit || dirty || binding}>{hint.action.label}</button></span>}
-        {hint.action?.kind === 'link' && <a className="button" href={hint.action.href}>{hint.action.label}</a>}
+        {hint.action?.kind === 'bind' && <span title={dirty ? 'Erst speichern oder verwerfen' : undefined}><Button label={hint.action.label} on_click={() => { if (hint.action?.kind === 'bind') void bind_worker(hint.action.worker_id) }} disabled={!can_edit || dirty || binding} /></span>}
+        {hint.action?.kind === 'link' && <Button label={hint.action.label} href={hint.action.href} />}
       </div>}
       {workflow && tab === 'modules' && <div className="page-content flush"><LocalHintsContext.Provider value={hint_context}><WorkflowCanvas key={`${workflow_id}-${canvas_revision}`} workflow_id={workflow_id} graph={graph} module_types={module_types} module_types_loaded={module_types_data !== undefined} graph_loading={graph_loading} on_graph_reload={reload_graph} mode={current_mode} on_mode_change={set_mode} can_edit={can_edit} on_saved={reload} header_slots={header_slots} on_dirty_change={set_dirty} /></LocalHintsContext.Provider></div>}
       {workflow && tab === 'assets' && <div className="page-content"><AssetList workflow_id={workflow_id} workflow_access={workflow.access} /></div>}
@@ -233,7 +234,7 @@ export function WorkflowDetailPage() {
       <SlidePanel open={stop_panel_open} title={stop_panel_title(1)} icon={workflow_cancel_action_icon}
         on_close={() => { if (!stopping) set_stop_panel_open(false) }} actions={[
           { label: workflow_cancel_back_label, icon: 'close', on_click: () => set_stop_panel_open(false), disabled: stopping },
-          { label: workflow_cancel_confirm_label(1), icon: workflow_cancel_action_icon, danger: true, on_click: () => { void run_stop() }, disabled: stopping },
+          { label: workflow_cancel_confirm_label(1), icon: 'close', danger: true, on_click: () => { void run_stop() }, disabled: stopping },
         ]}>
         <p>{workflow ? stop_confirm_text(open_asset_count([workflow])) : ''}</p>
       </SlidePanel>
@@ -242,7 +243,7 @@ export function WorkflowDetailPage() {
           ...(start_prompt?.bound ? [{ label: start_prompt.bound.label, icon: 'play', on_click: () => { set_start_prompt(null); void run_start() }, disabled: binding || busy }] : []),
           { label: 'Abbrechen', icon: 'close', on_click: () => set_start_prompt(null), disabled: binding || busy },
         ]}>
-        {start_prompt?.here && <span title={dirty ? 'Erst speichern oder verwerfen' : undefined}><button type="button" className="button button-primary" onClick={() => { void choose_here() }} disabled={!can_edit || dirty || binding || busy}>{start_prompt.here.label}</button></span>}
+        {start_prompt?.here && <span title={dirty ? 'Erst speichern oder verwerfen' : undefined}><Button label={start_prompt.here.label} variant="primary" on_click={() => { void choose_here() }} disabled={!can_edit || dirty || binding || busy} /></span>}
       </SlidePanel>
     </>
   )

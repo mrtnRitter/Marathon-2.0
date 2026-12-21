@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { Button } from '../../components/Button'
 import { SlidePanel } from '../../components/SlidePanel'
 import type { UpdateStatus } from '../../data/types'
 import { format_time } from '../../lib/format'
@@ -47,14 +48,14 @@ export function UpdatePanel({ open, status, loading, uploading, on_upload, on_ca
               choose_file(event.currentTarget.files?.[0])
               event.currentTarget.value = ''
             }} />
-          <button type="button" className="button" disabled={loading || uploading || Boolean(status?.pending)}
-            onClick={() => file_input.current?.click()}>Paket wählen …</button>
+          <Button label="Paket wählen …" disabled={loading || uploading || Boolean(status?.pending)}
+            on_click={() => file_input.current?.click()} />
           {selected_file && <span>{selected_file.name}</span>}
         </div>
       </div>
       {pending_text && <div className="form-field">
         <p>{pending_text}</p>
-        {status?.pending?.state === 'waiting' && <button type="button" className="button" onClick={on_cancel_update}>Update abbrechen</button>}
+        {status?.pending?.state === 'waiting' && <Button label="Update abbrechen" on_click={on_cancel_update} />}
       </div>}
       {last_text && <p>{last_text}</p>}
     </SlidePanel>

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { PrioEntry } from '../data/types'
-import { Icon } from './Icon'
+import { Button } from './Button'
 import './PrioListField.css'
 
 interface Props {
@@ -68,19 +68,15 @@ export function PrioListField({ value, on_change, disabled = false }: Props) {
                 <td>
                   <div className="priolist-actions">
                     <div className="priolist-order-actions">
-                      <button type="button" className="priolist-icon-button" aria-label="Hoch" disabled={disabled || index === 0} onClick={() => move_entry(index, -1)}>
-                        <Icon name="chevron-up" />
-                      </button>
-                      <button type="button" className="priolist-icon-button" aria-label="Runter" disabled={disabled || index === value.length - 1} onClick={() => move_entry(index, 1)}>
-                        <Icon name="chevron-down" />
-                      </button>
+                      <Button label="Hoch" icon="chevron-up" icon_only size="sm"
+                        disabled={disabled || index === 0} on_click={() => move_entry(index, -1)} />
+                      <Button label="Runter" icon="chevron-down" icon_only size="sm"
+                        disabled={disabled || index === value.length - 1} on_click={() => move_entry(index, 1)} />
                     </div>
-                    <button type="button" className="button priolist-action-button" disabled={disabled} onClick={() => name_refs.current[index]?.focus()}>
-                      <Icon name="pencil" size={14} /> Bearbeiten
-                    </button>
-                    <button type="button" className="button priolist-action-button" disabled={disabled} onClick={() => on_change(value.filter((_, item_index) => item_index !== index))}>
-                      <Icon name="trash" size={14} /> Entfernen
-                    </button>
+                    <Button label="Bearbeiten" icon="pencil" icon_only size="sm" disabled={disabled}
+                      on_click={() => name_refs.current[index]?.focus()} />
+                    <Button label="Entfernen" icon="trash" icon_only variant="danger" size="sm" disabled={disabled}
+                      on_click={() => on_change(value.filter((_, item_index) => item_index !== index))} />
                   </div>
                 </td>
               </tr>
@@ -88,10 +84,9 @@ export function PrioListField({ value, on_change, disabled = false }: Props) {
           </tbody>
         </table>
       )}
-      <button type="button" className="button priolist-add" disabled={disabled} onClick={add_entry}>
-        <Icon name="plus" size={14} />
-        <span>Eintrag hinzufügen</span>
-      </button>
+      <div className="priolist-add">
+        <Button label="Eintrag hinzufügen" icon="plus" size="md" disabled={disabled} on_click={add_entry} />
+      </div>
     </div>
   )
 }

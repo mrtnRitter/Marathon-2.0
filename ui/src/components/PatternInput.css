@@ -8,7 +8,8 @@
 .pattern-input-mirror {
   box-sizing: border-box;
   width: 100%;
-  padding: 6px 8px;
+  height: var(--control-md);
+  padding: var(--space-1) var(--space-2);
   border-width: 1px;
   font: var(--font-size-sm)/1.5 var(--font-mono);
   font-variant-ligatures: none;

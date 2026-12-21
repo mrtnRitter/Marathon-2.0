@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { get_workers } from '../data/api'
 import { PrioListField } from './PrioListField'
 import { FileBrowserDialog } from './FileBrowserDialog'
-import { Icon } from './Icon'
+import { Button } from './Button'
 import type { FieldSpec, FieldValue, PrioEntry } from '../data/types'
 import { path_chip, selected_path_ref, to_path_ref, typed_path_ref } from '../lib/path_ref'
 import './FormField.css'
@@ -53,7 +53,7 @@ export function FormField({ spec, value, on_change, disabled = false, error, add
         <div className="form-field-row form-field-path-row">
           {path_chip_label !== null && <span className="form-field-path-chip">{path_chip_label}</span>}
           <input id={id} className={control_class} aria-invalid={has_error || undefined} value={path_ref?.path ?? ''} disabled={disabled} onChange={event => on_change(typed_path_ref(event.target.value))} placeholder="D:\Ingest oder \\fileserver\media" />
-          {!disabled && <button type="button" className="button" title="Ordner wählen" aria-label="Ordner wählen" onClick={() => set_folder_dialog_open(true)}><Icon name="folder-open" /></button>}
+          {!disabled && <Button label="Ordner wählen" icon="folder-open" icon_only size="md" on_click={() => set_folder_dialog_open(true)} />}
         </div>
         <FileBrowserDialog open={folder_dialog_open} mode="folder" initial_path={path_ref?.path} on_select={(path, worker) => on_change(selected_path_ref(path, worker))} on_close={() => set_folder_dialog_open(false)} />
       </>

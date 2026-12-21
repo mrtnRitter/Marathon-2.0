@@ -49,7 +49,7 @@ export function ModulePalette({ module_types, on_add, placeholder = 'Module such
   return (
     <aside className="module-palette">
       <div className="module-palette-search">
-        <Icon name="search" size={14} />
+        <Icon name="search" size="sm" />
         <input className="input" placeholder={placeholder} value={search} onChange={event => set_search(event.target.value)} />
       </div>
       <div className="module-palette-list">
@@ -60,12 +60,12 @@ export function ModulePalette({ module_types, on_add, placeholder = 'Module such
               return (
                 <div key={group.category} className="module-palette-group">
                   <button type="button" className="module-palette-category" aria-expanded={open} onClick={() => toggle_group(group.category)}>
-                    <Icon name={open ? 'chevron-down' : 'chevron-right'} size={14} />
+                    <Icon name={open ? 'chevron-down' : 'chevron-right'} size="sm" />
                     {group.category}
                   </button>
                   {open && group.entries.map(entry => (
                     <div key={`${entry.module_type.id}:${entry.preset?.id ?? 'none'}`} className="module-palette-item" draggable onClick={() => on_add?.(entry)} onDragStart={event => start_drag(event, entry)} title={entry.module_type.description}>
-                      <span className="module-node-icon"><Icon name={entry.module_type.icon} size={14} /></span>
+                      <span className="module-node-icon"><Icon name={entry.module_type.icon} size="sm" /></span>
                       <span>{entry.label}</span>
                     </div>
                   ))}

@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { Button } from '../components/Button'
 import { ApiError, confirm_admin_code, confirm_auth_code, request_auth_code } from '../data/api'
 import { use_auth_actions } from '../data/auth'
 import type { AuthUser } from '../data/types'
@@ -29,9 +30,14 @@ export function LoginPage() {
   const [sent_detail, set_sent_detail] = useState('')
   const [error, set_error] = useState('')
   const [submitting, set_submitting] = useState(false)
+  const form_ref = useRef<HTMLFormElement>(null)
+  const send_disabled = submitting || !email.trim()
+  const sign_in_disabled = submitting || !/^\d{6}$/.test(code)
+  const submit_form = () => form_ref.current?.requestSubmit()
 
   const send_code = async (event?: FormEvent) => {
     event?.preventDefault()
+    if (event && send_disabled) return
     set_error('')
     set_submitting(true)
     try {
@@ -52,7 +58,7 @@ export function LoginPage() {
 
   const sign_in = async (event: FormEvent, verify_code: () => Promise<AuthUser>) => {
     event.preventDefault()
-    if (!/^\d{6}$/.test(code)) return
+    if (sign_in_disabled) return
     set_error('')
     set_submitting(true)
     try {
@@ -77,7 +83,7 @@ export function LoginPage() {
         {view === 'email' ? (
           <>
             {!sent_detail ? (
-              <form className="login-form" onSubmit={event => { void send_code(event) }}>
+              <form ref={form_ref} className="login-form" onSubmit={event => { void send_code(event) }}>
                 <label htmlFor="login-email">E-Mail-Adresse</label>
                 <input
                   id="login-email"
@@ -89,12 +95,12 @@ export function LoginPage() {
                   disabled={submitting}
                   onChange={event => set_email(event.target.value)}
                 />
-                <button className="button button-primary" type="submit" disabled={submitting || !email.trim()}>Code senden</button>
+                <Button label="Code senden" variant="primary" size="lg" disabled={send_disabled} on_click={submit_form} />
               </form>
             ) : (
               <>
                 <p className="login-detail">{sent_detail}</p>
-                <form className="login-form" onSubmit={event => { void sign_in(event, () => confirm_auth_code(email, code)) }}>
+                <form ref={form_ref} className="login-form" onSubmit={event => { void sign_in(event, () => confirm_auth_code(email, code)) }}>
                   <label htmlFor="login-code">Code</label>
                   <input
                     id="login-code"
@@ -108,7 +114,7 @@ export function LoginPage() {
                     disabled={submitting}
                     onChange={event => set_code(event.target.value.replace(/\D/g, '').slice(0, 6))}
                   />
-                  <button className="button button-primary" type="submit" disabled={submitting || !/^\d{6}$/.test(code)}>Anmelden</button>
+                  <Button label="Anmelden" variant="primary" size="lg" disabled={sign_in_disabled} on_click={submit_form} />
                 </form>
                 <div className="login-links">
                   <button type="button" className="login-link" disabled={submitting} onClick={() => { void send_code() }}>Neuen Code senden</button>
@@ -123,7 +129,7 @@ export function LoginPage() {
           </>
         ) : (
           <>
-            <form className="login-form" onSubmit={event => { void sign_in(event, () => confirm_admin_code(code)) }}>
+            <form ref={form_ref} className="login-form" onSubmit={event => { void sign_in(event, () => confirm_admin_code(code)) }}>
               <label htmlFor="login-admin-code">Admin-Code</label>
               <input
                 id="login-admin-code"
@@ -137,7 +143,7 @@ export function LoginPage() {
                 disabled={submitting}
                 onChange={event => set_code(event.target.value.replace(/\D/g, '').slice(0, 6))}
               />
-              <button className="button button-primary" type="submit" disabled={submitting || !/^\d{6}$/.test(code)}>Anmelden</button>
+              <Button label="Anmelden" variant="primary" size="lg" disabled={sign_in_disabled} on_click={submit_form} />
             </form>
             {error && <p className="login-error" role="alert">{error}</p>}
             <div className="login-links">

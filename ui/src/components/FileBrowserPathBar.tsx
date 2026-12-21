@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import { ChevronRight, File, Folder } from 'lucide-react'
+import { File } from 'lucide-react'
 import type { BrowserEntry, BrowserMode, BrowserSource, FileServer, PathSource } from '../lib/file_browser'
 import { is_selectable, local_path_segments, path_input_source, path_segments, suggestion_parent, suggestions } from '../lib/file_browser'
 import { completion_text, enter_action, move_highlight, suggestion_delay_ms } from '../lib/path_bar'
 import type { LocalWorker } from '../lib/local_worker'
+import { Icon } from './Icon'
 import './FileBrowserPathBar.css'
 
 export interface FileBrowserPathBarProps {
@@ -199,8 +200,8 @@ export function FileBrowserPathBar(props: FileBrowserPathBarProps) {
         <div className="file-browser-path-segments">
           {segments.map((segment, index) => (
             <span className="file-browser-path-segment" key={`${segment.path}-${index}`}>
-              {index > 0 && <ChevronRight aria-hidden="true" size={14} className="file-browser-path-chevron" />}
-              <button type="button" title={segment.label} onClick={(event) => { event.stopPropagation(); props.on_navigate(segment.path, props.source?.kind ?? 'server') }}>
+              {index > 0 && <span className="file-browser-path-chevron"><Icon name="chevron-right" size="sm" /></span>}
+              <button className="file-browser-crumb" type="button" title={segment.label} onClick={(event) => { event.stopPropagation(); props.on_navigate(segment.path, props.source?.kind ?? 'server') }}>
                 {segment.label}
               </button>
             </span>
@@ -227,7 +228,6 @@ export function FileBrowserPathBar(props: FileBrowserPathBarProps) {
         <div className="file-browser-path-suggestions" id={listbox_id} role="listbox">
           {entries.map((entry, index) => {
             const disabled = !entry.is_dir && !is_selectable(entry, props.mode, props.accept_extensions)
-            const Icon = entry.is_dir ? Folder : File
             return (
               <div
                 className={`file-browser-path-suggestion${index === highlighted_index ? ' highlighted' : ''}${disabled ? ' disabled' : ''}`}
@@ -238,7 +238,7 @@ export function FileBrowserPathBar(props: FileBrowserPathBarProps) {
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => finish_action(enter_action(input_value, entry, cache_ref.current?.entries ?? [], props.mode, props.accept_extensions), source_for_input(input_value) ?? props.source)}
               >
-                <Icon aria-hidden="true" size={15} />
+                {entry.is_dir ? <Icon name="folder" size="sm" /> : <File className="icon icon-sm" aria-hidden />}
                 <span>{entry.name}</span>
               </div>
             )

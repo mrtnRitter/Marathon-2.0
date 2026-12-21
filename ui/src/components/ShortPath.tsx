@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type JSX } from 'react'
 import { shorten_path } from '../lib/output_path'
+import './ShortPath.css'
 
 let context: CanvasRenderingContext2D | null | undefined
 
@@ -34,7 +35,6 @@ export function ShortPath({ path, className }: { path: string; className?: strin
     <span
       ref={ref}
       className={`short-path${className ? ' ' + className : ''}`}
-      style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
     >
       {text}
     </span>

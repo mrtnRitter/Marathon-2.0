@@ -22,7 +22,8 @@
   color: var(--text-muted);
 }
 
-.file-browser-path-segment button {
+.file-browser-crumb {
+  height: var(--control-md);
   min-width: 0;
   overflow: hidden;
   padding: var(--space-1) var(--space-2);
@@ -35,11 +36,12 @@
   cursor: pointer;
 }
 
-.file-browser-path-segment button:hover {
+.file-browser-crumb:hover {
   background: var(--bg-hover);
 }
 
 .file-browser-path-chevron {
+  display: inline-flex;
   flex: none;
   color: var(--text-muted);
 }
@@ -50,8 +52,9 @@
 
 .file-browser-path-editing input {
   width: 100%;
+  height: var(--control-md);
   min-width: 0;
-  padding: var(--space-1) var(--space-2);
+  padding: 0 var(--space-2);
   border: 1px solid var(--accent);
   border-radius: var(--radius-sm);
   color: var(--text);
@@ -66,7 +69,7 @@
   top: calc(100% + var(--space-1));
   right: 0;
   left: 0;
-  max-height: 18rem;
+  max-height: calc(10 * var(--control-md) + 2 * var(--space-1));
   overflow: auto;
   padding: var(--space-1);
   border: 1px solid var(--border);

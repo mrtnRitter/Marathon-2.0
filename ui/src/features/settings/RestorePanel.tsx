@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Button } from '../../components/Button'
 import { FileBrowserDialog } from '../../components/FileBrowserDialog'
 import { SlidePanel } from '../../components/SlidePanel'
 import { check_restore_backup, restore_backup } from '../../data/api'
@@ -158,7 +159,7 @@ export function RestorePanel({ open, status, disabled, on_status, on_restore_sta
               onChange={event => update_restore_path(event.target.value)}
               onBlur={() => { void check_restore_file(restore_path) }}
             />
-            <button type="button" className="button" disabled={busy} onClick={() => set_file_dialog_open(true)}>Durchsuchen …</button>
+            <Button label="Durchsuchen …" disabled={busy} on_click={() => set_file_dialog_open(true)} />
           </div>
           {restore_check.state === 'checking' && <p>Backup-Datei wird geprüft …</p>}
           {restore_check.state === 'failed' && <p id="backup-restore-error" className="form-field-error" role="alert">{restore_check.error}</p>}
@@ -170,7 +171,7 @@ export function RestorePanel({ open, status, disabled, on_status, on_restore_sta
         <span className="form-field-label">Einspielen</span>
         <div className="form-field-control">
           <label><input type="checkbox" checked={restore_settings} disabled={busy} onChange={event => set_restore_settings(event.target.checked)} /> Einstellungen</label>
-          <label style={{ marginLeft: 'var(--space-3)' }}><input type="checkbox" checked={restore_data} disabled={busy} onChange={event => set_restore_data(event.target.checked)} /> Daten</label>
+          <label className="settings-restore-data"><input type="checkbox" checked={restore_data} disabled={busy} onChange={event => set_restore_data(event.target.checked)} /> Daten</label>
         </div>
       </div>
       {restore_password_fields_visible(restore_check) ? <>

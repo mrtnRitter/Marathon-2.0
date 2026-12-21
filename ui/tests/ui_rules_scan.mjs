@@ -4,6 +4,30 @@ import { fileURLToPath } from 'node:url'
 
 /** @typedef {{ rule: 'G1'|'G2'|'G3'|'G4'|'G5'|'G6', path: string, line: number, snippet: string }} Finding */
 
+/** Class tokens reserved for native controls other than buttons. */
+export const non_button_classes = [
+  'file-browser-crumb',
+  'file-browser-sort',
+  'file-browser-source',
+  'file-browser-view-option',
+  'form-section-toggle',
+  'list-name',
+  'login-link',
+  'module-node-lock',
+  'module-node-progress',
+  'module-output-toggle',
+  'module-palette-category',
+  'modules-list-item',
+  'modules-preset-link',
+  'share-dialog-level',
+  'sidebar-bug',
+  'sidebar-sign-out',
+  'sidebar-toggle',
+  'status-tab',
+  'tab',
+  'users-session-toggle',
+]
+
 const rules = ['G1', 'G2', 'G3', 'G4', 'G5', 'G6']
 const number = String.raw`[+-]?(?:\d*\.\d+|\d+)(?:e[+-]?\d+)?`
 const lengths = new RegExp(String.raw`(?<![\w.#-])(${number})(px|rem|em)(?![\w-])`, 'gi')
@@ -263,6 +287,18 @@ function* _top_tokens(tokens, start = 0) {
   }
 }
 
+function _conditional_branches(tokens) {
+  let first = -1, depth = 0
+  for (const { token, index } of _top_tokens(tokens)) {
+    if (token === '?' && !['.', '?'].includes(tokens[index + 1]?.value) && tokens[index - 1]?.value !== '?') {
+      if (!depth) first = index
+      depth++
+    } else if (token === ':' && depth && --depth === 0) {
+      return [tokens.slice(first + 1, index), tokens.slice(index + 1)]
+    }
+  }
+}
+
 function* _fixed_values(tokens) {
   tokens = _unparen(tokens)
   const literal = _literal(tokens)
@@ -270,17 +306,7 @@ function* _fixed_values(tokens) {
     yield literal
     return
   }
-  let first = -1, depth = 0
-  for (const { token, index } of _top_tokens(tokens)) {
-    if (token === '?' && !['.', '?'].includes(tokens[index + 1]?.value) && tokens[index - 1]?.value !== '?') {
-      if (!depth) first = index
-      depth++
-    } else if (token === ':' && depth && --depth === 0) {
-      yield* _fixed_values(tokens.slice(first + 1, index))
-      yield* _fixed_values(tokens.slice(index + 1))
-      return
-    }
-  }
+  for (const branch of _conditional_branches(tokens) ?? []) yield* _fixed_values(branch)
 }
 
 function _scan_style(tokens, emit, word_values) {
@@ -328,9 +354,51 @@ function _value_tokens(tokens, start) {
   return tokens.slice(start)
 }
 
+const button_class = /^button(?:-\S+)?$/
+const _class_tokens = value => value.trim().split(/\s+/)
+
 function _has_button_class(tokens) {
-  return tokens.some(token => /(?:^|\s)button(?:-[^\s]+)?(?:\s|$)/.test(token.parts?.map(part => part.value).join('x') ?? '')
+  return tokens.some(token => _class_tokens(token.parts?.map(part => part.value).join('x') ?? '').some(name => button_class.test(name))
     || token.groups?.some(_has_button_class))
+}
+
+function* _class_values(tokens) {
+  tokens = _unparen(tokens)
+  const [value] = tokens
+  if (tokens.length === 1 && value.kind === 'string') {
+    function* expand(index, prefix) {
+      const text = prefix + value.parts[index].value
+      if (index === value.groups.length) {
+        yield text
+        return
+      }
+      for (const part of _class_values(value.groups[index])) yield* expand(index + 1, text + part)
+    }
+    yield* expand(0, '')
+    return
+  }
+  const branches = _conditional_branches(tokens)
+  if (branches) {
+    for (const branch of branches) yield* _class_values(branch)
+  } else if (tokens.length === 4 && /^[\w$]+$/.test(tokens[0].value) && tokens[1].value === '&' && tokens[2].value === '&') {
+    yield ''
+    yield 'false'
+    yield* _class_values(tokens.slice(3))
+  } else {
+    // An unknown interpolation must not create a known class boundary.
+    yield '\0'
+  }
+}
+
+function _is_non_button(tokens) {
+  let count = 0
+  for (const value of _class_values(tokens)) {
+    // Keep the finding if there are too many template variations to check.
+    if (++count > 64 || value.includes('\0')) return false
+    const names = _class_tokens(value)
+    if (names.some(name => button_class.test(name)) || !names.some(name => non_button_classes.includes(name))) return false
+  }
+  return true
 }
 
 function _scan_ts(text, path, emit) {
@@ -349,7 +417,7 @@ function _scan_ts(text, path, emit) {
       const is_icon = is_svg || icons.has(tag) || local_icons.has(tag) || ['Icon', 'CatWhiskers'].includes(tag)
         || path === 'ui/src/components/Icon.tsx' && tag === 'Component'
       const flow_geometry = path.startsWith('ui/src/features/workflow-editor/') && flow_props.get(flow.get(tag))
-      let button = tag === 'button'
+      let button_link = false, non_button = false
       for (const { attr, first, last } of attrs) {
         attributes.add(group[first - 2])
         const wrapped = first !== last
@@ -362,14 +430,17 @@ function _scan_ts(text, path, emit) {
           const literal = _literal(value)
           if (literal && (literal.parts ? numeric.test(literal.parts[0].value.trim()) : js_number.test(literal.value))) emit('G1', literal.at)
         }
-        if (['a', 'Link', 'NavLink'].includes(tag) && ['class', 'className'].includes(attr)) button ||= _has_button_class(value)
+        if (['class', 'className'].includes(attr)) {
+          if (tag === 'button') non_button = _is_non_button(value)
+          if (['a', 'Link', 'NavLink'].includes(tag)) button_link ||= _has_button_class(value)
+        }
         if (color_keys.has(attr)) for (const token of value) if (token.kind === 'string') word_values.add(token)
         if (decoration_keys.has(attr)) for (const token of value) {
           if (token.parts?.some(part => underline.test(part.value))) emit('G6', token.at)
         }
         if (attr === 'style' && wrapped) _scan_style(value, emit, word_values)
       }
-      if (button && path !== 'ui/src/components/Button.tsx') emit('G4', group[index].at)
+      if ((button_link || tag === 'button' && !non_button) && path !== 'ui/src/components/Button.tsx') emit('G4', group[index].at)
     }
     for (let index = 0; index < group.length; index++) {
       const token = group[index]

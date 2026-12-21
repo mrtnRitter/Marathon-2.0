@@ -14,7 +14,7 @@ export function Tabs({ items, active, on_change }: { items: TabItem[]; active: s
       {items.map(item => (
         <button key={item.id} type="button" role="tab" aria-selected={item.id === active}
           className={`tab${item.id === active ? ' active' : ''}`} onClick={() => on_change(item.id)}>
-          {item.icon && <Icon name={item.icon} size={14} />}
+          {item.icon && <Icon name={item.icon} size="sm" />}
           {item.label}
           {item.count !== undefined && <span className="tab-count">{item.count}</span>}
         </button>

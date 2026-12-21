@@ -1,6 +1,6 @@
 .dashboard-rows { display: flex; flex-direction: column; }
 .dashboard-row {
-  display: grid; grid-template-columns: minmax(240px, 1.2fr) 2fr auto; grid-template-areas: 'head counts actions' 'desc bar actions';
+  display: grid; grid-template-columns: minmax(var(--width-list), 1.2fr) 2fr auto; grid-template-areas: 'head counts actions' 'desc bar actions';
   gap: var(--space-2) var(--space-5); align-items: center;
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--border);
@@ -12,6 +12,12 @@
 .dashboard-row-desc { grid-area: desc; font-size: var(--font-size-xs); }
 .dashboard-row .status-bar { grid-area: bar; }
 .dashboard-row-counts { grid-area: counts; display: flex; flex-wrap: wrap; gap: var(--space-4); font-size: var(--font-size-xs); }
+.dashboard-row-counts [data-status="pending"] { color: var(--status-pending); }
+.dashboard-row-counts [data-status="in_progress"] { color: var(--status-in-progress); }
+.dashboard-row-counts [data-status="done"] { color: var(--status-done); }
+.dashboard-row-counts [data-status="failed"] { color: var(--status-failed); }
+.dashboard-row-counts [data-status="on_hold"] { color: var(--status-on-hold); }
+.dashboard-row-counts [data-status="cancelled"] { color: var(--status-offline); }
 .dashboard-row-counts b { font-size: var(--font-size-md); }
 .dashboard-row-actions { grid-area: actions; display: flex; gap: var(--space-1); }
 .dashboard-section + .dashboard-section { margin-top: var(--space-6); }

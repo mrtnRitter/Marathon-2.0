@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useState, type MouseEvent } from 'react'
+import { Button } from '../components/Button'
 import { DataTable, type Column } from '../components/DataTable'
-import { Icon } from '../components/Icon'
 import { PageHeader } from '../components/PageHeader'
 import { SlidePanel } from '../components/SlidePanel'
 import { notify } from '../components/Toast'
@@ -9,8 +9,13 @@ import type { TrashItem } from '../data/types'
 import { use_data } from '../data/use_data'
 import { days_until_purge, trash_item_type_label, trash_purge_confirmation } from '../lib/trash'
 import { format_datetime } from '../lib/format'
+import './TrashPage.css'
 
 const item_key = (item: TrashItem) => `${item.type}:${item.id}`
+
+function stop_action_event(event: MouseEvent<HTMLDivElement>) {
+  if (event.target !== event.currentTarget) event.stopPropagation()
+}
 
 export function TrashPage() {
   const { data, loading, reload } = use_data(get_trash)
@@ -75,9 +80,9 @@ export function TrashPage() {
     { key: 'purge_at', label: 'Wird endgültig gelöscht in', render: item => days_until_purge(item.purge_at, new Date()), sort_value: item => Date.parse(item.purge_at) },
     {
       key: 'actions', label: 'Aktionen',
-      render: item => <div style={{ display: 'flex', gap: 4 }}>
-        <button type="button" className="button" title="Wiederherstellen" aria-label="Wiederherstellen" disabled={busy} onClick={event => { event.stopPropagation(); void restore([item]) }} onDoubleClick={event => event.stopPropagation()}><Icon name="restore" size={16} /></button>
-        <button type="button" className="button" title="Endgültig löschen" aria-label="Endgültig löschen" disabled={busy} onClick={event => { event.stopPropagation(); request_purge([item]) }} onDoubleClick={event => event.stopPropagation()}><Icon name="delete-forever" size={16} /></button>
+      render: item => <div className="trash-row-actions" onClick={stop_action_event} onDoubleClick={stop_action_event}>
+        <Button label="Wiederherstellen" icon="restore" icon_only size="sm" disabled={busy} on_click={() => { void restore([item]) }} />
+        <Button label="Endgültig löschen" icon="delete-forever" icon_only size="sm" disabled={busy} on_click={() => request_purge([item])} />
       </div>,
     },
   ]

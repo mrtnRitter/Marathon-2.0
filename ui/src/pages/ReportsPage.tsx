@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Icon } from '../components/Icon'
+import { Button } from '../components/Button'
 import { PageHeader } from '../components/PageHeader'
 import { StatusTabs } from '../components/StatusTabs'
 import '../components/DataTable.css'
@@ -105,8 +105,8 @@ export function ReportsPage() {
             <label>Workflow <select className="input" value={workflow_id} onChange={event => set_workflow_id(event.target.value)}>
               <option value="">Alle Workflows</option>
             </select></label>
-            {range && <a className="button" href={job_status_csv_url({ start: range.start, end: range.end, workflow_id: workflow_id || undefined })}
-              download={`job-status_${dates.from}_${dates.to}.csv`}><Icon name="download" size={14} /><span>CSV herunterladen</span></a>}
+            {range && <Button label="CSV herunterladen" icon="download" href={job_status_csv_url({ start: range.start, end: range.end, workflow_id: workflow_id || undefined })}
+              download={`job-status_${dates.from}_${dates.to}.csv`} />}
             {range_hint && <div className="reports-hint">{range_hint}</div>}
           </div>
           <p className="dim reports-note">Jobs, die im Zeitraum angelegt wurden, nach aktuellem Status</p>

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { baseline_key, parse_css_rules, scan_ui } from './ui_rules_scan.mjs'
+import { baseline_key, non_button_classes, parse_css_rules, scan_ui } from './ui_rules_scan.mjs'
 
 const root_dir = fileURLToPath(new URL('../../', import.meta.url))
 const rewrite = '.tools/node/bin/node ui/tests/ui_rules_scan.mjs --write-baseline'
@@ -225,6 +225,34 @@ test('G4: button-Varianten sind eigene Klassentoken, sidebar-button nicht', cont
   assert.deepEqual(locations(scan_ui(dir)), ['view.tsx:1 G4', 'view.tsx:2 G4'])
 })
 
+test('G4: native Bedienelemente brauchen ein eigenes Klassentoken ohne Knopfklasse', context => {
+  assert.deepEqual(non_button_classes, [...new Set(non_button_classes)].sort())
+  assert.ok(non_button_classes.includes('list-name'))
+  assert.ok(!non_button_classes.includes('sidebar-link'))
+  const dir = fixture(context, {
+    'view.tsx': `const view = <><button className="list-name selected" />
+      <button class="sidebar-link sidebar-sign-out" />
+      <button className={\`tab\${active ? ' active' : ''}\`} />
+      <button className={\`status-tab\${active ? ' active' : ''}\${enabled ? '' : ' static'}\`} />
+      <button className={active ? 'tab' : 'status-tab'} />
+      <button className="list-name-extra" />
+      <button className="sidebar-link" />
+      <button className="list-name button" />
+      <button className={\`button share-dialog-level\${active ? ' active' : ''}\`} />
+      <button className={\`list-name button-\${size}\`} />
+      <button className={\`tab\${active ? ' button-primary' : ''}\`} />
+      <button className={active ? 'tab' : 'other'} />
+      <button className={\`tab\${suffix}\`} />
+      <button className="list-name sidebar-button" />
+      <a className="tab button-primary" /><Link className="tab" />
+      <button className={\`tab \${active && 'button'}\`} />
+      <button className={\`tab \${active && 'button-primary'}\`} />
+      <button className={\`tab \${dynamic_class}\`} />
+      <button className={\`tab \${active && 'active'}\`} /></>`,
+  })
+  assert.deepEqual(locations(scan_ui(dir)), [6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18].map(line => `view.tsx:${line} G4`))
+})
+
 test('G5: feste Werte in verschachtelten bedingten Zweigen, keine Rechnungen', context => {
   const dir = fixture(context, {
     'view.tsx': `const view = <div style={{
@@ -283,4 +311,25 @@ test('CLI kürzt den Bestand, verweigert Zuwachs ohne Freigabe und erlaubt ihn m
   assert.deepEqual(JSON.parse(readFileSync(baseline_path, 'utf8')), JSON.parse(initial))
   assert.equal(await invoke('--help'), 0)
   assert.match(logs.mock.calls[0].arguments[0], /nur nach Freigabe durch CodeZilla/)
+})
+
+test('G4: Entfernen-Symbole in Listen und Feldern nutzen die Gefahr-Variante', () => {
+  const paths = ['AvailabilityEditor.tsx', 'PrioListField.tsx', 'RowsField.tsx', 'ShareDialog.tsx', 'SkillListField.tsx']
+  const missing = []
+  let checked = 0
+  for (const path of paths) {
+    const source = readFileSync(new URL(`../src/components/${path}`, import.meta.url), 'utf8')
+    const buttons = source.match(/<Button\b[\s\S]*?\/>/g) ?? []
+    for (const button of buttons.filter(value => /label=(?:"[^\"]*entfernen|\{`[^`]*entfernen)/i.test(value))) {
+      checked += 1
+      if (!/\bvariant="danger"/.test(button)) missing.push(path)
+    }
+  }
+  assert.equal(checked, 7)
+  assert.deepEqual(missing, [])
+})
+
+test('G1: Symbolknöpfe der Fähigkeiten behalten die sm-Symbolgröße', () => {
+  const css = readFileSync(new URL('../src/components/SkillListField.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(css, /--button-icon-size\s*:/)
 })

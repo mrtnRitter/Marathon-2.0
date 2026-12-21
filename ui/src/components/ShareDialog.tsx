@@ -17,6 +17,7 @@ import {
   type ShareFilter,
   type ShareLevel,
 } from '../lib/share_form'
+import { Button } from './Button'
 import { Icon } from './Icon'
 import { SlidePanel } from './SlidePanel'
 import { StatusTabs } from './StatusTabs'
@@ -150,7 +151,7 @@ export function ShareDialog(props: { object_type: ObjectType; object_id: string;
                       <button
                         key={level}
                         type="button"
-                        className={`button share-dialog-level${all_access === level ? ' active' : ''}`}
+                        className={`share-dialog-level${all_access === level ? ' active' : ''}`}
                         title={option.label}
                         aria-label={option.label}
                         aria-pressed={all_access === level}
@@ -160,14 +161,11 @@ export function ShareDialog(props: { object_type: ObjectType; object_id: string;
                     )
                   })}
                 </div>
-                <button
-                  type="button"
-                  className="button share-dialog-remove share-dialog-remove-all"
-                  title="Alle Freigaben entfernen"
-                  aria-label="Alle Freigaben entfernen"
+                <Button
+                  label="Alle Freigaben entfernen" icon="close" icon_only variant="danger" size="sm"
                   disabled={loading || !data || saving}
-                  onClick={() => { set_all_access(''); set_user_order([]); set_user_access({}) }}
-                ><Icon name="close" /></button>
+                  on_click={() => { set_all_access(''); set_user_order([]); set_user_access({}) }}
+                />
               </div>
             </div>
             {visible_users.map(user_id => {
@@ -190,7 +188,7 @@ export function ShareDialog(props: { object_type: ObjectType; object_id: string;
                           <button
                             key={level}
                             type="button"
-                            className={`button share-dialog-level${access === level ? ' active' : ''}`}
+                            className={`share-dialog-level${access === level ? ' active' : ''}`}
                             title={option.label}
                             aria-label={option.label}
                             aria-pressed={access === level}
@@ -200,14 +198,11 @@ export function ShareDialog(props: { object_type: ObjectType; object_id: string;
                         )
                       })}
                     </div>
-                    <button
-                      type="button"
-                      className="button share-dialog-remove"
-                      title="Freigabe entfernen"
-                      aria-label="Freigabe entfernen"
+                    <Button
+                      label="Freigabe entfernen" icon="close" icon_only variant="danger" size="sm"
                       disabled={saving}
-                      onClick={() => remove_user(user_id)}
-                    ><Icon name="close" /></button>
+                      on_click={() => remove_user(user_id)}
+                    />
                   </div>
                 </div>
               )

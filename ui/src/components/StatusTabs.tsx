@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import './StatusTabs.css'
 
 export interface StatusTabItem {
@@ -25,7 +26,7 @@ export function StatusTabs({ items, active, on_change, compact = false }: Props)
           role={on_change ? 'tab' : undefined}
           aria-selected={item.id === active}
           className={`status-tab${item.id === active ? ' active' : ''}${on_change ? '' : ' static'}`}
-          style={{ ['--tab-color' as string]: item.color }}
+          style={{ '--tab-color': item.color } as CSSProperties}
           onClick={() => on_change?.(item.id)}
         >
           {item.count !== undefined && <span className="status-tab-count">{item.count}</span>}

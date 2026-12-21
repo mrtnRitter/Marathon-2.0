@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Button } from './Button'
 import { ConfirmDialog } from './ConfirmDialog'
 import { use_auth_user } from '../data/auth'
 import { break_edit_lock } from '../data/api'
@@ -35,7 +36,7 @@ export function EditLockNotice(props: { object_type: ObjectType; object_id: stri
     <div className="edit-lock-notice" role="alert">
       <span>{message}</span>
       {is_admin && state.conflict && (
-        <button type="button" disabled={breaking} onClick={() => set_confirmation_name(holder_name ?? 'einem anderen Nutzer')}>Sperre aufheben</button>
+        <Button label="Sperre aufheben" disabled={breaking} on_click={() => set_confirmation_name(holder_name ?? 'einem anderen Nutzer')} />
       )}
       <ConfirmDialog
         open={confirmation_name !== null}

@@ -73,7 +73,8 @@ export function DataTable<T>({ columns, rows, row_key, selected, on_selection_ch
                 <tr key={key} className={selected_set.has(key) ? 'selected' : undefined}
                   onClick={() => selectable && on_selection_change?.([key])} onDoubleClick={() => on_row_open?.(row)}>
                   {selectable && (
-                    <td className="data-table-check" onClick={event => { event.stopPropagation(); toggle_row(key) }}>
+                    <td className="data-table-check" onClick={event => { event.stopPropagation(); toggle_row(key) }}
+                      onDoubleClick={event => event.stopPropagation()}>
                       <input type="checkbox" checked={selected_set.has(key)} readOnly />
                     </td>
                   )}

@@ -7,22 +7,22 @@
 }
 .sidebar.collapsed { width: var(--sidebar-width-collapsed); }
 .sidebar-brand { display: flex; align-items: center; gap: var(--space-3); height: var(--header-height); padding: 0 var(--space-3); border-bottom: 1px solid var(--border); }
-.sidebar-logo { display: block; flex-shrink: 0; width: 30px; height: 30px; }
+.sidebar-logo { display: block; flex-shrink: 0; width: calc(var(--control-md) + var(--space-0-5)); height: calc(var(--control-md) + var(--space-0-5)); }
 .sidebar-dev-banner {
   margin: var(--space-2) var(--space-2) 0; padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm); background: var(--status-failed); color: var(--text-inverse);
   font-size: var(--font-size-xs); font-weight: 700; text-align: center; white-space: nowrap;
 }
-.sidebar-name { display: flex; flex-direction: column; font-weight: 700; letter-spacing: 0.04em; line-height: 1.2; }
+.sidebar-name { display: flex; flex-direction: column; font-weight: 700; letter-spacing: calc(var(--letter-spacing-caps) / 2); line-height: 1.2; }
 .sidebar-name small { font-weight: 400; font-size: var(--font-size-xs); color: var(--text-dim); }
 .sidebar-group { padding: var(--space-3) var(--space-2) 0; }
-.sidebar-group-title { padding: 0 var(--space-2) var(--space-1); font-size: var(--font-size-xs); color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.1em; }
+.sidebar-group-title { padding: 0 var(--space-2) var(--space-1); font-size: var(--font-size-xs); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--letter-spacing-caps); }
 .sidebar-link {
   display: flex; align-items: center; gap: var(--space-3);
-  padding: 7px var(--space-2); margin-bottom: 2px;
+  padding: calc((var(--space-1-5) + var(--space-2)) / 2) var(--space-2); margin-bottom: var(--space-0-5);
   border-radius: var(--radius-sm);
   color: var(--text-muted);
-  border-left: 2px solid transparent;
+  border-left: var(--line-mark) solid transparent;
   white-space: nowrap;
 }
 .sidebar.collapsed .sidebar-link { justify-content: center; }
@@ -31,22 +31,22 @@
 .sidebar-footer { margin-top: auto; padding: var(--space-2); }
 .sidebar-account { margin-bottom: var(--space-2); }
 .sidebar-email { display: block; overflow: hidden; padding: 0 var(--space-2) var(--space-1); color: var(--text-dim); font-size: var(--font-size-xs); text-overflow: ellipsis; white-space: nowrap; }
-.sidebar-sign-out { width: 100%; background: none; border: 0; border-left: 2px solid transparent; font: inherit; text-align: left; cursor: pointer; }
-.sidebar-sign-out:disabled { cursor: default; }
+.sidebar-sign-out { width: 100%; background: none; border: 0; border-left: var(--line-mark) solid transparent; font: inherit; text-align: left; }
+.sidebar-sign-out:not(:disabled) { cursor: pointer; }
 .sidebar-bug-container { position: relative; }
 .sidebar-cat-bubble {
-  position: absolute; bottom: calc(100% + 6px); left: 50%; z-index: 51;
-  transform: translateX(-50%); padding: 5px 9px;
+  position: absolute; bottom: calc(100% + var(--space-1-5)); left: 50%; z-index: 51;
+  transform: translateX(-50%); padding: var(--space-1) var(--space-2);
   background: var(--bg-panel-raised); border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
   color: var(--text); font-size: var(--font-size-sm); white-space: nowrap;
   pointer-events: none; opacity: 1; transition: opacity 300ms ease;
 }
 .sidebar-cat-bubble::after {
-  content: ''; position: absolute; left: 50%; bottom: -5px; width: 8px; height: 8px;
+  content: ''; position: absolute; left: 50%; bottom: calc((var(--space-1) + var(--space-1-5)) / -2); width: var(--space-2); height: var(--space-2);
   transform: translateX(-50%) rotate(45deg); background: var(--bg-panel-raised);
   border-right: 1px solid var(--border-strong); border-bottom: 1px solid var(--border-strong);
 }
 .sidebar-cat-bubble.fading { opacity: 0; }
-.sidebar-bug { width: 100%; background: none; border: none; border-left: 2px solid transparent; font: inherit; text-align: left; cursor: pointer; }
+.sidebar-bug { width: 100%; background: none; border: none; border-left: var(--line-mark) solid transparent; font: inherit; text-align: left; cursor: pointer; }
 .sidebar-toggle { padding: var(--space-3); background: none; border: none; border-top: 1px solid var(--border); color: var(--text-dim); cursor: pointer; }
 .sidebar-toggle:hover { color: var(--text); }

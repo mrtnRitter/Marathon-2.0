@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AvailabilityConfig, AvailabilityDay } from '../data/types'
 import { format_time_window, has_availability_rules, parse_time_window, programs_from_lines } from '../lib/availability'
-import { Icon } from './Icon'
+import { Button } from './Button'
 import './AvailabilityEditor.css'
 
 interface Props {
@@ -74,10 +74,12 @@ export function AvailabilityEditor({ value, on_change, disabled = false, read_on
                       <span aria-hidden>–</span>
                       <input className="input" aria-label={`${day.label} Ende`} placeholder="Ende" value={window.end} disabled={locked} onChange={event => update_window(day.key, index, 'end', event.target.value)} />
                       <span className="availability-window-preview">{parse_time_window(window.start, window.end) ? format_time_window(window) : ''}</span>
-                      <button type="button" className="button availability-remove" aria-label={`${day.label} Zeitfenster entfernen`} title="Zeitfenster entfernen" disabled={locked} onClick={() => remove_window(day.key, index)}><Icon name="close" size={13} /></button>
+                      <Button label={`${day.label} Zeitfenster entfernen`} title="Zeitfenster entfernen" icon="close" icon_only variant="danger" size="sm"
+                        disabled={locked} on_click={() => remove_window(day.key, index)} />
                     </div>
                   ))}
-                  <button type="button" className="button availability-add" disabled={locked || windows.length >= 10} onClick={() => add_window(day.key)}><Icon name="plus" size={13} /><span>Fenster hinzufügen</span></button>
+                  <Button label="Fenster hinzufügen" icon="plus" size="md"
+                    disabled={locked || windows.length >= 10} on_click={() => add_window(day.key)} />
                 </div>
               </div>
             )
