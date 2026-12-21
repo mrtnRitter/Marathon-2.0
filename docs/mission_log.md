@@ -32,14 +32,36 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 
 ### Release Transcode – Feinschliff & Oberfläche
 
-Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Punkte aus „Oberfläche“, Nutzer-Presets mit kaskadierenden Rechten und die Prüfung der Größen im ganzen UI. Reihenfolge der Abschnitte = Umsetzungsreihenfolge: erst Rechte und Vertrag, dann Seite „Module“, Seitenleiste, Editor, zuletzt die Oberfläche als Ganzes.
+Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Punkte aus „Oberfläche“, Nutzer-Presets mit kaskadierenden Rechten und ein festes UI-Regelwerk. Reihenfolge der Abschnitte = Umsetzungsreihenfolge: erst Regelwerk, Rechte und Vertrag, dann Seite „Module“, Seitenleiste, Editor, zuletzt die Hauptmenüleisten.
 
 **Offene Fragen CodeZilla**
 
-- **C1** Weiterteilen über abgeleitete Presets: Nutzer B leitet aus Presets von A ein eigenes Preset ab (F17); es erbt Sperren und ausgeblendete Werte von A. Darf B das abgeleitete Preset teilen, wenn A das Weiterteilen nicht erlaubt hat (F18)?
-  - a) nein: Das abgeleitete Preset erbt das Verbot; sonst ließe sich das Verbot durch Ableiten umgehen
-  - b) ja: Das abgeleitete Preset gehört B; nur Sperren und Ausblenden bleiben erhalten
-  - Vorschlag: a) – sonst ist F18 mit einem Klick auf „Neues Preset …“ ausgehebelt, und ausgeblendete Werte von A landen bei Dritten - ja, absolut! Vorschlag a setzen wir um.
+- **C2** UI-Regelwerk (Abschnitt 0): eigener Release vor diesem oder Abschnitt dieses Releases?
+  - a) eigener Release „UI-Regelwerk“ direkt davor; dieser Release baut darauf auf
+  - b) Abschnitt 0 dieses Releases
+  - Vorschlag: a) – das Regelwerk berührt fast jede Datei unter `ui/src` und ist für sich prüfbar; ohne es würden Abschnitte 2–5 Maße, Farben und Sperren noch einmal einzeln setzen. Die Punkte von Abschnitt 0 wandern dann unverändert in den neuen Release
+- **C3** Hervorhebung: Die Regel „immer ein Knopf orange oder rot“ hält nach F22 an vielen Leisten nicht: Workflow-Ansicht, Asset-Liste, Asset-Detail, Worker und Nutzer haben keinen hervorgehobenen Knopf; „Endgültig löschen“ im Papierkorb ist rot
+  - a) Regel lockern: Orange nur für die erschaffende oder speichernde Hauptaktion einer Seite, sonst keine Hervorhebung; rot gefüllt nur in Bestätigungen (z. B. „Workflow abbrechen“, „Endgültig löschen“ im Panel)
+  - b) Regel halten: je Leiste genau eine Hervorhebung, Kandidaten: Workflow-Ansicht „Starten“ bzw. „Pause“, Asset-Liste und Asset-Detail „Erneut verarbeiten“, Worker „Starten“, Nutzer keiner, Papierkorb „Wiederherstellen“
+  - Vorschlag: a) – Orange markiert dann zuverlässig „hier entsteht oder speichert etwas“; bei b) wechselt die Bedeutung von Orange je Seite, und Steuerknöpfe wie „Starten“ wären an einer Stelle orange, an anderen nicht
+
+**0. UI-Regelwerk**
+
+- [ ] Die Oberfläche folgt einem festen Regelwerk; gestalterische Regeln (Farben, Größen, Abstände, Zustände) sind im Code abgebildet, bedienerische Regeln stehen als Text in der Spec (Martin)
+  - Stand (Prüfung CodeZilla, 21.12.2026, 188 Dateien unter `ui/src`): 445 Stellen nutzen Tokens, daneben 328 feste Pixelwerte im CSS außerhalb von `tokens.css` (meist Rahmen 1–2 px, aber auch Höhen, Breiten und Innenabstände), 37 Farbwörter `white`/`black`, 54 Inline-Styles in TSX, 78 Knöpfe mit eigener Klasse gegenüber 10 Aufrufen der Knopf-Komponente; gesperrt und deaktiviert nutzen sechs verschiedene Deckkräfte (0,4 bis 0,7), ausgegraut werden Felder nur in schreibgeschützten Formularen; `var(--radius)` wird genutzt, ist aber nicht definiert; `--control-height` gilt nur in der Seitenleiste
+  - **E43** Regelwerk in `docs/spec/ui-rules.md`, Verweis in `AGENTS.md`, damit jeder MiniZilla es erhält; nummerierte Regeln: G = gestalterisch (im Code erzwungen), B = bedienerisch (Martin), H = Hauptmenüleisten (CodeZilla)
+  - **E44** Ablauf: 1) vollständige Bestandsaufnahme mit Datei:Zeile durch einen lesenden MiniZilla, 2) Regelwerk-Entwurf von CodeZilla, Durchsicht durch Martin im Log, 3) Tokens, Basiskomponenten und Prüftest, 4) Umstellung je Bereich; die übrigen Abschnitte dieses Releases nutzen danach nur noch das Regelwerk (CodeZilla)
+- [ ] **G1** Größenklassen: Maße kommen aus zentralen Größenklassen (klein, mittel, groß und nötige Zwischenstufen) für Bedienelemente, Symbole, Schrift, Abstände und Radien statt aus Einzelmaßen je Element; nebeneinanderstehende Elemente sind gleich groß (Martin)
+  - Stand: „Starten“ und „Abbrechen“ im Editor sind kleiner als „Verwerfen“ und „Speichern“ (Martin; Abschnitt 4)
+- [ ] **G2** Farben nur aus Tokens, keine Farbwörter oder Farbwerte in Komponenten (CodeZilla)
+- [ ] **G3** Gesperrt ist immer ausgegraut: Texte (sofern nicht schon grau) und Texte in Eingabefeldern, über eine einzige Regel, nie je Element (Martin)
+  - **F21** Gilt immer und global; die Regel wird einprogrammiert, Elemente setzen keine eigenen Werte (Martin)
+  - Stand: Ist das Profil im Preset gesperrt, sind alle Einträge ausgegraut außer „Name“; „Ordner“ und „Dateiname“ sind gesperrt (nicht editierbar), aber nicht ausgegraut (Martin)
+  - **E45** Eine Zustandsregel für `:disabled` und `aria-disabled`, ein Token für die Deckkraft; Basiskomponenten (Knopf, Feld, Auswahl, Schalter) setzen nur den Zustand (CodeZilla)
+- [ ] **G4** Knöpfe nur über die Knopf-Komponente mit festen Varianten (normal, hervorgehoben, Gefahr, nur Symbol) und Größenklassen; auch Links, die wie Knöpfe aussehen, haben deren Textfarbe (CodeZilla)
+  - Stand: „Client herunterladen“ ist ein Link mit Knopf-Klasse und erbt die orange Linkfarbe (Martin: wird normal)
+- [ ] Prüftest: meldet feste Pixelwerte (außer Haarlinien), Farbwerte und Inline-Styles außerhalb der Tokens sowie Knöpfe ohne Komponente; neue Abweichungen lassen den Test scheitern (CodeZilla)
+- [ ] **B-Regeln** (bedienerisch, von Martin, zum Ergänzen): **B1** Es gibt nur ein Seitenpanel, es darf Seiten haben; **B2** Knöpfe sind kontextbezogen und dürfen je Kontext anders beschriftet sein (z. B. F14); **B3** wenige Klickschritte für häufige Einstellungen (Martin)
 
 **1. Rechte: Presets und Profile für Nutzer**
 
@@ -47,6 +69,7 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
   - Stand: Anlegen, Ändern, Löschen, Sperren, Ausblenden und Teilen von Presets ist heute nur Admins erlaubt, „Als Preset speichern“ ebenso (`docs/spec/presets.md`); Profile legt jeder Nutzer an, ändern dürfen Besitzer und Admins (`docs/spec/profiles.md`)
   - **F17** Kaskadierendes Berechtigungsmodell: Ein Nutzer verfügt im Preset nur über die Optionen, die für ihn mindestens sichtbar sind; eine für ihn nur sichtbare (gesperrte) Einstellung kann er höchstens sichtbar weitergeben; ein Drittnutzer kann nie mehr als der Zweitnutzer (Martin)
   - **F18** „Weiterteilen“ ist eine Eigenschaft von Preset und Profil: Der Besitzer entscheidet, ob Empfänger einer Freigabe das Objekt weiterteilen dürfen. Profile werden nie zur Bearbeitung geteilt, immer nur zur Verwendung, auch von Nutzern angelegte (Martin)
+  - **F20** Ein abgeleitetes Preset erbt das Verbot des Weiterteilens; sonst ließe sich F18 durch Ableiten umgehen (Martin, Vorschlag a aus C1)
   - **E36** Ein neues Nutzer-Preset entsteht immer aus einem für ihn sichtbaren Preset und erbt dessen Sperren und ausgeblendete Einstellungen; er kann weitere sperren oder ausblenden, aber keine geerbte lösen. Im Editor ist die Basis das Preset des Moduls, auf der Seite „Module“ das gewählte bzw. das Standard-Preset des Bausteins; ohne sichtbares Preset kein Anlegen (CodeZilla)
   - **E37** „Weiterteilen erlaubt“ ist ein Schalter am Objekt, Standard aus, nur Besitzer und Admins setzen ihn; Weitergaben gelten nur zur Verwendung; nimmt der Besitzer eine Freigabe zurück oder schaltet das Weiterteilen aus, entfallen auch die Weitergaben daraus (CodeZilla)
   - **E38** Admins sehen und ändern weiterhin alle Presets und Profile; Standard-Presets ändern nur Admins (CodeZilla)
@@ -65,12 +88,17 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
 - [ ] Gleiches Layout von Seitenleiste im Workflow und Preset-Panel auf der Seite „Module“; maßgeblich ist das Layout im Workflow, auf der Seite „Module“ kommen nur Sichtbarkeit und Sperre dazu (Martin)
   - Stand: Bei Transcode steht „Encoder“ auf der Seite „Module“ ganz unten, im Workflow oben
   - Alle Module auf gleiche Reihenfolge prüfen; eine solche Abweichung darf nicht mehr entstehen (Martin)
-  - **E39** Beide Ansichten nutzen dieselbe Komponente für Reihenfolge und Gruppierung der Einstellungen; ein Test prüft für jeden Baustein, dass Seitenleiste und Preset-Panel dieselbe Reihenfolge zeigen (CodeZilla)
+  - Stand: Auch in „Überwachen“ steht „Encoder“ in den Einstellungen von Transcode unten (Martin)
+  - **E39** Seitenleiste in „Bearbeiten“ und „Überwachen“ sowie Preset-Panel nutzen dieselbe Komponente für Reihenfolge und Gruppierung der Einstellungen; ein Test prüft für jeden Baustein, dass alle drei Ansichten dieselbe Reihenfolge zeigen (CodeZilla)
 
 **3. Transcode im Workflow-Editor: Modul und Seitenleiste**
 
 - [ ] Ein Ausgang ohne Namen hat im Modul auf der Arbeitsfläche schon dieselbe Höhe wie ein benannter Ausgang; heute ist er kaum sichtbar (Martin)
+- [ ] Ausgänge am Modul tragen nur ihre Namen, keine Zähler; die Zähler stehen in der Tabelle in der Modulmitte (Martin)
+  - Stand: Der Zähler am Ausgang ist kein Fehler des Dummys, Marathon zeigt ihn in „Überwachen“ an jedem Ausgang („Erfolg · 4“ bzw. Zahl neben dem Namen); die Zahlen je Ausgang sind danach am Modul nicht mehr zu sehen
+- [ ] Fortschrittsanzeige im Modulkopf: Text (MB/s, ETA, %) rechtsbündig auf der Zeile des Modultyps, gleiche Schriftgröße und Farbe (grau) wie der Modultyp; Abstand zum rechten Modulrand wie heute; Klick zum Umschalten bleibt (Martin; Dummy gefällt)
 - [ ] Ausgangsliste: Ausgangsname ohne Unterstreichung bei Mouseover; mehr Abstand zwischen Ausgangsname und Profilname (Martin)
+- [ ] „Überwachen“: Ausgänge in den Einstellungen nur eingeklappt und nicht ausklappbar (Martin)
 - [ ] Preset- und Profil-Knöpfe nach einem Schema; „Als Preset speichern“ und „Als neues Profil speichern“ entfallen (Martin)
   - **F14** Beschriftung: „Preset aktualisieren“ / „Neues Preset …“; in den Profileinstellungen „Profil aktualisieren“ / „Neues Profil …“; „…“ heißt: danach öffnet sich die Maske für den Namen (Preset: Name und Beschreibung) (Martin, Variante 1)
   - **F15** Namen gleich behandeln: Der Name gehört bei Preset und Profil zum Objekt, nicht zu den Einstellungen. Er wird nur in der Maske von „Neues … …“ eingegeben oder auf der Seite „Module“ geändert; die Profilmaske im Editor hat kein Namensfeld mehr (Martin)
@@ -87,45 +115,34 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
   - F16 (Fortsetzung): Auf der Seite „Module“ gibt es keine Warnung und keine Übernahme, dort gelten immer die aktuellen Stände; ein neu in den Workflow gelegtes Modul trägt ebenfalls die aktuellen Stände (Beispiel: Transcode1 hat die Warnung zum Profil „Proxy“, das danach eingefügte Transcode2 nicht) (Martin)
   - **E41** Warnzeichen auch in „Überwachen“; „Übernehmen“ nur in „Bearbeiten“, weil die Übernahme ein Speichern braucht (CodeZilla)
   - **E42** Das Warnzeichen am Modul ist das bestehende Symbol neben dem Modulnamen; liegen zusätzlich Ordnerhinweise vor, bleibt es ein Symbol und der Tooltip nennt alle Meldungen (CodeZilla)
-- seite workflows: wenn ich einen workflow öffne, steht in hauptmenüleiste oben der pfad workflows / tests - das ist der einzige ort, an dem das vorkommt und es hat insgesamt keinen sinn - auch ohne diesen Pfad, sieht man gut, wo man ist. Diesen Pfad entfernen. 
-Ansicht überwachen, wenn ich auf transcode modul klicke, -> Einstellungen: hier stimmt die reihenfolge der settings auch nicht (encoder steht unten), und die ausgänge sind alle ausgeklappt. Die ausgänge sollten dort nur eingeklappt dargestellt werden und ich auch nicht ausklappen lassen
-
-. ist das profil im preset gesperrt, sind alle einträge ausgegraut, außer Name. Das Namensfeld soll dann genauso ausgegraut sein, wie die anderen einträge - andere einträge (pfad, dateiname) sind ebenfalls nicht ausgegraut, obwohl diese einstellungen gesperrt sind (sie lassen sich nicht editieren - die sperre greift also). Bitte prüfe global, dass wir diese regel befolgen: gesperrte elemente sind ausgegraut, sowohl texte (sofern diese nicht schon grau sind), als auch texte in eingabefeldern. Das gilt immer. Programmiere es regel ein, setze diese Werte nicht für alle elemente einzeln (denn das führt zu diesem Fehler), sondern lass sie die regel befolgen.
-
 **4. Workflow-Editor: Hauptmenüleiste**
 
 - [ ] „Starten“ und „Abbrechen“ sind so groß wie „Verwerfen“ und „Speichern“ (Martin)
 - [ ] Ein Workflow mit ungespeicherten Änderungen lässt sich nicht starten (Martin)
   - **E34** „Starten“ ist dann gesperrt mit dem Hinweis „Erst speichern oder verwerfen“ (CodeZilla)
 
-**5. Oberfläche gesamt**
+**5. Hauptmenüleisten und Kopfbereich**
 
-- [ ] Alle Hauptmenüleisten vereinheitlichen; Regel: es gibt immer einen Knopf, der orange oder rot hervorgehoben ist (Martin)
-  - Stand: Die Seite „Module“ hebt „Neues Preset“ und „Neues Profil“ vorerst bewusst beide hervor (Martin)
-  - Stand: HTML mit allen Hauptmenüleisten erneut geliefert (21.12.2026, `.monarch/downloads/hauptmenueleisten.html`)
-  - Stand: ohne hervorgehobenen Knopf sind Workflow-Ansicht „Überwachen“ und „Assets“, Leiste der Asset-Liste, Asset-Detail und Seite „Worker“; Dashboard, Assets und Reports haben keine Knöpfe
-  - Offen: welche Leisten welchen Knopf hervorheben (Martin, nach Durchsicht der HTML)
-    - entscheidung dazu: 
-      - 8. module: löschen ist nicht hervergehoben, sondern wie das löschen bei einem gewählten workflow, neues preset + neues profil bleibt in doppell-hervorhebung
-      - 14 nutzer: nicht die obere leiste, aber einträge in tabelle: alle abmelden und löschen als icons (so wie bei papierkorb)
-      - 3 workflows: löschen geht ganz nach rechts, teilen kommt zwischen duplizieren und starten/pause
-      - 18 Einstellungen: jetzt sichern nennen wir um in "Backup erstellen" (sonst fehlt die Abgrenzung zu "Speichern"). Speichern geht an die erste Position nach links. Wir haben eine orangene hervorhebung nie rechts, dafür ist löschen oder abbrechen immer rechts. Rechts also mit "beenden" assoziiert, links mit "erschaffen". 
-      - 12 abbrechen hat das falsche symbol - nimm das rote x wie sonst auch, außerdem wechseln freigeben und abbrechen die positionen (playbutton haben wir sonst überall links, x rechts).
-      - 15: wir sortieren um: von links nach rechts: client herunterladen, starten, jobs abbrechen, bearbeinen, version ausrollen, zulassen, entfernen
-        - client herunterladen ist eigentlich hervorgehoben (orange schrift), aber wir ändern den button auf normal. 
-    - analysiere die Hauptmenüleisten inklusive dieser Änderungen: kannst du weiter globale Regeln ableiten, die nicht einheitlich befolgt werden? 
-- Hauptleiste links (workflows, module, etc): Über Abmelden steht "Server", vermutlich mein angemeldeter name. Dieser text soll dort entfallen. 
-
-- [ ] Größenklassen: Das ganze UI auf einheitliche Größen prüfen; nebeneinanderstehende Elemente sind gleich groß; Maße kommen aus zentralen Größenklassen (klein, mittel, groß und nötige Zwischenstufen) statt aus Einzelmaßen je Element (Martin)
+- [ ] Alle Hauptmenüleisten nach den Entscheidungen F22 und den Regeln H1–H6 vereinheitlichen (Martin)
+  - Stand: Die Seite „Module“ hebt „Neues Preset“ und „Neues Profil“ bewusst beide hervor (Martin)
+  - **F22** Entscheidungen zur HTML (Nummern wie dort, Martin):
+    - 3 Workflows: „Löschen“ ganz nach rechts, „Teilen“ zwischen „Duplizieren“ und „Starten“/„Pause“
+    - 8 Module: „Löschen“ nicht hervorgehoben, wie „Löschen“ bei Workflows; „Neues Preset“ und „Neues Profil“ bleiben beide hervorgehoben
+    - 12 Asset-Detail: „Abbrechen“ mit dem roten X wie sonst; „Freigeben“/„Anhalten“ und „Abbrechen“ tauschen die Plätze (Play links, X rechts)
+    - 14 Nutzer: obere Leiste bleibt; zusätzlich je Zeile „Alle abmelden“ und „Löschen“ als Symbole (wie im Papierkorb)
+    - 15 Worker, von links: „Client herunterladen“, „Starten“, „Jobs abbrechen“, „Bearbeiten“, „Version ausrollen“, „Zulassen“, „Entfernen“; „Client herunterladen“ als normaler Knopf
+    - 18 Einstellungen: „Jetzt sichern“ heißt „Backup erstellen“; „Speichern“ steht ganz links
+  - Regeln, abgeleitet aus F22 und der Durchsicht der Leisten (Vorschlag CodeZilla; gelten mit Martins OK):
+    - **H1** Links erschaffen, rechts beenden: Die hervorgehobene Aktion steht ganz links, nie rechts; „Löschen“, „Entfernen“ und „Abbrechen“ stehen ganz rechts (aus F22, 18). Heute verletzt: Workflows („Teilen“ nach „Löschen“), Einstellungen („Speichern“ rechts)
+    - **H2** Play links, X rechts, direkt nebeneinander: „Starten“, „Freigeben“ bzw. „Pause“ steht unmittelbar links von „Abbrechen“ (aus F22, 12). Heute verletzt: Asset-Liste und Asset-Detail
+    - **H3** Eine Aktion – ein Name – ein Symbol, und ein Symbol nur für eine Aktion. Heute verletzt: „Abbrechen“ in der Asset-Liste mit Kreis-X (wie F22, 12); „Wiederherstellen“ im Papierkorb oben mit `undo`, in der Zeile mit Kreispfeil; derselbe Kreispfeil steht für „Erneut verarbeiten“; `save` für „Backup erstellen“ und „Speichern“; `upload` für „Backup einspielen“ und „Update einspielen“; Stift für „Öffnen“ (Workflows) und „Bearbeiten“ (Worker, Reiter)
+    - **H4** Knöpfe springen nicht: Alle Aktionen einer Leiste sind immer sichtbar und gesperrt, wenn sie nicht passen; ausgeblendet wird nur, was der Nutzer nie darf. Heute verletzt: Workflows („Eigenschaften“, „Abbrechen“, „Löschen“, „Teilen“ erscheinen erst mit Auswahl)
+    - **H5** Zeilensymbole folgen der Leiste: Tabellen mit Symbolen je Zeile (Workflows, Worker, Papierkorb, Module, künftig Nutzer) nutzen dieselben Symbole in derselben Reihenfolge wie die Leiste; H1–H3 gelten auch dort
+    - **H6** Kein Pfad im Kopfbereich: Nach F23 gilt das auch für das Asset-Detail („Assets / {Workflow}“); dort bleibt „Zurück“
+  - Hinweis: Aktionen für Assets stehen auf der Seite „Assets“ und im Reiter „Assets“ in einer eigenen Leiste unter den Status-Reitern, auf allen anderen Seiten in der Hauptmenüleiste; im Reiter „Assets“ belegt die Workflow-Steuerung die Hauptmenüleiste. Ich schlage vor, das so zu lassen
+- [ ] **F23** Workflow-Ansicht: Der Pfad „Workflows / {Name}“ über dem Titel entfällt; man sieht auch ohne ihn, wo man ist (Martin)
+- [ ] **F24** Navigation links: Der Name über „Abmelden“ (beim Konto „Server“ steht dort „Server“) entfällt (Martin)
 - [ ] Analyse zeigt in Palette und Modul ein Fragezeichen: Ihr Symbol `shield-check` fehlt in `ui/src/components/Icon.tsx` (CodeZilla, gefunden beim Dummy)
-
-**6. Dummy Fortschrittsanzeigen**
-
-- [ ] Einzelne HTML mit einem Workflow aus allen Modulen, die heute Fortschritt melden; Dummy-Assets laufen in Schleife, die Anzeige im Modulkopf wechselt per Klick die Einheit; Werte in realistischem Maß; Code und Darstellung so nah am echten Marathon wie als einzelne HTML möglich (Martin)
-  - Stand: geliefert (21.12.2026, `.monarch/downloads/fortschrittsanzeigen.html`) mit Watchfolder (Scan-Sekunden), Transcode (fps, ETA, %), Kopieren und Verschieben (MB/s, %), Analyse (x, %) und Warten (Restzeit); Feedback von Martin folgt im Log
-- feedback:
-  - das am ausgang ein Zähler steht ist sicherlich ein Fehler? Falls nicht: das soll so nicht sein. Die Ausgänge haben nur namen, die Zähler stehen in der Tabelle in der Modulmitte
-  - die Fortschrittsanzeigen gefallen mir sehr gut! Nur die Änderung: der Text mit den Einheiten (MB/s, ETA, ...) wird etwas tiefer gesetzt und kleiner. wir können ihn einfach auf die Zeile vom Modultyp rechtsbündig setzen, gleich schriftgröße und grau verwenden, zum rechten modulrand hin den platz so wie jetzt beibehalten. 
 
 ### Module – übergreifende Entscheidungen
 
