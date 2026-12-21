@@ -47,6 +47,7 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
     - b) ganze Leiste gedimmt und gesperrt, einschließlich Reiter
     - c) die Seitenleiste reicht bis nach oben und überdeckt die Leiste
   - Vorschlag: b) – kein Reiterwechsel verwirft unbemerkt die Profilbearbeitung, Titel und Status des Workflows bleiben lesbar; c) verdeckt Titel und Status und ist der größte Umbau
+  - entschieden: variante B
 - [ ] Unten in der Seitenleiste ersetzen zwei Knöpfe „Als Preset speichern“: Preset mit den aktuellen Einstellungen überschreiben und neues Preset (Maske für Name und Beschreibung) (Martin)
   - Offen: Beschriftung, Umsetzung erst nach OK (Martin); „…“ heißt: danach öffnet sich die Maske für Name und Beschreibung; der Profil-Knopf (oben) folgt demselben Satz
     - 1) Preset: „Preset aktualisieren“ / „Neues Preset …“ · Profil: „Profil aktualisieren“ / „Neues Profil anlegen“
@@ -54,7 +55,13 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
     - 3) Preset: „Preset speichern“ / „Preset speichern unter …“ · Profil: „Profil speichern“ / „Profil anlegen“
   - Vorschlag: 1) – nah an Martins Wortwahl, „aktualisieren“ sagt, dass ein bestehender Eintrag einen neuen Stand bekommt; 3) kollidiert mit „Speichern“ in der Hauptmenüleiste, also genau der Verwechslung, die der Release beseitigt
   - **E33** Preset überschreiben ohne Rückfrage; der Knopf erscheint nur, wenn das Modul ein Preset trägt, das man ändern darf; gesperrte und ausgeblendete Einstellungen bleiben; das Modul trägt danach den neuen Stand (CodeZilla)
+  - entscheiden: variante 1
+  - ergänzung: bei preset ist name teil des presets und kann nur auf modulseite geändert werden - bei profil ist name teilt der einstellungen, lass uns das gleich behandeln. Den Namen eines Profils kann ich nur eingeben, wenn ich die Einstellungen als neues Profil speichere (oder auf der Modulseite). Dann ist die benennung der buttons ebenfalls gleich: Preset aktualisieren“ / „Neues Preset …“ - preset wird mit profil getauscht, wenn man in den Profileinstellungen ist. Löst das noch andere konflikte?
 - [ ] Ein geändertes Preset zeigt im Workflow keinen neuen Stand an, der Workflow bleibt ohne Hinweis beim alten Stand (Martin); Soll laut `docs/spec/presets.md`: Hinweis „Preset „{Name}“ wurde geändert.“ mit „Übernehmen“ und „Preset geändert: {Modulnamen}“ in der Aktionsleiste
+  - [ ] aktualisierung: doch, der hinweis existiert, aber sehr dezent. Es gibt einen Button in den Moduleinstellungen mit hinweis und übernahme
+  - [ ] wir ändern das zu: am modul gibt es ein Warnzeichen (das gleiche, wie beim Workflow), in den moduleinstellungen gibt es ganz oben das gleiche warnzeichen, mit text zum update und den button für die Übernahme. die übernahme ist nur gültig, wenn der workflow gespeichert wurde, über verwerfen komme ich wieder zum alten stand (und die warnungen sind wieder da). 
+  - [ ] wenn sich das profil ändert, haben wir die gleiche logik. warnung und option zur übernahme stehen zuoberst. wenn sich preset und profil geändert haben, gibs es nur ein Warnsymbol, aber zwei meldungen und jeweils die option zur übernahme
+  - [ ] wenn ich auf der modulseite bin, und das profil hat sich geändert, gibt es dort keine warnung und keine option zur übernahme. dort gelten immer die aktuellen settings. die aktuellen settings gelten auch, wenn ich das modul neu in den Workflow lege, zb. Transcode1 liegt im workflow, das profil "proxy" hat sich geändert. Transcode1 bekommt die Warnung. Jetzt lege ich transcode2 in den Workflow, dieser hat schon das update angewandt und keine warnung. 
 
 **Workflow-Editor**
 
@@ -66,7 +73,7 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
 
 - [ ] Alle Hauptmenüleisten als HTML rendern zum Vergleich und zur Vereinheitlichung; Regel: es gibt immer einen Knopf, der orange oder rot hervorgehoben ist (Martin)
   - Stand: Die Seite „Module“ hebt „Neues Preset“ und „Neues Profil“ vorerst bewusst beide hervor (Martin)
-  - Stand: HTML liegt Martin vor (21.12.2026, `.monarch/downloads/hauptmenueleisten.html`); Vereinheitlichung nach seiner Durchsicht
+  - Stand: HTML liegt Martin vor (21.12.2026, `.monarch/downloads/hauptmenueleisten.html`); Vereinheitlichung nach seiner Durchsicht - nein, die html bitte nochmal senden, ist nicht angekommen. 
   - Stand: ohne hervorgehobenen Knopf sind Workflow-Ansicht „Überwachen“ und „Assets“, Leiste der Asset-Liste, Asset-Detail und Seite „Worker“; Dashboard, Assets und Reports haben keine Knöpfe
   - Offen: welche Leisten welchen Knopf hervorheben (Martin)
 - [ ] Größenklassen: Das ganze UI auf einheitliche Größen prüfen; nebeneinanderstehende Elemente sind gleich groß; Maße kommen aus zentralen Größenklassen (klein, mittel, groß und nötige Zwischenstufen) statt aus Einzelmaßen je Element (Martin)
@@ -81,11 +88,17 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
     - b) ja, wie bei Profilen; Nutzer dürfen ihre eigenen Presets auch teilen
     - c) nein; Presets bleiben bei Admins
   - Vorschlag: a) – Nutzer arbeiten mit eigenen Vorlagen, was in den Paletten anderer erscheint, steuern weiter die Admins; Sperren und Ausblenden wirken nur gegenüber anderen Nutzern und sind bei eigenen Presets ohne Nutzen
+  - entscheidung: nutzer dürfen eigene presets und profile erstellen. Ein nutzer kann nur über die optionen im preset verfügen, die für ihn min. sichtbar sind. eine für den nutzer nur sichtbare einstellung kann von ihm auch nur max. sichtbar geteilt werden. kurz: wir nehmen ein kaskariendes berechtigungsmodell, ein drittnutzer kann nicht mehr als der zweitnutzer. profile lassen sich nie zur bearbeitung teilen, immer nur zur verwendung. das gilt auch für profile, die ein nutzer anlegt. Um die sicherheit zu wahren, muss "teilen" eine eigenschaft des Presets und profils werden. als besitzer kann ich entscheiden, ob das objekt von einem nutzer, dem ich es freigegeben habe, weitergeteilt werden darf.
 - [ ] Seite „Module“: Preset ebenfalls ausblendbar, falls kein Logikfehler (Martin)
   - Offen: wo ausgeblendet (Palette, Moduleinstellungen?) und ob Name und Beschreibung des Presets im Modul trotzdem verfügbar bleiben (Martin)
     - a) der Admin blendet im Preset das Feld „Preset“ aus (Auge wie bei anderen Einstellungen); für Nutzer ist es in den Moduleinstellungen unsichtbar und gesperrt; Palette, Modulname und Beschreibung bleiben
     - b) wie a), zusätzlich zeigt das Modul Name und Beschreibung des Presets nicht mehr an
   - Vorschlag: a) – die Palette braucht den Preset-Namen als Eintrag, ob ein Preset dort erscheint, regelt schon die Freigabe; Modulname und Beschreibung gehören dem Modul und bleiben lesbar
+  - entscheidung: variante a) - Name, Beschreibung sichtbar, in moduleinstellungen ist "preset" mit dropdown nicht sichtbar, wenn dieser eintrag ausgeblendet ist
+  - in den preset-einstellungen: wenn das schloßsymbol geschlossen ist, soll es rot sein (nicht der button, nur die linien vom icon). Sperre ich zusätzlich die Anzeige, wird das durchgestrichene Auge rot, das schloß bekommt wieder sein normales weiß - in anderen worten; die aktivierte sperrregel macht das Icon rot, das ist entweder das schloß oder das auge. 
+  - transcode-modul: die einstellungen zwischen modulseite und workflow unterscheiden sich in der reihenfolge. auf dem modulseite steht encoder ganz unten, im workflow steht es mit im oberen bereich. es gilt das layout vom workflow. Bitte prüfe alle module auf konsistenz und stelle sicher, dass eine solche abweichung nicht nochmal passieren kann. Das Layout des seitenmenüs ist im workflow und auf der modulseite immer gleich. auf der modulseite kommen noch die sichtbarkeits und sperrung als option hinzu.
+- dummy:
+  - vor einigen iterationen hatten wir mal besprochen, dass fortschrittsanzeigen im kopfbereich des moduls zu sehen sind, mit umschaltbaren einheiten (mb/s, eta, ...). Ich habe seit dem keinen Workflow produktiv laufen lassen, daher habe ich das noch nie gesehen. Ich werde auch in den nächsten Wochen keinen Workflow produktiv schalten, sondern weiter den funktiosumfang ausbauen. Dennoch will ich diese Fortschrittsanzeige mal sehen. Erstelle mir einen Dummy, dort ist ein Workflow mit allen Modulen, die heute so einen Fortschrittsanzeige können. Die Module verarbeiten Dummy-Assets in Schleife, so dass die Anzeigen sich bewegen. wenn es möglich ist, die einheiten der anzeigen umzustellen, in dem ich dort klicke, dann bau das in den Dummy mit ein. Der Workflow muss keinen Sinn ergeben, die einheiten müssen nicht stimmen, sollten aber in einem realistischen Maß liegen. Bleibe beim Code und in der Darstellung bitte so nah am echten Marathon, wie es techn. als einzelne HTML umsetzbar ist. 
 
 ### Module – übergreifende Entscheidungen
 
