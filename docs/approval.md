@@ -76,51 +76,11 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 ## Release Transcoder
 
 3. [ ] Mit echtem ffmpeg DNxHD-Klassen anhand je einer Quelle mit 25p, 29,97p und 50i/25 prüfen; auch eine nicht passende Bildrate wählen. **Erwartet:** Passende Klassen erzeugen eine Datei mit passender Bildrate; bei einer unpassenden Klasse erscheint „DNxHD … passt nicht zur Bildrate der Quelle …“ und das Asset läuft über „Fehler“.
-8. [ ] Einen Ausgang mit leerem Pflichtfeld im Preset und im Workflow prüfen; Schloss und Auge der leeren Pflichteinstellung betätigen. **Erwartet:** Im Preset keine rote Markierung, im Workflow rot; Schloss und Auge sind ohne Wert gesperrt.
 9. [ ] Einen Lauf mit zwei Ausgängen und passenden Profilen starten. **Erwartet:** Beide Dateien entstehen in einem Lauf; die neuen Assets tragen die Metadaten `ausgang` und `profil`.
 10. [ ] Eine Zieldatei vor dem Lauf bereits anlegen. **Erwartet:** Die vorhandene Datei bleibt unverändert; die neue erhält vor der Endung `_1`.
 11. [ ] Einen Lauf während der Verarbeitung stoppen. **Erwartet:** Keine Teil-Dateien und keine vom gestoppten Lauf veröffentlichten Zieldateien bleiben übrig; zuvor vorhandene Dateien bleiben erhalten.
 12. [ ] Eine Quelle ohne Ton mit einem Profil mit Audio verarbeiten. **Erwartet:** Die Ausgabedatei enthält die im Profil eingestellten stillen Spuren.
 13. [ ] Eine Interlaced-Quelle mit progressivem Profil und eine progressive Quelle mit Interlaced-Profil verarbeiten. **Erwartet:** Im ersten Fall bleiben Halbbilder eingebrannt; im zweiten entsteht PsF.
 14. [ ] Einen Ausgangsordner auf einem anderen Rechner wählen und den Workflow dort bzw. von einem anderen Rechner aus prüfen. **Erwartet:** Der Rechnerbezug bleibt erhalten; die Prüfung benennt das Feld „Ausgänge 1: Ordner“.
-
-## Release Transcoder 2
-
 1. [ ] Eine Nicht-Mediendatei (z. B. `.txt`) durch Transcode schicken. **Erwartet:** Das Asset läuft sofort über „Fehler“ mit „Nicht verarbeitbar: Datei nicht lesbar: …“; es gibt keinen Ausgang „Abgelehnt“ mehr.
 6. [ ] Lauf mit Bitrate `0,5`, Puffer `auto` und Audio `320`. **Erwartet:** Datei mit ca. 0,5 Mbit/s Video und 320 kbit/s Ton; MP4 mit Faststart.
-
-## Release Transcoder 2 – Runde 2
-
-Vorher alte Transcode-Profile löschen und neu anlegen (keine Abwärtskompatibilität).
-
-1. [ ] Neues Transcode-Profil öffnen. **Erwartet:** Im Abschnitt „Container“ stehen untereinander „Format“, „Video“, „Audio“, „Metadaten übernehmen“; „Einpassung“ bietet „Mit Balken auffüllen“, „Skalieren und beschneiden“, „Auf Bildgröße verzerren“; unter „Erweitert“ steht beim Puffer „auto“.
-2. [ ] Puffer auf `x`, dann auf `20` und zurück auf `auto` setzen. **Erwartet:** Bei `x` „Zahl oder auto“; `20` und `auto` sind gültig.
-3. [ ] „Timecode“ von „Wie Quelle“ auf „Neu“ stellen. **Erwartet:** „Start-Timecode“ zeigt `00:00:00:00` und ist kein Pflichtfeld-Fehler; „Anlegen“ ist frei.
-4. [ ] Codec DNxHD, Klasse 185x wählen. **Erwartet:** „Bildrate ohne Quelle“ bietet nur 25. Format MXF wählen: Codec bietet nur DNxHD und DNxHR, Audio-Codec nur PCM, Spuren nur Mono; ein vorher gewählter unpassender Wert springt auf eine passende Option.
-5. [ ] Transcode-Modul mit einem Ausgang neben einen Watchfolder legen. **Erwartet:** Die Ausgangszellen („Original“, „Fehler“, Ausgang) sind genauso hoch wie „Erfolg“ am Watchfolder.
-6. [ ] In der Seitenleiste „Ausgang hinzufügen“ klicken. **Erwartet:** Ein neuer Eintrag erscheint, der Cursor steht im Namensfeld, keine neue Seite. Neben dem Namen steht das Profil („Kein Profil“), darunter klein der Ordner („Kein Ordner“); Pfeile und Papierkorb sind da, die Symbole für Ordner und Profil nicht.
-7. [ ] Auf den Profilnamen und auf den Ordner klicken. **Erwartet:** Profil → Profilmaske („Neues Profil“ bzw. „Profil bearbeiten“); Ordner → Seite „Ausgang“.
-8. [ ] Auf der Seite „Module“ ein Profil öffnen. **Erwartet:** Kein „Löschen“ in der Detailansicht; Löschen geht über die Auswahl und „Löschen“ in der Kopfleiste.
-9. [ ] Einen Workflow öffnen. **Erwartet:** Der Reiter „Bearbeiten“ trägt den Stift wie im Teilen-Dialog.
-
-## Release Transcoder 2 – Runde 3
-
-1. [ ] Transcode-Modul mit mehreren Ausgängen ansehen. **Erwartet:** In Zellen mit Anschluss links/rechts steht der Text vertikal mittig; eine breite Zelle mit Anschluss unten steht leicht erhöht. Alle Zellen sind gleich hoch.
-2. [ ] Transcode-Profil öffnen. **Erwartet:** „Video“, „Audio“, „Metadaten übernehmen“ (und andere Checkboxen): Name links gedimmt, Checkbox rechts auf einer Linie mit Eingabefeldern und Dropdowns. Beim Puffer unter „Erweitert“ steht kein Hinweis mehr.
-3. [ ] Neuen Ausgang anlegen. **Erwartet:** Zeile 1: Name, Profil-Dropdown („Profil wählen“), gesperrter Stift, Pfeile, Papierkorb. Zeile 2: „Kein Ordner“ grau.
-4. [ ] Im Dropdown „Neues Profil“ wählen, anlegen; danach ein anderes Profil wählen und den Stift klicken. **Erwartet:** „Neues Profil“ öffnet die Profilmaske, nach dem Anlegen ist es gewählt. Der Stift öffnet „Profil bearbeiten“; ohne Bearbeitungsrecht nur zum Ansehen.
-5. [ ] Ordner `\\10.0.77.11\Ingest\2026\Projekt\Proxy` setzen und die Seitenleiste schmaler ziehen. **Erwartet:** Zeile 2 zeigt in gedimmtem Orange den ganzen Pfad mit `<name>_<ausgang>.mp4`; beim Verschmälern wird die Mitte zu `...` gekürzt, Anfang und Dateiname bleiben; der Tooltip zeigt den vollen Pfad.
-6. [ ] Auf den Pfad klicken. **Erwartet:** Seite „Ausgangspfad“ nur mit „Ordner“ und „Dateiname“.
-7. [ ] Profil ändern (z. B. Format MOV) und speichern, ohne den Hinweis „Übernehmen“ im Modul zu bestätigen. **Erwartet:** Der Pfad zeigt weiter die Endung des verwendeten Stands (`.mp4`).
-
-## Release Transcoder 2 – Runde 4
-
-1. [ ] Transcode-Modul mit drei Ausgängen, der dritte ohne Namen. **Erwartet:** Am Modul stehen „Original“ | „Fehler“, darunter zwei Ausgänge nebeneinander, darunter der dritte mittig mit Anschluss unten und ohne Text (keine Kennung). Der Workflow meldet „Ausgang 3: Name fehlt“.
-2. [ ] Seitenleiste öffnen. **Erwartet:** Unter „Encoder“ steht kein Hinweis. Feldnamen („Preset“, „Encoder“) stehen in einer schmalen Spalte, die Felder sind deutlich breiter als bisher. Eingabefelder, Dropdowns und Icon-Knöpfe sind gleich hoch.
-3. [ ] Seitenleiste so schmal wie möglich ziehen, auch bei einem Watchfolder-Modul und auf der Profilseite. **Erwartet:** Sie wird nicht schmaler als 360 px; kein waagrechter Scrollbalken, kein Feldname abgeschnitten, Feldinhalte lesbar.
-4. [ ] Ordner `\\10.0.77.11\Atom_Onlining\Projekte\2026\Staffel_03\Proxy` setzen, Seitenleiste schmal. **Erwartet:** Kein Scrollbalken; der Pfad wird in der Mitte gekürzt, z. B. `\\10.0.77.11\Atom_Onlining\...\<name>_<ausgang>.mp4`; der Tooltip zeigt den vollen Pfad.
-5. [ ] Ausgänge ansehen und nacheinander zwei Ausgänge aufklappen, dann den offenen erneut anklicken. **Erwartet:** Zugeklappt: Name, daneben gedimmt das Profil, darunter der Pfad. Es ist immer höchstens ein Ausgang offen; der zweite Klick klappt ihn zu.
-6. [ ] Aufgeklappt Name, Profil, Ordner (auch über den Ordner-Knopf) und Dateiname ändern; im Dateinamen `<` tippen. **Erwartet:** Felder wie alle Einstellungen; `<` zeigt die Platzhalterliste, gesetzte Platzhalter stehen orange als `<name>` und sind anklickbar; keine Platzhalter-Knöpfe. Es gibt keine Seite „Ausgangspfad“ mehr.
-7. [ ] „Ausgang hinzufügen“. **Erwartet:** Der neue Ausgang ist aufgeklappt, der bisher offene zu, der Fokus steht in „Name“; der Kasten ist rot umrandet, bis Name, Profil und Ordner gesetzt sind.
-8. [ ] Am offenen Ausgang den Stift klicken, „Zurück“. **Erwartet:** Profilseite mit „Abbrechen“, „Als neues Profil speichern“, „Speichern“; nach „Zurück“ ist derselbe Ausgang offen.
-9. [ ] Auf der Profilseite einen Wert ändern und „Als neues Profil speichern“ ohne neuen Namen, dann mit neuem Namen. **Erwartet:** Erst „Name bereits vergeben: {Name}“; danach trägt der Ausgang das neue Profil, das alte Profil und andere Ausgänge sind unverändert.

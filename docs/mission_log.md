@@ -238,5 +238,8 @@ Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
     . preset aktualisieren -> das preset wird mit den aktuellen einstellnugen überschreiben
     . preset als neu -> erstellt ein neues preset, es kommt die eingebemaske für name und beschreibung
   . finde besser formulierungen für die benennungen der buttons, mache mir 3 Vorschläge, setzte erst um, wenn ich mein OK gegeben haben
-
+. ein geändertes Preset wird im Workflow nicht als update-bar angezeigt  - im Workflow bleibt der alte Stand
+. ist man im workflow-editor in den Profileinstellungen, wird es unklar, was der Button Speichern im oberen Menü macht - der speicherbutton für das Profil ist u.U. nicht zu sehen, da man die Liste erst zum Ende scrollen muss, so scheint es, dass der einzig sichtbare Speicherbutton oben die Profileinstellnugen speichert. Vorschlag: die optionen in der hauptmenüleiste sind deaktiviert, gedimmt oder werden vom seitenmenü überdeckt -- dazu wandert der Speichernbutton in die Leiste mit "zurück" und "profil bearbeiten". Die Option abbrechen entfällt, zurück bricht ebenfalls die bearbeitung ab. Wir müssen vermeiden, dass zwei speichernbuttons zu sehen sind.
+. workflow-editor: die buttons für starten und abbrechen sind kleiner als Verwerfen und speichern. Außerdem sollte ein nicht gespeicherter workflow nicht gestartet werden können.
+. prüfe bitte einmal global das ganze UI auf konsistente größen von allen elementen - objekte, die direkt beieinander stehen, sollen die gleiche größe bekommen - wir sollten im code mit größenklassen arbeiten (small, medium, big - und alle nötigen zwischenstufen), wir sollten nicht jedes element einzeln bemaßen, denn dann kommen genau diese inkonsistenzen raus
 . seite Module: es fehlt die Spalte Besitzer für Presets - ich meine, dass auch user presets besitzen können, prüf das aber bitte einmal
