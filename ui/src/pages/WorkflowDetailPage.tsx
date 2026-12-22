@@ -55,6 +55,7 @@ export function WorkflowDetailPage() {
   const [start_prompt, set_start_prompt] = useState<StartPrompt | null>(null)
   const [stopping, set_stopping] = useState(false)
   const [dirty, set_dirty] = useState(false)
+  const [profile_mask_open, set_profile_mask_open] = useState(false)
   const can_pause = Boolean(workflow && can_pause_workflow(workflow))
   const start_dirty = dirty && !can_pause
   const [status_slot, set_status_slot] = useState<HTMLElement | null>(null)
@@ -203,36 +204,38 @@ export function WorkflowDetailPage() {
   }
   return (
     <>
-      <PageHeader
-        breadcrumb={<><Link to="/workflows">Workflows</Link> / {workflow?.name ?? workflow_id}</>}
-        title={<>{workflow?.name ?? (loading ? '…' : 'Workflow nicht gefunden')}{workflow && <><IssueMark issues={workflow.issues} /><StatusBadge meta={workflow_state_meta(workflow)} /></>}</>}
-        className="workflow-detail-header"
-        nav={<Tabs active={active_view(tab, current_mode)} on_change={view => {
-          if (view === 'assets') {
-            navigate(`/workflows/${workflow_id}/assets`)
-            return
-          }
-          const next_mode: EditorMode = view === 'edit' ? 'edit' : 'monitor'
-          set_mode(next_mode)
-          if (tab !== 'modules') navigate(`/workflows/${workflow_id}/modules`)
-        }} items={workflow_view_tabs(can_edit, asset_total)} />}
-      >
-        <span ref={set_status_slot} className="workflow-header-slot" />
-        <span ref={set_actions_slot} className="workflow-header-slot" />
-        {can_run && workflow && <span className="workflow-header-slot">
-          <Button label={can_pause ? 'Pause' : 'Starten'} icon={can_pause ? 'pause' : 'play'} size="md" on_click={toggle}
-            disabled={start_dirty || busy || stopping || binding || (stopped && (editor_loading || !detection_complete))}
-            title={start_dirty ? 'Erst speichern oder verwerfen' : undefined} />
-          <Button label={workflow_cancel_action_label} icon={workflow_cancel_action_icon} size="md" on_click={request_stop}
-            disabled={!can_stop_workflow(workflow) || busy || stopping} />
-        </span>}
-      </PageHeader>
+      <div inert={profile_mask_open || undefined} aria-disabled={profile_mask_open || undefined}>
+        <PageHeader
+          breadcrumb={<><Link to="/workflows">Workflows</Link> / {workflow?.name ?? workflow_id}</>}
+          title={<>{workflow?.name ?? (loading ? '…' : 'Workflow nicht gefunden')}{workflow && <><IssueMark issues={workflow.issues} /><StatusBadge meta={workflow_state_meta(workflow)} /></>}</>}
+          className="workflow-detail-header"
+          nav={<Tabs active={active_view(tab, current_mode)} on_change={view => {
+            if (view === 'assets') {
+              navigate(`/workflows/${workflow_id}/assets`)
+              return
+            }
+            const next_mode: EditorMode = view === 'edit' ? 'edit' : 'monitor'
+            set_mode(next_mode)
+            if (tab !== 'modules') navigate(`/workflows/${workflow_id}/modules`)
+          }} items={workflow_view_tabs(can_edit, asset_total)} />}
+        >
+          <span ref={set_status_slot} className="workflow-header-slot" />
+          <span ref={set_actions_slot} className="workflow-header-slot" />
+          {can_run && workflow && <span className="workflow-header-slot">
+            <Button label={can_pause ? 'Pause' : 'Starten'} icon={can_pause ? 'pause' : 'play'} size="md" on_click={toggle}
+              disabled={start_dirty || busy || stopping || binding || (stopped && (editor_loading || !detection_complete))}
+              title={start_dirty ? 'Erst speichern oder verwerfen' : undefined} />
+            <Button label={workflow_cancel_action_label} icon={workflow_cancel_action_icon} size="md" on_click={request_stop}
+              disabled={!can_stop_workflow(workflow) || busy || stopping} />
+          </span>}
+        </PageHeader>
+      </div>
       {hint && <div className="workflow-local-hint-banner" role="status">
         <span>{hint.text}</span>
         {hint.action?.kind === 'bind' && <span title={dirty ? 'Erst speichern oder verwerfen' : undefined}><Button label={hint.action.label} on_click={() => { if (hint.action?.kind === 'bind') void bind_worker(hint.action.worker_id) }} disabled={!can_edit || dirty || binding} /></span>}
         {hint.action?.kind === 'link' && <Button label={hint.action.label} href={hint.action.href} />}
       </div>}
-      {workflow && tab === 'modules' && <div className="page-content flush"><LocalHintsContext.Provider value={hint_context}><WorkflowCanvas key={`${workflow_id}-${canvas_revision}`} workflow_id={workflow_id} graph={graph} module_types={module_types} module_types_loaded={module_types_data !== undefined} graph_loading={graph_loading} on_graph_reload={reload_graph} mode={current_mode} on_mode_change={set_mode} can_edit={can_edit} on_saved={reload} header_slots={header_slots} on_dirty_change={set_dirty} /></LocalHintsContext.Provider></div>}
+      {workflow && tab === 'modules' && <div className="page-content flush"><LocalHintsContext.Provider value={hint_context}><WorkflowCanvas key={`${workflow_id}-${canvas_revision}`} workflow_id={workflow_id} graph={graph} module_types={module_types} module_types_loaded={module_types_data !== undefined} graph_loading={graph_loading} on_graph_reload={reload_graph} mode={current_mode} on_mode_change={set_mode} can_edit={can_edit} on_saved={reload} header_slots={header_slots} on_dirty_change={set_dirty} on_profile_mask_open_change={set_profile_mask_open} /></LocalHintsContext.Provider></div>}
       {workflow && tab === 'assets' && <div className="page-content"><AssetList workflow_id={workflow_id} workflow_access={workflow.access} /></div>}
       {!workflow && !loading && <div className="page-content"><p className="muted">Kein Workflow mit dieser Kennung.</p></div>}
       <SlidePanel open={stop_panel_open} title={stop_panel_title(1)} icon={workflow_cancel_action_icon}

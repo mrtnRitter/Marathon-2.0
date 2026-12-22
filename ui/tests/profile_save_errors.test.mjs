@@ -44,7 +44,7 @@ function load_form(path, state, api = {}) {
 
 function find(node, type) {
   if (!node || typeof node !== 'object') return null
-  if (node.type === type) return node
+  if (typeof type === 'function' ? type(node) : node.type === type) return node
   const children = node.props?.children
   for (const child of Array.isArray(children) ? children : [children]) {
     const found = find(child, type)
@@ -53,23 +53,19 @@ function find(node, type) {
   return null
 }
 
-test('changing the name clears field errors from the last save in every profile form', async () => {
+test('changing the name clears field errors from the last save in the modules profile panel', async () => {
   const kind = { kind: 'transcode', fields: [{ key: 'bitrate', type: 'text', label: 'Bitrate' }] }
   const profile = { id: 'p', name: 'Name', kind: 'transcode', values: { bitrate: '10' }, can_edit: true }
   const noop = () => {}
-  for (const mode of ['panel-create', 'panel-edit', 'editor-new', 'editor-edit']) {
+  for (const mode of ['panel-create', 'panel-edit']) {
     const state = { cursor: 0, values: [] }
-    const panel = mode.startsWith('panel')
     const editing = mode.endsWith('edit')
-    const forms = load_form(panel ? '../src/features/profiles/ProfilePanel.tsx' : '../src/features/workflow-editor/EditModuleProfile.tsx', state)
-    const form = panel ? forms.ProfilePanel : forms.ModuleProfileForm
-    const props = panel ? { module_type: { id: 'transcode', profiles: [kind] }, profile: editing ? profile : null, profiles: [], on_close: noop, on_changed: noop }
-      : { kind, module_type_id: 'transcode', profiles: [], profile_id: editing ? 'p' : undefined,
-        initial: { name: 'Name', values: { bitrate: '10' } }, on_cancel: noop, on_saved: noop, on_save: async () => { throw new ApiError() } }
-    const render = () => { state.cursor = 0; return form(props) }
+    const { ProfilePanel } = load_form('../src/features/profiles/ProfilePanel.tsx', state)
+    const props = { module_type: { id: 'transcode', profiles: [kind] }, profile: editing ? profile : null, profiles: [], on_close: noop, on_changed: noop }
+    const render = () => { state.cursor = 0; return ProfilePanel(props) }
     let tree = render()
-    if (panel && !editing) { find(tree, 'FormField').props.on_change('Name'); tree = render() }
-    const action = find(tree, panel ? 'SlidePanel' : 'Toolbar').props.actions.find(item => item.label === (editing ? 'Speichern' : 'Anlegen'))
+    if (!editing) { find(tree, 'FormField').props.on_change('Name'); tree = render() }
+    const action = find(tree, 'SlidePanel').props.actions.find(item => item.label === (editing ? 'Speichern' : 'Anlegen'))
     assert.equal(action.disabled, false, mode)
     await action.on_click()
     await new Promise(resolve => setImmediate(resolve))
@@ -78,6 +74,34 @@ test('changing the name clears field errors from the last save in every profile 
     find(tree, 'FormField').props.on_change('Anderer Name')
     assert.deepEqual(find(render(), 'ProfileForm').props.errors, {}, mode)
   }
+})
+
+test('editor name errors stay in the create name mask, update errors stay above the draft', async () => {
+  const state = { cursor: 0, values: [] }
+  const duplicate = new ApiError()
+  duplicate.detail = 'Name bereits vergeben: Neu'
+  duplicate.errors = {}
+  const fail = async () => { throw duplicate }
+  const { ModuleProfileForm } = load_form('../src/features/workflow-editor/EditModuleProfile.tsx', state, { create_profile: fail, update_profile: fail })
+  const kind = { kind: 'transcode', fields: [{ key: 'bitrate', type: 'text', label: 'Bitrate' }] }
+  const props = { kind, module_type_id: 'transcode', update_target: { id: 'p', name: 'Eigen' }, profiles: [],
+    initial_values: { bitrate: '10' }, on_cancel() {}, on_saved() {}, on_created() {} }
+  const render = () => { state.cursor = 0; return ModuleProfileForm(props) }
+  const button = label => find(render(), node => node.type === 'Button' && node.props.label === label).props
+  await button('Profil aktualisieren').on_click()
+  assert.equal(find(render(), node => node.props?.role === 'alert').props.children, duplicate.detail)
+  assert.equal(find(render(), 'FormField'), null)
+  assert.deepEqual(find(render(), 'ProfileForm').props.values, { bitrate: '10' })
+  button('Neues Profil …').on_click()
+  find(render(), 'FormField').props.on_change('Neu')
+  await button('Anlegen').on_click()
+  assert.equal(find(render(), 'FormField').props.error, duplicate.detail)
+  assert.equal(find(render(), 'FormField').props.value, 'Neu')
+  assert.equal(find(render(), node => node.props?.role === 'alert'), null)
+  find(render(), 'FormField').props.on_change('Anderer Name')
+  assert.equal(find(render(), 'FormField').props.error, '')
+  button('Abbrechen').on_click()
+  assert.deepEqual(find(render(), 'ProfileForm').props.values, { bitrate: '10' })
 })
 
 

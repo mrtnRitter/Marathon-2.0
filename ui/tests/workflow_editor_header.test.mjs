@@ -20,6 +20,7 @@ function load_component(path, name, modules) {
 const jsx = { 'react/jsx-runtime': jsx_runtime }
 const Button = load_component('components/Button.tsx', 'Button', { ...jsx, '../lib/button': { button_class_name } })
 const Toolbar = load_component('components/Toolbar.tsx', 'Toolbar', { ...jsx, './Button': { Button } })
+const Tabs = load_component('components/Tabs.tsx', 'Tabs', jsx)
 const PageHeader = load_component('components/PageHeader.tsx', 'PageHeader', { ...jsx, './Toolbar': { Toolbar } })
 
 function* descendants(node) {
@@ -36,6 +37,7 @@ function render_page({ active = false, loading = false } = {}) {
   let cursor = 0
   let mounting = true
   let starts = 0
+  let navigations = 0
   const api = { get_workflow() {}, get_workflow_graph() {}, get_module_types() {}, get_workers() {}, get_auth_me() {} }
   const WorkflowDetailPage = load_component('pages/WorkflowDetailPage.tsx', 'WorkflowDetailPage', {
     ...jsx,
@@ -48,9 +50,10 @@ function render_page({ active = false, loading = false } = {}) {
       useRef: current => ({ current }), useMemo: create => create(), useCallback: fn => fn,
       useEffect: run => { if (mounting) run() },
     },
-    'react-router-dom': { useParams: () => ({ workflow_id: 'workflow' }), useLocation: () => ({}), useNavigate: () => {} },
+    'react-router-dom': { useParams: () => ({ workflow_id: 'workflow' }), useLocation: () => ({}), useNavigate: () => () => { navigations++ } },
     '../components/Button': { Button },
     '../components/PageHeader': { PageHeader },
+    '../components/Tabs': { Tabs },
     '../data/api': api,
     '../data/use_data': { use_data(load) {
       if (load === api.get_module_types) return { data: [], loading }
@@ -60,7 +63,7 @@ function render_page({ active = false, loading = false } = {}) {
     '../data/local_worker': { detect_local_worker: async () => ({ state: 'no_client' }) },
     '../lib/workflows': { set_workflows_active: async (_, active) => { if (active) starts++ } },
     '../lib/workflow_control': workflow_control,
-    '../lib/workflow_view': { active_view() {}, workflow_view_tabs() {} },
+    '../lib/workflow_view': { active_view() {}, workflow_view_tabs: () => [{ id: 'assets', label: 'Assets' }] },
     '../lib/access': { has_access: () => true },
     '../theme/status': { asset_statuses: [], workflow_state_meta() {} },
     '../lib/local_hints': { local_paths: () => [], workflow_hint() {}, start_choice: () => ({ kind: 'direct' }) },
@@ -71,10 +74,12 @@ function render_page({ active = false, loading = false } = {}) {
   render()
   mounting = false
   const set_dirty = value => render().find(node => node.type === 'canvas-stub').props.on_dirty_change(value)
+  const set_mask_open = value => render().find(node => node.type === 'canvas-stub').props.on_profile_mask_open_change(value)
   const header = () => render().find(node => node.type === 'header')
+  const header_wrapper = () => render().find(node => node.props.children?.type === PageHeader)
   const action = label => [...descendants(header())].find(node => node.type === 'button' &&
     [...descendants(node)].some(child => child.type === 'span' && child.props.children === label))
-  return { set_dirty, action, header, starts: () => starts }
+  return { set_dirty, set_mask_open, action, header, header_wrapper, starts: () => starts, navigations: () => navigations }
 }
 
 const ready = () => new Promise(resolve => setImmediate(resolve))
@@ -123,4 +128,36 @@ test('editor header actions use matching groups and the same md button with visi
     assert.ok(button)
     assert.doesNotMatch(button, /\bicon_only\b|\bsize="(?:sm|lg)"/)
   }
+})
+
+
+test('F13: the whole workflow header, including tabs and the action portal, is inert and dimmed until the mask closes', async () => {
+  const page = render_page()
+  await ready()
+  page.set_mask_open(true)
+  const wrapper = page.header_wrapper()
+  assert.equal(wrapper.props.inert, true, 'native inert excludes descendants from pointer and keyboard interaction')
+  assert.equal(wrapper.props['aria-disabled'], true, 'uses the existing global disabled opacity')
+  const nodes = [...descendants(wrapper)]
+  assert.ok(nodes.some(node => node.props.role === 'tab' && node.props.children.includes('Assets')))
+  assert.ok(nodes.some(node => node.type === 'button' && [...descendants(node)].some(child => child.props.children === 'Starten')))
+  assert.equal(nodes.filter(node => node.props.className === 'workflow-header-slot').length, 3)
+  const canvas = read('features/workflow-editor/WorkflowCanvas.tsx')
+  const panel = read('features/workflow-editor/ModuleSettingsPanel.tsx')
+  const forwards_mask = /on_profile_mask_open_change=\{on_profile_mask_open_change\}/
+  assert.match(canvas.match(/<MemoizedEditor [^\n]+/)[0], forwards_mask)
+  const panel_calls = canvas.match(/<ModuleSettingsPanel [^\n]+/g)
+  assert.equal(panel_calls.length, 2)
+  for (const call of panel_calls) assert.match(call, forwards_mask)
+  assert.match(panel.match(/<ModuleSettingsForm [^\n]+/)[0], forwards_mask)
+  assert.equal(page.starts(), 0)
+  assert.equal(page.navigations(), 0)
+  page.set_mask_open(false)
+  assert.notEqual(page.header_wrapper().props.inert, true)
+  assert.notEqual(page.header_wrapper().props['aria-disabled'], true)
+  await page.action('Starten').props.onClick()
+  const tab = [...descendants(page.header())].find(node => node.props.role === 'tab')
+  tab.props.onClick()
+  assert.equal(page.starts(), 1)
+  assert.equal(page.navigations(), 1)
 })

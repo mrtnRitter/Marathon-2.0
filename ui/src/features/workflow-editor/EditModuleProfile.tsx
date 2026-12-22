@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { Button } from '../../components/Button'
 import { FormField } from '../../components/FormField'
-import { Toolbar } from '../../components/Toolbar'
-import { ApiError, create_profile, get_profile_revision, update_profile, type UpdateProfileInput } from '../../data/api'
+import { Icon } from '../../components/Icon'
+import { ApiError, create_profile, get_profile_revision, update_profile } from '../../data/api'
 import type { Profile, ProfileKind, ProfileReference } from '../../data/types'
-import { run_block_profile_request } from '../../lib/module_settings'
-import { normalize_profile_values, profile_name_taken, profile_required_errors, profile_save_blocked, prune_profile_values, visible_profile_fields } from '../../lib/profiles'
+import { default_profile_values, normalize_profile_values, profile_name_taken, profile_required_errors, profile_save_blocked, prune_profile_values, visible_profile_fields } from '../../lib/profiles'
 import { with_timeout } from '../../lib/with_timeout'
 import { ProfileForm } from '../profiles/ProfileForm'
 import { use_profile_validation } from '../profiles/use_profile_validation'
@@ -13,25 +13,41 @@ interface ProfileFormProps {
   kind: ProfileKind
   module_type_id: string
   profiles: readonly Profile[]
-  read_only?: boolean
+  update_target?: Pick<Profile, 'id' | 'name'>
+  read_only: boolean
+  direction: string | null
   on_cancel: () => void
   on_saved: (profile: Profile) => void
-  on_saved_as?: (profile: Profile) => void
-  on_saving_change?: (saving: boolean) => void
+  on_created: (profile: Profile) => void
 }
 
 interface EditModuleProfileProps extends ProfileFormProps {
-  reference: ProfileReference
+  reference: ProfileReference | null
 }
 
-/** Load the exact revision pinned by the output, not the latest profile. */
+function profile_header(on_cancel: () => void, show_update: boolean, can_update: boolean, can_create: boolean,
+  on_update?: () => void, on_create?: () => void) {
+  return <header className="module-settings-header">
+    <Button label="Zurück" icon="arrow-left" size="md" on_click={on_cancel} />
+    <span className="module-node-icon"><Icon name="settings" size="sm" /></span>
+    <span>Profil bearbeiten</span>
+    <div className="toolbar">
+      {show_update && <Button label="Profil aktualisieren" icon="save" size="md" on_click={on_update} disabled={!can_update} />}
+      <Button label="Neues Profil …" icon="plus" size="md" on_click={on_create} disabled={!can_create} />
+    </div>
+  </header>
+}
+
+/** Load the exact revision pinned by the output, or use defaults for an unassigned output. */
 export function EditModuleProfile({ reference, ...props }: EditModuleProfileProps) {
-  const { id, revision } = reference
-  const [loaded, set_loaded] = useState<{ draft: UpdateProfileInput } | { error: string } | null>(null)
+  const id = reference?.id
+  const revision = reference?.revision
+  const [loaded, set_loaded] = useState<{ values: Record<string, unknown> } | { error: string } | null>(null)
   useLayoutEffect(() => {
+    if (id === undefined || revision === undefined) return
     const controller = new AbortController()
-    void with_timeout(signal => get_profile_revision(id, revision, signal), 15_000, controller.signal).then(draft => {
-      if (!controller.signal.aborted) set_loaded({ draft })
+    void with_timeout(signal => get_profile_revision(id, revision, signal, true), 15_000, controller.signal).then(draft => {
+      if (!controller.signal.aborted) set_loaded({ values: draft.values })
     }).catch(error => {
       if (controller.signal.aborted) return
       const detail = error instanceof DOMException && error.name === 'TimeoutError' ? 'Profil konnte nicht geladen werden.'
@@ -41,109 +57,129 @@ export function EditModuleProfile({ reference, ...props }: EditModuleProfileProp
     return () => controller.abort()
   }, [id, revision])
 
-  if (!loaded) return <p role="status">Profil wird geladen …</p>
-  if ('error' in loaded) return <div className="form-field-error" role="alert">{loaded.error}</div>
-  return <ModuleProfileForm {...props} profile_id={id} initial={loaded.draft}
-    on_save={(draft, parent_signal) => with_timeout(signal => update_profile(id, draft, signal), 30_000, parent_signal)} />
+  if (!reference || (loaded && 'values' in loaded)) {
+    return <ModuleProfileForm {...props} initial_values={loaded && 'values' in loaded ? loaded.values : undefined} />
+  }
+  return <>
+    {profile_header(props.on_cancel, Boolean(props.update_target), false, false)}
+    <div className="module-settings-viewport">
+      <div className={`module-settings-body${props.direction ? ` page-${props.direction}` : ''}`}>
+        {!loaded ? <p role="status">Profil wird geladen …</p> : <div className="form-field-error" role="alert">{loaded.error}</div>}
+      </div>
+    </div>
+  </>
 }
 
 interface ModuleProfileFormProps extends ProfileFormProps {
-  profile_id?: string
-  initial: UpdateProfileInput
-  on_save: (draft: UpdateProfileInput, signal: AbortSignal) => Promise<Profile | null>
+  initial_values?: Record<string, unknown>
 }
 
-/** Show and validate the editor's new or existing profile draft. */
-export function ModuleProfileForm({ kind, module_type_id, profiles, profile_id, initial, read_only = false,
-  on_cancel, on_saved, on_saved_as, on_saving_change, on_save }: ModuleProfileFormProps) {
-  const [name, set_name] = useState(initial.name)
-  const [values, set_values] = useState(() => normalize_profile_values(kind.fields, initial.values, 'load'))
+/** Keep the value draft mounted while the separate creation name mask is open. */
+export function ModuleProfileForm({ kind, module_type_id, profiles, update_target, initial_values, read_only, direction,
+  on_cancel, on_saved, on_created }: ModuleProfileFormProps) {
+  const [name_open, set_name_open] = useState(false)
+  const [name, set_name] = useState('')
+  const [values, set_values] = useState(() => normalize_profile_values(kind.fields, initial_values ?? default_profile_values(kind), 'load'))
   const [server_errors, set_server_errors] = useState<Record<string, string>>({})
   const [name_error, set_name_error] = useState('')
   const [form_error, set_form_error] = useState('')
   const [saving, set_saving] = useState(false)
   const pending = useRef<AbortController | null>(null)
-  const saved_handlers = useRef({ on_saved, on_saved_as })
-  saved_handlers.current = { on_saved, on_saved_as }
-  const on_saving_change_ref = useRef(on_saving_change)
-  on_saving_change_ref.current = on_saving_change
-  useLayoutEffect(() => () => {
-    pending.current?.abort()
-    on_saving_change_ref.current?.(false)
-  }, [])
+  const saved_handlers = useRef({ on_saved, on_created })
+  saved_handlers.current = { on_saved, on_created }
+  useLayoutEffect(() => () => pending.current?.abort(), [])
 
   const validation = use_profile_validation(module_type_id, read_only ? null : kind.kind, values)
   const required_errors = read_only ? {} : profile_required_errors(kind.fields, values)
   const field_errors = read_only ? {} : { ...validation.errors, ...required_errors, ...server_errors }
   const trimmed_name = name.trim()
-  const show_save_as = Boolean(on_saved_as && profile_id)
   const name_too_long = Array.from(trimmed_name).length > 100
-  const name_taken = profile_name_taken(profiles, kind.kind, name, profile_id)
-  const visible_name_error = read_only ? '' : name_taken ? `Name bereits vergeben: ${trimmed_name}`
+  const name_taken = profile_name_taken(profiles, kind.kind, name)
+  const visible_name_error = name_taken ? `Name bereits vergeben: ${trimmed_name}`
     : name_error || (name_too_long ? 'Name ist zu lang (max. 100 Zeichen)' : '')
-  const can_save_as = !read_only && !saving && Boolean(trimmed_name) && !name_too_long
-    && !profile_save_blocked(kind.fields, values) && Object.keys(required_errors).length === 0
+  const valid_values = !profile_save_blocked(kind.fields, values) && Object.keys(required_errors).length === 0
     && (validation.status === 'valid' || validation.status === 'unavailable')
-  const can_save = can_save_as && !name_error && !name_taken
+  const can_update = Boolean(update_target) && !read_only && !saving && valid_values
+  const can_create = !read_only && !saving && valid_values && Boolean(trimmed_name) && !visible_name_error
 
-  const update_values = (next: Record<string, unknown>) => {
-    set_values(next)
+  const clear_errors = () => {
     set_server_errors({})
+    set_name_error('')
     set_form_error('')
   }
-
-  const update_saving = (next: boolean) => {
-    set_saving(next)
-    on_saving_change_ref.current?.(next)
+  const open_name = () => {
+    if (pending.current) return
+    clear_errors()
+    set_name('')
+    set_name_open(true)
+  }
+  const close_name = () => {
+    pending.current?.abort()
+    pending.current = null
+    set_saving(false)
+    clear_errors()
+    set_name_open(false)
+  }
+  const leave = () => {
+    pending.current?.abort()
+    on_cancel()
   }
 
-  const save = async (request: ModuleProfileFormProps['on_save'], handler: keyof typeof saved_handlers.current) => {
-    if (pending.current) return
+  const save = async (mode: 'update' | 'create') => {
+    if (pending.current || (mode === 'update' ? !can_update || !update_target : !can_create)) return
     const controller = new AbortController()
     pending.current = controller
-    set_name_error('')
-    set_server_errors({})
-    set_form_error('')
-    update_saving(true)
-    let profile: Profile | null = null
+    clear_errors()
+    set_saving(true)
+    let profile: Profile
     try {
-      profile = await request({ name, values: prune_profile_values(kind.fields, values) }, controller.signal)
+      const pruned_values = prune_profile_values(kind.fields, values)
+      profile = await with_timeout(signal => mode === 'update' && update_target
+        ? update_profile(update_target.id, { name: update_target.name, values: pruned_values }, signal)
+        : create_profile({ module_type_id, kind: kind.kind, name: trimmed_name, values: pruned_values }, signal),
+      30_000, controller.signal)
     } catch (error) {
       if (controller.signal.aborted) return
-      const detail = error instanceof DOMException && error.name === 'TimeoutError' ? 'Speichern dauert zu lange. Bitte erneut versuchen.'
-        : error instanceof Error ? error.message : String(error)
+      const detail = error instanceof DOMException && error.name === 'TimeoutError' ? 'Speichern dauert zu lange. Versuche es erneut.'
+        : error instanceof ApiError ? error.detail : error instanceof Error ? error.message : String(error)
       const errors = error instanceof ApiError ? error.errors : {}
-      set_server_errors(errors)
-      const has_known_field_error = visible_profile_fields(kind.fields, values).some(field => field.type !== 'info' && errors[field.key])
-      if (detail.startsWith('Name ') || detail === 'Name fehlt') set_name_error(detail)
-      else if (!has_known_field_error) set_form_error(detail)
-    } finally {
-      pending.current = null
-      if (!controller.signal.aborted) update_saving(false)
-    }
-    if (profile && !controller.signal.aborted) saved_handlers.current[handler]?.(profile)
-  }
-
-  const save_as = () => {
-    if (!show_save_as || !can_save_as || pending.current) return
-    if (profile_name_taken(profiles, kind.kind, name)) {
-      set_name_error(`Name bereits vergeben: ${trimmed_name}`)
+      if (mode === 'create' && (errors.name || detail.startsWith('Name ') || detail === 'Name fehlt')) {
+        set_name_error(errors.name || detail)
+      } else if (mode === 'update' && visible_profile_fields(kind.fields, values).some(field => field.type !== 'info' && errors[field.key])) {
+        set_server_errors(errors)
+      } else {
+        set_form_error(detail)
+      }
       return
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null
+        if (!controller.signal.aborted) set_saving(false)
+      }
     }
-    void save((draft, signal) => run_block_profile_request(request_signal =>
-      create_profile({ module_type_id, kind: kind.kind, ...draft }, request_signal), signal), 'on_saved_as')
+    if (!controller.signal.aborted) saved_handlers.current[mode === 'update' ? 'on_saved' : 'on_created'](profile)
   }
 
-  return <div>
-    {!read_only && form_error && <div className="form-field-error" role="alert">{form_error}</div>}
-    <FormField spec={{ key: 'editor-profile-name', label: 'Name', type: 'text' }} value={name} disabled={read_only || saving}
-      error={visible_name_error} on_change={value => { set_name(String(value)); set_name_error(''); set_server_errors({}); set_form_error('') }} />
-    <ProfileForm kind_fields={kind.fields} values={values} on_change={update_values} errors={field_errors} read_only={read_only || saving} />
-    {!read_only && <div className="rows-field-profile-actions"><Toolbar actions={[
-      { label: 'Abbrechen', icon: 'close', disabled: saving, on_click: on_cancel },
-      ...(show_save_as ? [{ label: 'Als neues Profil speichern', icon: 'plus', disabled: !can_save_as, on_click: save_as }] : []),
-      { label: profile_id ? 'Speichern' : 'Anlegen', icon: profile_id ? 'save' : 'plus', primary: true,
-        disabled: !can_save, on_click: () => { if (can_save) void save(on_save, 'on_saved') } },
-    ]} /></div>}
-  </div>
+  return <>
+    {name_open ? <header className="module-settings-header">
+      <span className="module-node-icon"><Icon name="settings" size="sm" /></span>
+      <span>Neues Profil</span>
+    </header> : profile_header(leave, Boolean(update_target), can_update, !read_only && !saving,
+      () => save('update'), open_name)}
+    <div className="module-settings-viewport">
+      <div key={name_open ? 'name' : 'values'} className={`module-settings-body${name_open ? ' page-forward' : direction ? ` page-${direction}` : ''}`}>
+        {form_error && <div className="form-field-error" role="alert">{form_error}</div>}
+        {name_open ? <>
+          <FormField spec={{ key: 'editor-profile-name', label: 'Name', type: 'text' }} value={name} disabled={read_only || saving}
+            error={visible_name_error} on_change={value => { set_name(String(value)); clear_errors() }} />
+          {!valid_values && validation.status !== 'pending' && <div className="form-field-error">Prüfe die Werte im Profil.</div>}
+          <div className="rows-field-profile-actions">
+            <Button label="Anlegen" icon="plus" variant="primary" on_click={() => save('create')} disabled={!can_create} />
+            <Button label="Abbrechen" icon="close" on_click={close_name} />
+          </div>
+        </> : <ProfileForm kind_fields={kind.fields} values={values}
+          on_change={next => { set_values(next); clear_errors() }} errors={field_errors} read_only={read_only || saving} />}
+      </div>
+    </div>
+  </>
 }

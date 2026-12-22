@@ -181,14 +181,15 @@ test('carry_node_selection preserves selection by module id across graph replace
 
 const { default: fs } = await import('node:fs')
 const { transformSync } = await import('rolldown/utils')
-const { ordered_module_settings } = await import('../src/lib/module_settings.ts')
+const { ordered_module_settings, rename_block_for_profile } = await import('../src/lib/module_settings.ts')
 const { open_output_after_change } = await import('../src/lib/output_list.ts')
 const { to_path_ref } = await import('../src/lib/path_ref.ts')
 const { with_timeout } = await import('../src/lib/with_timeout.ts')
 const panel_pages = await import('../src/lib/panel_pages.ts')
+const profile_rules = await import('../src/lib/profiles.ts')
 
 function lock_panel(request, module = { id: 'module', type_id: 'transcode', settings: { quality: 7, _preset: { id: 'missing', revision: 1 } }, preset: null }, role = 'admin') {
-  const state = { cursor: 0, values: [], effects: [], layout_effects: [], data_index: 0, requests: [], preset_data: [], changes: 0, notifications: [], local_hints: null, local_paths: [] }
+  const state = { cursor: 0, values: [], effects: [], layout_effects: [], data_index: 0, requests: [], preset_data: [], profiles: [], changes: 0, notifications: [], local_hints: null, local_paths: [] }
   const path = '../src/features/workflow-editor/ModuleSettingsPanel.tsx'
   let source = transformSync(path, fs.readFileSync(new URL(path, import.meta.url), 'utf8'), { jsx: { runtime: 'automatic' } }).code
   source = source.replace(/export function /g, 'function ').replace(/import \{([^}]+)\} from ["']([^"']+)["'];/g, (_, members, dependency) =>
@@ -214,9 +215,9 @@ function lock_panel(request, module = { id: 'module', type_id: 'transcode', sett
     if (name.endsWith('/api')) return { ApiError: MockApiError, update_preset: (...args) => state.update_preset(...args), find_preset_revision: api_call, get_preset_revision: async (id, revision) => { const result = await api_call(id, revision); if (!result) throw new MockApiError(404); return result } }
     if (name.endsWith('/Toast')) return { notify: message => state.notifications.push(message) }
     if (name.endsWith('/auth')) return { use_auth_user: () => ({ role }) }
-    if (name.endsWith('/use_data')) return { use_data: () => { const index = state.data_index++; return { data: index === 0 ? state.preset_data : index === 2 ? {} : [], reload() {} } } }
-    if (name.endsWith('/module_settings')) return { ordered_module_settings, setting_errors: () => ({}) }
-    if (name.endsWith('/profiles')) return { module_profile_refs: () => [], profile_hints: () => [] }
+    if (name.endsWith('/use_data')) return { use_data: () => { const index = state.data_index++; return { data: index === 0 ? state.preset_data : index === 1 ? state.profiles : index === 2 ? {} : [], reload() {} } } }
+    if (name.endsWith('/module_settings')) return { ordered_module_settings, rename_block_for_profile, setting_errors: () => ({}) }
+    if (name.endsWith('/profiles')) return { ...profile_rules, module_profile_refs: () => [], profile_hints: () => [] }
     if (name.endsWith('/output_list')) return { open_output_after_change }
     if (name.endsWith('/panel_pages')) return panel_pages
     if (name.endsWith('/path_ref')) return { to_path_ref }
@@ -979,3 +980,76 @@ for (const source of ['graph', 'list']) {
     } finally { panel.cleanup() }
   })
 }
+
+
+function editor_profile_panel(assigned, can_edit) {
+  const own = { id: 'p', name: 'Original', revision: 2, kind: 'transcode', can_edit }
+  const reference = { id: own.id, revision: 1 }
+  const rows = [{ id: 'row', name: assigned ? own.name : '', profile: assigned ? reference : null },
+    { id: 'other-row', name: 'Manuell', profile: reference }]
+  const module = { id: 'profile-module', type_id: 'transcode', name: 'Modul', settings: { outputs: rows } }
+  const panel = lock_panel(() => assert.fail('no preset request'), module, 'user')
+  const mask_changes = []
+  Object.assign(panel.props, { sidebar: true, on_profile_mask_open_change: value => mask_changes.push(value) })
+  panel.props.data.module_type.settings = [{ key: 'outputs', type: 'rows', layout: 'blocks',
+    columns: [{ key: 'profile', type: 'profile', profile_kind: 'transcode' }] }]
+  panel.props.data.module_type.profiles = [{ kind: 'transcode', fields: [] }]
+  panel.state.profiles = [own]
+  panel.render()
+  const output = panel_nodes(panel.render(), node => node.type === 'OutputList')[0].props
+  const open = () => (assigned ? output.on_edit_profile : output.on_new_profile)('row', 'profile', 'transcode')
+  const form = () => panel_nodes(panel.render(), node => node.type === 'EditModuleProfile')[0]?.props
+  return { panel, form, own, open, mask_changes }
+}
+
+test('the editor advances all references on update and reports exactly one notification', () => {
+  const { panel, form, own, open, mask_changes } = editor_profile_panel(true, true)
+  try {
+    open()
+    assert.equal(form().update_target.name, own.name)
+    assert.equal(mask_changes.at(-1), true)
+    const saved = form().on_saved
+    saved({ ...own, revision: 3 })
+    assert.equal(form(), undefined)
+    saved({ ...own, revision: 4 })
+    assert.deepEqual(panel.props.data.module.settings.outputs.map(row => row.profile.revision), [3, 3])
+    assert.deepEqual(panel.state.notifications, ['Profil „Original“ aktualisiert'])
+    assert.equal(mask_changes.at(-1), false)
+  } finally { panel.cleanup() }
+})
+
+test('the editor assigns a new profile only to the selected output for foreign and unassigned profiles', () => {
+  for (const assigned of [true, false]) {
+    const { panel, form, open, mask_changes } = editor_profile_panel(assigned, false)
+    try {
+      open()
+      assert.equal(form().update_target, undefined)
+      assert.equal(mask_changes.at(-1), true)
+      form().on_created({ id: 'new', name: 'Kopie', revision: 1, kind: 'transcode' })
+      assert.equal(form(), undefined)
+      assert.deepEqual(panel.props.data.module.settings.outputs, [
+        { id: 'row', name: 'Kopie', profile: { id: 'new', revision: 1 } },
+        { id: 'other-row', name: 'Manuell', profile: { id: 'p', revision: 1 } },
+      ])
+      assert.deepEqual(panel.state.notifications, [])
+      assert.equal(mask_changes.at(-1), false)
+    } finally { panel.cleanup() }
+  }
+})
+
+test('leaving the profile draft with Zurück or unmount clears the header lock and rejects stale saves', () => {
+  for (const close of ['back', 'unmount']) {
+    const { panel, form, open, own, mask_changes } = editor_profile_panel(true, true)
+    try {
+      open()
+      const draft = form()
+      assert.equal(mask_changes.at(-1), true)
+      if (close === 'back') { draft.on_cancel(); assert.equal(form(), undefined) }
+      else panel.cleanup()
+      assert.equal(mask_changes.at(-1), false)
+      draft.on_saved({ ...own, revision: 3 })
+      assert.equal(panel.state.changes, 0)
+      assert.deepEqual(panel.state.notifications, [])
+    } finally { panel.cleanup() }
+  }
+})
