@@ -273,10 +273,13 @@ export const list_profiles = (module_type_id?: string): Promise<Profile[]> => {
   return request<{ profiles: Profile[] }>(`/profiles${query}`).then(data => data!.profiles)
 }
 
-export const get_profile_refs = async (ids: string[]): Promise<Record<string, ProfileRef>> => {
+/** Load profile metadata, optionally without notifications and with caller cancellation. */
+export const get_profile_refs = async (
+  ids: string[], options: { quiet?: boolean; signal?: AbortSignal } = {},
+): Promise<Record<string, ProfileRef>> => {
   if (ids.length === 0) return {}
   const query = new URLSearchParams({ ids: ids.join(',') })
-  return request<{ refs: Record<string, ProfileRef> }>(`/profiles/refs?${query}`).then(data => data!.refs)
+  return request<{ refs: Record<string, ProfileRef> }>(`/profiles/refs?${query}`, options).then(data => data!.refs)
 }
 
 export type CreateProfileInput = { module_type_id: string; kind: string; name: string; values: Record<string, unknown> }

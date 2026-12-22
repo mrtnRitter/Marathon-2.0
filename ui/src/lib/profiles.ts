@@ -1,4 +1,6 @@
-import type { FieldValue, ModuleSetting, ModuleSettingColumn, ModuleType, Profile, ProfileFieldSpec, ProfileKind, ProfileRef, ProfileReference } from '../data/types'
+import type { FieldValue, ModuleSetting, ModuleSettingColumn, ModuleType, Profile, ProfileFieldSpec, ProfileKind, ProfileRef, ProfileReference, WorkflowModule } from '../data/types'
+// @ts-ignore Node's native TypeScript loader needs the explicit file extension.
+import { preset_ref } from './presets.ts'
 
 function is_record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -273,18 +275,24 @@ export function profile_options(
   return options
 }
 
+function* _setting_profile_refs(setting: ModuleSetting, settings: Record<string, unknown>): Generator<ProfileReference> {
+  const columns = _profile_columns(setting)
+  if (columns.length === 0) return
+  for (const value of _rows_for_setting(settings, setting.key)) {
+    if (!is_record(value)) continue
+    for (const column of columns) {
+      const reference = _profile_reference(value[column.key])
+      if (reference) yield reference
+    }
+  }
+}
+
 /** Collect the module's profile references once per profile id in settings order. */
 export function module_profile_refs(module_type: ModuleType, settings: Record<string, unknown>): ProfileReference[] {
   const references = new Map<string, ProfileReference>()
   for (const setting of module_type.settings) {
-    const columns = _profile_columns(setting)
-    if (columns.length === 0) continue
-    for (const value of _rows_for_setting(settings, setting.key)) {
-      if (!is_record(value)) continue
-      for (const column of columns) {
-        const reference = _profile_reference(value[column.key])
-        if (reference && !references.has(reference.id)) references.set(reference.id, reference)
-      }
+    for (const reference of _setting_profile_refs(setting, settings)) {
+      if (!references.has(reference.id)) references.set(reference.id, reference)
     }
   }
   return [...references.values()]
@@ -357,6 +365,49 @@ export function profile_hints(
     if (!info) continue
     if (info.deleted) hints.push({ id: reference.id, text: `Profil „${info.name}“ wurde gelöscht.`, can_accept: false })
     else if (info.current_revision > reference.revision) hints.push({ id: reference.id, text: `Profil „${info.name}“ wurde geändert.`, can_accept: true })
+  }
+  return hints
+}
+
+export type RevisionHintAccess = {
+  preset_missing?: boolean
+  profile_setting: (key: string) => { hidden: boolean; locked: boolean } | null
+}
+
+export type ModuleRevisionHint = { kind: 'preset' | 'profile'; id: string; text: string; accept_revision?: number }
+
+/** Report stale or deleted references; only known, visible profile settings can produce hints. */
+export function module_revision_hints(
+  module: WorkflowModule,
+  module_type: ModuleType,
+  refs: Readonly<Record<string, ProfileRef>>,
+  access: RevisionHintAccess,
+): ModuleRevisionHint[] {
+  const hints: ModuleRevisionHint[] = []
+  const reference = preset_ref(module.settings)
+  const preset = module.preset as (NonNullable<WorkflowModule['preset']> & { deleted?: boolean }) | undefined
+  if (reference) {
+    const matching_preset = preset?.id === reference.id ? preset : undefined
+    if (access.preset_missing || matching_preset?.deleted) {
+      const name = matching_preset?.deleted ? matching_preset.name : undefined
+      hints.push({ kind: 'preset', id: reference.id, text: name ? `Preset „${name}“ wurde gelöscht.` : 'Preset wurde gelöscht.' })
+    } else if (matching_preset?.revision === reference.revision && matching_preset.current_revision > reference.revision) {
+      hints.push({ kind: 'preset', id: reference.id, text: `Preset „${matching_preset.name}“ wurde geändert.`, accept_revision: matching_preset.current_revision })
+    }
+  }
+  const visible = new Map<string, ProfileReference>()
+  const locked = new Set<string>()
+  for (const setting of module_type.settings) {
+    const display = access.profile_setting(setting.key)
+    if (!display) continue
+    for (const profile of _setting_profile_refs(setting, module.settings)) {
+      if (display.locked) locked.add(profile.id)
+      if (!display.hidden && (visible.get(profile.id)?.revision ?? Infinity) > profile.revision) visible.set(profile.id, profile)
+    }
+  }
+  for (const { id, text, can_accept } of profile_hints([...visible.values()], refs)) {
+    const accept_revision = can_accept && !locked.has(id) ? refs[id].current_revision : undefined
+    hints.push({ kind: 'profile', id, text, accept_revision })
   }
   return hints
 }

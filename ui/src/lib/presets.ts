@@ -32,7 +32,7 @@ export interface ModulePaletteEntry {
 export interface ModulePaletteDragData {
   module_type_id: string
   module_name: string
-  preset: Pick<Preset, 'id' | 'module_type_id' | 'revision' | 'settings'> | null
+  preset: (Pick<Preset, 'id' | 'module_type_id' | 'revision' | 'settings'> & Partial<Pick<Preset, 'locked_keys' | 'hidden_keys'>>) | null
   module_description: string
 }
 
@@ -50,11 +50,15 @@ export function module_palette_entries(module_types: ModuleType[], presets: Pres
 
 export function module_palette_drag_data(entry: ModulePaletteEntry): string {
   const preset = entry.preset
+  const has_profile_columns = entry.module_type.settings.some(setting => setting.columns?.some(column => column.type === 'profile'))
   return JSON.stringify({
     module_type_id: entry.module_type.id,
     module_name: entry.label,
     module_description: preset?.description ?? entry.module_type.description,
-    preset: preset ? { id: preset.id, module_type_id: preset.module_type_id, revision: preset.revision, settings: preset.settings } : null,
+    preset: preset ? {
+      id: preset.id, module_type_id: preset.module_type_id, revision: preset.revision, settings: preset.settings,
+      ...(has_profile_columns ? { locked_keys: preset.locked_keys, hidden_keys: preset.hidden_keys } : {}),
+    } : null,
   })
 }
 

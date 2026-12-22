@@ -6,7 +6,7 @@ import { IssueMark } from '../components/IssueMark'
 import { StatusBadge } from '../components/StatusBadge'
 import { Tabs } from '../components/Tabs'
 import { SlidePanel } from '../components/SlidePanel'
-import { ApiError, bind_local_worker, get_auth_me, get_module_types, get_workers, get_workflow, get_workflow_graph } from '../data/api'
+import { ApiError, bind_local_worker, get_auth_me, get_module_types, get_profile_refs, get_workers, get_workflow, get_workflow_graph } from '../data/api'
 import type { BindLocalWorkerResult, LocalPathCheck } from '../data/api'
 import { set_workflows_active, stop_workflows } from '../lib/workflows'
 import { use_data } from '../data/use_data'
@@ -22,7 +22,9 @@ import { has_access } from '../lib/access'
 import { workflow_state_meta, asset_statuses } from '../theme/status'
 import { local_paths, start_choice, workflow_hint } from '../lib/local_hints'
 import type { DetectedWorker } from '../lib/local_hints'
-import type { WorkflowGraph } from '../data/types'
+import { preset_ref } from '../lib/presets'
+import { module_profile_refs } from '../lib/profiles'
+import type { ProfileRef, WorkflowGraph } from '../data/types'
 import './WorkflowDetailPage.css'
 
 const tabs = ['modules', 'assets']
@@ -75,6 +77,37 @@ export function WorkflowDetailPage() {
   const editor_loading = graph_loading || module_types_loading
   const loaded_graph = fetched_graph?.workflow_id === workflow_id ? fetched_graph : null
   const graph = bound_graph?.workflow_id === workflow_id ? bound_graph : loaded_graph
+  const [draft_profiles, set_draft_profiles] = useState<{ workflow_id: string; ids: string[] } | null>(null)
+  const register_profile_ids = useCallback((ids: string[]) => {
+    if (ids.length === 0) return
+    set_draft_profiles(current => {
+      const known = current?.workflow_id === workflow_id ? current.ids : []
+      const combined = [...new Set([...known, ...ids])]
+      return combined.length === known.length ? current : { workflow_id, ids: combined }
+    })
+  }, [workflow_id])
+  const profile_ids = useMemo(() => {
+    const types = new Map(module_types.map(type => [type.id, type]))
+    const ids = new Set(draft_profiles?.workflow_id === workflow_id ? draft_profiles.ids : [])
+    for (const module of graph?.modules ?? []) {
+      const type = types.get(module.type_id)
+      if (type) for (const ref of module_profile_refs(type, module.settings)) ids.add(ref.id)
+    }
+    return [...ids].sort()
+  }, [graph, module_types, draft_profiles, workflow_id])
+  const profile_key = JSON.stringify(profile_ids)
+  const { data: profile_stands } = use_data(async () => {
+    const batches = []
+    if (tab === 'modules') {
+      for (let offset = 0; offset < profile_ids.length; offset += 200) batches.push(get_profile_refs(profile_ids.slice(offset, offset + 200)))
+    }
+    const refs: Record<string, ProfileRef> = Object.assign({}, ...await Promise.all(batches))
+    return { workflow_id, refs }
+  }, [workflow_id, tab, profile_key], { live: ['profiles', 'object_shares'] })
+  const missing_preset_refs = useMemo(() => new Map((graph?.modules ?? []).flatMap(module => {
+    const reference = module.preset === null ? preset_ref(module.settings) : null
+    return reference ? [[module.id, reference] as const] : []
+  })), [graph])
   const paths = useMemo(() => local_paths(graph?.modules ?? [], module_types), [graph, module_types])
   const hint = workflow_hint(paths, detected, workers, { can_edit, is_admin })
   const stopped = Boolean(workflow && !workflow.active && !workflow.pausing && !workflow.paused)
@@ -200,6 +233,9 @@ export function WorkflowDetailPage() {
     checks,
     dirty,
     binding,
+    missing_preset_refs,
+    profile_refs: profile_stands?.workflow_id === workflow_id ? profile_stands.refs : {},
+    register_profile_ids,
     on_bind: bind_worker,
   }
   return (

@@ -4,13 +4,14 @@ import { FormField } from '../../components/FormField'
 import { RowsField } from '../../components/RowsField'
 import { SlidePanel } from '../../components/SlidePanel'
 import { ApiError, create_preset, get_module_types, get_profile_refs, list_presets, list_profiles, update_preset } from '../../data/api'
-import type { FieldValue, ModuleType, Preset, ProfileRef } from '../../data/types'
+import type { FieldValue, ModuleType, Preset, ProfileRef, RowCellValue, RowValue } from '../../data/types'
 import { use_data } from '../../data/use_data'
 import { ordered_module_settings } from '../../lib/module_settings'
 import { normalize_preset_setting_lists, preset_form_setting_errors, preset_panel_policy, preset_panel_setting_flags, preset_rule_icon_variants, preset_setting_value, required_setting_empty, update_preset_setting } from '../../lib/preset_setting_rules'
 import { to_path_ref, typed_path_ref } from '../../lib/path_ref'
 import { module_preset_update_body, preset_name_error, validate_preset_input } from '../../lib/presets'
-import { accept_profile_update, choose_profile, module_profile_refs, profile_hints } from '../../lib/profiles'
+import { choose_profile, module_profile_refs } from '../../lib/profiles'
+import { create_profile_ref_lookup, current_profile_settings } from '../../lib/current_profile_refs'
 import { with_timeout } from '../../lib/with_timeout'
 import '../../components/FormField.css'
 
@@ -57,10 +58,13 @@ export function PresetPanel({ module_type, preset, base_preset = null, is_admin,
   const [form_error, set_form_error] = useState('')
   const [saving, set_saving] = useState(false)
   const pending_save = useRef<AbortController | null>(null)
+  const pending_profiles = useRef<AbortController | null>(null)
+  const lookup_profiles = useRef(create_profile_ref_lookup((ids, signal) => get_profile_refs(ids, { quiet: true, signal }))).current
   useLayoutEffect(() => () => {
     const pending = pending_save.current
     pending_save.current = null
     pending?.abort()
+    pending_profiles.current?.abort()
   }, [])
   const presets_state = use_data(() => can_edit ? list_presets() : Promise.resolve([]), [can_edit], { live: ['presets', 'object_shares'] })
   const module_types_state = use_data(() => can_edit ? get_module_types() : Promise.resolve([]), [can_edit], { live: ['module_types'] })
@@ -69,13 +73,43 @@ export function PresetPanel({ module_type, preset, base_preset = null, is_admin,
   const profile_references = module_profile_refs(module_type, settings)
   const profile_reference_ids = profile_references.map(reference => reference.id)
   const profile_reference_key = JSON.stringify(profile_reference_ids)
-  const profile_refs_state = use_data<Record<string, ProfileRef>>(() => has_profiles && profile_reference_ids.length ? get_profile_refs(profile_reference_ids) : Promise.resolve({}), [module_type.id, has_profiles, profile_reference_key], { live: ['profiles', 'object_shares'] })
+  const profile_refs_state = use_data(async () => {
+    pending_profiles.current?.abort()
+    const controller = new AbortController()
+    pending_profiles.current = controller
+    try {
+      const result = await lookup_profiles(profile_reference_ids, controller.signal)
+      return { ...result, key: profile_reference_key }
+    } finally {
+      if (pending_profiles.current === controller) pending_profiles.current = null
+    }
+  }, [module_type.id, has_profiles, profile_reference_key], { live: ['profiles', 'object_shares'] })
   const name_check_ready = presets_state.data !== undefined && module_types_state.data !== undefined
   const input_name_validation = validate_preset_input(name, description)
   const name_conflict = !can_edit || input_name_validation.name ? null : preset_name_error(name, presets_state.data ?? [], preset)
   const displayed_name_error = name_conflict ?? name_error
   const name_check_error = presets_state.error || module_types_state.error ? 'Namensprüfung konnte nicht geladen werden.' : ''
   const flags_for = (key: string, required_empty = false) => preset_panel_setting_flags(key, locked_keys, hidden_keys, required_empty, policy)
+  const skip_profile_keys = new Set([...policy.protected_locks, ...policy.protected_hidden])
+  const profile_edit_type = { ...module_type, settings: visible_settings.filter(setting => !skip_profile_keys.has(setting.key)) }
+  const profile_data = profile_refs_state.data?.key === profile_reference_key ? profile_refs_state.data : undefined
+  const display_settings = can_edit ? current_profile_settings(settings, module_type, profile_data?.refs ?? {}, skip_profile_keys) : settings
+  const restore_profile_revisions = (key: string, value: FieldValue): FieldValue => {
+    const original = settings[key]
+    const projected = display_settings[key]
+    if (original === projected || !Array.isArray(original) || !Array.isArray(projected) || !Array.isArray(value)) return value
+    // An unrelated row edit must not persist a revision changed only for display.
+    const originals_by_cell = new Map<RowCellValue, RowCellValue>()
+    for (const [index, row] of (projected as RowValue[]).entries()) {
+      for (const [column, cell] of Object.entries(row ?? {})) {
+        const previous = (original as RowValue[])[index]?.[column]
+        if (previous !== undefined && cell !== previous) originals_by_cell.set(cell, previous)
+      }
+    }
+    return (value as RowValue[]).map(row => row && Object.fromEntries(Object.entries(row).map(([column, cell]) => [
+      column, originals_by_cell.get(cell) ?? cell,
+    ])))
+  }
   const preset_flags = flags_for('_preset')
   const preset_icon_variants = preset_rule_icon_variants(preset_flags)
   const form_setting_errors = preset_form_setting_errors(module_type, settings)
@@ -84,6 +118,7 @@ export function PresetPanel({ module_type, preset, base_preset = null, is_admin,
     const pending = pending_save.current
     pending_save.current = null
     pending?.abort()
+    pending_profiles.current?.abort()
     set_saving(false)
     on_close()
   }
@@ -109,7 +144,7 @@ export function PresetPanel({ module_type, preset, base_preset = null, is_admin,
   }
 
   const show_api_error = (error: unknown) => {
-    const detail = error instanceof ApiError ? error.detail : error instanceof Error ? error.message : String(error)
+    const detail = (error instanceof ApiError ? error.detail : error instanceof Error ? error.message : String(error)).trim() || 'Speichern fehlgeschlagen. Versuche es erneut.'
     if (module_type.settings.some(setting => detail === `${setting.label}: Sperren und Ausblenden nur mit Wert`)) set_form_error(detail)
     else if (detail.startsWith('Name ') || detail === 'Name fehlt') set_name_error(detail)
     else if (detail.startsWith('Beschreibung ')) set_description_error(detail)
@@ -134,19 +169,37 @@ export function PresetPanel({ module_type, preset, base_preset = null, is_admin,
     if (!name_check_ready || conflict || validation.name || validation.description || Object.keys(setting_validation).length > 0) return
 
     const lists = normalize_preset_setting_lists(setting_order, locked_keys, hidden_keys)
-    const body = module_preset_update_body(name, description, settings, lists, module_type)
     const controller = new AbortController()
     pending_save.current = controller
     set_saving(true)
+    let loading_profiles = false
     try {
-      await with_timeout(signal => preset
-        ? update_preset(preset.id, body, signal)
-        : create_preset({ ...body, module_type_id: module_type.id, ...(base_preset ? { base_preset_id: base_preset.id } : {}) }, signal),
-      30_000, controller.signal)
+      await with_timeout(async signal => {
+        const editable_ids = module_profile_refs(profile_edit_type, settings).map(ref => ref.id)
+        let refs: Record<string, ProfileRef> = profile_data?.refs ?? {}
+        if (editable_ids.length && (!profile_data?.complete || pending_profiles.current || profile_refs_state.loading)) {
+          loading_profiles = true
+          refs = {}
+          // The save deadline replaces the default timeout for these requests.
+          const options = { quiet: true, signal, deadline_signal: signal }
+          for (let offset = 0; offset < editable_ids.length; offset += 200) {
+            const batch = await get_profile_refs(editable_ids.slice(offset, offset + 200), options)
+            signal.throwIfAborted()
+            refs = { ...refs, ...batch }
+          }
+          loading_profiles = false
+        }
+        const current_settings = current_profile_settings(settings, module_type, refs, skip_profile_keys)
+        const body = module_preset_update_body(name, description, current_settings, lists, module_type)
+        return preset
+          ? update_preset(preset.id, body, signal)
+          : create_preset({ ...body, module_type_id: module_type.id, ...(base_preset ? { base_preset_id: base_preset.id } : {}) }, signal)
+      }, 30_000, controller.signal)
       if (pending_save.current !== controller) return
     } catch (error) {
       if (pending_save.current === controller) {
         if (error instanceof DOMException && error.name === 'TimeoutError') set_form_error('Speichern dauert zu lange. Versuche es erneut.')
+        else if (loading_profiles) set_form_error((error instanceof Error ? error.message : String(error)).trim() || 'Profilstände konnten nicht geladen werden.')
         else show_api_error(error)
       }
       return
@@ -204,7 +257,7 @@ export function PresetPanel({ module_type, preset, base_preset = null, is_admin,
             </div>}
           </div>}
           {visible_settings.map(setting => {
-            const raw_value = settings[setting.key] === undefined ? setting.default : settings[setting.key]
+            const raw_value = display_settings[setting.key] === undefined ? setting.default : display_settings[setting.key]
             const required_empty = required_setting_empty(setting, raw_value)
             const value = raw_value === null && required_empty ? (setting.type === 'rows' || setting.type === 'priolist' ? [] : '') : raw_value ?? setting.default
             const display_spec = setting.type === 'path' ? { ...setting, type: 'text' as const } : setting
@@ -216,36 +269,19 @@ export function PresetPanel({ module_type, preset, base_preset = null, is_admin,
             const eye_disabled = saving || flags.eye_disabled
             const on_change = (new_value: FieldValue) => update_setting(setting.key, preset_setting_value(setting, new_value))
             const field_error = can_edit ? server_setting_errors[setting.key] ?? form_setting_errors[setting.key] : undefined
-            const setting_refs = setting.type === 'rows' ? module_profile_refs({ ...module_type, settings: [setting] }, settings) : []
-            const setting_hints = profile_hints(setting_refs, profile_refs_state.data ?? {})
             return (
               <div className="modules-setting-row" key={setting.key}>
                 <div className="modules-setting-field">
                   {setting.type === 'rows' ? (
                     <>
                       <RowsField setting={setting} value={value} read_only={value_disabled} error={required_empty ? undefined : field_error}
-                        profiles={profiles_state.data} refs={profile_refs_state.data}
+                        profiles={profiles_state.data} refs={profile_data?.refs}
                         on_profile_change={(row_index, profile) => {
                           const updated = choose_profile(settings, setting.key, row_index, profile, module_type)
                           update_setting(setting.key, updated[setting.key] as FieldValue)
                         }}
-                        on_change={on_change} />
+                        on_change={next => on_change(restore_profile_revisions(setting.key, next))} />
                       {required_empty && field_error && <div className="form-field-error" role="alert">{field_error}</div>}
-                      {setting_hints.length > 0 && <div className="module-settings-local-hints" role="status">
-                        {setting_hints.map(hint => {
-                          const current_revision = profile_refs_state.data?.[hint.id]?.current_revision
-                          const can_accept = hint.can_accept && current_revision !== undefined && !flags.locked && !flags.hidden && !value_disabled
-                          return <div className="module-settings-local-hint" key={hint.id}>
-                            <span>{hint.text}</span>
-                            {can_accept && <Button label="Übernehmen" on_click={() => {
-                              const editable_settings = visible_settings.filter(item => !flags_for(item.key).value_disabled)
-                              set_settings(accept_profile_update(settings, { ...module_type, settings: editable_settings }, hint.id, current_revision))
-                              set_server_setting_errors({})
-                              set_form_error('')
-                            }} />}
-                          </div>
-                        })}
-                      </div>}
                     </>
                   ) : (
                     <FormField spec={display_spec} value={display_value} disabled={value_disabled} error={field_error}

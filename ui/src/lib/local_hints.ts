@@ -1,6 +1,8 @@
-import type { FieldSpec, Worker } from '../data/types'
+import type { FieldSpec, ModuleSetting, Worker } from '../data/types'
 // @ts-ignore Node's native TypeScript loader needs the explicit file extension.
 import { to_path_ref, type PathRef } from './path_ref.ts'
+// @ts-ignore Node's native TypeScript loader needs the explicit file extension.
+import { preset_setting_display } from './presets.ts'
 
 export type DetectedWorker = { worker_id: string; worker_name: string } | null
 export type HintWorker = Pick<Worker, 'id' | 'name' | 'online' | 'status' | 'approved' | 'available'>
@@ -14,6 +16,13 @@ export type Hint = {
 /** Match the server's key for a path column in a settings row. */
 export function row_path_key(setting_key: string, row_index: number, column_key: string): string {
   return `${setting_key}[${row_index}].${column_key}`
+}
+
+/** Select settings eligible for folder hints; null means the preset locks are unknown. */
+export function visible_local_path_settings(settings: ModuleSetting[], hidden_keys: string[] | null, is_admin: boolean): ModuleSetting[] {
+  if (is_admin) return settings
+  if (!hidden_keys) return []
+  return settings.filter(setting => !preset_setting_display(setting.key, [], hidden_keys, false).hidden)
 }
 
 /** Returns configured local paths, preserving module, setting, row and column order. */

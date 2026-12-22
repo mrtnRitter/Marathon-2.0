@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Background, BackgroundVariant, Controls, getBezierPath, MiniMap, ReactFlow, ReactFlowProvider, SelectionMode, addEdge, reconnectEdge, useEdgesState, useNodesState, useReactFlow, useStore, useStoreApi, useUpdateNodeInternals,
@@ -9,9 +9,10 @@ import { Button } from '../../components/Toolbar'
 import { SlidePanel } from '../../components/SlidePanel'
 import { Icon } from '../../components/Icon'
 import { notify } from '../../components/Toast'
-import { ApiError, get_graph_impact, get_workflow_graph, get_workflow_progress, save_workflow_graph } from '../../data/api'
+import { ApiError, get_graph_impact, get_profile_refs, get_workflow_graph, get_workflow_progress, save_workflow_graph } from '../../data/api'
 import { create_reload_gate, subscribe_live } from '../../data/live'
 import type { GraphImpact, GraphInput, ModuleType, WorkflowGraph, WorkflowModule } from '../../data/types'
+import { create_palette_profile_updates } from '../../lib/current_profile_refs'
 import { has_setting_errors } from '../../lib/module_settings'
 import { start_progress_polling } from '../../lib/module_progress'
 import { module_outputs, prune_connections } from '../../lib/module_outputs'
@@ -153,6 +154,9 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
   }, [settings_width])
   const initial_nodes = to_nodes(graph, module_types)
   const [nodes, set_nodes, on_nodes_change] = useNodesState<ModuleFlowNode>(initial_nodes)
+  const palette_profiles = useRef(create_palette_profile_updates((ids, signal) => get_profile_refs(ids, { quiet: true, signal }))).current
+  const palette_index = useRef(0)
+  useLayoutEffect(() => () => palette_profiles.cancel(), [palette_profiles])
   const locked_module_ids = useRef(locked_ids(initial_nodes))
   const [edges, set_edges, on_edges_change] = useEdgesState<Edge>(lock_edges(to_edges(graph), locked_ids(initial_nodes)))
   const update_node_internals = useUpdateNodeInternals()
@@ -295,7 +299,17 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
   const save_graph_input = async (input: GraphInput) => {
     const current_token = lock_token_ref.current
     if (!current_token) return
-    await save_workflow_graph(graph.workflow_id, input, current_token)
+    const module_ids = input.modules.map(module => module.id)
+    palette_profiles.begin_save(module_ids)
+    let saved = false
+    try {
+      // Include responses received during impact preview, without waiting for any still pending.
+      const modules = input.modules.map(module => ({ ...module, settings: palette_profiles.apply(module.id, module.settings) }))
+      await save_workflow_graph(graph.workflow_id, { ...input, modules }, current_token)
+      saved = true
+    } finally {
+      palette_profiles.finish_save(module_ids, saved)
+    }
     set_impact(null)
     set_pending_graph_input(null)
     set_dirty(false)
@@ -342,6 +356,7 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
   }
 
   const reset = () => {
+    palette_profiles.cancel()
     const reset_nodes = to_nodes(graph, module_types)
     const reset_locked_ids = locked_ids(reset_nodes)
     locked_module_ids.current = reset_locked_ids
@@ -435,14 +450,25 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
     if (!module_type) return
     const preset = drag_data.preset
     if (preset && preset.module_type_id !== module_type.id) return
-    set_nodes(current => {
-      const module = new_module(module_type, position, current.length)
-      module.name = drag_data.module_name
-      module.description = drag_data.module_description
-      if (preset) module.settings = new_module_settings(module_type.settings, preset)
-      return [...current, create_node(module, module_type)]
-    })
+    let module = new_module(module_type, position, palette_index.current++)
+    while (nodes.some(node => node.id === module.id)) module = new_module(module_type, position, palette_index.current++)
+    module.name = drag_data.module_name
+    module.description = drag_data.module_description
+    if (preset) module.settings = new_module_settings(module_type.settings, preset)
+    set_nodes(current => [...current, create_node(module, module_type)])
     set_dirty(true)
+    if (!Array.isArray(preset?.locked_keys) || !Array.isArray(preset.hidden_keys)) return
+    const rule_keys = [...preset.locked_keys, ...preset.hidden_keys]
+    if (rule_keys.some(key => typeof key !== 'string')) return
+    const skip_keys = new Set(rule_keys)
+    palette_profiles.start(module.id, module_type, module.settings, () => {
+      set_nodes(current => current.map(node => {
+        if (node.id !== module.id) return node
+        const settings = palette_profiles.apply(node.id, node.data.module.settings)
+        if (settings === node.data.module.settings) return node
+        return { ...node, data: { ...node.data, module: { ...node.data.module, settings } } }
+      }))
+    }, skip_keys)
   }
 
   const on_drop = (event: DragEvent) => {
@@ -556,7 +582,10 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
                     const allowed_changes = editing ? filtered_changes : filtered_changes.filter(change => change.type === 'select' || change.type === 'dimensions')
                     const removed_module_ids = new Set<string>()
                     for (const change of allowed_changes) {
-                      if (change.type === 'remove') removed_module_ids.add(change.id)
+                      if (change.type === 'remove') {
+                        removed_module_ids.add(change.id)
+                        palette_profiles.cancel(change.id)
+                      }
                     }
                     if (removed_module_ids.size > 0) {
                       set_edges(current => prune_module_connections(current, removed_module_ids))

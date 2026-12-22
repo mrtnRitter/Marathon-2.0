@@ -140,6 +140,11 @@ async function load_preset_panel(component_path, export_name, props, { state_ove
   const module_settings = await import('../src/lib/module_settings.ts')
   const setting_rules = await import('../src/lib/preset_setting_rules.ts')
   const { with_timeout } = await import('../src/lib/with_timeout.ts')
+  const profile_rules = await import('../src/lib/profiles.ts')
+  const current_profile_refs = await import('../src/lib/current_profile_refs.ts').catch(error => {
+    if (error.code !== 'ERR_MODULE_NOT_FOUND' || !error.url?.endsWith('/current_profile_refs.ts')) throw error
+    return {}
+  })
   const calls = []
   const state = []
   let state_index = 0
@@ -172,7 +177,8 @@ async function load_preset_panel(component_path, export_name, props, { state_ove
     '../../lib/preset_setting_rules': setting_rules,
     '../../lib/with_timeout': { with_timeout },
     '../../lib/path_ref': { to_path_ref: value => ({ path: value }), typed_path_ref: value => value },
-    '../../lib/profiles': { module_profile_refs: () => [], profile_hints: () => [], choose_profile: () => ({}), accept_profile_update: () => ({}) },
+    '../../lib/profiles': profile_rules,
+    '../../lib/current_profile_refs': current_profile_refs,
   }
   const local_require = name => {
     if (Object.hasOwn(dependencies, name)) return dependencies[name]
@@ -220,6 +226,251 @@ const legacy_transcode_preset = {
   id: 'legacy', can_edit: true, name: 'Legacy', description: '', module_type_id: 'transcode', revision: 1,
   settings: legacy_transcode_settings, locked_keys: ['encoder', 'target', '_preset', 'renditions'], hidden_keys: ['encoder', '_preset', 'target', 'renditions'],
 }
+
+const panel_profile_ref = (id, revision) => ({ id, revision })
+const panel_profile_row = (id, revision) => ({ profile: panel_profile_ref(id, revision), name: id })
+const panel_profile_type = { id: 'transcode', profiles: [{ key: 'video' }], settings: ['free', 'locked', 'hidden', 'inherited_lock', 'inherited_hidden'].map(key => ({
+  key, label: key, type: 'rows', default: [], columns: [{ key: 'profile', type: 'profile', profile_kind: 'video' }],
+})) }
+const panel_profile_preset = { ...legacy_transcode_preset, settings: {
+  free: [panel_profile_row('proxy', 1), panel_profile_row('deleted', 2)], locked: [panel_profile_row('proxy', 1)],
+  hidden: [panel_profile_row('proxy', 1)], inherited_lock: [panel_profile_row('proxy', 1)], inherited_hidden: [panel_profile_row('proxy', 1)],
+}, locked_keys: ['locked', 'hidden', 'inherited_lock', 'inherited_hidden'], hidden_keys: ['hidden', 'inherited_hidden'],
+base_locked_keys: ['inherited_lock', 'inherited_hidden'], base_hidden_keys: ['inherited_hidden'] }
+const panel_profile_info = {
+  proxy: { name: 'Proxy', current_revision: 4, deleted: false },
+  deleted: { name: 'Gelöscht', current_revision: 9, deleted: true },
+}
+
+function profile_panel_options(api_overrides = {}) {
+  return {
+    api_overrides,
+    use_data: (_loader, deps) => deps.length === 3
+      ? { data: { ...panel_profile_info, key: JSON.stringify(['proxy', 'deleted']), refs: panel_profile_info, complete: true }, loading: false }
+      : { data: [] },
+  }
+}
+
+test('module preset panel displays and saves all current profile revisions for admins without hints', async () => {
+  const panel = await load_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
+    module_type: panel_profile_type, preset: panel_profile_preset, is_admin: true, on_close() {}, on_changed() {},
+  }, profile_panel_options())
+  const controls = panel.render()
+  assert.equal(panel.find(controls, 'div', props => props.role === 'status'), null)
+  assert.equal(panel.find(controls, 'Button', props => props.label === 'Übernehmen'), null)
+  const expected_settings = {
+    free: [panel_profile_row('proxy', 4), panel_profile_row('deleted', 2)],
+    ...Object.fromEntries(['locked', 'hidden', 'inherited_lock', 'inherited_hidden'].map(key => [key, [panel_profile_row('proxy', 4)]])),
+  }
+  for (const key of Object.keys(expected_settings)) {
+    assert.deepEqual(panel.find(controls, 'RowsField', props => props.setting.key === key).props.value, expected_settings[key])
+  }
+  await controls.props.actions.find(action => action.primary).on_click()
+  assert.deepEqual(panel.calls[0].body.settings, expected_settings)
+})
+
+test('non-admin preset edit refreshes own locked and hidden settings, not inherited rules', async () => {
+  const panel = await load_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
+    module_type: panel_profile_type, preset: panel_profile_preset, is_admin: false, on_close() {}, on_changed() {},
+  }, profile_panel_options())
+  const controls = panel.render()
+  await controls.props.actions.find(action => action.primary).on_click()
+  assert.deepEqual(panel.calls[0].body.settings, {
+    free: [panel_profile_row('proxy', 4), panel_profile_row('deleted', 2)], locked: [panel_profile_row('proxy', 4)],
+    hidden: [panel_profile_row('proxy', 4)], inherited_lock: [panel_profile_row('proxy', 1)],
+  })
+})
+
+test('non-admin preset creation keeps basis rule values and refreshes the newly locked setting', async () => {
+  const base_preset = { ...panel_profile_preset, locked_keys: ['inherited_lock', 'inherited_hidden'], hidden_keys: ['inherited_hidden'] }
+  const panel = await load_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
+    module_type: panel_profile_type, preset: null, base_preset, is_admin: false, on_close() {}, on_changed() {},
+  }, { ...profile_panel_options(), state_overrides: { 0: 'Eigenes Preset' } })
+  const lock_button = panel.find(panel.render(), 'Button', props => props.label === 'locked: Frei')
+  assert.ok(lock_button)
+  lock_button.props.on_click()
+  await panel.render().props.actions.find(action => action.primary).on_click()
+  assert.equal(panel.calls[0].body.base_preset_id, base_preset.id)
+  assert.ok(panel.calls[0].body.locked_keys.includes('locked'))
+  assert.deepEqual(panel.calls[0].body.settings, {
+    free: [panel_profile_row('proxy', 4), panel_profile_row('deleted', 2)], locked: [panel_profile_row('proxy', 4)],
+    hidden: [panel_profile_row('proxy', 4)], inherited_lock: [panel_profile_row('proxy', 1)],
+  })
+})
+
+test('module preset panel shows profile lookup errors without saving or losing the draft', async () => {
+  const lookups = []
+  const panel = await load_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
+    module_type: panel_profile_type, preset: panel_profile_preset, is_admin: true, on_close() {}, on_changed() {},
+  }, {
+    use_data: (_loader, deps) => ({ data: deps.length === 3 ? undefined : [], loading: false }),
+    api_overrides: { async get_profile_refs(ids, options) {
+      lookups.push({ ids, options })
+      if (lookups.length === 1) throw new Error('Profilstände konnten nicht geladen werden.')
+      return panel_profile_info
+    } },
+  })
+  const save = () => panel.render().props.actions.find(action => action.primary).on_click()
+  panel.find(panel.render(), 'textarea').props.onChange({ target: { value: 'Entwurf' } })
+  await save()
+  assert.equal(panel.calls.length, 0)
+  assert.equal(panel.find(panel.render(), 'p', props => props.role === 'alert')?.props.children, 'Profilstände konnten nicht geladen werden.')
+  assert.equal(panel.find(panel.render(), 'textarea').props.value, 'Entwurf')
+  await save()
+  assert.equal(panel.calls[0].body.description, 'Entwurf')
+  assert.equal(lookups.length, 2)
+  assert.deepEqual(lookups.map(request => request.ids), [['proxy', 'deleted'], ['proxy', 'deleted']])
+  assert.ok(lookups.every(request => request.options.quiet && request.options.signal instanceof AbortSignal))
+  assert.deepEqual(panel.calls[0].body.settings.free, [panel_profile_row('proxy', 4), panel_profile_row('deleted', 2)])
+})
+
+test('module preset panel shares a 30 second deadline between profile lookup and save', async ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const signals = []
+  let lookup_deadline
+  const panel = await load_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
+    module_type: panel_profile_type, preset: panel_profile_preset, is_admin: true,
+    on_close: () => assert.fail('Panel must stay open'), on_changed: () => assert.fail('Save must not complete'),
+  }, {
+    use_data: (_loader, deps) => ({ data: deps.length === 3 ? undefined : [], loading: false }),
+    api_overrides: {
+      async get_profile_refs(_ids, options) {
+        signals.push(options.signal)
+        lookup_deadline = options.deadline_signal
+        await new Promise(resolve => setTimeout(resolve, 20_000))
+        return panel_profile_info
+      },
+      update_preset(_id, body, signal) {
+        signals.push(signal)
+        assert.deepEqual(body.settings.free, [panel_profile_row('proxy', 4), panel_profile_row('deleted', 2)])
+        return new Promise(() => {})
+      },
+    },
+  })
+  const action = () => panel.render().props.actions.find(item => item.primary)
+  const saving = action().on_click()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(action().disabled, true)
+  assert.equal(signals.length, 1)
+  mock.timers.tick(20_000)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(signals[0].aborted, false)
+  assert.equal(lookup_deadline, signals[0], 'Do not use the default shorter request deadline')
+  assert.deepEqual(signals, [signals[0], signals[0]])
+  mock.timers.tick(9_999)
+  assert.equal(action().disabled, true)
+  assert.equal(signals[0].aborted, false)
+  mock.timers.tick(1)
+  await saving
+  assert.equal(signals[0].aborted, true)
+  assert.equal(action().disabled, false)
+  assert.equal(panel.find(panel.render(), 'p', props => props.role === 'alert')?.props.children, 'Speichern dauert zu lange. Versuche es erneut.')
+})
+
+test('review: blank lookup errors must be visible and allow retry', async () => {
+  let attempts = 0
+  const panel = await load_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
+    module_type: panel_profile_type, preset: panel_profile_preset, is_admin: true, on_close() {}, on_changed() {},
+  }, {
+    use_data: (_loader, deps) => ({ data: deps.length === 3 ? undefined : [], loading: false }),
+    api_overrides: { async get_profile_refs() { if (++attempts === 1) throw new Error(''); return panel_profile_info } },
+  })
+  const action = () => panel.render().props.actions.find(item => item.primary)
+  await action().on_click()
+  assert.equal(panel.calls.length, 0)
+  assert.equal(panel.find(panel.render(), 'p', props => props.role === 'alert')?.props.children, 'Profilstände konnten nicht geladen werden.')
+  assert.equal(action().disabled, false)
+  await action().on_click()
+  assert.equal(panel.calls.length, 1)
+})
+
+test('review: blank save errors must be visible and allow retry', async () => {
+  let attempts = 0
+  const panel = await load_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
+    module_type: panel_profile_type, preset: panel_profile_preset, is_admin: true, on_close() {}, on_changed() {},
+  }, profile_panel_options({ async update_preset() { if (++attempts === 1) throw new Error(''); return {} } }))
+  const action = () => panel.render().props.actions.find(item => item.primary)
+  await action().on_click()
+  assert.equal(panel.find(panel.render(), 'p', props => props.role === 'alert')?.props.children, 'Speichern fehlgeschlagen. Versuche es erneut.')
+  assert.equal(action().disabled, false)
+  await action().on_click()
+  assert.equal(attempts, 2)
+})
+
+test('review: closing during save aborts silently and ignores late failure', async () => {
+  let reject_save, signal, closes = 0, changes = 0
+  const panel = await load_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
+    module_type: panel_profile_type, preset: panel_profile_preset, is_admin: true, on_close() { closes++ }, on_changed() { changes++ },
+  }, profile_panel_options({ update_preset(_id, _body, value) { signal = value; return new Promise((_, reject) => { reject_save = reject }) } }))
+  const saving = panel.render().props.actions.find(item => item.primary).on_click()
+  await new Promise(resolve => setImmediate(resolve))
+  panel.render().props.actions.find(item => item.label === 'Abbrechen').on_click()
+  await saving
+  assert.equal(signal.aborted, true)
+  reject_save(new Error('late'))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(closes, 1)
+  assert.equal(changes, 0)
+  assert.equal(panel.find(panel.render(), 'p', props => props.role === 'alert'), null)
+})
+
+test('review: stuck profile lookup times out without stale save, retries and closes silently', async ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  let attempts = 0, closes = 0, changes = 0
+  const pending = []
+  const panel = await load_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
+    module_type: panel_profile_type, preset: panel_profile_preset, is_admin: true,
+    on_close() { closes++ }, on_changed() { changes++ },
+  }, {
+    use_data: (_loader, deps) => ({ data: deps.length === 3 ? undefined : [], loading: false }),
+    api_overrides: { get_profile_refs(_ids, options) {
+      attempts++
+      if (attempts === 2) return Promise.resolve(panel_profile_info)
+      return new Promise((resolve, reject) => { pending.push({ resolve, reject, signal: options.signal }) })
+    } },
+  })
+  const action = () => panel.render().props.actions.find(item => item.primary)
+  const first = action().on_click()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(panel.calls.length, 0)
+  mock.timers.tick(29_999)
+  assert.equal(action().disabled, true)
+  assert.equal(panel.calls.length, 0)
+  mock.timers.tick(1)
+  await first
+  assert.equal(pending[0].signal.aborted, true)
+  assert.equal(panel.calls.length, 0)
+  assert.equal(action().disabled, false)
+  assert.equal(panel.find(panel.render(), 'p', props => props.role === 'alert')?.props.children, 'Speichern dauert zu lange. Versuche es erneut.')
+  pending[0].resolve({ proxy: { current_revision: 88, deleted: false } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(panel.calls.length, 0)
+  await action().on_click()
+  assert.equal(panel.calls.length, 1)
+  assert.equal(panel.calls[0].body.settings.free[0].profile.revision, 4)
+  assert.equal(changes, 1)
+
+  const closing_panel = await load_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
+    module_type: panel_profile_type, preset: panel_profile_preset, is_admin: true,
+    on_close() { closes++ }, on_changed() { changes++ },
+  }, {
+    use_data: (_loader, deps) => ({ data: deps.length === 3 ? undefined : [], loading: false }),
+    api_overrides: { get_profile_refs(_ids, options) {
+      return new Promise((resolve, reject) => { pending.push({ resolve, reject, signal: options.signal }) })
+    } },
+  })
+  const closing = closing_panel.render().props.actions.find(item => item.primary).on_click()
+  await new Promise(resolve => setImmediate(resolve))
+  closing_panel.render().props.actions.find(item => item.label === 'Abbrechen').on_click()
+  await closing
+  assert.equal(pending[1].signal.aborted, true)
+  pending[1].reject(new Error('late'))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(closing_panel.calls.length, 0)
+  assert.equal(changes, 1)
+  assert.equal(closes, 2)
+  assert.equal(closing_panel.find(closing_panel.render(), 'p', props => props.role === 'alert'), null)
+})
 
 test('legacy preset payload: module panel removes obsolete top-level settings without changing row targets', async () => {
   const call = await render_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {

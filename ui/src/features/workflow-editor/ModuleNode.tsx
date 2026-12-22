@@ -1,12 +1,16 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Handle, Position, useConnection, useUpdateNodeInternals, type NodeProps } from '@xyflow/react'
 import { Icon } from '../../components/Icon'
+import { IssueMark } from '../../components/IssueMark'
 import { job_status_meta, module_counter_meta, output_color } from '../../theme/status'
 import { module_output_groups } from '../../lib/module_outputs'
 import { layered_output_rows } from '../../lib/output_decorations'
 import { LayeredOutputs } from './OutputDecorationNode'
+import type { ProfileRef } from '../../data/types'
+import { module_profile_refs, module_revision_hints } from '../../lib/profiles'
+import { preset_ref, preset_setting_display } from '../../lib/presets'
 import type { BindLocalWorkerResult, LocalPathCheck } from '../../data/api'
-import { local_paths, path_hint } from '../../lib/local_hints'
+import { local_paths, path_hint, visible_local_path_settings } from '../../lib/local_hints'
 import type { DetectedWorker, HintWorker } from '../../lib/local_hints'
 import { EditorActionsContext, EditorModeContext, ModuleProgressContext, type ModuleFlowNode } from './editor_types'
 import { effective_progress_view, load_progress_view, next_available_progress_view, progress_fill, progress_label, progress_view_key, save_progress_view, type ProgressView } from '../../lib/module_progress'
@@ -21,10 +25,17 @@ export interface LocalHintsContextValue {
   checks: LocalPathCheck[]
   dirty: boolean
   binding: boolean
+  missing_preset_refs: ReadonlyMap<string, NonNullable<ReturnType<typeof preset_ref>>>
+  profile_refs: Readonly<Record<string, ProfileRef>>
+  register_profile_ids: (ids: string[]) => void
   on_bind: (worker_id: string) => Promise<BindLocalWorkerResult | null>
 }
 
 export const LocalHintsContext = createContext<LocalHintsContextValue | null>(null)
+
+function known_lock_keys(keys: unknown): keys is string[] {
+  return Array.isArray(keys) && keys.every(key => typeof key === 'string' && key.length > 0)
+}
 
 function progress_storage(): Storage | null {
   try { return typeof window === 'undefined' ? null : window.localStorage } catch { return null }
@@ -52,11 +63,34 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
   const progress_text = progress_entry && displayed_progress_view !== null ? progress_label(progress_entry, displayed_progress_view) : null
   const progress_amount = progress_entry ? progress_fill(progress_entry) : null
   const local_hints = useContext(LocalHintsContext)
-  const local_hint = local_hints
-    ? local_paths([module], [module_type])
-      .map(path => path_hint(path.ref, local_hints.detected, local_hints.workers, { can_edit: local_hints.can_edit, is_admin: local_hints.is_admin }))
-      .find(candidate => candidate !== null) ?? null
-    : null
+  const register_profile_ids = local_hints?.register_profile_ids
+  useEffect(() => {
+    register_profile_ids?.(module_profile_refs(module_type, module.settings).map(reference => reference.id))
+  }, [register_profile_ids, module_type, module.settings])
+  const reference = preset_ref(module.settings)
+  const preset = module.preset as (NonNullable<typeof module.preset> & { hidden_keys?: string[] }) | undefined
+  const matching_preset = preset?.id === reference?.id && preset?.revision === reference?.revision ? preset : undefined
+  const hidden = matching_preset?.hidden_keys
+  const locked = matching_preset?.locked_keys
+  const missing_preset = local_hints?.missing_preset_refs?.get(module.id)
+  const revision_hints = module_revision_hints(module, module_type, local_hints?.profile_refs ?? {}, {
+    preset_missing: Boolean(missing_preset && missing_preset.id === reference?.id && missing_preset.revision === reference.revision),
+    profile_setting: key => {
+      if (!Object.hasOwn(module.settings, '_preset')) return { hidden: false, locked: false }
+      if (!known_lock_keys(hidden) || !known_lock_keys(locked)) return null
+      return preset_setting_display(key, locked, hidden, Boolean(local_hints?.is_admin))
+    },
+  })
+  const folder_hidden_keys = !Object.hasOwn(module.settings, '_preset') ? []
+    : known_lock_keys(hidden) && known_lock_keys(locked) ? hidden : null
+  const folder_hints = local_hints ? local_paths([module], [{
+    ...module_type,
+    settings: visible_local_path_settings(module_type.settings, folder_hidden_keys, local_hints.is_admin),
+  }]).flatMap(path => {
+    const hint = path_hint(path.ref, local_hints.detected, local_hints.workers, { can_edit: local_hints.can_edit, is_admin: local_hints.is_admin })
+    return hint ? [hint.text] : []
+  }) : []
+  const issues = [...revision_hints.map(hint => hint.text), ...new Set(folder_hints)]
   const counter_keys = module_type.id === 'watchfolder' ? ['new', 'discovered'] as const : ['waiting', 'running', 'done', 'failed'] as const
   const output_groups = module_output_groups(module_type, module.settings)
   const layered_rows = layered_output_rows(output_groups, module_type.outputs_from)
@@ -112,7 +146,7 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
           </div>
           {description && <div className="module-node-desc" title={description}>{description}</div>}
         </div>
-        {local_hint && <span className="module-node-local-warning" title={local_hint.text} aria-label={local_hint.text}><Icon name="alert" size="sm" /></span>}
+        {issues.length > 0 && <IssueMark issues={issues} />}
       </div>
       {mode === 'monitor' && (
         <div className="module-node-counters" style={{ gridTemplateColumns: `repeat(${counter_keys.length}, 1fr)` }}>

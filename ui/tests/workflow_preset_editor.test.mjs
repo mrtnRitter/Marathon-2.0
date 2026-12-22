@@ -184,6 +184,7 @@ const { transformSync } = await import('rolldown/utils')
 const { ordered_module_settings, rename_block_for_profile } = await import('../src/lib/module_settings.ts')
 const { open_output_after_change } = await import('../src/lib/output_list.ts')
 const { to_path_ref } = await import('../src/lib/path_ref.ts')
+const { local_paths, path_hint, visible_local_path_settings } = await import('../src/lib/local_hints.ts')
 const { with_timeout } = await import('../src/lib/with_timeout.ts')
 const panel_pages = await import('../src/lib/panel_pages.ts')
 const profile_rules = await import('../src/lib/profiles.ts')
@@ -214,16 +215,17 @@ function lock_panel(request, module = { id: 'module', type_id: 'transcode', sett
     if (name === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props: props ?? {} }), jsxs: (type, props) => ({ type, props: props ?? {} }) }
     if (name.endsWith('/api')) return { ApiError: MockApiError, update_preset: (...args) => state.update_preset(...args), find_preset_revision: api_call, get_preset_revision: async (id, revision) => { const result = await api_call(id, revision); if (!result) throw new MockApiError(404); return result } }
     if (name.endsWith('/Toast')) return { notify: message => state.notifications.push(message) }
-    if (name.endsWith('/auth')) return { use_auth_user: () => ({ role }) }
-    if (name.endsWith('/use_data')) return { use_data: () => { const index = state.data_index++; return { data: index === 0 ? state.preset_data : index === 1 ? state.profiles : index === 2 ? {} : [], reload() {} } } }
+    if (name.endsWith('/auth')) return { use_auth_user: () => ({ role: state.role ?? role }) }
+    if (name.endsWith('/use_data')) return { use_data: () => { const index = state.data_index++; return { data: index === 0 ? state.preset_data : index === 1 ? state.profiles : index === 2 ? state.profile_refs ?? {} : [], reload() {} } } }
     if (name.endsWith('/module_settings')) return { ordered_module_settings, rename_block_for_profile, setting_errors: () => ({}) }
-    if (name.endsWith('/profiles')) return { ...profile_rules, module_profile_refs: () => [], profile_hints: () => [] }
+    if (name.endsWith('/profiles')) return profile_rules
     if (name.endsWith('/output_list')) return { open_output_after_change }
     if (name.endsWith('/panel_pages')) return panel_pages
     if (name.endsWith('/path_ref')) return { to_path_ref }
     if (name.endsWith('/local_hints')) return {
       local_paths: (_, [type]) => state.local_paths.filter(path => type.settings.some(spec => spec.key === path.key)),
       local_path_hint: path => path.hint,
+      visible_local_path_settings,
     }
     if (name.endsWith('/presets')) return preset_helpers
     if (name.endsWith('/with_timeout')) return { with_timeout }
@@ -349,8 +351,7 @@ test('hidden preset selection respects roles and leaves metadata and update noti
     assert.ok(JSON.stringify(tree).includes(module.name))
     assert.equal(panel.props.data.module.description, module.description)
     assert.equal(panel.state.changes, 0)
-    assert.equal(panel_nodes(tree, node => node.type === 'span' && Array.isArray(node.props.children)
-      && node.props.children.join('') === 'Preset „Verwendet“ wurde geändert.').length, 1)
+    assert.equal(panel_nodes(tree, node => node.type === 'span' && [node.props.children].flat().join('') === 'Preset „Verwendet“ wurde geändert.').length, 1)
     assert.equal(panel_nodes(tree, node => node.props?.label === 'Übernehmen').length, 1)
     panel.cleanup()
   }
@@ -1051,5 +1052,105 @@ test('leaving the profile draft with Zurück or unmount clears the header lock a
       assert.equal(panel.state.changes, 0)
       assert.deepEqual(panel.state.notifications, [])
     } finally { panel.cleanup() }
+  }
+})
+
+function profile_revision_panel() {
+  const rows = key => ({ key, type: 'rows', columns: [{ key: 'profile', type: 'profile', profile_kind: 'transcode' }] })
+  const ref = id => [{ profile: { id, revision: 1 } }]
+  const module = { ...make_workflow_module('profile-stands', 'Transcode', null), settings: { first: ref('p'), second: ref('p'), hidden: ref('q') } }
+  const panel = lock_panel(() => assert.fail('unexpected preset request'), module, 'user')
+  panel.props.data.module_type = { ...module_type, settings: ['first', 'second', 'hidden'].map(rows) }
+  panel.state.profile_refs = { p: { name: 'Proxy', current_revision: 2 }, q: { name: 'Archiv', current_revision: 1, deleted: true } }
+  return { panel, module }
+}
+
+test('module settings start with one visible warning row per changed or deleted reference', () => {
+  const { panel, module } = profile_revision_panel()
+  module.settings._preset = { id: 'vis', revision: 1 }
+  module.preset = { id: 'vis', name: 'Transcode', revision: 1, current_revision: 2, locked_keys: ['second'], hidden_keys: ['hidden', '_preset'] }
+  try {
+    const pending = panel.render()
+    assert.deepEqual(panel_nodes(pending, node => node.type === 'IssueMark').map(mark => mark.props.issues), [['Preset „Transcode“ wurde geändert.']])
+    for (const read_only of [false, true]) {
+      panel.props.read_only = read_only
+      const tree = panel.render()
+      const fields = panel_nodes(tree, node => node.props?.className === 'module-settings-fields')[0]
+      const marks = panel_nodes(fields.props.children[0], node => node.type === 'IssueMark')
+      assert.deepEqual(marks.map(mark => mark.props.issues), [['Preset „Transcode“ wurde geändert.'], ['Profil „Proxy“ wurde geändert.']])
+      assert.equal(panel_nodes(tree, node => node.props?.label === 'Übernehmen').length, read_only ? 0 : 1)
+      assert.ok(!JSON.stringify(tree).includes('Profil „Archiv“ wurde gelöscht.'))
+    }
+    panel.state.role = 'admin'
+    const admin = panel.render()
+    assert.equal(panel_nodes(admin, node => node.type === 'IssueMark' && node.props.issues.includes('Profil „Archiv“ wurde gelöscht.')).length, 1)
+  } finally { panel.cleanup() }
+})
+
+test('profile adoption clears the same draft warning and restoring saved settings brings it back', () => {
+  const { panel, module } = profile_revision_panel()
+  const warning = tree => panel_nodes(tree, node => node.props?.issues?.includes('Profil „Proxy“ wurde geändert.'))
+  try {
+    const tree = panel.render()
+    assert.equal(warning(tree).length, 1)
+    const [button] = panel_nodes(tree, node => node.props?.label === 'Übernehmen')
+    button.props.on_click()
+    assert.equal(panel.props.data.module.settings.first[0].profile.revision, 2)
+    assert.equal(panel.props.data.module.settings.second[0].profile.revision, 2)
+    assert.equal(warning(panel.render()).length, 0)
+    panel.props.data.module = module
+    assert.equal(warning(panel.render()).length, 1)
+  } finally { panel.cleanup() }
+})
+
+test('module node shows one warning with preset, profile and visible folder hints in both modes', () => {
+  const { panel, module } = profile_revision_panel()
+  module.settings._preset = { id: 'shared', revision: 1 }
+  module.preset = { id: 'shared', name: 'Transcode', revision: 1, current_revision: 2, locked_keys: [], hidden_keys: [] }
+  panel.props.data.module_type.settings.push({ key: 'path', type: 'path' })
+  module.settings.path = { location: 'local', worker_id: null, path: '/input' }
+  const path = '../src/features/workflow-editor/ModuleNode.tsx'
+  const source = transformSync(path, fs.readFileSync(new URL(path, import.meta.url), 'utf8'), { jsx: { runtime: 'automatic' } }).code
+    .replace(/export (?:function|const) /g, match => match.slice(7)).replace(/import \{([^}]+)\} from ["']([^"']+)["'];/g, (_, members, dependency) =>
+      `const {${members.replace(/\s+as\s+/g, ': ')}} = require(${JSON.stringify(dependency)});`)
+  for (const mode of ['edit', 'monitor']) {
+    const hints = { detected: null, workers: [], can_edit: mode === 'edit', is_admin: false, profile_refs: panel.state.profile_refs }
+    const jsx = (type, props) => ({ type, props })
+    const mocks = {
+      react: { createContext: () => hints, useContext: context => context, useEffect() {}, useRef: current => ({ current }), useState: initial => [initial()] },
+      'react/jsx-runtime': { jsx, jsxs: jsx },
+      '@xyflow/react': { useConnection: () => false, useUpdateNodeInternals: () => () => {}, Position: { Top: 'top', Bottom: 'bottom' } },
+      './editor_types': { EditorModeContext: mode },
+      '../../lib/local_hints': { local_paths, path_hint, visible_local_path_settings },
+      '../../lib/profiles': profile_rules,
+      '../../lib/presets': preset_helpers,
+      '../../lib/module_outputs': { module_output_groups: () => [] },
+      '../../lib/output_decorations': { layered_output_rows: () => [] },
+      '../../lib/module_progress': { load_progress_view: () => null, progress_view_key: () => '' },
+      '../../theme/status': { module_counter_meta: new Proxy({}, { get: () => ({}) }) },
+    }
+    const node = new Function('require', `${source}\nreturn ModuleNode`)(name => mocks[name] ?? { IssueMark: 'IssueMark', Icon: 'Icon' })
+    const data = panel.props.data
+    const folder_message = path_hint(module.settings.path, null, [], hints).text
+    const marks = data => panel_nodes(node({ data }), item => item.type === 'IssueMark')
+    const [combined] = marks(data)
+    assert.equal(marks(data).length, 1)
+    assert.deepEqual(combined.props.issues, ['Preset „Transcode“ wurde geändert.', 'Profil „Proxy“ wurde geändert.', 'Profil „Archiv“ wurde gelöscht.', folder_message])
+
+    const hidden = { ...data, module: { ...module, preset: { ...module.preset, hidden_keys: ['path'] } } }
+    assert.deepEqual(marks(hidden)[0].props.issues, ['Preset „Transcode“ wurde geändert.', 'Profil „Proxy“ wurde geändert.', 'Profil „Archiv“ wurde gelöscht.'])
+    const folder_only = { ...hidden, module: { ...hidden.module, settings: { _preset: module.settings._preset, path: module.settings.path },
+      preset: { ...hidden.module.preset, current_revision: 1 } } }
+    assert.deepEqual(marks(folder_only), [], 'a hidden folder must not cause a warning by itself')
+
+    const missing = { ...data, module: { ...module, preset: null } }
+    assert.deepEqual(marks(missing), [], 'unknown locks must not expose folder hints')
+    hints.missing_preset_refs = new Map([[module.id, module.settings._preset]])
+    assert.deepEqual(marks(missing)[0].props.issues, ['Preset wurde gelöscht.'])
+
+    hints.is_admin = true
+    hints.missing_preset_refs.clear()
+    assert.deepEqual(marks(folder_only)[0].props.issues, [folder_message])
+    assert.deepEqual(marks(missing)[0].props.issues, [folder_message])
   }
 })

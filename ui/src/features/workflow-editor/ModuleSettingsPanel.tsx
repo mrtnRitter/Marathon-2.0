@@ -2,6 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type PointerE
 import { Button } from '../../components/Button'
 import { FormField, FormSection } from '../../components/FormField'
 import { Icon } from '../../components/Icon'
+import { IssueMark } from '../../components/IssueMark'
 import { RowsField } from '../../components/RowsField'
 import { notify } from '../../components/Toast'
 import { ApiError, get_profile_refs, find_preset_revision, get_preset_revision, list_presets, list_profiles, update_preset } from '../../data/api'
@@ -12,8 +13,8 @@ import { ordered_module_settings, parse_extensions, rename_block_for_profile, se
 import { open_output_after_change } from '../../lib/output_list'
 import { with_timeout } from '../../lib/with_timeout'
 import { current_page, page_direction, pop_page, push_page, type PanelPage } from '../../lib/panel_pages'
-import { accept_profile_update, choose_profile, column_profile_kind, module_profile_refs, profile_hints } from '../../lib/profiles'
-import { check_messages, local_path_hint, local_paths, row_path_key } from '../../lib/local_hints'
+import { accept_profile_update, choose_profile, column_profile_kind, module_profile_refs, module_revision_hints } from '../../lib/profiles'
+import { check_messages, local_path_hint, local_paths, row_path_key, visible_local_path_settings } from '../../lib/local_hints'
 import { to_path_ref } from '../../lib/path_ref'
 import { LocalHintsContext } from './ModuleNode'
 import type { ModuleNodeData } from './editor_types'
@@ -134,7 +135,10 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const profile_references = module_profile_refs(data.module_type, data.module.settings)
   const profile_reference_ids = profile_references.map(reference => reference.id)
   const profile_reference_key = JSON.stringify(profile_reference_ids)
-  const { data: profile_ref_info } = use_data<Record<string, ProfileRef>>(() => has_profiles && profile_reference_ids.length ? get_profile_refs(profile_reference_ids) : Promise.resolve({}), [data.module.type_id, has_profiles, profile_reference_key], { live: ['profiles', 'object_shares'] })
+  const shared_profile_refs = local_hints?.profile_refs
+  const needs_profile_refs = !shared_profile_refs && has_profiles && profile_reference_ids.length > 0
+  const { data: fallback_profile_refs } = use_data<Record<string, ProfileRef>>(() => needs_profile_refs ? get_profile_refs(profile_reference_ids) : Promise.resolve({}), [needs_profile_refs, needs_profile_refs ? profile_reference_key : null], { live: ['profiles', 'object_shares'] })
+  const profile_ref_info = shared_profile_refs ?? fallback_profile_refs
   const current_preset_ref = preset_ref(data.module.settings)
   const invalid_preset_ref = !current_preset_ref && Object.hasOwn(data.module.settings, '_preset')
   const graph_preset = data.module.preset as GraphPresetInfo | null | undefined
@@ -186,10 +190,10 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const preset_options = module_preset_options(presets ?? [], data.module_type)
   const selected_preset_id = current_preset_ref && !missing_current && !graph_preset_deleted && preset_in_list ? current_preset_ref.id : ''
   const errors = setting_errors(data.module_type, data.module.settings, focus_key, true)
-  const path_hints = local_hints && (lock_keys_known || is_admin)
+  const path_hints = local_hints
     ? local_paths([data.module], [{
       ...data.module_type,
-      settings: data.module_type.settings.filter(spec => !preset_setting_display(spec.key, locked_keys, stored_hidden_keys, is_admin).hidden),
+      settings: visible_local_path_settings(data.module_type.settings, lock_keys_known ? stored_hidden_keys : null, is_admin),
     }]).flatMap(path => {
       const hint = local_path_hint(path, local_hints.detected, local_hints.workers, { can_edit: local_hints.can_edit, is_admin: local_hints.is_admin })
       return hint ? [{ key: path.key, hint }] : []
@@ -215,10 +219,10 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     })
   }
   const preset_display = preset_setting_display('_preset', locked_keys, stored_hidden_keys, Boolean(is_admin))
-  const matching_graph_preset = current_preset_ref
-    && data.module.preset?.id === current_preset_ref.id
-    && data.module.preset.revision === current_preset_ref.revision
-  const has_preset_update = Boolean(matching_graph_preset && graph_preset && !graph_preset.deleted && graph_preset.current_revision > current_preset_ref!.revision)
+  const revision_hints = module_revision_hints(data.module, data.module_type, profile_ref_info ?? {}, {
+    preset_missing: missing_current,
+    profile_setting: key => lock_keys_known ? preset_setting_display(key, locked_keys, stored_hidden_keys, Boolean(is_admin)) : null,
+  })
 
   const accept_preset_update = async () => {
     const reference = current_preset_ref
@@ -412,6 +416,22 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const settings = ordered_module_settings(data.module_type.settings)
   const module_content = <div className={`module-settings-form${read_only ? ' read-only' : ''}`}>
     <div className="module-settings-fields">
+      {revision_hints.length > 0 && <div className="module-settings-local-hints" role="status">
+        {revision_hints.map(({ kind, id, text, accept_revision }) => (
+          <div key={`${kind}-${id}`}>
+            <div className="module-settings-local-hint">
+              <span><IssueMark issues={[text]} /><span>{text}</span></span>
+              {!read_only && accept_revision !== undefined && (kind === 'preset'
+                ? <Button label="Übernehmen" size="md" disabled={applying_update} on_click={() => { void accept_preset_update() }} />
+                : on_change && <Button label="Übernehmen" size="md" on_click={() => on_change({
+                  ...data.module,
+                  settings: accept_profile_update(data.module.settings, data.module_type, id, accept_revision),
+                })} />)}
+            </div>
+            {kind === 'preset' && accept_revision !== undefined && preset_update_error && <div className="form-field-error" role="alert">{preset_update_error}</div>}
+          </div>
+        ))}
+      </div>}
       {preset_save_error && <div className="form-field-error" role="alert">{preset_save_error}</div>}
       {path_hints.length > 0 && <div className="module-settings-local-hints" role="status">
         {path_hints.map(({ key, hint }, index) => {
@@ -437,24 +457,11 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
             </select>
           </div>
         </div>}
-        {(missing_current || graph_preset_deleted) && <div className="module-settings-local-hints" role="status">
-          <div className="module-settings-local-hint"><span>{graph_preset_deleted && graph_preset?.name
-            ? `Preset „${graph_preset.name}“ wurde gelöscht.` : 'Preset wurde gelöscht.'}</span></div>
-        </div>}
-        {has_preset_update && <div className="module-settings-local-hints" role="status">
-          <div className="module-settings-local-hint">
-            <span>Preset „{data.module.preset!.name}“ wurde geändert.</span>
-            {!read_only && <Button label="Übernehmen" size="md" disabled={applying_update} on_click={() => { void accept_preset_update() }} />}
-          </div>
-          {preset_update_error && <div className="form-field-error" role="alert">{preset_update_error}</div>}
-        </div>}
         {(lock_keys_known || is_admin) && settings.map(spec => {
           const display = preset_setting_display(spec.key, locked_keys, lock_keys_known ? stored_hidden_keys : [], Boolean(is_admin))
           if (display.hidden) return null
           const is_locked = !lock_keys_known || display.locked
           if (spec.type === 'rows') {
-            const setting_refs = module_profile_refs({ ...data.module_type, settings: [spec] }, data.module.settings)
-            const setting_hints = profile_hints(setting_refs, profile_ref_info ?? {})
             const fields = row_fields(spec, is_locked)
             const rows = block_rows(spec, data.module.settings)
             return (
@@ -471,19 +478,6 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
                     on_change({ ...data.module, settings: choose_profile(data.module.settings, spec.key, row_index, profile, data.module_type) })
                   } : undefined}
                 />}
-                {setting_hints.length > 0 && <div className="module-settings-local-hints" role="status">
-                  {setting_hints.map(hint => {
-                    const current_revision = profile_ref_info?.[hint.id]?.current_revision
-                    const can_accept = hint.can_accept && current_revision !== undefined && !read_only && !is_locked && Boolean(on_change)
-                    return <div className="module-settings-local-hint" key={hint.id}>
-                      <span>{hint.text}</span>
-                      {can_accept && <Button label="Übernehmen" size="md" on_click={() => on_change?.({
-                        ...data.module,
-                        settings: accept_profile_update(data.module.settings, data.module_type, hint.id, current_revision),
-                      })} />}
-                    </div>
-                  })}
-                </div>}
               </div>
             )
           }
