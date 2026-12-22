@@ -74,7 +74,15 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
 
 **Offene Fragen CodeZilla**
 
-- keine
+- **C6** Hinweise auf neue Stände (Abschnitt 3): F16 sieht in den Moduleinstellungen ganz oben eine Meldung mit „Übernehmen“ vor; nach Deinem neuen Punkt sollen die Meldungen nicht dauerhaft sichtbar sein. Wo sitzt dann „Übernehmen“?
+  - a) Warnzeichen am Modul bleibt bis zur Übernahme (wie F16); beim Öffnen der Moduleinstellungen kommt eine kurze Notifikation unten rechts; „Übernehmen“ steht als kleiner Knopf direkt beim Betroffenen: neben der Preset-Auswahl bzw. in der Zeile des Ausgangs mit dem geänderten Profil; keine Meldung oben in den Einstellungen (Vorschlag)
+  - b) Wie a, aber „Übernehmen“ steht nur in der Notifikation; ist sie verschwunden, bleibt nur das Warnzeichen am Modul, beim nächsten Öffnen der Einstellungen kommt sie erneut
+  - c) F16 bleibt, die Meldung oben lässt sich aber schließen; das Warnzeichen am Modul bleibt bis zur Übernahme
+- **C7** Gesperrte Einstellungen (Abschnitt 3): Welche Sperrhinweise entfallen?
+  - Stand: „Gesperrte Einstellungen konnten nicht geladen werden.“ ist eine Fehlermeldung: Die Sperren des Presets ließen sich nicht laden, darum sind vorsorglich alle Einstellungen gesperrt, und unter jeder steht „Einstellungen konnten nicht geladen werden.“ (`ui/src/features/workflow-editor/ModuleSettingsPanel.tsx:148`, `:364`). Unter gesperrten Einstellungen steht außerdem „Im Preset gesperrt“ bzw. für Admins „Im Preset ausgeblendet“ mit Symbol (`ui/src/lib/presets.ts`, `preset_setting_display`)
+  - a) Nur die Fehlermeldung wird eine kurze Notifikation, der Text unter jeder Einstellung entfällt; die Einstellungen bleiben vorsorglich gesperrt und ausgegraut (G3); „Im Preset gesperrt“/„Im Preset ausgeblendet“ bleiben (Vorschlag)
+  - b) Wie a, zusätzlich entfällt der Text „Im Preset gesperrt“/„Im Preset ausgeblendet“, nur das Symbol bleibt
+  - c) Wie a, zusätzlich entfallen Text und Symbol; die Sperre zeigt nur das Ausgrauen (G3)
 
 **Abschluss dieses Release**
 
@@ -132,10 +140,13 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
   - F16 (Fortsetzung): Auf der Seite „Module“ gibt es keine Warnung und keine Übernahme, dort gelten immer die aktuellen Stände; ein neu in den Workflow gelegtes Modul trägt ebenfalls die aktuellen Stände (Beispiel: Transcode1 hat die Warnung zum Profil „Proxy“, das danach eingefügte Transcode2 nicht) (Martin)
   - **E41** Warnzeichen auch in „Überwachen“; „Übernehmen“ nur in „Bearbeiten“, weil die Übernahme ein Speichern braucht (CodeZilla)
   - **E42** Das Warnzeichen am Modul ist das bestehende Symbol neben dem Modulnamen; liegen zusätzlich Ordnerhinweise vor, bleibt es ein Symbol und der Tooltip nennt alle Meldungen (CodeZilla)
-- an verschiedenen stellen gibt es Hinweise wie "Gesperrte Einstellungen konnten nicht geladen werden" oder "Profil xy wurde geändert" oder (da bin ich mir nicht mehr ganz sicher): "Preset xy wurde geändert". Diese Meldungen lassen sich nicht schließen und stören. Infos über gesperrte Einstellungen braucht es grundsätzlich nicht, da der nutzer diese auch nicht entsperren kann, oder zumindest nicht dort, wo die meldung steht. Infos über Profil- und Presetsupdates können als kurze Notifikation auftauchen (unten rechts haben wir einen bereich, in dem Notifikations kommen), sollen aber nicht dauerhaft sichtbar sein. 
+- [ ] Hinweise in den Moduleinstellungen lassen sich nicht schließen und stören: Infos über gesperrte Einstellungen braucht es grundsätzlich nicht, da der Nutzer sie dort nicht entsperren kann; Infos über neue Stände von Preset und Profil erscheinen als kurze Notifikation unten rechts und sind nicht dauerhaft sichtbar (Martin; Offen: C6, C7)
+  - Stand: Betroffen sind „Gesperrte Einstellungen konnten nicht geladen werden.“, „Preset „{Name}“ wurde geändert.“ und „Profil „{Name}“ wurde geändert.“; daneben gibt es „Preset „{Name}“ wurde gelöscht.“ und „Profil „{Name}“ wurde gelöscht.“ (ohne Übernahme)
+  - Stand: Die Notifikation unten rechts (`ui/src/components/Toast.tsx`, `notify`) zeigt nur Text und verschwindet nach 2,6 s
+  - **E57** Die Meldungen „… wurde gelöscht.“ folgen derselben Regel wie „… wurde geändert.“; das Warnzeichen am Modul bleibt, solange das gelöschte Preset oder Profil zugeordnet ist (CodeZilla)
 
 
-**4. Workflow-Editor: Hauptmenüleiste
+**4. Workflow-Editor: Hauptmenüleiste**
 
 - [ ] „Starten“ und „Abbrechen“ sind so groß wie „Verwerfen“ und „Speichern“ (Martin)
 - [ ] Ein Workflow mit ungespeicherten Änderungen lässt sich nicht starten (Martin)
@@ -159,6 +170,7 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
     - **H4** Knöpfe springen nicht: Alle Aktionen einer Leiste sind immer sichtbar und gesperrt, wenn sie nicht passen; ausgeblendet wird nur, was der Nutzer nie darf. Heute verletzt: Workflows („Eigenschaften“, „Abbrechen“, „Löschen“, „Teilen“ erscheinen erst mit Auswahl)
     - **H5** Zeilensymbole folgen der Leiste: Tabellen mit Symbolen je Zeile (Workflows, Worker, Papierkorb, Module, künftig Nutzer) nutzen dieselben Symbole in derselben Reihenfolge wie die Leiste; H1–H3 gelten auch dort
     - **H6** Kein Pfad im Kopfbereich: Nach F23 gilt das auch für das Asset-Detail („Assets / {Workflow}“); dort bleibt „Zurück“
+  - **E58** Seite „Worker“: Die Reihenfolge aus F22, 15 gilt; „Jobs abbrechen“ steht nach H2 direkt rechts von „Starten“, ganz rechts steht „Entfernen“. H1 heißt damit: Die stärkste beendende Aktion („Löschen“, „Entfernen“) steht ganz rechts, „Abbrechen“ folgt H2 (CodeZilla)
   - Hinweis: Aktionen für Assets stehen auf der Seite „Assets“ und im Reiter „Assets“ in einer eigenen Leiste unter den Status-Reitern, auf allen anderen Seiten in der Hauptmenüleiste; im Reiter „Assets“ belegt die Workflow-Steuerung die Hauptmenüleiste. Ich schlage vor, das so zu lassen
 - [ ] **F23** Workflow-Ansicht: Der Pfad „Workflows / {Name}“ über dem Titel entfällt; man sieht auch ohne ihn, wo man ist (Martin)
 - [ ] **F24** Navigation links: Der Name über „Abmelden“ (beim Konto „Server“ steht dort „Server“) entfällt (Martin)
