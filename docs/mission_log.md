@@ -25,7 +25,7 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 
 Festes Regelwerk für die Oberfläche, vor dem Release „Transcode – Feinschliff & Oberfläche“; eigener Chat (Martin, **F25**, Vorschlag a aus C2). Gestalterische Regeln sind im Code abgebildet und durch einen Test abgesichert, bedienerische Regeln stehen als Text in `docs/spec/ui-rules.md`.
 
-**Stand: umgesetzt, Sichtprüfung Martin offen**
+**Stand: abgenommen (Martin, 22.12.2026).** Der Abschnitt bleibt bis zum Abschluss des Release „Transcode – Feinschliff & Oberfläche“ stehen und wird danach vollständig gelöscht (Martin).
 
 **Offene Fragen CodeZilla**
 
@@ -75,6 +75,10 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
 **Offene Fragen CodeZilla**
 
 - keine
+
+**Abschluss dieses Release**
+
+- [ ] Nach der Abnahme den Abschnitt „Release UI-Regelwerk“ vollständig löschen (Martin). Vorher prüft CodeZilla, dass `docs/spec/ui-rules.md` und dieser Abschnitt ohne die dort stehenden Nummern (F21, F25–F29, E43–E56) verständlich bleiben, und formuliert betroffene Verweise aus (CodeZilla)
 
 **1. Rechte: Presets und Profile für Nutzer**
 
