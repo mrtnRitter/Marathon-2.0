@@ -1,0 +1,127 @@
+{
+  "analyse": [
+    {
+      "key": "plan",
+      "layout": null
+    }
+  ],
+  "collect": [],
+  "copy": [
+    {
+      "key": "target",
+      "layout": null
+    },
+    {
+      "key": "name_pattern",
+      "layout": null
+    },
+    {
+      "key": "checksum",
+      "layout": null
+    },
+    {
+      "key": "numbered",
+      "layout": null
+    },
+    {
+      "key": "parallel",
+      "layout": null
+    }
+  ],
+  "delete": [
+    {
+      "key": "allowed_root",
+      "layout": null
+    },
+    {
+      "key": "source",
+      "layout": null
+    },
+    {
+      "key": "metadata_key",
+      "layout": null
+    }
+  ],
+  "move": [
+    {
+      "key": "target",
+      "layout": null
+    },
+    {
+      "key": "name_pattern",
+      "layout": null
+    },
+    {
+      "key": "parallel",
+      "layout": null
+    }
+  ],
+  "priolist": [
+    {
+      "key": "entries",
+      "layout": null
+    }
+  ],
+  "rename": [
+    {
+      "key": "prefix",
+      "layout": null
+    },
+    {
+      "key": "suffix",
+      "layout": null
+    },
+    {
+      "key": "pattern",
+      "layout": null
+    },
+    {
+      "key": "numbered",
+      "layout": null
+    }
+  ],
+  "set_metadata": [
+    {
+      "key": "entries",
+      "layout": null
+    }
+  ],
+  "transcode": [
+    {
+      "key": "renditions",
+      "layout": "blocks"
+    },
+    {
+      "key": "encoder",
+      "layout": null
+    }
+  ],
+  "wait": [
+    {
+      "key": "wait_s",
+      "layout": null
+    }
+  ],
+  "watchfolder": [
+    {
+      "key": "path",
+      "layout": null
+    },
+    {
+      "key": "include",
+      "layout": null
+    },
+    {
+      "key": "exclude",
+      "layout": null
+    },
+    {
+      "key": "wait_s",
+      "layout": null
+    },
+    {
+      "key": "recursive",
+      "layout": null
+    }
+  ]
+}

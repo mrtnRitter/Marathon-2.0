@@ -175,6 +175,7 @@ test('carry_node_selection preserves selection by module id across graph replace
 
 const { default: fs } = await import('node:fs')
 const { transformSync } = await import('rolldown/utils')
+const { ordered_module_settings } = await import('../src/lib/module_settings.ts')
 const { with_timeout } = await import('../src/lib/with_timeout.ts')
 
 function lock_panel(request, module = { id: 'module', type_id: 'transcode', settings: { quality: 7, _preset: { id: 'missing', revision: 1 } }, preset: null }, role = 'admin') {
@@ -198,7 +199,7 @@ function lock_panel(request, module = { id: 'module', type_id: 'transcode', sett
     if (name.endsWith('/Toast')) return { notify: message => state.notifications.push(message) }
     if (name.endsWith('/auth')) return { use_auth_user: () => ({ role }) }
     if (name.endsWith('/use_data')) return { use_data: () => { const index = state.data_index++; return { data: index === 0 ? state.preset_data : index === 2 ? {} : [], reload() {} } } }
-    if (name.endsWith('/module_settings')) return { setting_errors: () => ({}) }
+    if (name.endsWith('/module_settings')) return { ordered_module_settings, setting_errors: () => ({}) }
     if (name.endsWith('/profiles')) return { module_profile_refs: () => [] }
     if (name.endsWith('/panel_pages')) return { current_page: stack => stack.at(-1), page_direction: () => null }
     if (name.endsWith('/local_hints')) return { local_paths: () => state.local_paths, local_path_hint: path => path.hint }

@@ -189,3 +189,15 @@ test('read-only preset settings omit hidden values and do not show rule controls
   assert.equal(flags('visible').show_controls, false)
   assert.equal(flags('visible').value_disabled, true)
 })
+
+test('only the eye is red when a locked setting is hidden', () => {
+  assert.deepEqual(setting_rules.preset_rule_icon_variants({ locked: true, hidden: true }), { lock: 'normal', eye: 'danger' })
+})
+
+test('only the lock is red when a locked setting is visible', () => {
+  assert.deepEqual(setting_rules.preset_rule_icon_variants({ locked: true, hidden: false }), { lock: 'danger', eye: 'normal' })
+})
+
+test('neither icon is red when the setting is free and visible', () => {
+  assert.deepEqual(setting_rules.preset_rule_icon_variants({ locked: false, hidden: false }), { lock: 'normal', eye: 'normal' })
+})

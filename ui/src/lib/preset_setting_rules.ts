@@ -1,4 +1,5 @@
 import type { FieldValue, ModuleSetting, ModuleType, Preset, RowValue } from '../data/types'
+import type { ButtonVariant } from './button'
 // @ts-expect-error Native Node tests require the explicit TypeScript extension.
 import { setting_errors } from './module_settings.ts'
 
@@ -188,4 +189,9 @@ export function update_preset_setting(
   }
 
   return normalize_preset_setting_lists(setting_order, [...locked], [...hidden])
+}
+
+/** Highlight only the effective rule, with hiding taking precedence over locking. */
+export function preset_rule_icon_variants(flags: { locked: boolean; hidden: boolean }): { lock: ButtonVariant; eye: ButtonVariant } {
+  return { lock: flags.locked && !flags.hidden ? 'danger' : 'normal', eye: flags.hidden ? 'danger' : 'normal' }
 }

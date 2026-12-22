@@ -6,7 +6,8 @@ import { SlidePanel } from '../../components/SlidePanel'
 import { ApiError, create_preset, get_module_types, get_profile_refs, list_presets, list_profiles, update_preset } from '../../data/api'
 import type { FieldValue, ModuleType, Preset, ProfileRef } from '../../data/types'
 import { use_data } from '../../data/use_data'
-import { normalize_preset_setting_lists, preset_form_setting_errors, preset_panel_policy, preset_panel_setting_flags, preset_setting_value, required_setting_empty, update_preset_setting } from '../../lib/preset_setting_rules'
+import { ordered_module_settings } from '../../lib/module_settings'
+import { normalize_preset_setting_lists, preset_form_setting_errors, preset_panel_policy, preset_panel_setting_flags, preset_rule_icon_variants, preset_setting_value, required_setting_empty, update_preset_setting } from '../../lib/preset_setting_rules'
 import { to_path_ref, typed_path_ref } from '../../lib/path_ref'
 import { module_preset_update_body, preset_name_error, validate_preset_input } from '../../lib/presets'
 import { accept_profile_update, choose_profile, module_profile_refs, profile_hints } from '../../lib/profiles'
@@ -41,7 +42,7 @@ export function PresetPanel({ module_type, preset, base_preset = null, is_admin,
   const source = preset ?? base_preset
   const policy = preset_panel_policy(preset, base_preset, is_admin)
   const can_edit = policy.can_edit
-  const visible_settings = module_type.settings.filter(setting => !policy.omitted_keys.has(setting.key))
+  const visible_settings = ordered_module_settings(module_type.settings).filter(setting => !policy.omitted_keys.has(setting.key))
   const initial_lists = normalize_preset_setting_lists(setting_order, source?.locked_keys ?? [], source?.hidden_keys ?? [])
   const [name, set_name] = useState(preset?.name ?? '')
   const [description, set_description] = useState(preset?.description ?? '')
@@ -192,7 +193,8 @@ export function PresetPanel({ module_type, preset, base_preset = null, is_admin,
             <div className="modules-setting-field"><span className="form-field-label">Preset</span></div>
             <div className="modules-setting-controls">
               <Button label={`Preset: ${preset_flags.locked ? 'Gesperrt' : 'Frei'}`} title={preset_flags.locked ? 'Gesperrt' : 'Frei'}
-                icon={preset_flags.locked ? 'lock' : 'lock-open'} icon_only size="sm" disabled={saving || preset_flags.lock_disabled}
+                icon={preset_flags.locked ? 'lock' : 'lock-open'} variant={preset_rule_icon_variants(preset_flags).lock}
+                icon_only size="sm" disabled={saving || preset_flags.lock_disabled}
                 on_click={() => change_setting_rule('_preset', 'lock', !preset_flags.locked)} />
             </div>
           </div>}
@@ -203,6 +205,7 @@ export function PresetPanel({ module_type, preset, base_preset = null, is_admin,
             const display_spec = setting.type === 'path' ? { ...setting, type: 'text' as const } : setting
             const display_value = setting.type === 'path' && value !== undefined ? to_path_ref(value).path : value
             const flags = flags_for(setting.key, required_empty)
+            const icon_variants = preset_rule_icon_variants(flags)
             const value_disabled = saving || flags.value_disabled
             const control_tooltip = required_empty ? 'Erst einen Wert eintragen' : undefined
             const eye_disabled = saving || flags.eye_disabled
@@ -247,11 +250,11 @@ export function PresetPanel({ module_type, preset, base_preset = null, is_admin,
                 {flags.show_controls && <div className="modules-setting-controls" title={control_tooltip}>
                   <Button label={`${setting.label}: ${flags.locked ? 'Gesperrt' : 'Frei'}`}
                     title={control_tooltip ?? (flags.locked ? 'Gesperrt' : 'Frei')} icon={flags.locked ? 'lock' : 'lock-open'}
-                    icon_only size="sm" disabled={saving || flags.lock_disabled}
+                    variant={icon_variants.lock} icon_only size="sm" disabled={saving || flags.lock_disabled}
                     on_click={() => change_setting_rule(setting.key, 'lock', !flags.locked)} />
                   <Button label={`${setting.label}: ${flags.hidden ? 'Ausgeblendet' : 'Sichtbar'}`}
                     title={control_tooltip ?? (flags.hidden ? 'Ausgeblendet' : 'Sichtbar')} icon={flags.hidden ? 'eye-off' : 'eye'}
-                    icon_only size="sm" disabled={eye_disabled} on_click={() => change_setting_rule(setting.key, 'eye', !flags.hidden)} />
+                    variant={icon_variants.eye} icon_only size="sm" disabled={eye_disabled} on_click={() => change_setting_rule(setting.key, 'eye', !flags.hidden)} />
                 </div>}
               </div>
             )

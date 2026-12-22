@@ -252,8 +252,11 @@ export function ModulesPage() {
       on_click: () => {
         if (selected_module && can_create_preset) set_panel_state({ module_type: selected_module, preset: null, base_preset })
       } },
-    ...(selected_module?.profiles?.length ? [{ label: 'Neues Profil', icon: 'plus', primary: true, on_click: () => set_profile_panel_state({ module_type: selected_module, profile: null }) }] : []),
-    { label: 'Löschen', icon: 'trash', danger: true, on_click: open_delete_confirmation, disabled: !can_delete },
+    { label: 'Neues Profil', icon: 'plus', primary: true, disabled: !selected_module?.profiles?.length,
+      on_click: () => {
+        if (selected_module?.profiles?.length) set_profile_panel_state({ module_type: selected_module, profile: null })
+      } },
+    { label: 'Löschen', icon: 'trash', on_click: open_delete_confirmation, disabled: !can_delete },
   ]
 
   return (

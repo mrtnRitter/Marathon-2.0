@@ -8,7 +8,7 @@ import { ApiError, create_profile, get_profile_refs, find_preset_revision, get_p
 import { use_auth_user } from '../../data/auth'
 import { use_data } from '../../data/use_data'
 import type { FieldSpec, FieldValue, ModuleSettingColumn, PresetRevision, Profile, ProfileKind, ProfileRef, RowValue, WorkflowModule } from '../../data/types'
-import { parse_extensions, rename_block_for_profile, run_block_profile_request, setting_errors } from '../../lib/module_settings'
+import { ordered_module_settings, parse_extensions, rename_block_for_profile, run_block_profile_request, setting_errors } from '../../lib/module_settings'
 import { open_output_after_change } from '../../lib/output_list'
 import { with_timeout } from '../../lib/with_timeout'
 import { current_page, page_direction, pop_page, push_page, type PanelPage } from '../../lib/panel_pages'
@@ -346,8 +346,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     reload_profiles()
   }
 
-  const settings = sidebar ? [...data.module_type.settings].sort((left, right) =>
-    Number(left.layout === 'blocks') - Number(right.layout === 'blocks')) : data.module_type.settings
+  const settings = ordered_module_settings(data.module_type.settings)
   const module_content = <div className={`module-settings-form${read_only ? ' read-only' : ''}`}>
     <div className="module-settings-fields">
       {(lock_keys_known || is_admin) && path_hints.length > 0 && <div className="module-settings-local-hints" role="status">

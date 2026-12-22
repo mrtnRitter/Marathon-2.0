@@ -246,3 +246,8 @@ export function setting_errors(module_type: ModuleType, settings: Record<string,
 export function has_setting_errors(module_type: ModuleType, settings: Record<string, FieldValue>): boolean {
   return Object.keys(setting_errors(module_type, settings, null, true)).length > 0
 }
+
+/** Keep schema order within each group, with block settings last. */
+export function ordered_module_settings<T extends Pick<FieldSpec, 'layout'>>(settings: readonly T[]): T[] {
+  return [...settings.filter(setting => setting.layout !== 'blocks'), ...settings.filter(setting => setting.layout === 'blocks')]
+}

@@ -134,6 +134,7 @@ async function render_preset_panel(component_path, export_name, props, state_ove
 async function load_preset_panel(component_path, export_name, props, { state_overrides = {}, api_overrides = {} } = {}) {
   const { rolldown } = await import('rolldown')
   const preset_helpers = await import('../src/lib/presets.ts')
+  const module_settings = await import('../src/lib/module_settings.ts')
   const setting_rules = await import('../src/lib/preset_setting_rules.ts')
   const { with_timeout } = await import('../src/lib/with_timeout.ts')
   const calls = []
@@ -163,6 +164,7 @@ async function load_preset_panel(component_path, export_name, props, { state_ove
     '../../data/api': api,
     '../../data/auth': { use_auth_user: () => ({ id: 'admin', role: 'admin' }) },
     '../../data/use_data': { use_data: () => ({ data: [] }) },
+    '../../lib/module_settings': module_settings,
     '../../lib/presets': preset_helpers,
     '../../lib/preset_setting_rules': setting_rules,
     '../../lib/with_timeout': { with_timeout },

@@ -19,14 +19,14 @@ const source = transformSync(path.pathname, readFileSync(path, 'utf8'), { jsx: {
   .replace('export function ModulesPage', 'function ModulesPage')
 const load_page = new Function('require', `${source}\nreturn ModulesPage`)
 
-function setup({ role = 'admin', presets = [preset], profiles = [profile], get_preset_shares } = {}) {
+function setup({ role = 'admin', module_types = [module_type], presets = [preset], profiles = [profile], get_preset_shares } = {}) {
   let cursor = 0
   let unmounted = false
   let late_updates = 0
   const state = []
   const effects = []
   const api = { get_module_types() {}, list_presets() {}, get_preset_shares }
-  const use_data = load => ({ data: load === api.get_module_types ? [module_type] : load === api.list_presets ? presets : { [module_type.id]: profiles } })
+  const use_data = load => ({ data: load === api.get_module_types ? module_types : load === api.list_presets ? presets : { [module_type.id]: profiles } })
   const modules = {
     react: {
       useEffect(run, deps) {
@@ -175,6 +175,46 @@ test('Module: new preset is visible but disabled without a basis, and can use a 
   const panel = find(render(), node => node.type === 'PresetPanel')
   assert.equal(panel?.props.preset, null)
   assert.equal(panel.props.base_preset, shared)
+})
+
+
+test('H4: Neues Profil bleibt ohne Profilarten oder gewählten Baustein sichtbar und gesperrt', () => {
+  const { profiles, ...without_profiles } = module_type
+  for (const role of ['admin', 'user']) {
+    for (const module_types of [[without_profiles], [{ ...without_profiles, profiles: [] }], []]) {
+      const render = setup({ role, module_types, profiles: [] })
+      const tree = render()
+      const selected = find(tree, node => node.props.className === 'modules-details')
+      assert.equal(selected?.props['aria-label'], module_types[0]?.name)
+      const { actions } = find(tree, node => node.type === 'PageHeader').props
+      assert.deepEqual(actions.map(action => action.label), ['Neues Preset', 'Neues Profil', 'Löschen'])
+      assert.equal(actions[1].disabled, true)
+    }
+  }
+})
+
+test('H4: Neues Profil ist mit Profilarten aktiv und öffnet das Profilpanel', () => {
+  for (const role of ['admin', 'user']) {
+    const render = setup({ role })
+    const { actions } = find(render(), node => node.type === 'PageHeader').props
+    const action = actions.find(action => action.label === 'Neues Profil')
+    assert.ok(action)
+    assert.ok(!action.disabled)
+    assert.equal(action.primary, true)
+    assert.equal(action.icon, 'plus')
+    action.on_click()
+    const panel = find(render(), node => node.type === 'ProfilePanel')
+    assert.equal(panel?.props.module_type, module_type)
+    assert.equal(panel.props.profile, null)
+  }
+})
+
+test('H0: Löschen in der Hauptmenüleiste ist keine Gefahr-Aktion', () => {
+  const tree = setup()()
+  const { actions } = find(tree, node => node.type === 'PageHeader').props
+  const action = actions.find(action => action.label === 'Löschen')
+  assert.ok(action)
+  assert.equal(action.danger, undefined)
 })
 
 
