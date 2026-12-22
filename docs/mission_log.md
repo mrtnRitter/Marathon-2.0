@@ -70,7 +70,7 @@ Festes Regelwerk für die Oberfläche, vor dem Release „Transcode – Feinschl
 
 ### Release Transcode – Feinschliff & Oberfläche
 
-Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Punkte aus „Oberfläche“ und Nutzer-Presets mit kaskadierenden Rechten; baut auf dem Release „UI-Regelwerk“ auf und nutzt nur dessen Regeln; eigener Chat (Martin, F25). Reihenfolge der Abschnitte = Umsetzungsreihenfolge: erst Rechte und Vertrag, dann Seite „Module“, Seitenleiste, Editor, zuletzt die Hauptmenüleisten.
+Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Punkte aus „Oberfläche“ und Nutzer-Presets mit kaskadierenden Rechten; baut auf dem Release „UI-Regelwerk“ auf und nutzt nur dessen Regeln; eigener Chat (Martin). Reihenfolge der Abschnitte = Umsetzungsreihenfolge: erst Rechte und Vertrag, dann Seite „Module“, Seitenleiste, Editor, zuletzt die Hauptmenüleisten.
 
 **Offene Fragen CodeZilla**
 
@@ -78,11 +78,13 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
 
 **Abschluss dieses Release**
 
+**Stand: umgesetzt, Abnahme durch Martin offen (22.12.2026).**
+
 - [ ] Nach der Abnahme den Abschnitt „Release UI-Regelwerk“ vollständig löschen (Martin). Vorher prüft CodeZilla, dass `docs/spec/ui-rules.md` und dieser Abschnitt ohne die dort stehenden Nummern (F21, F25–F29, E43–E56) verständlich bleiben, und formuliert betroffene Verweise aus (CodeZilla)
 
 **1. Rechte: Presets und Profile für Nutzer**
 
-- [ ] Nutzer legen eigene Presets an, ändern und löschen sie; Profile wie bisher (Martin)
+- [x] Nutzer legen eigene Presets an, ändern und löschen sie; Profile wie bisher (Martin)
   - Stand: Anlegen, Ändern, Löschen, Sperren, Ausblenden und Teilen von Presets ist heute nur Admins erlaubt, „Als Preset speichern“ ebenso (`docs/spec/presets.md`); Profile legt jeder Nutzer an, ändern dürfen Besitzer und Admins (`docs/spec/profiles.md`)
   - **F17** Kaskadierendes Berechtigungsmodell: Ein Nutzer verfügt im Preset nur über die Optionen, die für ihn mindestens sichtbar sind; eine für ihn nur sichtbare (gesperrte) Einstellung kann er höchstens sichtbar weitergeben; ein Drittnutzer kann nie mehr als der Zweitnutzer (Martin)
   - **F18** „Weiterteilen“ ist eine Eigenschaft von Preset und Profil: Der Besitzer entscheidet, ob Empfänger einer Freigabe das Objekt weiterteilen dürfen. Profile werden nie zur Bearbeitung geteilt, immer nur zur Verwendung, auch von Nutzern angelegte (Martin)
@@ -97,20 +99,20 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
   - **E67** Nicht-Admins erhalten keine Werte ausgeblendeter Einstellungen (alle `hidden_keys`, beim Besitzer nur die geerbten); der Server ergänzt sie beim Speichern eines Graphen aus dem Stand (CodeZilla)
   - **E68** Profile: „Weiterteilen erlaubt“, Weitergaben und Wegfall wie bei Presets; Teilverbot beim Ableiten und geerbte Sperren gibt es bei Profilen nicht, weil ihre Werte für Empfänger ohnehin sichtbar sind (CodeZilla)
   - **E70** Wegfall über Erreichbarkeit: Eine Weitergabe bleibt nur, wenn sie über eine Kette auf eine Freigabe des Besitzers oder eines Admins zurückgeht; so entfallen auch gegenseitige Weitergaben und Weitergaben gelöschter Nutzer über alle Stufen (CodeZilla)
-- [ ] Seite „Module“ für Nutzer: eigene Presets in der Übersicht sehen und bearbeiten; das Preset-Panel steht Besitzern offen, nicht nur Admins (Martin)
+- [x] Seite „Module“ für Nutzer: eigene Presets in der Übersicht sehen und bearbeiten; das Preset-Panel steht Besitzern offen, nicht nur Admins (Martin)
   - Stand: Die Seite ist für Nutzer sichtbar, Presets nur schreibgeschützt
   - **E69** Nutzer erhalten dieselbe Ansicht wie Admins (Bausteine links, Tabellen „Presets“ und „Profile“ rechts) mit den für sie sichtbaren Einträgen. Der Name öffnet das Preset-Panel: für Besitzer bearbeitbar mit Schloss und Auge (geerbte gesperrt), sonst schreibgeschützt ohne ausgeblendete Einstellungen. „Neues Preset“ nutzt das ausgewählte Preset als Basis, sonst das Standard-Preset des Bausteins, ohne sichtbares Preset gesperrt; „Löschen“ für eigene; „Teilen“ je Zeile, wo erlaubt; im Teilen-Dialog Schalter „Weiterteilen erlaubt“ für Besitzer und Admins (CodeZilla)
-- [ ] Seite „Module“: Spalte „Besitzer“ in der Tabelle „Presets“ (Martin)
+- [x] Seite „Module“: Spalte „Besitzer“ in der Tabelle „Presets“ (Martin)
   - Stand: Presets haben einen Besitzer; neue Presets legen heute nur Admins an (Anzeige „Admin“)
   - **E35** Die Spalte kommt unabhängig von den Nutzer-Presets (CodeZilla)
 
 **2. Seite „Module“ und Preset-Panel**
 
-- [ ] Hauptmenüleiste: „Löschen“ nicht rot, sondern normal (Martin)
-- [ ] Preset ebenfalls ausblendbar (Martin)
+- [x] Hauptmenüleiste: „Löschen“ nicht rot, sondern normal (Martin)
+- [x] Preset ebenfalls ausblendbar (Martin)
   - **F19** Der Admin blendet im Preset das Feld „Preset“ aus (Auge wie bei anderen Einstellungen); für Nutzer ist „Preset“ mit der Auswahl in den Moduleinstellungen dann nicht sichtbar; Palette, Modulname und Beschreibung bleiben sichtbar (Martin, Variante a)
-- [ ] Sperrsymbole im Preset-Panel: Die aktive Sperrregel färbt nur die Linien ihres Symbols rot, nicht den Knopf: geschlossenes Schloss rot; ist zusätzlich ausgeblendet, wird das durchgestrichene Auge rot und das Schloss wieder normal weiß (Martin)
-- [ ] Gleiches Layout von Seitenleiste im Workflow und Preset-Panel auf der Seite „Module“; maßgeblich ist das Layout im Workflow, auf der Seite „Module“ kommen nur Sichtbarkeit und Sperre dazu (Martin)
+- [x] Sperrsymbole im Preset-Panel: Die aktive Sperrregel färbt nur die Linien ihres Symbols rot, nicht den Knopf: geschlossenes Schloss rot; ist zusätzlich ausgeblendet, wird das durchgestrichene Auge rot und das Schloss wieder normal weiß (Martin)
+- [x] Gleiches Layout von Seitenleiste im Workflow und Preset-Panel auf der Seite „Module“; maßgeblich ist das Layout im Workflow, auf der Seite „Module“ kommen nur Sichtbarkeit und Sperre dazu (Martin)
   - Stand: Bei Transcode steht „Encoder“ auf der Seite „Module“ ganz unten, im Workflow oben
   - Alle Module auf gleiche Reihenfolge prüfen; eine solche Abweichung darf nicht mehr entstehen (Martin)
   - Stand: Auch in „Überwachen“ steht „Encoder“ in den Einstellungen von Transcode unten (Martin)
@@ -118,29 +120,29 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
 
 **3. Transcode im Workflow-Editor: Modul und Seitenleiste**
 
-- [ ] Ein Ausgang ohne Namen hat im Modul auf der Arbeitsfläche schon dieselbe Höhe wie ein benannter Ausgang; heute ist er kaum sichtbar (Martin)
-- [ ] Ausgänge am Modul tragen nur ihre Namen, keine Zähler; die Zähler stehen in der Tabelle in der Modulmitte (Martin)
+- [x] Ein Ausgang ohne Namen hat im Modul auf der Arbeitsfläche schon dieselbe Höhe wie ein benannter Ausgang; heute ist er kaum sichtbar (Martin)
+- [x] Ausgänge am Modul tragen nur ihre Namen, keine Zähler; die Zähler stehen in der Tabelle in der Modulmitte (Martin)
   - Stand: Der Zähler am Ausgang ist kein Fehler des Dummys, Marathon zeigt ihn in „Überwachen“ an jedem Ausgang („Erfolg · 4“ bzw. Zahl neben dem Namen); die Zahlen je Ausgang sind danach am Modul nicht mehr zu sehen
-- [ ] Fortschrittsanzeige im Modulkopf: Text (MB/s, ETA, %) rechtsbündig auf der Zeile des Modultyps, gleiche Schriftgröße und Farbe (grau) wie der Modultyp; Abstand zum rechten Modulrand wie heute; Klick zum Umschalten bleibt (Martin; Dummy gefällt)
-- [ ] Ausgangsliste: Ausgangsname ohne Unterstreichung bei Mouseover; mehr Abstand zwischen Ausgangsname und Profilname (Martin)
-- [ ] „Überwachen“: Ausgänge in den Einstellungen nur eingeklappt und nicht ausklappbar (Martin)
-- [ ] Preset- und Profil-Knöpfe nach einem Schema; „Als Preset speichern“ und „Als neues Profil speichern“ entfallen (Martin)
+- [x] Fortschrittsanzeige im Modulkopf: Text (MB/s, ETA, %) rechtsbündig auf der Zeile des Modultyps, gleiche Schriftgröße und Farbe (grau) wie der Modultyp; Abstand zum rechten Modulrand wie heute; Klick zum Umschalten bleibt (Martin; Dummy gefällt)
+- [x] Ausgangsliste: Ausgangsname ohne Unterstreichung bei Mouseover; mehr Abstand zwischen Ausgangsname und Profilname (Martin)
+- [x] „Überwachen“: Ausgänge in den Einstellungen nur eingeklappt und nicht ausklappbar (Martin)
+- [x] Preset- und Profil-Knöpfe nach einem Schema; „Als Preset speichern“ und „Als neues Profil speichern“ entfallen (Martin)
   - **F14** Beschriftung: „Preset aktualisieren“ / „Neues Preset …“; in den Profileinstellungen „Profil aktualisieren“ / „Neues Profil …“; „…“ heißt: danach öffnet sich die Maske für den Namen (Preset: Name und Beschreibung) (Martin, Variante 1)
   - **F15** Namen gleich behandeln: Der Name gehört bei Preset und Profil zum Objekt, nicht zu den Einstellungen. Er wird nur in der Maske von „Neues … …“ eingegeben oder auf der Seite „Module“ geändert; die Profilmaske im Editor hat kein Namensfeld mehr (Martin)
   - „… aktualisieren“ überschreibt das Preset des Moduls bzw. das Profil des Ausgangs mit den aktuellen Einstellungen; „Neues … …“ legt ein neues Objekt an (Martin)
   - Antwort CodeZilla auf „Löst das noch andere Konflikte?“: ja. Der Namensvergleich aus dem früheren E32 entfällt, weil „aktualisieren“ immer das zugeordnete Objekt trifft und nicht ein gleichnamiges. Wer kein Änderungsrecht hat, sieht nur „Neues … …“ und erhält eine eigene Kopie. „Neues Profil“ für einen Ausgang ohne Profil braucht keinen Sonderweg: erst Einstellungen, dann Name. Einen neuen Konflikt sehe ich nicht; Namenskonflikte meldet die Maske wie bisher
   - **E32** Nach „Neues Preset …“ trägt das Modul das neue Preset, nach „Neues Profil …“ trägt der Ausgang das neue Profil (CodeZilla; ersetzt den früheren Namensvergleich)
   - **E33** „Preset aktualisieren“ ohne Rückfrage; nur sichtbar, wenn das Modul ein Preset trägt, das man ändern darf; gesperrte und ausgeblendete Einstellungen bleiben; das Modul trägt danach den neuen Stand; „Profil aktualisieren“ entsprechend (CodeZilla)
-- [ ] Profil bearbeiten: Die Knöpfe des Profils stehen in der Kopfzeile der Seitenleiste mit „Zurück“ und „Profil bearbeiten“; „Abbrechen“ entfällt, „Zurück“ bricht die Bearbeitung ab; es sind nie zwei Speichern-Knöpfe zu sehen (Martin)
+- [x] Profil bearbeiten: Die Knöpfe des Profils stehen in der Kopfzeile der Seitenleiste mit „Zurück“ und „Profil bearbeiten“; „Abbrechen“ entfällt, „Zurück“ bricht die Bearbeitung ab; es sind nie zwei Speichern-Knöpfe zu sehen (Martin)
   - **F13** Solange die Profilmaske offen ist, ist die ganze Hauptmenüleiste gedimmt und gesperrt, einschließlich Reiter (Martin, Variante b)
   - **E40** In der Kopfzeile stehen beide Profil-Knöpfe aus F14 (CodeZilla)
-- [ ] Hinweise auf neue Stände von Preset und Profil (Martin)
+- [x] Hinweise auf neue Stände von Preset und Profil (Martin)
   - Stand: Der Hinweis „Preset „{Name}“ wurde geändert.“ mit „Übernehmen“ existiert in den Moduleinstellungen, ist aber kaum zu sehen (Martin)
   - **F16** Am Modul steht ein Warnzeichen (wie am Workflow); in den Moduleinstellungen steht ganz oben dasselbe Warnzeichen mit Text zum neuen Stand und dem Knopf zur Übernahme. Ein neuer Profilstand folgt derselben Logik. Haben sich Preset und Profil geändert, gibt es ein Warnzeichen, aber zwei Meldungen mit je eigener Übernahme. Die Übernahme gilt erst mit dem Speichern des Workflows; „Verwerfen“ stellt den alten Stand mit den Warnungen wieder her (Martin)
   - F16 (Fortsetzung): Auf der Seite „Module“ gibt es keine Warnung und keine Übernahme, dort gelten immer die aktuellen Stände; ein neu in den Workflow gelegtes Modul trägt ebenfalls die aktuellen Stände (Beispiel: Transcode1 hat die Warnung zum Profil „Proxy“, das danach eingefügte Transcode2 nicht) (Martin)
   - **E41** Warnzeichen auch in „Überwachen“; „Übernehmen“ nur in „Bearbeiten“, weil die Übernahme ein Speichern braucht (CodeZilla)
   - **E42** Das Warnzeichen am Modul ist das bestehende Symbol neben dem Modulnamen; liegen zusätzlich Ordnerhinweise vor, bleibt es ein Symbol und der Tooltip nennt alle Meldungen (CodeZilla)
-- [ ] Hinweise in den Moduleinstellungen lassen sich nicht schließen und stören: Infos über gesperrte Einstellungen braucht es grundsätzlich nicht, da der Nutzer sie dort nicht entsperren kann; Bestätigungen nach einer Übernahme erscheinen einmal als kurze Notifikation unten rechts und sind nicht dauerhaft sichtbar (Martin)
+- [x] Hinweise in den Moduleinstellungen lassen sich nicht schließen und stören: Infos über gesperrte Einstellungen braucht es grundsätzlich nicht, da der Nutzer sie dort nicht entsperren kann; Bestätigungen nach einer Übernahme erscheinen einmal als kurze Notifikation unten rechts und sind nicht dauerhaft sichtbar (Martin)
   - Stand: Dauerhaft stehen dort „Gesperrte Einstellungen konnten nicht geladen werden.“, „Im Preset gesperrt“ bzw. „Im Preset ausgeblendet“ sowie „Preset/Profil „{Name}“ wurde geändert.“ (mit „Übernehmen“) und „… wurde gelöscht.“ (ohne Übernahme)
   - Stand: Die Notifikation unten rechts (`ui/src/components/Toast.tsx`, `notify`) zeigt nur Text und verschwindet nach 2,6 s
   - **E57** Die Meldungen „… wurde gelöscht.“ folgen derselben Regel wie „… wurde geändert.“; das Warnzeichen am Modul bleibt, solange das gelöschte Preset oder Profil zugeordnet ist (CodeZilla)
@@ -151,19 +153,19 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
   - **E60** Scheitert das Laden der Sperren trotz Behebung (z. B. Server nicht erreichbar), bleiben die Einstellungen gesperrt und ausgegraut; eine eigene Meldung gibt es nicht, die bestehende Notifikation „Server nicht erreichbar“ genügt (CodeZilla)
   - **E61** In den Moduleinstellungen („Bearbeiten“ und „Überwachen“) entfallen Text und Symbol zu Sperre und Ausblendung, auch „Gesperrt“ an der Preset-Auswahl; gesperrte Einstellungen sind nur ausgegraut (G3), im Preset ausgeblendete sehen Admins ausgegraut wie gesperrte. Schloss und Auge gibt es nur im Preset-Panel auf der Seite „Module“ (CodeZilla)
   - **E62** Ursache von F32: Das Preset wurde endgültig gelöscht, damit fehlen auch seine Stände. Dann gilt `docs/spec/presets.md` („Preset gelöscht oder nicht mehr vorhanden: `_preset` wird entfernt, die Werte bleiben; kein Fehler“): Das Modul hat keine Sperren mehr, die Werte bleiben, es erscheint „Preset „{Name}“ wurde gelöscht.“ mit Warnzeichen (E57); nur andere Ladefehler folgen E60 (CodeZilla)
-- [ ] Fehler: Beim Speichern erscheint „Unbekannte Einstellung: target“ (Martin, aus C7)
+- [x] Fehler: Beim Speichern erscheint „Unbekannte Einstellung: target“ (Martin, aus C7)
   - Stand: Die Meldung kommt nur beim Speichern von Presets (`marathon/server/db/preset_writes.py:170`, `:189`, `:192`); bei Transcode ist `target` keine eigene Einstellung, sondern die Spalte „Ordner“ der Ausgänge (`marathon/modules/transcode/__init__.py:71`), bei Kopieren und Verschieben eine eigene Einstellung
 
 
 **4. Workflow-Editor: Hauptmenüleiste**
 
-- [ ] „Starten“ und „Abbrechen“ sind so groß wie „Verwerfen“ und „Speichern“ (Martin)
-- [ ] Ein Workflow mit ungespeicherten Änderungen lässt sich nicht starten (Martin)
+- [x] „Starten“ und „Abbrechen“ sind so groß wie „Verwerfen“ und „Speichern“ (Martin)
+- [x] Ein Workflow mit ungespeicherten Änderungen lässt sich nicht starten (Martin)
   - **E34** „Starten“ ist dann gesperrt mit dem Hinweis „Erst speichern oder verwerfen“ (CodeZilla)
 
 **5. Hauptmenüleisten und Kopfbereich**
 
-- [ ] Alle Hauptmenüleisten nach den Entscheidungen F22 und den Regeln H0–H6 vereinheitlichen (Martin); H0 (Hervorhebung, F26) steht im Release „UI-Regelwerk“
+- [x] Alle Hauptmenüleisten nach den Entscheidungen F22 und den Regeln H0–H6 vereinheitlichen (Martin); H0 (Hervorhebung) steht in `docs/spec/ui-rules.md`
   - Stand: Die Seite „Module“ hebt „Neues Preset“ und „Neues Profil“ bewusst beide hervor (Martin)
   - **F22** Entscheidungen zur HTML (Nummern wie dort, Martin):
     - 3 Workflows: „Löschen“ ganz nach rechts, „Teilen“ zwischen „Duplizieren“ und „Starten“/„Pause“
@@ -181,9 +183,9 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
     - **H6** Kein Pfad im Kopfbereich: Nach F23 gilt das auch für das Asset-Detail („Assets / {Workflow}“); dort bleibt „Zurück“
   - **E58** Seite „Worker“: Die Reihenfolge aus F22, 15 gilt; „Jobs abbrechen“ steht nach H2 direkt rechts von „Starten“, ganz rechts steht „Entfernen“. H1 heißt damit: Die stärkste beendende Aktion („Löschen“, „Entfernen“) steht ganz rechts, „Abbrechen“ folgt H2 (CodeZilla)
   - Hinweis: Aktionen für Assets stehen auf der Seite „Assets“ und im Reiter „Assets“ in einer eigenen Leiste unter den Status-Reitern, auf allen anderen Seiten in der Hauptmenüleiste; im Reiter „Assets“ belegt die Workflow-Steuerung die Hauptmenüleiste. Ich schlage vor, das so zu lassen
-- [ ] **F23** Workflow-Ansicht: Der Pfad „Workflows / {Name}“ über dem Titel entfällt; man sieht auch ohne ihn, wo man ist (Martin)
-- [ ] **F24** Navigation links: Der Name über „Abmelden“ (beim Konto „Server“ steht dort „Server“) entfällt (Martin)
-- [ ] Analyse zeigt in Palette und Modul ein Fragezeichen: Ihr Symbol `shield-check` fehlt in `ui/src/components/Icon.tsx` (CodeZilla, gefunden beim Dummy)
+- [x] **F23** Workflow-Ansicht: Der Pfad „Workflows / {Name}“ über dem Titel entfällt; man sieht auch ohne ihn, wo man ist (Martin)
+- [x] **F24** Navigation links: Der Name über „Abmelden“ (beim Konto „Server“ steht dort „Server“) entfällt (Martin)
+- [x] Analyse zeigt in Palette und Modul ein Fragezeichen: Ihr Symbol `shield-check` fehlt in `ui/src/components/Icon.tsx` (CodeZilla, gefunden beim Dummy)
 
 ### Module – übergreifende Entscheidungen
 

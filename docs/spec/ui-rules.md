@@ -1,6 +1,6 @@
 # UI-Regelwerk
 
-Feste Regeln für die Oberfläche (`ui/src`), Release „UI-Regelwerk“ im Mission-Log. Leitlinie: Mit dem Regelwerk sieht Marathon aus wie heute, nur stringenter (Martin).
+Feste Regeln für die Oberfläche (`ui/src`), seit Release „UI-Regelwerk“. Leitlinie: Mit dem Regelwerk sieht Marathon aus wie heute, nur stringenter (Martin).
 
 - **G** = gestalterisch, im Code erzwungen (Tokens, Basiskomponenten, Prüftest)
 - **B** = bedienerisch (Martin)
@@ -54,7 +54,7 @@ Farben nur aus Tokens in `ui/src/theme/tokens.css`; in Komponenten keine Farbwer
 
 ### G3 Gesperrt ist ausgegraut
 
-- Gesperrt, deaktiviert und schreibgeschützt sind ein Zustand. Eine einzige Regel in `ui/src/theme/global.css` für `:disabled` und `[aria-disabled="true"]` setzt Deckkraft `--opacity-disabled: 0.45` und Mauszeiger `default`; Hover-Effekte entfallen (F21, E45).
+- Gesperrt, deaktiviert und schreibgeschützt sind ein Zustand. Eine einzige Regel in `ui/src/theme/global.css` für `:disabled` und `[aria-disabled="true"]` setzt Deckkraft `--opacity-disabled: 0.45` und Mauszeiger `default`; Hover-Effekte entfallen.
 - Basiskomponenten setzen nur den Zustand: natives Element `disabled`; schreibgeschützte und zusammengesetzte Felder (Musterfeld, Zeilenfeld, Schalter) `aria-disabled="true"` am äußeren Element. Kein Element setzt eigene Deckkraft oder Farbe für den Zustand.
 - Verschachtelt wird nicht doppelt abgedunkelt.
 
@@ -72,7 +72,7 @@ Inline-Styles (`style=`) nur für Laufzeitwerte: Position, Größe aus Geometrie
 
 ### G6 Keine Unterstreichung
 
-Text, Namen und Links werden nie unterstrichen, auch nicht bei Mouse-over; Mouse-over zeigt sich über Farbe oder Fläche (F29).
+Text, Namen und Links werden nie unterstrichen, auch nicht bei Mouse-over; Mouse-over zeigt sich über Farbe oder Fläche.
 
 ### Prüftest
 
@@ -90,20 +90,20 @@ Noch nicht umgestellte Stellen stehen in `ui/tests/ui_rules_baseline.json`; neu 
 ## B – Bedienung (Martin)
 
 - **B1** Es gibt nur ein Seitenpanel; es darf Seiten haben.
-- **B2** Knöpfe sind kontextbezogen und dürfen je Kontext anders beschriftet sein (z. B. F14).
+- **B2** Knöpfe sind kontextbezogen und dürfen je Kontext anders beschriftet sein (z. B. „Preset aktualisieren“ im Workflow, „Speichern“ im Preset-Panel).
 - **B3** Wenige Klickschritte für häufige Einstellungen.
-- **B4** Listen: Ein Klick auf den Namen öffnet die Einstellungen des Eintrags, ein Doppelklick auf den Listeneintrag öffnet ihn. Bei Workflows öffnet der Name die Eigenschaften und der Doppelklick den Workflow; bei den anderen Elementen ist beides dasselbe. Gilt für die Workflow-Liste, Module (Presets, Profile), Worker und Assets (Asset-Detail, auch in der Modul-Aktivität des Editors). Ohne Einstellungspanel bleibt der Name Text: Dashboard (Doppelklick öffnet den Workflow) und Nutzer (kein Doppelklick). Nicht für den Papierkorb. Ein Doppelklick auf die Auswahlspalte wählt nur aus. Namen stehen in normaler Textfarbe mit der gemeinsamen Klasse `.list-name`: Mauszeiger Hand, Mouse-over mit `--text-strong`, keine Unterstreichung (F29).
+- **B4** Listen: Ein Klick auf den Namen öffnet die Einstellungen des Eintrags, ein Doppelklick auf den Listeneintrag öffnet ihn. Bei Workflows öffnet der Name die Eigenschaften und der Doppelklick den Workflow; bei den anderen Elementen ist beides dasselbe. Gilt für die Workflow-Liste, Module (Presets, Profile), Worker und Assets (Asset-Detail, auch in der Modul-Aktivität des Editors). Ohne Einstellungspanel bleibt der Name Text: Dashboard (Doppelklick öffnet den Workflow) und Nutzer (kein Doppelklick). Nicht für den Papierkorb. Ein Doppelklick auf die Auswahlspalte wählt nur aus. Namen stehen in normaler Textfarbe mit der gemeinsamen Klasse `.list-name`: Mauszeiger Hand, Mouse-over mit `--text-strong`, keine Unterstreichung.
 
 ## H – Hauptmenüleisten
 
-- **H0** Hervorhebung (F26, F27, F28): Orange ist der Weg nach vorn, Rot bedeutet „beenden“.
-  - Die Hauptaktion einer Seite, eines Panels oder Dialogs ist orange gefüllt: anlegen, speichern, ausführen, weiter, also das Gegenteil von zurück, beenden, schließen. Höchstens eine je Panel oder Dialog; auf der Seite „Module“ sind „Neues Preset“ und „Neues Profil“ beide hervorgehoben (F22). Es muss nicht immer ein Knopf orange oder rot sein.
+- **H0** Hervorhebung: Orange ist der Weg nach vorn, Rot bedeutet „beenden“.
+  - Die Hauptaktion einer Seite, eines Panels oder Dialogs ist orange gefüllt: anlegen, speichern, ausführen, weiter, also das Gegenteil von zurück, beenden, schließen. Höchstens eine je Panel oder Dialog; auf der Seite „Module“ sind „Neues Preset“ und „Neues Profil“ beide hervorgehoben (Martin). Es muss nicht immer ein Knopf orange oder rot sein.
   - Außerdem markiert Orange, wie heute: die aktuelle Auswahl (aktiver Menüpunkt, aktiver Reiter, gewählter Listeneintrag, gewählte Quelle, Ansicht oder Freigabestufe), die Struktur (Abschnittsüberschriften, Symbol im Panelkopf, Sortierpfeil, Fokusrahmen, gesetzte Checkbox und Schalter) und besondere Elemente (Filter „geteilt“ bzw. „Mit mir geteilt“, Platzhalter im Musterfeld, Symbole der Palette, Schloss am Modul, Linie beim Verbinden, Textlinks in Hinweisen und Texten). Namen in Listen sind nicht orange (B4). Eine neue orange Stelle kommt nur mit Eintrag hier.
-  - Rot gefüllt nur in Bestätigungen (z. B. „Workflow abbrechen“, „Endgültig löschen“ im Panel); sonst zeigt Gefahr nur ein rotes Symbol.
-  - Rotes Symbol (Gefahr) in Zeilen nur für Abbrechen, „Jobs abbrechen“ und das Entfernen eines Eintrags aus einem Feld (z. B. Zeitfenster, Zeilen, Freigaben, Pfadzuordnung) sowie „Endgültig löschen“ im Papierkorb (wie heute); übriges Löschen, Wiederherstellen und Textknöpfe in Zeilen bleiben normal.
-- **H1** Links erschaffen, rechts beenden: Die hervorgehobene Aktion steht ganz links, nie rechts; „Löschen“, „Entfernen“ und „Abbrechen“ stehen ganz rechts.
+  - Rot gefüllt nur in Bestätigungen (z. B. „Workflow abbrechen“, „Endgültig löschen“ im Panel); sonst zeigt Gefahr nur ein rotes Symbol. In Hauptmenüleisten gibt es keinen Knopf der Variante Gefahr; „Löschen“, „Entfernen“ und „Endgültig löschen“ sind dort normal, „Abbrechen“ und „Jobs abbrechen“ tragen das rote Symbol `jobs-cancel-red`.
+  - Rotes Symbol (Gefahr) in Zeilen nur für Abbrechen, „Jobs abbrechen“ und das Entfernen eines Eintrags aus einem Feld (z. B. Zeitfenster, Zeilen, Freigaben, Pfadzuordnung) sowie „Endgültig löschen“ im Papierkorb; übriges Löschen, Wiederherstellen und Textknöpfe in Zeilen bleiben normal. Im Preset-Panel färbt die wirksame Regel einer Einstellung nur die Linien ihres Symbols rot: gesperrt → Schloss, ausgeblendet → Auge (Schloss normal).
+- **H1** Links erschaffen, rechts beenden: Die hervorgehobene Aktion steht ganz links, nie rechts; die stärkste beendende Aktion („Löschen“, „Entfernen“) steht ganz rechts, „Abbrechen“ folgt H2.
 - **H2** Play links, X rechts, direkt nebeneinander: „Starten“, „Freigeben“ bzw. „Pause“ steht unmittelbar links von „Abbrechen“.
-- **H3** Eine Aktion – ein Name – ein Symbol, und ein Symbol nur für eine Aktion.
-- **H4** Knöpfe springen nicht: Alle Aktionen einer Leiste sind immer sichtbar und gesperrt, wenn sie nicht passen; ausgeblendet wird nur, was der Nutzer nie darf.
-- **H5** Zeilensymbole folgen der Leiste: Tabellen mit Symbolen je Zeile nutzen dieselben Symbole in derselben Reihenfolge wie die Leiste; H1–H3 gelten auch dort.
+- **H3** Eine Aktion – ein Name – ein Symbol, und ein Symbol nur für eine Aktion. Zuordnung: Neu/Anlegen `plus`, Öffnen (Workflow) `external-link`, Bearbeiten `pencil`, Speichern `save`, Verwerfen `undo`, Starten/Freigeben `play`, Pause/Anhalten `pause`, Abbrechen `jobs-cancel-red`, Erneut verarbeiten `reprocess`, Wiederherstellen `restore`, Löschen/Entfernen/Endgültig löschen `trash` (aus einer Liste nehmen), Herunterladen `download`, Backup erstellen `archive`, Backup einspielen `archive-restore`, Update einspielen `upload`, Teilen `users`, Alle abmelden `log-out`.
+- **H4** Knöpfe springen nicht: Alle Aktionen einer Leiste sind immer sichtbar und gesperrt, wenn sie nicht passen; ausgeblendet wird nur, was der Nutzer nie darf (fehlendes Recht am Objekt, Aktionen nur für Admins).
+- **H5** Zeilensymbole folgen der Leiste: Tabellen mit Symbolen je Zeile nutzen dieselben Symbole in derselben Reihenfolge wie die Leiste; H1–H3 gelten auch dort. Zeilenaktionen ohne Gegenstück in der Leiste sind erlaubt (z. B. „Teilen“ bei Modulen, „Sperre aufheben“ bei Nutzern).
 - **H6** Kein Pfad im Kopfbereich; im Asset-Detail bleibt „Zurück“.
