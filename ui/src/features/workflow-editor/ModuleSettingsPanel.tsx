@@ -4,10 +4,10 @@ import { FormField, FormSection } from '../../components/FormField'
 import { Icon } from '../../components/Icon'
 import { RowsField } from '../../components/RowsField'
 import { notify } from '../../components/Toast'
-import { ApiError, create_profile, get_profile_refs, find_preset_revision, get_preset_revision, list_presets, list_profiles } from '../../data/api'
+import { ApiError, create_profile, get_profile_refs, find_preset_revision, get_preset_revision, list_presets, list_profiles, update_preset } from '../../data/api'
 import { use_auth_user } from '../../data/auth'
 import { use_data } from '../../data/use_data'
-import type { FieldSpec, FieldValue, ModuleSettingColumn, PresetRevision, Profile, ProfileKind, ProfileRef, RowValue, WorkflowModule } from '../../data/types'
+import type { FieldSpec, FieldValue, ModuleSettingColumn, Preset, PresetRevision, Profile, ProfileKind, ProfileRef, RowValue, WorkflowModule } from '../../data/types'
 import { ordered_module_settings, parse_extensions, rename_block_for_profile, run_block_profile_request, setting_errors } from '../../lib/module_settings'
 import { open_output_after_change } from '../../lib/output_list'
 import { with_timeout } from '../../lib/with_timeout'
@@ -17,7 +17,7 @@ import { check_messages, local_path_hint, local_paths, row_path_key } from '../.
 import { to_path_ref } from '../../lib/path_ref'
 import { LocalHintsContext } from './ModuleNode'
 import type { ModuleNodeData } from './editor_types'
-import { apply_preset, apply_preset_update, preset_ref, preset_setting_display } from '../../lib/presets'
+import { apply_preset, apply_preset_update, module_settings_for_save, preset_ref, preset_setting_display } from '../../lib/presets'
 import { module_preset_options } from '../../lib/presets'
 import { OutputList } from './OutputList'
 import { SavePresetPanel } from './SavePresetPanel'
@@ -95,7 +95,10 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const [focus_key, set_focus_key] = useState<string | null>(null)
   const [navigation, set_navigation] = useState(initial_navigation)
   const [open_output, set_open_output] = useState<string | null>(null)
-  const [saving_preset, set_saving_preset] = useState(false)
+  const [creating_preset, set_creating_preset] = useState(false)
+  const [updating_preset, set_updating_preset] = useState(false)
+  const [preset_save_error, set_preset_save_error] = useState<string | null>(null)
+  const pending_preset_update = useRef<AbortController | null>(null)
   const [saving_profile, set_saving_profile] = useState(false)
   const navigate = (update: (stack: readonly PanelPage[]) => readonly PanelPage[]) => {
     set_navigation(current => {
@@ -265,7 +268,69 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     on_change({ ...module, settings: { ...settings, [spec.key]: updated.map((item, index) =>
       index === row_index ? rename_block_for_profile(row, item, profile, previous_name) : item) } })
   }
-  const can_save_preset = Boolean(on_change && !read_only && is_admin && data.module_type.settings.length > 0)
+  const show_preset_actions = Boolean(sidebar && on_change && !read_only && data.module_type.settings.length > 0)
+  const listed_preset = !missing_current && !graph_preset_deleted
+    ? presets?.find(preset => preset.id === current_preset_ref?.id && preset.module_type_id === data.module.type_id)
+    : undefined
+  const update_target = listed_preset?.can_edit ? listed_preset : undefined
+  const base_preset_id = is_admin ? undefined : current_preset_ref?.id
+  const can_create_preset = Boolean(is_admin || listed_preset)
+  const saving_preset = creating_preset || updating_preset
+  const update_blocked = !lock_keys_known || saving_preset || !current_preset_ref
+    || (graph_preset?.current_revision ?? 0) > current_preset_ref.revision
+    || update_target?.revision !== current_preset_ref.revision
+
+  useLayoutEffect(() => {
+    set_updating_preset(false)
+    set_preset_save_error(null)
+    return () => {
+      const controller = pending_preset_update.current
+      pending_preset_update.current = null
+      controller?.abort()
+    }
+  }, [data.module.id, show_preset_actions])
+
+  const save_preset_update = async () => {
+    if (!show_preset_actions || !on_change || !update_target || !current_preset_ref || update_blocked || pending_preset_update.current) return
+    const module_id = data.module.id
+    const is_current = () => {
+      const current = module_ref.current
+      const reference = preset_ref(current.settings)
+      return current.id === module_id && reference?.id === current_preset_ref.id && reference.revision === current_preset_ref.revision
+    }
+    const controller = new AbortController()
+    pending_preset_update.current = controller
+    set_updating_preset(true)
+    set_preset_save_error(null)
+    let saved: Preset
+    try {
+      const body = {
+        name: update_target.name,
+        description: update_target.description,
+        settings: module_settings_for_save(data.module.settings, data.module_type),
+        locked_keys: update_target.locked_keys,
+        hidden_keys: update_target.hidden_keys,
+      }
+      saved = await with_timeout(signal => update_preset(update_target.id, body, signal), 30_000, controller.signal)
+      if (pending_preset_update.current !== controller || !is_current()) return
+    } catch (error) {
+      if (pending_preset_update.current !== controller || !is_current()) return
+      const detail = error instanceof DOMException && error.name === 'TimeoutError'
+        ? 'Speichern dauert zu lange. Versuche es erneut.'
+        : error instanceof ApiError ? error.detail : error instanceof Error ? error.message : String(error)
+      set_preset_save_error(detail)
+      return
+    } finally {
+      if (pending_preset_update.current === controller) {
+        pending_preset_update.current = null
+        set_updating_preset(false)
+      }
+    }
+    const current = module_ref.current
+    on_change({ ...current, settings: { ...current.settings, _preset: { id: update_target.id, revision: saved.revision } } })
+    notify(`Preset „${saved.name}“ aktualisiert`)
+  }
+
   const page = current_page(navigation.stack)
   const page_setting = page.kind === 'profile'
     ? data.module_type.settings.find(spec => spec.key === page.setting_key && spec.layout === 'blocks')
@@ -282,13 +347,12 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const profile_reference = profile_cell && typeof profile_cell === 'object' && 'id' in profile_cell ? profile_cell : null
   const editable_page = Boolean(on_change && !read_only && page_setting && !locked_keys.includes(page_setting.key))
   const can_edit_profile = editable_page && Boolean(profiles?.find(profile => profile.id === profile_reference?.id)?.can_edit)
-  const page_valid = page.kind === 'module' || (page.kind === 'preset' ? can_save_preset
+  const page_valid = page.kind === 'module' || (page.kind === 'preset' ? show_preset_actions
     : Boolean(page_setting && page_row && (lock_keys_known || is_admin)
       && !preset_setting_display(page_setting.key, locked_keys, lock_keys_known ? stored_hidden_keys : [], Boolean(is_admin)).hidden
       && (page.mode === 'edit' || (profile_target && editable_page))))
   useLayoutEffect(() => {
     if (!page_valid) {
-      set_saving_preset(false)
       set_saving_profile(false)
       set_navigation(current => ({ stack: initial_navigation.stack, direction: page_direction(current.stack.length, 1) }))
     }
@@ -350,6 +414,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const settings = ordered_module_settings(data.module_type.settings)
   const module_content = <div className={`module-settings-form${read_only ? ' read-only' : ''}`}>
     <div className="module-settings-fields">
+      {preset_save_error && <div className="form-field-error" role="alert">{preset_save_error}</div>}
       {path_hints.length > 0 && <div className="module-settings-local-hints" role="status">
         {path_hints.map(({ key, hint }, index) => {
           const action = hint.action
@@ -455,8 +520,14 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
         })}
       </FormSection>
     </div>
-    {sidebar && can_save_preset && <div className="module-settings-preset-save">
-      <Button label="Als Preset speichern" size="md" on_click={() => open_page({ kind: 'preset' })} />
+    {show_preset_actions && <div className="module-settings-preset-save">
+      <div className="toolbar">
+        {update_target && <Button label="Preset aktualisieren" disabled={update_blocked} on_click={save_preset_update} />}
+        <Button label="Neues Preset …" disabled={saving_preset || !can_create_preset} on_click={() => {
+          set_preset_save_error(null)
+          open_page({ kind: 'preset' })
+        }} />
+      </div>
     </div>}
   </div>
 
@@ -465,12 +536,12 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const displayed_page = page_valid ? page : current_page(initial_navigation.stack)
   const root = displayed_page.kind === 'module'
   const heading = root ? { icon: data.module_type.icon, title: `${data.module.name} · ${data.module_type.name}` }
-    : displayed_page.kind === 'preset' ? { icon: 'presets', title: 'Als Preset speichern' }
+    : displayed_page.kind === 'preset' ? { icon: 'presets', title: 'Neues Preset …' }
     : { icon: 'settings', title: displayed_page.mode === 'new' ? 'Neues Profil' : 'Profil bearbeiten' }
   const direction = page_valid ? navigation.direction : 'back'
   return <>
     <header className="module-settings-header">
-      {!root && <Button label="Zurück" icon="arrow-left" size="md" on_click={back} disabled={saving_preset || saving_profile} />}
+      {!root && <Button label="Zurück" icon="arrow-left" size="md" on_click={back} disabled={saving_profile} />}
       <span className="module-node-icon"><Icon name={heading.icon} size="sm" /></span>
       <span>{heading.title}</span>
       {root && read_only && <Icon name="lock" size="sm" />}
@@ -488,9 +559,11 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
             on_saved_as={can_edit_profile ? accept_saved_as_profile : undefined} on_saving_change={set_saving_profile} />
           : <div className="form-field-error" role="alert">Profil-Stand nicht gefunden</div>)}
         {displayed_page.kind === 'preset' && <SavePresetPanel
-          module={data.module} module_type={data.module_type} presets={presets ?? []}
-          on_close={back} on_saving_change={set_saving_preset}
+          key={data.module.id} module={data.module} module_type={data.module_type}
+          base_preset_id={base_preset_id}
+          on_close={back} on_saving_change={set_creating_preset}
           on_saved={preset => {
+            if (module_ref.current.id !== data.module.id) return
             on_change?.({
               ...module_ref.current,
               name: preset.name,

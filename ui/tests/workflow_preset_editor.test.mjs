@@ -185,9 +185,10 @@ const { ordered_module_settings } = await import('../src/lib/module_settings.ts'
 const { open_output_after_change } = await import('../src/lib/output_list.ts')
 const { to_path_ref } = await import('../src/lib/path_ref.ts')
 const { with_timeout } = await import('../src/lib/with_timeout.ts')
+const panel_pages = await import('../src/lib/panel_pages.ts')
 
 function lock_panel(request, module = { id: 'module', type_id: 'transcode', settings: { quality: 7, _preset: { id: 'missing', revision: 1 } }, preset: null }, role = 'admin') {
-  const state = { cursor: 0, values: [], effects: [], data_index: 0, requests: [], preset_data: [], changes: 0, notifications: [], local_hints: null, local_paths: [] }
+  const state = { cursor: 0, values: [], effects: [], layout_effects: [], data_index: 0, requests: [], preset_data: [], changes: 0, notifications: [], local_hints: null, local_paths: [] }
   const path = '../src/features/workflow-editor/ModuleSettingsPanel.tsx'
   let source = transformSync(path, fs.readFileSync(new URL(path, import.meta.url), 'utf8'), { jsx: { runtime: 'automatic' } }).code
   source = source.replace(/export function /g, 'function ').replace(/import \{([^}]+)\} from ["']([^"']+)["'];/g, (_, members, dependency) =>
@@ -200,17 +201,24 @@ function lock_panel(request, module = { id: 'module', type_id: 'transcode', sett
       useRef(initial) { const index = state.cursor++; return state.values[index] ??= { current: initial } },
       useContext() { return state.local_hints },
       useEffect(effect, deps) { const index = state.cursor++; const previous = state.values[index]; if (!previous || deps.some((value, i) => !Object.is(value, previous.deps[i]))) { state.effects.push(() => { previous?.cleanup?.(); state.values[index] = { deps, cleanup: effect() } }) } },
-      useLayoutEffect() {},
+      useLayoutEffect(effect, deps) {
+        const index = state.cursor++
+        const previous = state.values[index]
+        if (!previous || deps.some((value, i) => !Object.is(value, previous.deps[i]))) state.layout_effects.push(() => {
+          previous?.cleanup?.()
+          state.values[index] = { deps, cleanup: effect() }
+        })
+      },
     }
     if (name === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props: props ?? {} }), jsxs: (type, props) => ({ type, props: props ?? {} }) }
-    if (name.endsWith('/api')) return { ApiError: MockApiError, find_preset_revision: api_call, get_preset_revision: async (id, revision) => { const result = await api_call(id, revision); if (!result) throw new MockApiError(404); return result } }
+    if (name.endsWith('/api')) return { ApiError: MockApiError, update_preset: (...args) => state.update_preset(...args), find_preset_revision: api_call, get_preset_revision: async (id, revision) => { const result = await api_call(id, revision); if (!result) throw new MockApiError(404); return result } }
     if (name.endsWith('/Toast')) return { notify: message => state.notifications.push(message) }
     if (name.endsWith('/auth')) return { use_auth_user: () => ({ role }) }
     if (name.endsWith('/use_data')) return { use_data: () => { const index = state.data_index++; return { data: index === 0 ? state.preset_data : index === 2 ? {} : [], reload() {} } } }
     if (name.endsWith('/module_settings')) return { ordered_module_settings, setting_errors: () => ({}) }
     if (name.endsWith('/profiles')) return { module_profile_refs: () => [], profile_hints: () => [] }
     if (name.endsWith('/output_list')) return { open_output_after_change }
-    if (name.endsWith('/panel_pages')) return { current_page: stack => stack.at(-1), page_direction: () => null }
+    if (name.endsWith('/panel_pages')) return panel_pages
     if (name.endsWith('/path_ref')) return { to_path_ref }
     if (name.endsWith('/local_hints')) return {
       local_paths: (_, [type]) => state.local_paths.filter(path => type.settings.some(spec => spec.key === path.key)),
@@ -223,7 +231,7 @@ function lock_panel(request, module = { id: 'module', type_id: 'transcode', sett
   const exports = {}
   new Function('require', 'exports', `${source}\nObject.assign(exports, { ModuleSettingsForm, preset_lock_load_result: typeof preset_lock_load_result === 'undefined' ? undefined : preset_lock_load_result })`)(require_mock, exports)
   const props = { data: { module, module_type: { ...module_type, settings: [{ key: 'quality', type: 'number' }] } }, on_change(next) { state.changes++; props.data.module = next } }
-  const render = (run_effects = true) => { state.cursor = 0; state.data_index = 0; const tree = exports.ModuleSettingsForm(props); if (run_effects) { const effects = state.effects.splice(0); effects.forEach(effect => effect()) } return tree }
+  const render = (run_effects = true) => { state.cursor = 0; state.data_index = 0; const tree = exports.ModuleSettingsForm(props); state.layout_effects.splice(0).forEach(effect => effect()); if (run_effects) { const effects = state.effects.splice(0); effects.forEach(effect => effect()) } return tree }
   const cleanup = () => state.values.forEach(item => item?.cleanup?.())
   return { state, props, render, cleanup, helpers: exports }
 }
@@ -840,3 +848,134 @@ test('block settings use a read-only static output list in monitoring and remain
     assert.equal(assert_output_list(panel.render()).open_row_id, 'a')
   } finally { panel.cleanup() }
 })
+
+function preset_action_panel(role = 'user') {
+  const preset = { id: 'owned', revision: 1, current_revision: 1, module_type_id: 'transcode', name: 'Proxy', description: 'Unverändert', locked_keys: ['quality'], hidden_keys: ['_preset'], can_edit: true }
+  const module = { id: 'first', type_id: 'transcode', name: 'Modul', settings: { quality: 7, _layout: { x: 5 }, _preset: { id: preset.id, revision: 1 } }, preset }
+  const panel = lock_panel(async () => preset, module, role)
+  panel.props.sidebar = true
+  panel.state.preset_data = [preset]
+  panel.render()
+  const button = label => panel_nodes(panel.render(), node => node.type === 'Button' && node.props.label === label)[0]?.props
+  const update = () => button('Preset aktualisieren')
+  const create = () => button('Neues Preset …')
+  const alert = text => panel_nodes(panel.render(), node => node.props?.role === 'alert' && node.props.children === text).length
+  return { panel, preset, module, update, create, alert }
+}
+
+test('own preset updates the associated preset and notifies exactly once', async () => {
+  const { panel, preset, update, create } = preset_action_panel()
+  try {
+    const pending = Promise.withResolvers()
+    let calls = 0
+    panel.state.update_preset = (id, body, signal) => {
+      calls++
+      assert.equal(id, preset.id)
+      assert.ok(signal instanceof AbortSignal)
+      assert.deepEqual(body, { name: preset.name, description: preset.description, settings: { quality: 7 }, locked_keys: preset.locked_keys, hidden_keys: preset.hidden_keys })
+      return pending.promise
+    }
+    assert.ok(update(), 'Preset aktualisieren fehlt')
+    const saving = update().on_click()
+    assert.equal(update().disabled, true)
+    assert.equal(create().disabled, true)
+    await panel_flush()
+    pending.resolve({ ...preset, revision: 4 })
+    await saving
+    assert.equal(calls, 1)
+    assert.deepEqual(panel.props.data.module.settings._preset, { id: preset.id, revision: 4 })
+    assert.equal(panel.props.data.module.name, 'Modul')
+    assert.equal(create().disabled, false)
+    assert.deepEqual(panel.state.notifications, ['Preset „Proxy“ aktualisiert'])
+  } finally { panel.cleanup() }
+})
+
+test('preset buttons respect edit mode, visible bases, deletion and known locks', () => {
+  const { panel, preset, module, update, create } = preset_action_panel()
+  try {
+    panel.state.preset_data = [{ ...preset, can_edit: false }]
+    assert.equal(update(), undefined)
+    assert.ok(create(), 'Neues Preset … fehlt')
+    assert.equal(create().disabled, false)
+    create().on_click()
+    const form = panel_nodes(panel.render(), node => node.type === 'SavePresetPanel')[0]?.props
+    assert.equal(form.base_preset_id, preset.id)
+    form.on_saved({ id: 'new', revision: 1, name: 'Neu', description: 'Neu beschrieben' })
+    assert.deepEqual(panel.props.data.module.settings._preset, { id: 'new', revision: 1 })
+    assert.equal(panel.props.data.module.name, 'Neu')
+    assert.equal(panel.props.data.module.description, 'Neu beschrieben')
+    assert.deepEqual(panel.state.notifications, [])
+    panel.props.data.module = module
+    panel.state.preset_data = []
+    assert.equal(create().disabled, true)
+    panel.state.preset_data = [preset]
+    panel.props.data.module = { ...module, preset: { ...preset, deleted: true } }
+    assert.equal(update(), undefined)
+    assert.equal(create().disabled, true)
+    panel.props.data.module = { ...module, preset: { ...preset, hidden_keys: undefined } }
+    assert.ok(update(), 'Preset aktualisieren bleibt bei unbekannten Sperren sichtbar')
+    assert.equal(update().disabled, true)
+    panel.props.data.module = { ...module, settings: { quality: 7 }, preset: null }
+    assert.equal(update(), undefined)
+    assert.equal(create().disabled, true)
+    panel.props.read_only = true
+    assert.equal(create(), undefined)
+    panel.props.read_only = false
+    panel.props.data.module_type.settings = []
+    assert.equal(create(), undefined)
+  } finally { panel.cleanup() }
+})
+
+test('preset update unlocks on errors and timeout and ignores replies after switching or closing', async ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const { panel, module, update, create, alert } = preset_action_panel()
+  try {
+    assert.ok(update(), 'Preset aktualisieren fehlt')
+    panel.state.update_preset = async () => { throw new Error('Schreibfehler') }
+    await update().on_click()
+    assert.equal(alert('Schreibfehler'), 1)
+    assert.equal(update().disabled, false)
+    for (const end of ['timeout', 'switch', 'close']) {
+      const pending = Promise.withResolvers()
+      let request_signal
+      panel.state.update_preset = (_id, _body, signal) => { request_signal = signal; return pending.promise }
+      const saving = update().on_click()
+      await panel_flush()
+      assert.equal(request_signal.aborted, false)
+      if (end === 'timeout') {
+        mock.timers.tick(29_999)
+        assert.equal(create().disabled, true)
+        mock.timers.tick(1)
+      } else if (end === 'switch') {
+        panel.props.data.module = { ...module, id: 'second' }
+        panel.render()
+      } else panel.cleanup()
+      await panel_flush()
+      assert.equal(request_signal.aborted, true)
+      await saving
+      assert.equal(alert('Speichern dauert zu lange. Versuche es erneut.'), end === 'timeout' ? 1 : 0)
+      if (end !== 'close') assert.equal(create().disabled, false)
+      pending.resolve({ id: 'owned', revision: 4 })
+      await panel_flush()
+      assert.equal(panel.state.changes, 0)
+      assert.deepEqual(panel.state.notifications, [])
+    }
+  } finally { panel.cleanup() }
+})
+
+for (const source of ['graph', 'list']) {
+  test(`preset update is blocked when the ${source} revision differs from the module`, async () => {
+    const { panel, preset, module, update } = preset_action_panel()
+    try {
+      if (source === 'graph') panel.props.data.module = { ...module, preset: { ...preset, current_revision: 2 } }
+      else panel.state.preset_data = [{ ...preset, revision: 2 }]
+      let puts = 0
+      panel.state.update_preset = async () => { puts++; return preset }
+      const action = update()
+      assert.ok(action)
+      assert.equal(action.disabled, true)
+      await action.on_click()
+      assert.equal(puts, 0)
+    } finally { panel.cleanup() }
+  })
+}

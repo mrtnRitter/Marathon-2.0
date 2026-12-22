@@ -126,12 +126,15 @@ test('preset name validation ignores module names and excludes the current prese
 
 async function render_preset_panel(component_path, export_name, props, state_overrides = {}) {
   const panel = await load_preset_panel(component_path, export_name, props, { state_overrides })
-  await panel.render().props.actions.find(action => action.primary).on_click()
+  const controls = panel.render()
+  const action = controls.props.actions?.find(item => item.primary) ?? panel.find(controls, 'Button', props => props.label === 'Anlegen')?.props
+  assert.ok(action, 'Anlegen fehlt')
+  await action.on_click()
   assert.equal(panel.calls.length, 1)
   return panel.calls[0]
 }
 
-async function load_preset_panel(component_path, export_name, props, { state_overrides = {}, api_overrides = {} } = {}) {
+async function load_preset_panel(component_path, export_name, props, { state_overrides = {}, api_overrides = {}, use_data = () => ({ data: [] }) } = {}) {
   const { rolldown } = await import('rolldown')
   const preset_helpers = await import('../src/lib/presets.ts')
   const module_settings = await import('../src/lib/module_settings.ts')
@@ -163,7 +166,7 @@ async function load_preset_panel(component_path, export_name, props, { state_ove
     'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
     '../../data/api': api,
     '../../data/auth': { use_auth_user: () => ({ id: 'admin', role: 'admin' }) },
-    '../../data/use_data': { use_data: () => ({ data: [] }) },
+    '../../data/use_data': { use_data },
     '../../lib/module_settings': module_settings,
     '../../lib/presets': preset_helpers,
     '../../lib/preset_setting_rules': setting_rules,
@@ -186,22 +189,23 @@ async function load_preset_panel(component_path, export_name, props, { state_ove
   await build.close()
   const exports = {}
   new Function('require', 'exports', output)(local_require, exports)
-  const find = (element, type) => {
+  const find = (element, type, matches = () => true) => {
     if (!element || typeof element !== 'object') return null
-    if (element.type === type) return element
+    if (element.type === type && matches(element.props)) return element
     for (const child of [element.props?.children].flat(Infinity)) {
-      const found = find(child, type)
+      const found = find(child, type, matches)
       if (found) return found
     }
     return null
   }
   const render = () => {
     state_index = 0
-    const controls = find(exports[export_name](props), export_name === 'PresetPanel' ? 'SlidePanel' : 'Toolbar')
+    const tree = exports[export_name](props)
+    const controls = export_name === 'PresetPanel' ? find(tree, 'SlidePanel') : tree
     assert.ok(controls)
     return controls
   }
-  return { render, calls, unmount: () => cleanup?.() }
+  return { render, find, calls, unmount: () => cleanup?.() }
 }
 
 const legacy_transcode_type = {
@@ -233,35 +237,28 @@ test('legacy preset payload: module panel removes obsolete top-level settings wi
   assert.deepEqual(created.body.settings, { renditions: [], encoder: 'Automatisch' })
 })
 
-test('legacy preset payload: editor creation and overwrite filter settings and preset lists by schema', async () => {
+test('legacy preset payload: editor only creates and filters settings by schema', async () => {
   const props = {
-    module: { name: 'Legacy', settings: legacy_transcode_settings }, module_type: legacy_transcode_type,
-    presets: [legacy_transcode_preset], on_saved() {}, on_close() {}, on_saving_change() {},
+    module: { name: 'Legacy', settings: { ...legacy_transcode_settings, _preset: { id: 'legacy', revision: 1 }, _layout: { x: 5 } } }, module_type: legacy_transcode_type,
+    on_saved() {}, on_close() {}, on_saving_change() {},
   }
-  const created = await render_preset_panel('../src/features/workflow-editor/SavePresetPanel.tsx', 'SavePresetPanel', props)
+  const path = '../src/features/workflow-editor/SavePresetPanel.tsx'
+  const created = await render_preset_panel(path, 'SavePresetPanel', props)
   assert.equal(created.method, 'create')
+  assert.equal(created.body.base_preset_id, undefined)
   assert.deepEqual(created.body.settings, { renditions: [legacy_row], encoder: 'CPU' })
-  const updated = await render_preset_panel('../src/features/workflow-editor/SavePresetPanel.tsx', 'SavePresetPanel', props, { 2: 'legacy' })
-  assert.equal(updated.method, 'update')
-  assert.deepEqual(updated.body.settings, { renditions: [legacy_row], encoder: 'CPU' })
-  assert.deepEqual(updated.body.locked_keys, ['_preset', 'renditions', 'encoder'])
-  assert.deepEqual(updated.body.hidden_keys, ['_preset', 'renditions', 'encoder'])
+  assert.deepEqual(created.body.locked_keys, [])
+  assert.deepEqual(created.body.hidden_keys, [])
   for (const id of ['copy', 'move']) {
     const module_type = { id, settings: [{ key: 'target', label: 'Ordner', type: 'text', default: '' }] }
-    const copied = await render_preset_panel('../src/features/workflow-editor/SavePresetPanel.tsx', 'SavePresetPanel', {
-      ...props, module: { name: 'Copy', settings: { target: '/destination' } }, module_type, presets: [],
+    const copied = await render_preset_panel(path, 'SavePresetPanel', {
+      ...props, module: { name: 'Copy', settings: { target: '/destination' } }, module_type, base_preset_id: 'visible-base',
     })
+    assert.equal(copied.method, 'create')
+    assert.equal(copied.body.base_preset_id, 'visible-base')
     assert.deepEqual(copied.body.settings, { target: '/destination' })
-    const existing = { ...legacy_transcode_preset, id, module_type_id: id, locked_keys: ['target'], hidden_keys: ['target'] }
-    const overwritten = await render_preset_panel('../src/features/workflow-editor/SavePresetPanel.tsx', 'SavePresetPanel', {
-      ...props, module: { name: 'Copy', settings: { target: '/destination' } }, module_type, presets: [existing],
-    }, { 2: id })
-    assert.deepEqual(overwritten.body.settings, { target: '/destination' })
-    assert.deepEqual(overwritten.body.locked_keys, ['target'])
-    assert.deepEqual(overwritten.body.hidden_keys, ['target'])
   }
 })
-
 
 test('preset creation uses exactly one visible selected preset of the module, otherwise its visible standard', () => {
   const selected = { id: 'selected', module_type_id: 'test', is_standard: false }
@@ -358,4 +355,84 @@ test('preset panel aborts at 30 seconds even if the request does not settle', as
   pending.resolve({ id: 'legacy', revision: 2 })
   await saving
   assert.deepEqual(history, ['started'])
+})
+
+
+test('editor creation retains its draft on API error and timeout and releases on cancellation', async ({ mock }) => {
+  const signals = []
+  const busy = []
+  const saved = []
+  let closed = 0
+  let request = async () => { throw new Error('Name bereits vergeben: Neu') }
+  const panel = await load_preset_panel('../src/features/workflow-editor/SavePresetPanel.tsx', 'SavePresetPanel', {
+    module: { id: 'module', name: 'Neu', settings: legacy_transcode_settings }, module_type: legacy_transcode_type,
+    on_saved: item => saved.push(item), on_close: () => closed++, on_saving_change: value => busy.push(value),
+  }, { api_overrides: { create_preset: (_body, signal) => { signals.push(signal); return request() } } })
+  const control = (type, prop, value) => panel.find(panel.render(), type, props => props[prop] === value)?.props
+  const create = () => control('Button', 'label', 'Anlegen')
+  assert.ok(create(), 'Anlegen fehlt')
+  control('textarea', 'id', 'preset-save-description').onChange({ target: { value: 'Entwurf' } })
+  await create().on_click()
+  assert.equal(control('div', 'id', 'preset-save-name-error').children, 'Name bereits vergeben: Neu')
+  assert.equal(control('textarea', 'id', 'preset-save-description').value, 'Entwurf')
+  assert.equal(panel.find(panel.render(), 'select'), null)
+  mock.timers.enable({ apis: ['setTimeout'] })
+  for (const end of ['timeout', 'cancel', 'unmount']) {
+    const pending = Promise.withResolvers()
+    request = () => pending.promise
+    const saving = create().on_click()
+    await Promise.resolve()
+    const signal = signals.at(-1)
+    assert.ok(signal instanceof AbortSignal)
+    assert.equal(create().disabled, true)
+    if (end === 'timeout') mock.timers.tick(30_000)
+    else if (end === 'cancel') control('Button', 'label', 'Abbrechen').on_click()
+    else panel.unmount()
+    assert.equal(signal.aborted, true)
+    await saving
+    const error = control('div', 'role', 'alert')?.children
+    assert.equal(error, end === 'timeout' ? 'Speichern dauert zu lange. Versuche es erneut.' : undefined)
+    assert.equal(busy.at(-1), false)
+    assert.equal(closed, end === 'timeout' ? 0 : 1)
+    assert.equal(control('textarea', 'id', 'preset-save-description').value, 'Entwurf')
+    pending.resolve({ id: 'late', revision: 1 })
+    await Promise.resolve()
+    assert.deepEqual(saved, [])
+  }
+})
+
+test('editor creation lets the server check names when the list has not loaded or fails', async () => {
+  for (const error of [null, 'Ladefehler']) {
+    const props = {
+      module: { id: 'module', name: 'Neu', settings: legacy_transcode_settings }, module_type: legacy_transcode_type,
+      base_preset_id: 'visible-base', on_saved() {}, on_close() {}, on_saving_change() {},
+    }
+    const panel = await load_preset_panel('../src/features/workflow-editor/SavePresetPanel.tsx', 'SavePresetPanel', props, {
+      use_data: () => ({ data: undefined, error }),
+    })
+    const tree = panel.render()
+    const note = panel.find(tree, 'div', props => props.children === 'Namensprüfung konnte nicht geladen werden.')
+    assert.equal(Boolean(note), Boolean(error))
+    const action = panel.find(tree, 'Button', props => props.label === 'Anlegen').props
+    assert.equal(action.disabled, false)
+    await action.on_click()
+    assert.equal(panel.calls.length, 1)
+    assert.equal(panel.calls[0].method, 'create')
+    assert.equal(panel.calls[0].body.base_preset_id, 'visible-base')
+  }
+})
+
+test('editor creation disables Anlegen for empty, invalid and locally conflicting names', async () => {
+  const panel = await load_preset_panel('../src/features/workflow-editor/SavePresetPanel.tsx', 'SavePresetPanel', {
+    module: { id: 'module', name: 'Neu', settings: legacy_transcode_settings }, module_type: legacy_transcode_type,
+    on_saved() {}, on_close() {}, on_saving_change() {},
+  }, { use_data: () => ({ data: [{ id: 'existing', name: 'Vergeben' }] }) })
+  const control = (type, prop, value) => panel.find(panel.render(), type, props => props[prop] === value).props
+  for (const name of ['  ', 'x'.repeat(101), ' vErGeBeN ']) {
+    control('input', 'id', 'preset-save-name').onChange({ target: { value: name } })
+    assert.equal(control('Button', 'label', 'Anlegen').disabled, true, name)
+  }
+  assert.equal(panel.calls.length, 0)
+  control('input', 'id', 'preset-save-name').onChange({ target: { value: 'Gültig' } })
+  assert.equal(control('Button', 'label', 'Anlegen').disabled, false)
 })
