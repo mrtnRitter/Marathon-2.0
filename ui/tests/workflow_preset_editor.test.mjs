@@ -56,13 +56,13 @@ test('new modules use current preset values and record the preset revision', () 
 
 test('locked values remain visible while hidden values are role-specific', () => {
   assert.deepEqual(preset_setting_display('quality', ['quality'], ['profile'], false), {
-    hidden: false, locked: true, icon: 'lock', hint: 'Im Preset gesperrt',
+    hidden: false, locked: true,
   })
   assert.deepEqual(preset_setting_display('profile', ['quality'], ['profile'], false), {
-    hidden: true, locked: true, icon: null, hint: null,
+    hidden: true, locked: true,
   })
   assert.deepEqual(preset_setting_display('profile', ['quality'], ['profile'], true), {
-    hidden: false, locked: true, icon: 'eye-off', hint: 'Im Preset ausgeblendet',
+    hidden: false, locked: true,
   })
 })
 
@@ -171,4 +171,358 @@ test('carry_node_selection preserves selection by module id across graph replace
     { ...next_nodes[1], selected: false },
     next_nodes[2],
   ])
+})
+
+const { default: fs } = await import('node:fs')
+const { transformSync } = await import('rolldown/utils')
+const { with_timeout } = await import('../src/lib/with_timeout.ts')
+
+function lock_panel(request, module = { id: 'module', type_id: 'transcode', settings: { quality: 7, _preset: { id: 'missing', revision: 1 } }, preset: null }, role = 'admin') {
+  const state = { cursor: 0, values: [], effects: [], data_index: 0, requests: [], preset_data: [], changes: 0, notifications: [], local_hints: null, local_paths: [] }
+  const path = '../src/features/workflow-editor/ModuleSettingsPanel.tsx'
+  let source = transformSync(path, fs.readFileSync(new URL(path, import.meta.url), 'utf8'), { jsx: { runtime: 'automatic' } }).code
+  source = source.replace(/export function /g, 'function ').replace(/import \{([^}]+)\} from ["']([^"']+)["'];/g, (_, members, dependency) =>
+    `const {${members.replace(/\s+as\s+/g, ': ')}} = require(${JSON.stringify(dependency)});`)
+  class MockApiError extends Error { constructor(status) { super('Preset nicht gefunden'); this.status = status; this.detail = this.message } }
+  const api_call = (id, revision, signal) => { state.requests.push({ id, revision, signal }); return request(id, revision, signal) }
+  const require_mock = name => {
+    if (name === 'react') return {
+      useState(initial) { const index = state.cursor++; if (!(index in state.values)) state.values[index] = typeof initial === 'function' ? initial() : initial; return [state.values[index], value => { state.values[index] = typeof value === 'function' ? value(state.values[index]) : value }] },
+      useRef(initial) { const index = state.cursor++; return state.values[index] ??= { current: initial } },
+      useContext() { return state.local_hints },
+      useEffect(effect, deps) { const index = state.cursor++; const previous = state.values[index]; if (!previous || deps.some((value, i) => !Object.is(value, previous.deps[i]))) { state.effects.push(() => { previous?.cleanup?.(); state.values[index] = { deps, cleanup: effect() } }) } },
+      useLayoutEffect() {},
+    }
+    if (name === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props: props ?? {} }), jsxs: (type, props) => ({ type, props: props ?? {} }) }
+    if (name.endsWith('/api')) return { ApiError: MockApiError, find_preset_revision: api_call, get_preset_revision: async (id, revision) => { const result = await api_call(id, revision); if (!result) throw new MockApiError(404); return result } }
+    if (name.endsWith('/Toast')) return { notify: message => state.notifications.push(message) }
+    if (name.endsWith('/auth')) return { use_auth_user: () => ({ role }) }
+    if (name.endsWith('/use_data')) return { use_data: () => { const index = state.data_index++; return { data: index === 0 ? state.preset_data : index === 2 ? {} : [], reload() {} } } }
+    if (name.endsWith('/module_settings')) return { setting_errors: () => ({}) }
+    if (name.endsWith('/profiles')) return { module_profile_refs: () => [] }
+    if (name.endsWith('/panel_pages')) return { current_page: stack => stack.at(-1), page_direction: () => null }
+    if (name.endsWith('/local_hints')) return { local_paths: () => state.local_paths, local_path_hint: path => path.hint }
+    if (name.endsWith('/presets')) return preset_helpers
+    if (name.endsWith('/with_timeout')) return { with_timeout }
+    return new Proxy({}, { get: (_, key) => String(key) })
+  }
+  const exports = {}
+  new Function('require', 'exports', `${source}\nObject.assign(exports, { ModuleSettingsForm, preset_lock_load_result: typeof preset_lock_load_result === 'undefined' ? undefined : preset_lock_load_result })`)(require_mock, exports)
+  const props = { data: { module, module_type: { ...module_type, settings: [{ key: 'quality', type: 'number' }] } }, on_change(next) { state.changes++; props.data.module = next } }
+  const render = (run_effects = true) => { state.cursor = 0; state.data_index = 0; const tree = exports.ModuleSettingsForm(props); if (run_effects) { const effects = state.effects.splice(0); effects.forEach(effect => effect()) } return tree }
+  const cleanup = () => state.values.forEach(item => item?.cleanup?.())
+  return { state, props, render, cleanup, helpers: exports }
+}
+
+function panel_nodes(node, predicate, result = []) {
+  if (Array.isArray(node)) { node.forEach(child => panel_nodes(child, predicate, result)); return result }
+  if (!node || typeof node !== 'object') return result
+  if (predicate(node)) result.push(node)
+  Object.values(node.props ?? {}).forEach(value => panel_nodes(value, predicate, result))
+  return result
+}
+
+const panel_flush = () => new Promise(resolve => setImmediate(resolve))
+
+test('missing preset revision retains the reference and unlocks preserved settings', async () => {
+  const panel = lock_panel(async () => null)
+  panel.render()
+  await panel_flush()
+  const tree = panel.render()
+  assert.equal(panel_nodes(tree, node => node.type === 'FormField')[0].props.disabled, false, 'a missing revision must not lock settings')
+  assert.deepEqual(panel.props.data.module.settings, { quality: 7, _preset: { id: 'missing', revision: 1 } })
+  assert.ok(JSON.stringify(tree).includes('Preset wurde gelöscht.'))
+  assert.equal(panel_nodes(tree, node => node.props?.role === 'alert').length, 0)
+  panel.cleanup()
+})
+
+test('lock load result distinguishes not found from network and timeout failures', () => {
+  const panel = lock_panel(async () => null)
+  const classify = panel.helpers.preset_lock_load_result
+  assert.deepEqual(classify(null, false), { locked_keys: [], hidden_keys: [], missing: true })
+  assert.deepEqual(classify(null, true), { locked_keys: null, hidden_keys: null, missing: false })
+  assert.deepEqual(classify({ locked_keys: ['quality'], hidden_keys: ['profile'] }, false), { locked_keys: ['quality'], hidden_keys: ['profile'], missing: false })
+})
+
+test('a new module without graph metadata loads its revision without a deletion hint', async () => {
+  const panel = lock_panel(async () => ({ locked_keys: ['quality'], hidden_keys: [] }), { id: 'new-1', type_id: 'transcode', settings: { quality: 7, _preset: { id: 'valid', revision: 1 } } })
+  panel.render(); await panel_flush(); const tree = panel.render()
+  assert.equal(panel.state.requests.length, 1)
+  assert.equal(panel_nodes(tree, node => node.type === 'FormField')[0].props.disabled, true)
+  assert.equal(JSON.stringify(tree).includes('wurde gelöscht'), false)
+  assert.equal(panel.props.data.module.settings._preset.id, 'valid')
+  panel.cleanup()
+})
+
+test('network errors keep settings disabled without lock messages', async () => {
+  const panel = lock_panel(async () => { throw new Error('offline') })
+  panel.render(); await panel_flush(); const tree = panel.render()
+  const field = panel_nodes(tree, node => node.type === 'FormField')[0]
+  assert.equal(field.props.disabled, true)
+  assert.equal(field.props.addon, undefined)
+  assert.equal(panel_nodes(tree, node => node.props?.role === 'alert').length, 0)
+  assert.equal(panel.props.data.module.settings._preset.id, 'missing')
+  panel.cleanup()
+})
+
+test('a stuck lock request times out, aborts the request, and keeps settings disabled', async ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const panel = lock_panel(() => new Promise(() => {}))
+  panel.render(); await panel_flush()
+  assert.equal(panel.state.requests[0].signal.aborted, false)
+  mock.timers.tick(15_000); await panel_flush()
+  const tree = panel.render()
+  assert.equal(panel.state.requests[0].signal.aborted, true)
+  assert.equal(panel_nodes(tree, node => node.type === 'FormField')[0].props.disabled, true)
+  assert.equal(panel_nodes(tree, node => node.props?.role === 'alert').length, 0)
+  panel.cleanup()
+})
+
+test('changing module and revision aborts the old load and ignores a late result', async () => {
+  const late = Promise.withResolvers()
+  const panel = lock_panel(id => id === 'missing' ? late.promise : Promise.resolve({ locked_keys: [], hidden_keys: [] }))
+  panel.render(); await panel_flush()
+  const old_signal = panel.state.requests[0].signal
+  panel.props.data.module = { id: 'next', type_id: 'transcode', settings: { quality: 9, _preset: { id: 'next-preset', revision: 2 } }, preset: null }
+  panel.render(); await panel_flush(); let tree = panel.render()
+  assert.equal(old_signal.aborted, true)
+  assert.equal(panel_nodes(tree, node => node.type === 'FormField')[0].props.disabled, false)
+  late.resolve(null); await panel_flush(); tree = panel.render()
+  assert.deepEqual(panel.props.data.module.settings, { quality: 9, _preset: { id: 'next-preset', revision: 2 } })
+  assert.equal(panel_nodes(tree, node => node.type === 'FormField')[0].props.disabled, false)
+  assert.equal(JSON.stringify(tree).includes('wurde gelöscht'), false)
+  panel.cleanup()
+})
+
+test('locked and hidden settings have no indicators and hidden visibility respects roles', async () => {
+  const module = { id: 'graph', type_id: 'transcode', settings: { quality: 7, profile: 'x', _preset: { id: 'p', revision: 1 } }, preset: { id: 'p', revision: 1, current_revision: 1, locked_keys: ['quality'], hidden_keys: ['profile'] } }
+  for (const role of ['admin', 'user']) {
+    const panel = lock_panel(() => assert.fail('graph metadata must be used'), module, role)
+    panel.props.data.module_type.settings.push({ key: 'profile', type: 'text' })
+    panel.render(); const tree = panel.render()
+    const fields = panel_nodes(tree, node => node.type === 'FormField')
+    assert.equal(fields.length, role === 'admin' ? 2 : 1)
+    assert.ok(fields.every(field => field.props.disabled && field.props.addon === undefined))
+    assert.equal(JSON.stringify(tree).includes('module-preset-setting-status'), false)
+    panel.cleanup()
+  }
+})
+
+test('a deleted graph preset is checked again and retains its name in the notice', async () => {
+  const module = { id: 'deleted', type_id: 'transcode', settings: { quality: 7, _preset: { id: 'gone', revision: 1 } }, preset: { id: 'gone', name: 'Archiv', revision: 1, current_revision: 1, locked_keys: ['quality'], hidden_keys: [], deleted: true } }
+  const panel = lock_panel(async () => ({ locked_keys: ['quality'], hidden_keys: [] }), module)
+  panel.render(); await panel_flush(); const tree = panel.render()
+  assert.equal(panel.state.requests.length, 1)
+  assert.equal(panel_nodes(tree, node => node.type === 'FormField')[0].props.disabled, true)
+  assert.ok(JSON.stringify(tree).includes('Preset „Archiv“ wurde gelöscht.'))
+  assert.deepEqual(panel.props.data.module.settings, { quality: 7, _preset: { id: 'gone', revision: 1 } })
+  panel.cleanup()
+})
+
+test('timeout and late success do not poison the cache for a later module', async ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const late = Promise.withResolvers()
+  let calls = 0
+  const panel = lock_panel(() => ++calls === 1 ? late.promise : Promise.resolve({ locked_keys: [], hidden_keys: [] }))
+  panel.render(); await panel_flush(); mock.timers.tick(15_000); await panel_flush(); panel.render()
+  late.resolve({ locked_keys: ['quality'], hidden_keys: [] }); await panel_flush()
+  panel.props.data.module = { ...panel.props.data.module, id: 'next-module' }
+  panel.render(); await panel_flush(); const tree = panel.render()
+  assert.equal(calls, 2)
+  assert.equal(panel_nodes(tree, node => node.type === 'FormField')[0].props.disabled, false)
+  panel.cleanup()
+})
+
+test('revision lookup returns null for 404, notifies on network failure, and forwards abort', async () => {
+  const { createServer } = await import('vite')
+  const { createElement } = await import('react')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const server = await createServer({ root: new URL('..', import.meta.url).pathname, configFile: false, server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'silent' })
+  const original_fetch = globalThis.fetch
+  const original_window = globalThis.window
+  globalThis.window = { location: { pathname: '/editor', search: '', assign() {} } }
+  try {
+    const { find_preset_revision } = await server.ssrLoadModule('/src/data/api.ts')
+    const { ToastHost } = await server.ssrLoadModule('/src/components/Toast.tsx')
+    globalThis.fetch = async () => new Response('{"detail":"Preset nicht gefunden"}', { status: 404 })
+    assert.equal(await find_preset_revision('missing', 1), null)
+    assert.equal(renderToStaticMarkup(createElement(ToastHost)).includes('Preset nicht gefunden'), false)
+    let request_signal
+    globalThis.fetch = (_url, options) => { request_signal = options.signal; return new Promise((_, reject) => request_signal.addEventListener('abort', () => reject(new Error('aborted')))) }
+    const controller = new AbortController()
+    const pending = find_preset_revision('later', 1, controller.signal)
+    controller.abort()
+    await assert.rejects(pending)
+    assert.equal(request_signal.aborted, true)
+    assert.equal(renderToStaticMarkup(createElement(ToastHost)).includes('Server nicht erreichbar'), false)
+    globalThis.fetch = async () => { throw new Error('offline') }
+    await assert.rejects(find_preset_revision('offline', 1))
+    assert.equal(renderToStaticMarkup(createElement(ToastHost)).includes('Server nicht erreichbar'), true)
+  } finally {
+    globalThis.fetch = original_fetch
+    globalThis.window = original_window
+    await server.close()
+  }
+})
+
+test('a newer revision clears an earlier missing-preset notice and is fetched again', async () => {
+  let calls = 0
+  const panel = lock_panel(async (_id, revision) => { calls++; return revision === 1 ? null : { locked_keys: [], hidden_keys: [] } })
+  panel.render(); await panel_flush(); panel.render()
+  panel.props.data.module = { ...panel.props.data.module, settings: { quality: 7, _preset: { id: 'missing', revision: 2 } } }
+  panel.render(); await panel_flush(); const tree = panel.render()
+  assert.equal(calls, 2)
+  assert.equal(JSON.stringify(tree).includes('wurde gelöscht'), false)
+  assert.equal(panel.props.data.module.settings._preset.revision, 2)
+  panel.cleanup()
+})
+
+test('moving a graph setting from locked to hidden updates its visibility for users', () => {
+  const module = { id: 'graph-switch', type_id: 'transcode', settings: { quality: 7, _preset: { id: 'p', revision: 1 } }, preset: { id: 'p', revision: 1, current_revision: 1, locked_keys: ['quality'], hidden_keys: [] } }
+  const panel = lock_panel(() => assert.fail('graph metadata must be used'), module, 'user')
+  panel.render(); let tree = panel.render()
+  assert.equal(panel_nodes(tree, node => node.type === 'FormField').length, 1)
+  panel.props.data.module = { ...module, preset: { ...module.preset, locked_keys: [], hidden_keys: ['quality'] } }
+  panel.render(); tree = panel.render()
+  assert.equal(panel_nodes(tree, node => node.type === 'FormField').length, 0)
+  panel.cleanup()
+})
+
+test('a missing revision uses the loaded preset name and does not cache the 404', async () => {
+  let calls = 0
+  const panel = lock_panel(async () => ++calls === 1 ? null : { locked_keys: [], hidden_keys: [] })
+  panel.state.preset_data = [{ ...standard, id: 'missing', name: 'Alt' }]
+  panel.render(); await panel_flush(); let tree = panel.render()
+  assert.ok(JSON.stringify(tree).includes('Preset „Alt“ wurde gelöscht.'))
+  panel.props.data.module = { id: 'another', type_id: 'transcode', settings: { quality: 8, _preset: { id: 'missing', revision: 1 } }, preset: null }
+  panel.render(); await panel_flush(); tree = panel.render()
+  assert.equal(calls, 2)
+  assert.equal(JSON.stringify(tree).includes('wurde gelöscht'), false)
+  assert.equal(panel.props.data.module.settings._preset.id, 'missing')
+  panel.cleanup()
+})
+
+test('a late 404 cannot clear a reference after graph metadata changes before effect cleanup', async () => {
+  const late = Promise.withResolvers()
+  const panel = lock_panel(() => late.promise)
+  panel.render(); await panel_flush()
+  panel.props.data.module = { ...panel.props.data.module, preset: { id: 'missing', name: 'Aktiv', revision: 1, current_revision: 1, locked_keys: [], hidden_keys: [] } }
+  panel.render(false)
+  late.resolve(null); await panel_flush()
+  panel.render(); const tree = panel.render()
+  assert.equal(panel.props.data.module.settings._preset.id, 'missing')
+  assert.equal(JSON.stringify(tree).includes('wurde gelöscht'), false)
+  assert.equal(panel_nodes(tree, node => node.type === 'FormField')[0].props.disabled, false)
+  panel.cleanup()
+})
+
+test('choosing a new preset after deletion does not retain the old deletion status', async () => {
+  const module = { id: 'deleted-switch', type_id: 'transcode', settings: { quality: 7, _preset: { id: 'gone', revision: 1 } }, preset: { id: 'gone', name: 'Alt', revision: 1, current_revision: 1, locked_keys: [], hidden_keys: [], deleted: true } }
+  const panel = lock_panel(async () => ({ locked_keys: [], hidden_keys: [] }), module)
+  panel.state.preset_data = [{ ...standard, id: 'replacement', name: 'Neu' }]
+  panel.render(); await panel_flush(); let tree = panel.render()
+  assert.ok(JSON.stringify(tree).includes('Preset „Alt“ wurde gelöscht.'))
+  panel_nodes(tree, node => node.type === 'select')[0].props.onChange({ target: { value: 'replacement' } })
+  panel.render(); await panel_flush(); tree = panel.render()
+  assert.equal(panel_nodes(tree, node => node.type === 'select')[0].props.value, 'replacement')
+  assert.equal(panel.props.data.module.settings._preset.id, 'replacement')
+  assert.equal(JSON.stringify(tree).includes('wurde gelöscht'), false)
+  panel.cleanup()
+})
+
+
+test('opening a missing preset leaves the workflow unchanged and settings editable', async () => {
+  const panel = lock_panel(async () => null)
+  const original = structuredClone(panel.props.data.module.settings)
+  panel.render(); await panel_flush(); const tree = panel.render()
+  assert.equal(panel.state.changes, 0, 'opening must not mark the workflow as changed')
+  assert.deepEqual(panel.props.data.module.settings, original)
+  assert.equal(panel_nodes(tree, node => node.type === 'FormField')[0].props.disabled, false)
+  assert.equal(panel_nodes(tree, node => node.type === 'select')[0].props.value, '')
+  assert.ok(JSON.stringify(tree).includes('Preset wurde gelöscht.'))
+  panel.cleanup()
+})
+
+
+test('unknown locks hide all settings for non-admins while admin fields stay disabled', async () => {
+  for (const [role, failing] of [['user', false], ['user', true], ['admin', true]]) {
+    const panel = lock_panel(() => failing ? Promise.reject(new Error('offline')) : new Promise(() => {}), undefined, role)
+    panel.props.data.module.name = 'Modul sichtbar'
+    panel.props.data.module.settings.quality = 'geheimer Wert'
+    panel.props.data.module_type.settings.push({ key: 'profile', type: 'text' })
+    panel.state.local_hints = { detected: null, workers: [], can_edit: false, is_admin: role === 'admin' }
+    panel.state.local_paths = [{ key: 'quality', hint: { text: 'Hinweis zum geheimen Wert', action: null } }]
+    panel.props.sidebar = true
+    panel.render(); await panel_flush(); const tree = panel.render()
+    const fields = panel_nodes(tree, node => node.type === 'FormField')
+    assert.equal(fields.length, role === 'admin' ? 2 : 0, `${role}: unknown locks must not expose settings`)
+    if (role === 'admin') assert.ok(fields.every(field => field.props.disabled))
+    assert.equal(JSON.stringify(tree).includes('geheimer Wert'), role === 'admin')
+    assert.equal(JSON.stringify(tree).includes('Hinweis zum geheimen Wert'), role === 'admin')
+    assert.ok(JSON.stringify(tree).includes('Modul sichtbar'))
+    assert.equal(panel_nodes(tree, node => node.type === 'select').length, 1)
+    panel.cleanup()
+  }
+})
+
+test('lock timeout notifies once but cleanup cancellation stays silent', async ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const panel = lock_panel(() => new Promise(() => {}))
+  panel.render(); await panel_flush(); mock.timers.tick(15_000); await panel_flush()
+  assert.deepEqual(panel.state.notifications, ['Server nicht erreichbar'])
+  panel.cleanup(); await panel_flush()
+  assert.deepEqual(panel.state.notifications, ['Server nicht erreichbar'])
+  const cancelled = lock_panel(() => new Promise(() => {}))
+  cancelled.render(); await panel_flush(); cancelled.cleanup(); await panel_flush()
+  mock.timers.tick(15_000); await panel_flush()
+  assert.deepEqual(cancelled.state.notifications, [])
+  const switched = lock_panel(id => id === 'missing' ? new Promise(() => {}) : Promise.resolve({ locked_keys: [], hidden_keys: [] }))
+  switched.render(); await panel_flush()
+  switched.props.data.module = { id: 'next', type_id: 'transcode', settings: { quality: 1, _preset: { id: 'valid-next', revision: 1 } }, preset: null }
+  switched.render(); await panel_flush(); mock.timers.tick(15_000); await panel_flush()
+  assert.deepEqual(switched.state.notifications, [])
+  switched.cleanup()
+})
+
+test('a graph preset with a 404 remains locked and shows its graph deletion', async () => {
+  for (const role of ['admin', 'user']) {
+    const module = { id: 'in-trash', type_id: 'transcode', settings: { quality: 7, _preset: { id: 'trashed', revision: 1 } }, preset: { id: 'trashed', name: 'Archiv', revision: 1, current_revision: 1, locked_keys: ['quality'], hidden_keys: [], deleted: true } }
+    const panel = lock_panel(async () => null, module, role)
+    panel.props.sidebar = true
+    panel.render(); await panel_flush(); const tree = panel.render()
+    const fields = panel_nodes(tree, node => node.type === 'FormField')
+    assert.equal(fields.length, role === 'admin' ? 1 : 0)
+    if (role === 'admin') assert.equal(fields[0].props.disabled, true, 'a visible graph preset cannot be treated as missing')
+    assert.equal(panel.state.requests.length, 1)
+    assert.ok(JSON.stringify(tree).includes('Preset „Archiv“ wurde gelöscht.'))
+    assert.equal(panel.state.changes, 0)
+    panel.cleanup()
+  }
+})
+
+
+test('404 for another revision of the graph preset fails closed, but a different graph id is missing', async () => {
+  for (const same_id of [true, false]) {
+    const module = { id: 'different-revision', type_id: 'transcode', settings: { quality: 7, _preset: { id: 'wanted', revision: 1 } }, preset: { id: same_id ? 'wanted' : 'other', name: 'Graph', revision: 2, current_revision: 2, locked_keys: [], hidden_keys: [], deleted: false } }
+    const panel = lock_panel(async () => null, module)
+    panel.render(); await panel_flush(); const tree = panel.render()
+    assert.equal(panel_nodes(tree, node => node.type === 'FormField')[0].props.disabled, same_id)
+    assert.equal(JSON.stringify(tree).includes('Preset wurde gelöscht.'), !same_id)
+    assert.equal(panel.state.changes, 0)
+    panel.cleanup()
+  }
+})
+
+test('a non-admin profile subpage closes while the locks are unknown', async () => {
+  const module = { id: 'profile-module', type_id: 'transcode', name: 'Modul', settings: { outputs: [{ id: 'row', profile: { id: 'p', revision: 1 } }], _preset: { id: 'pending', revision: 1 } }, preset: null }
+  const panel = lock_panel(() => new Promise(() => {}), module, 'user')
+  panel.props.sidebar = true
+  panel.props.data.module_type.settings = [{ key: 'outputs', type: 'rows', layout: 'blocks' }]
+  panel.props.data.module_type.profiles = [{ kind: 'transcode' }]
+  panel.render(); await panel_flush()
+  panel.state.values[2] = { stack: [{ kind: 'module' }, { kind: 'profile', mode: 'edit', setting_key: 'outputs', row_id: 'row', column_key: 'profile', profile_kind: 'transcode' }], direction: null }
+  const tree = panel.render()
+  assert.equal(panel_nodes(tree, node => node.type === 'EditModuleProfile').length, 0)
+  assert.ok(JSON.stringify(tree).includes('Modul'))
+  panel.cleanup()
 })

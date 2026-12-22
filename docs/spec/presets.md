@@ -8,33 +8,47 @@ Release A (R2) und Release B (B1). Schema: [database.md](database.md) (`0002_pre
 - **Variante:** Baustein + Preset. Jedes sichtbare Preset steht als eigener Eintrag in der Palette; die Art des Bausteins ist nie veränderbar (Martin).
 - Bausteine ohne Einstellungen haben kein Preset: Sie stehen als einfacher Eintrag in der Palette, und jeder Nutzer mit Bearbeitungsrecht darf ihre Module ohne `_preset` speichern.
 - **Standard:** Jeder Baustein mit Einstellungen hat genau ein Standard-Preset (`is_standard = true`), anfangs mit dem Namen des Bausteins (ab Release Profile & Presets; „Standard“ als Name entfällt, Martin) mit allen Standardwerten und ohne Sperren. `sync_module_types()` legt fehlende an (Besitzer Admin, Stand 1) und gibt sie beim Anlegen für „Alle“ zur Verwendung frei. Standard-Presets sind die Startwerte des Bausteins (Martin). Sie lassen sich nicht löschen; Name, Werte, Beschreibung, Sperren, Ausblenden und Freigaben dürfen Admins ändern (ab Release Profile & Presets, Martin). Die Beschreibung des Standard-Presets ist beim Anlegen die Beschreibung des Bausteins.
-- Felder: Name, Beschreibung, Besitzer, Baustein, Einstellungen, `locked_keys`, `hidden_keys`, `is_standard`, Stand (`revision`), `deleted_at`, Erstellungs- und Änderungszeit. Jede Änderung erhöht `revision` und legt den Stand (Einstellungen, beide Listen) in `preset_revisions` ab.
+- Felder: Name, Beschreibung, Besitzer, Baustein, Einstellungen, `locked_keys`, `hidden_keys`, `base_locked_keys`, `base_hidden_keys`, `can_reshare`, `share_blocked`, `is_standard`, Stand (`revision`), `deleted_at`, Erstellungs- und Änderungszeit (`base_*`, `can_reshare`, `share_blocked` ab Migration `0012`). Jede Änderung erhöht `revision` und legt den Stand (Einstellungen, beide Listen) in `preset_revisions` ab.
 - Presets aus `0002` ohne Baustein bleiben erhalten und sind nirgends wählbar.
 
 ## Rechte und Sichtbarkeit
 
-- Anlegen, Ändern, Sperren, Ausblenden, Teilen, Löschen und Wiederherstellen: nur Admins. Neue Presets haben keinen Nutzer-Besitzer (Anzeige „Admin“).
-- Nutzer verwenden nur Varianten: Sie sehen ein Preset, wenn es einen Baustein hat, nicht gelöscht ist und sie Besitzer sind (Presets aus Release A) oder es für sie oder für „Alle“ freigegeben ist. Admins sehen alle nicht gelöschten Presets.
-- Teilen erlaubt nur die Verwendung, nie die Änderung; nur Admins teilen, Empfänger können nicht weiterteilen.
-- Migration `0007`: bestehende Presets mit Baustein und ohne Nutzer-Besitzer werden für „Alle“ zur Verwendung freigegeben (bisher waren sie für alle wählbar).
+Kaskadierendes Modell (Release Transcode – Feinschliff & Oberfläche; Martin: F17, F18, F20; CodeZilla: E36–E38, E63–E69 im Mission-Log).
+
+- **Sichtbar** ist ein Preset für Nutzer, wenn es einen Baustein hat, nicht gelöscht ist und sie Besitzer sind oder es für sie oder für „Alle“ freigegeben ist. Admins sehen alle nicht gelöschten Presets.
+- **Anlegen:** jeder angemeldete Nutzer; Besitzer wird er selbst. Ein Nutzer legt ein Preset nur aus einer **Basis** an (`base_preset_id`): einem für ihn sichtbaren Preset desselben Bausteins (E36). Admins dürfen ohne Basis anlegen; ihre neuen Presets haben wie bisher keinen Nutzer-Besitzer (Anzeige „Admin“).
+- **Geerbte Sperren (E36, E63):** Das neue Preset übernimmt Einstellungen, `locked_keys` und `hidden_keys` der Basis. `base_locked_keys`/`base_hidden_keys` halten fest, was der Besitzer nicht lösen darf: die Listen der Basis; ist der Anlegende Besitzer der Basis, deren `base_*`-Listen. Bei Anlage durch Admins sind beide leer. Werte geerbter Sperren und Ausblendungen setzt der Server aus der Basis, gesendete Werte dazu werden ohne Fehler überschrieben.
+- **Ändern, Sperren, Ausblenden, Löschen:** Besitzer und Admins. Ein Besitzer, der kein Admin ist, kann weitere Einstellungen sperren oder ausblenden, aber keinen Schlüssel aus `base_locked_keys` bzw. `base_hidden_keys` lösen und deren Werte nicht ändern. Admins dürfen alles. Standard-Presets ändern nur Admins (E38). Wiederherstellen aus dem Papierkorb: Admins (Papierkorb nur für Admins).
+- **Teilen:** nur zur Verwendung (Stufe `use`). Besitzer und Admins verwalten die Freigaben; „Weiterteilen erlaubt“ (`can_reshare`, Standard aus) setzen nur sie (E37).
+- **Weiterteilen (F18, E37, E64):** Ist `can_reshare` gesetzt, darf jeder Empfänger einer Freigabe das Preset an einzelne Nutzer weitergeben (nicht an „Alle“), immer nur zur Verwendung. Eine Weitergabe trägt den Weitergebenden (`object_shares.granted_by`). Empfänger sehen und ändern nur ihre eigenen Weitergaben.
+- **Wegfall (E37, E65):** Verliert ein Weitergebender seine Freigabe oder wird `can_reshare` ausgeschaltet, entfallen seine Weitergaben in derselben Transaktion, auch über mehrere Stufen. Hat ein Nutzer schon eine Freigabe, bleibt sie bei einer weiteren Weitergabe unverändert (eine Freigabe je Nutzer und Objekt).
+- **Teilverbot beim Ableiten (F20, E66):** `share_blocked` ist gesetzt, wenn die Basis `share_blocked` ist oder der Anlegende weder Admin noch Besitzer der Basis ist und die Basis kein `can_reshare` hat. Ein Preset mit `share_blocked` kann sein Besitzer nicht teilen und kein `can_reshare` setzen; Admins dürfen es.
+- **Ausgeblendete Werte (E67):** Für Nicht-Admins enthalten `settings` eines Presets keine Werte zu Schlüsseln, die für sie ausgeblendet sind; das sind alle `hidden_keys`, beim Besitzer nur `base_hidden_keys`. Der Server ergänzt fehlende Werte beim Speichern eines Graphen aus dem Stand.
+- Migration `0007`: bestehende Presets mit Baustein und ohne Nutzer-Besitzer werden für „Alle“ zur Verwendung freigegeben (bisher waren sie für alle wählbar). Migration `0012`: neue Spalten mit Standardwerten (`base_*` leer, `can_reshare` und `share_blocked` aus), `object_shares.granted_by` leer.
 
 ## API
 
-Eintrag: `{"id", "name", "description", "owner", "updated_at", "module_type_id", "module_type_name", "revision", "settings", "locked_keys", "hidden_keys", "is_standard"}`. Sortierung: je Baustein das Standard-Preset zuerst, dann `name` mit `casefold()`, danach `id`.
+Eintrag: `{"id", "name", "description", "owner", "updated_at", "module_type_id", "module_type_name", "revision", "settings", "locked_keys", "hidden_keys", "base_locked_keys", "base_hidden_keys", "can_reshare", "share_blocked", "is_standard", "can_edit", "can_share"}`. `can_edit`: Besitzer oder Admin (Standard-Preset nur Admin); `can_share`: Admin, Besitzer ohne `share_blocked` oder Empfänger bei `can_reshare`. Sortierung: je Baustein das Standard-Preset zuerst, dann `name` mit `casefold()`, danach `id`.
 
 - `GET /api/v1/presets[?module_type_id=…]` → `{"presets": [Eintrag]}` nach Sichtbarkeit; unbekannter Baustein: leere Liste.
-- `POST /api/v1/presets` (Admin) mit `{name, description = "", module_type_id, settings = {}, locked_keys = [], hidden_keys = []}` → `201`.
-- `PUT /api/v1/presets/{id}` (Admin) mit `{name, description = "", settings, locked_keys, hidden_keys}` (optional `module_type_id`, muss gleich bleiben) → `200`, `revision + 1`.
-- `DELETE /api/v1/presets/{id}` (Admin) → `204`, setzt `deleted_at` (Papierkorb).
+- `POST /api/v1/presets` mit `{name, description = "", module_type_id, base_preset_id = null, settings = {}, locked_keys = [], hidden_keys = []}` → `201`; für Nicht-Admins ist `base_preset_id` Pflicht.
+- `PUT /api/v1/presets/{id}` (Besitzer, Admin) mit `{name, description = "", settings, locked_keys, hidden_keys}` (optional `module_type_id`, muss gleich bleiben) → `200`, `revision + 1`.
+- `DELETE /api/v1/presets/{id}` (Besitzer, Admin) → `204`, setzt `deleted_at` (Papierkorb).
 - `GET /api/v1/presets/{id}/revisions/{revision}` → `{"preset_id", "revision", "settings", "locked_keys", "hidden_keys"}` für sichtbare Presets und für Presets, die ein Modul eines lesbaren Workflows trägt.
-- Freigaben: `GET`/`PUT /api/v1/access/preset/{id}/shares` (Admin) wie bei Workflows ([access.md](access.md)), Stufe nur `use`.
+- Freigaben: `GET`/`PUT /api/v1/access/preset/{id}/shares` wie bei Workflows ([access.md](access.md)), Stufe nur `use`; Besitzer und Admins zusätzlich mit `can_reshare`, Weitergebende nur ihre eigenen Weitergaben.
 - Papierkorb: `GET /api/v1/trash` listet auch Presets (`object_type = "preset"`); `POST /api/v1/trash/preset/{id}/restore` stellt wieder her; die Aufbewahrungsfrist und das endgültige Entfernen gelten wie bei Workflows. Endgültiges Löschen ist auch über `DELETE /api/v1/trash/preset/{id}` möglich (siehe [workflows.md](workflows.md)).
 
 Prüfungen (Reihenfolge, wörtliche Texte; bestehende Fälle aus Release A bleiben):
 
 | Fall | Status | Text |
 |---|---|---|
-| Nicht-Admin bei POST, PUT, DELETE, Freigaben | 403 | „Nur für Admins“ |
+| Nicht-Admin ohne Recht bei PUT, DELETE, Freigaben (nicht Besitzer, kein Weitergeben erlaubt) | 403 | „Keine Berechtigung für dieses Preset“ |
+| Nicht-Admin ändert ein Standard-Preset | 403 | „Nur für Admins“ |
+| Nicht-Admin legt ohne Basis an | 422 | „Basis-Preset fehlt“ |
+| Basis unbekannt, gelöscht, nicht sichtbar oder anderer Baustein | 422 | „Basis-Preset nicht verfügbar“ |
+| Besitzer löst eine geerbte Sperre oder Ausblendung | 422 | „{Label}: geerbte Sperre lässt sich nicht lösen“ |
+| Teilen bei `share_blocked` (Nicht-Admin) | 403 | „Dieses Preset darf nicht geteilt werden“ |
+| Weitergabe an „Alle“ | 422 | „Weitergabe nur an einzelne Nutzer“ |
 | Name leer / > 100 Zeichen (getrimmt) | 422 | „Name fehlt“ / „Name ist zu lang (max. 100 Zeichen)“ |
 | Beschreibung > 2000 Zeichen | 422 | „Beschreibung ist zu lang (max. 2000 Zeichen)“ |
 | Preset unbekannt oder gelöscht (PUT, DELETE, Stand) | 404 | „Preset nicht gefunden“ |
@@ -70,7 +84,7 @@ Beim Speichern eines Presets werden leere Einstellungen nicht geprüft; Pflichtf
 - Tabelle „Presets“ für Admins: „Name“, „Freigabe“ („Alle“, „{n} Nutzer“ oder „–“), „Stand“ und „Geändert“; das Standard-Preset zuerst, Auswahl-Checkbox (nicht beim Standard-Preset) und Symbol „Teilen“ je Zeile. Hauptmenüleiste: „Neues Preset“ und „Löschen“ für die Auswahl; kein Sammel-Teilen. Für Nutzer stehen links die sichtbaren Presets nach Bausteinkategorie, rechts die sichtbaren Einstellungen schreibgeschützt. „Löschen“ fragt mit dem Titel „In den Papierkorb legen?“ nach; bei einem Preset lautet der Text „Preset „{Name}“ in den Papierkorb legen? Workflows behalten ihre Werte.“, bei einem Profil „Profil „{Name}“ in den Papierkorb legen? Workflows behalten ihre Werte.“, bei mehreren Einträgen „{n} Einträge in den Papierkorb legen? Workflows behalten ihre Werte.“. Die Tabelle der Einstellungen entfällt.
 - Preset-Panel (Admins): „Name“, „Beschreibung“, Einstellungsformular des Bausteins; je Einstellung ein Schloss (`lock` / `lock-open`, Tooltip „Gesperrt“ / „Frei“) und ein Auge (`eye` / `eye-off`, Tooltip „Sichtbar“ / „Ausgeblendet“). Ausgeblendet schließt das Schloss und hält es geschlossen. Auch das Standard-Preset zeigt beide Symbole. Schaltflächen „Anlegen“ bzw. „Speichern“ und „Abbrechen“; gelöscht wird nur über „Löschen“ in der Hauptmenüleiste der Seite „Module“ (Martin, Release Dateiserver-Zugang & Feinschliff). Teilen erfolgt über das Symbol in der Tabellenzeile, nicht im Preset-Panel. API-Fehler am Feld bzw. über dem Formular; Eingaben bleiben erhalten.
 - Palette im Editor: je sichtbarem Preset ein Eintrag mit Icon und Kategorie des Bausteins; Name = Preset-Name. Ein neues Modul erhält Name, Einstellungen des aktuellen Stands und `_preset`.
-- Modul im Workflow: Feld „Preset“ mit den sichtbaren Presets desselben Bausteins; „Kein Preset“ entfällt für alle Nutzer. Module mit Einstellungen ohne verfügbares Preset zeigen den deaktivierten Platzhalter „Preset wählen“; Bausteine ohne Einstellungen haben kein Preset-Feld. Gesperrte Einstellungen erscheinen für alle ausgegraut mit Schloss; ausgeblendete sehen nur Admins, ausgegraut mit `eye-off` und dem Hinweis „Im Preset ausgeblendet“. „Als Preset speichern“ nur für Admins (Regeln wie Release A, gespeichert ohne `_preset` und `_layout`; beim Überschreiben bleiben beide Listen).
+- Modul im Workflow: Feld „Preset“ mit den sichtbaren Presets desselben Bausteins; „Kein Preset“ entfällt für alle Nutzer. Module mit Einstellungen ohne verfügbares Preset zeigen den deaktivierten Platzhalter „Preset wählen“; Bausteine ohne Einstellungen haben kein Preset-Feld. Gesperrte Einstellungen erscheinen für alle nur ausgegraut, ohne Schloss und ohne Hinweis; ausgeblendete sehen nur Admins, ebenso ausgegraut (F31, E61). Solange die Sperren nicht geladen sind, sehen Nicht-Admins keine Einstellungen, Admins alle ausgegraut. Endgültig gelöschtes Preset (Stand `404`, Graph ohne Preset): keine Sperren, Hinweis „Preset „{Name}“ wurde gelöscht.“ bzw. „Preset wurde gelöscht.“ (E62). „Als Preset speichern“ nur für Admins (Regeln wie Release A, gespeichert ohne `_preset` und `_layout`; beim Überschreiben bleiben beide Listen).
 - Listen aktualisieren sich über den Live-Kanal (`presets`, `object_shares`).
 
 ## Abnahmekriterien
@@ -99,4 +113,4 @@ Beim Speichern eines Presets werden leere Einstellungen nicht geprüft; Pflichtf
 ### Preset-Auswahl als Einstellung (Martin)
 
 - Die Preset-Auswahl steht als erste Einstellung im Abschnitt „Einstellungen · {Baustein}“ der Moduleinstellungen und im Preset-Panel als erste Zeile „Preset“ (nur Schloss, kein Auge).
-- Gesperrt (`_preset` in `locked_keys` des Stands): Die Auswahl ist für alle ausgegraut mit Schloss und dem Hinweis „Gesperrt“. Graph speichern: Trägt die gespeicherte Version des Moduls einen Stand, der `_preset` sperrt, muss das neue Modul dasselbe Preset tragen (gleiche `id`, beliebiger Stand), sonst `422` „Preset ist gesperrt: {Modulname}“ (für alle Nutzer). Neue Module sind frei.
+- Gesperrt (`_preset` in `locked_keys` des Stands): Die Auswahl ist für alle ausgegraut, ohne Schloss und ohne Hinweis (E61). Graph speichern: Trägt die gespeicherte Version des Moduls einen Stand, der `_preset` sperrt, muss das neue Modul dasselbe Preset tragen (gleiche `id`, beliebiger Stand), sonst `422` „Preset ist gesperrt: {Modulname}“ (für alle Nutzer). Neue Module sind frei.

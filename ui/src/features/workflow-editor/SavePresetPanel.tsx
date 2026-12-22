@@ -4,7 +4,7 @@ import { ApiError, create_preset, get_module_types, list_presets, update_preset 
 import { use_auth_user } from '../../data/auth'
 import { use_data } from '../../data/use_data'
 import type { FieldValue, ModuleType, Preset, WorkflowModule } from '../../data/types'
-import { editable_presets, module_settings_for_save, preset_name_error, preset_update_body, validate_preset_input } from '../../lib/presets'
+import { editable_presets, module_preset_update_body, module_settings_for_save, preset_name_error, validate_preset_input } from '../../lib/presets'
 import '../../components/FormField.css'
 
 interface Props {
@@ -85,7 +85,7 @@ export function SavePresetPanel({ module, module_type, presets, on_saved, on_clo
   const update_selected_preset = (settings: Record<string, FieldValue>) => {
     const selected = available_presets.find(preset => preset.id === save_as)
     if (!selected) throw new Error('Preset nicht verfügbar')
-    return update_preset(selected.id, preset_update_body(name, description, settings, selected))
+    return update_preset(selected.id, module_preset_update_body(name, description, settings, selected, module_type))
   }
 
   if (user?.role !== 'admin') return null

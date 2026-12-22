@@ -58,7 +58,7 @@ Zur Ersteinrichtung meldet sich ein Admin per Admin-Code an, richtet Mailversand
 
 ## Workflow-Zugriff
 
-Freigebbar sind Workflows und ab Release B Presets (`share_object_types = ("workflow", "preset")`; Presets nur für Admins und nur Stufe `use`, [presets.md](presets.md)); andere Objekttypen unter `/api/v1/access/…` ergeben `404` „Unbekannter Objekttyp“. Besitzer, Verlauf und Bearbeitungssperren gelten weiterhin nur für Workflows (`object_types = ("workflow",)`). Eine Freigabe für einen Workflow umfasst sämtliche darin enthaltenen Module.
+Freigebbar sind Workflows und ab Release B Presets (`share_object_types = ("workflow", "preset", "profile")`; Presets und Profile nur Stufe `use`, Rechte und Weiterteilen in [presets.md](presets.md) und [profiles.md](profiles.md)); andere Objekttypen unter `/api/v1/access/…` ergeben `404` „Unbekannter Objekttyp“. Besitzer, Verlauf und Bearbeitungssperren gelten weiterhin nur für Workflows (`object_types = ("workflow",)`). Eine Freigabe für einen Workflow umfasst sämtliche darin enthaltenen Module.
 
 Admins haben immer Vollzugriff. Nutzer, die einen Workflow anlegen, werden dessen Besitzer; bei einer Anlage durch Admins ist `owner_user_id = NULL` und nur Admins haben Zugriff. Workflows ohne Zugriff sind unsichtbar und antworten direkt mit `404` „Workflow nicht gefunden“. Bei einer bekannten Workflow-ID mit zu niedriger Berechtigung antwortet die API mit `403` „Keine Berechtigung für diesen Workflow“.
 
@@ -74,7 +74,7 @@ Eine Freigabe kann für einen einzelnen Nutzer oder für „Alle“ gesetzt werd
 
 ### Freigaben, Besitzer und Verlauf
 
-Die Routen liegen unter `/api/v1/access/workflow/{workflow_id}`. Ab Release B gibt es dieselben Routen für Presets unter `/api/v1/access/preset/{preset_id}` (nur Admins, nur Stufe `use`; [presets.md](presets.md)). `GET …/shares` (Stufe `owner`) liefert `{ "owner": {id, email, display_name} | null, "shares": [{"user_id": str | null, "email", "display_name", "access"}] }`. Der Eintrag „Alle“ steht zuerst (`email` leer, `display_name` „Alle“), danach folgen Nutzer nach E-Mail.
+Die Routen liegen unter `/api/v1/access/workflow/{workflow_id}`. Dieselben Routen gibt es für Presets und Profile unter `/api/v1/access/preset/{id}` bzw. `/api/v1/access/profile/{id}` (nur Stufe `use`; [presets.md](presets.md)). Für Presets und Profile enthält `GET …/shares` zusätzlich `can_reshare`, `share_blocked` (Presets) und je Freigabe `granted_by` (`{id, email, display_name}` oder `null`); `PUT …/shares` nimmt optional `can_reshare` (nur Besitzer und Admins). Für einen Weitergebenden liefert und ersetzt die Route nur seine eigenen Weitergaben. `GET …/shares` (Stufe `owner`) liefert `{ "owner": {id, email, display_name} | null, "shares": [{"user_id": str | null, "email", "display_name", "access"}] }`. Der Eintrag „Alle“ steht zuerst (`email` leer, `display_name` „Alle“), danach folgen Nutzer nach E-Mail.
 
 `PUT …/shares` (Stufe `owner`) nimmt `{ "shares": [{"user_id": str | null, "access": "view" | "use" | "edit"}] }` an und ersetzt sämtliche bisherigen Freigaben; eine leere Liste macht den Workflow privat. `422` erfolgt vor Änderungen bei „Unbekannter Nutzer: {id}“ (auch für das Konto „Server“), „Der Besitzer kann nicht freigegeben werden“, „Nutzer doppelt: {id}“, „„Alle“ doppelt“ oder „Ungültige Freigabestufe: {access}“. Die Antwort entspricht `GET …/shares`.
 

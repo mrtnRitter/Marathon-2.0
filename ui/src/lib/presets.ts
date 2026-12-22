@@ -191,8 +191,6 @@ export function apply_preset_update(
 export interface PresetSettingDisplay {
   hidden: boolean
   locked: boolean
-  icon: 'lock' | 'eye-off' | null
-  hint: string | null
 }
 
 export function preset_setting_display(
@@ -207,8 +205,6 @@ export function preset_setting_display(
   return {
     hidden: hidden_for_user,
     locked,
-    icon: hidden_for_user ? null : hidden ? 'eye-off' : locked ? 'lock' : null,
-    hint: hidden_for_user ? null : hidden ? 'Im Preset ausgeblendet' : locked ? 'Im Preset gesperrt' : null,
   }
 }
 
@@ -242,6 +238,24 @@ export function preset_update_body(
     locked_keys: [...target.locked_keys],
     hidden_keys: [...target.hidden_keys],
   }
+}
+
+
+/** Prepare a preset save using the current module schema. */
+export function module_preset_update_body(
+  name: string,
+  description: string,
+  settings: Record<string, FieldValue>,
+  target: Pick<Preset, 'locked_keys' | 'hidden_keys'>,
+  module_type: Pick<ModuleType, 'settings'>,
+): ReturnType<typeof preset_update_body> {
+  const setting_order = module_type.settings.map(setting => setting.key)
+  const locked = new Set(target.locked_keys)
+  const hidden = new Set(target.hidden_keys)
+  return preset_update_body(name, description, module_settings_for_save(settings, module_type), {
+    locked_keys: [...(locked.has('_preset') ? ['_preset'] : []), ...setting_order.filter(key => locked.has(key))],
+    hidden_keys: setting_order.filter(key => hidden.has(key)),
+  })
 }
 
 export function editable_presets(

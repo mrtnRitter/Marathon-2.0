@@ -331,6 +331,9 @@ export const delete_preset = async (id: string): Promise<void> => {
 export const get_preset_revision = (id: string, revision: number): Promise<PresetRevision> =>
   request<PresetRevision>(`/presets/${encodeURIComponent(id)}/revisions/${revision}`).then(data => data!)
 
+export const find_preset_revision = (id: string, revision: number, signal?: AbortSignal): Promise<PresetRevision | null> =>
+  request<PresetRevision>(`/presets/${encodeURIComponent(id)}/revisions/${revision}`, { signal, allow_404: true })
+
 export const list_entries = (path: string, include_files = true, signal?: AbortSignal): Promise<EntryListing> =>
   request<EntryListing>(`/fs/entries?path=${encodeURIComponent(path)}&include_files=${include_files}`, { quiet: true, signal }).then(data => data!)
 

@@ -204,8 +204,5 @@ span.module-node-lock { cursor: default; }
 .module-settings .profile-checkbox-box { min-height: var(--control-md); }
 .module-settings .form-switch { margin-top: calc((var(--control-md) - var(--icon-lg)) / 2); vertical-align: top; }
 
-.module-preset-eye-off { position: relative; display: inline-flex; }
-.module-preset-eye-slash { position: absolute; inset: 0; }
-
 .module-node-progress { color: var(--text-muted); font-size: var(--font-size-xs); white-space: nowrap; }
 button.module-node-progress { appearance: none; background: none; border: 0; padding: 0; cursor: pointer; }

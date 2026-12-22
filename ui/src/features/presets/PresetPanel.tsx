@@ -8,7 +8,7 @@ import type { FieldValue, ModuleType, Preset, ProfileRef } from '../../data/type
 import { use_data } from '../../data/use_data'
 import { normalize_preset_setting_lists, preset_form_setting_errors, preset_setting_flags, preset_setting_value, required_setting_empty, update_preset_setting } from '../../lib/preset_setting_rules'
 import { to_path_ref, typed_path_ref } from '../../lib/path_ref'
-import { preset_name_error, validate_preset_input } from '../../lib/presets'
+import { module_preset_update_body, preset_name_error, validate_preset_input } from '../../lib/presets'
 import { accept_profile_update, choose_profile, module_profile_refs, profile_hints } from '../../lib/profiles'
 import '../../components/FormField.css'
 
@@ -111,23 +111,11 @@ export function PresetPanel({ module_type, preset, on_close, on_changed }: Prese
     set_saving(true)
     try {
       const lists = normalize_preset_setting_lists(setting_order, locked_keys, hidden_keys)
+      const body = module_preset_update_body(name, description, settings, lists, module_type)
       if (preset) {
-        await update_preset(preset.id, {
-          name,
-          description,
-          settings,
-          locked_keys: lists.locked_keys,
-          hidden_keys: lists.hidden_keys,
-        })
+        await update_preset(preset.id, body)
       } else {
-        await create_preset({
-          name,
-          description,
-          module_type_id: module_type.id,
-          settings,
-          locked_keys: lists.locked_keys,
-          hidden_keys: lists.hidden_keys,
-        })
+        await create_preset({ ...body, module_type_id: module_type.id })
       }
       on_changed()
       on_close()

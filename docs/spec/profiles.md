@@ -21,7 +21,7 @@ Release Profile & Presets. Ersetzt die TOML-Profile von Transcode ([transcode.md
 ## Rechte und Sichtbarkeit
 
 - Anlegen: jeder angemeldete Nutzer; Besitzer wird er selbst (Admins ebenso). Ändern, Löschen, Teilen und Wiederherstellen: Besitzer und Admins. Endgültig löschen: Papierkorb (Admins).
-- Teilen wie bei Presets: nur Stufe `use`, an Nutzer oder „Alle“; Empfänger können nicht ändern und nicht weiterteilen.
+- Teilen wie bei Presets: nur Stufe `use`, an Nutzer oder „Alle“; Empfänger können nicht ändern. Weiterteilen wie bei Presets (`can_reshare`, Standard aus, nur Besitzer und Admins setzen ihn; Weitergaben nur an einzelne Nutzer, mit Wegfall; [presets.md](presets.md)). Profile werden nie zur Bearbeitung geteilt (F18). `share_blocked` und geerbte Sperren gibt es bei Profilen nicht (E68).
 - Verwendbar (Liste, Auswahl im Modul): nicht gelöscht und Besitzer, freigegeben für den Nutzer oder „Alle“; Admins: alle nicht gelöschten.
 - Namen und Stände bestehender Profile sind für alle angemeldeten Nutzer lesbar (Anzeige in Presets und Workflows); die Werte eines Stands sind lesbar, wenn das Profil verwendbar ist oder ein Modul eines lesbaren Workflows bzw. ein sichtbares Preset genau diesen Stand trägt.
 
@@ -35,7 +35,7 @@ Eintrag: `{"id", "module_type_id", "kind", "name", "owner", "revision", "values"
 - `PUT /api/v1/profiles/{id}` mit `{name, values}` → `200`, `revision + 1` (unverändert: kein neuer Stand).
 - `DELETE /api/v1/profiles/{id}` → `204`, setzt `deleted_at` (Papierkorb, `object_type = "profile"`, Wiederherstellen und Fristen wie bei Presets).
 - `GET /api/v1/profiles/{id}/revisions/{revision}` → `{"profile_id", "revision", "name", "values"}`.
-- Freigaben: `GET`/`PUT /api/v1/access/profile/{id}/shares` (Besitzer und Admins), Stufe nur `use`.
+- Freigaben: `GET`/`PUT /api/v1/access/profile/{id}/shares` (Besitzer und Admins, mit `can_reshare`; Weitergebende nur ihre eigenen Weitergaben), Stufe nur `use`. Eintrag zusätzlich `can_reshare` und `can_share`.
 - Live-Kanal: `profiles` (und `object_shares`).
 
 Prüfungen (Reihenfolge, wörtlich):

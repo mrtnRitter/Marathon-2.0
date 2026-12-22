@@ -16,7 +16,7 @@ import type { AccessShares, FieldValue, ModuleSetting, ModuleType, Preset, Profi
 import { use_data } from '../data/use_data'
 import { subscribe_live } from '../data/live'
 import { format_datetime } from '../lib/format'
-import { module_entry_matches, module_filter_counts, module_has_visible_entries, type ModuleEntryMatch, type ModuleFilter } from '../lib/module_filters'
+import { module_entry_matches, module_filter_counts, module_has_visible_entries, owner_label, type ModuleEntryMatch, type ModuleFilter } from '../lib/module_filters'
 import { group_module_presets, preset_display_name, preset_share_label } from '../lib/module_presets'
 import { module_profile_refs, profile_share_label } from '../lib/profiles'
 import { to_path_ref } from '../lib/path_ref'
@@ -103,7 +103,7 @@ function ProfilesSection({ module_type, profiles, selected, on_selection_change,
                 </td>
                 <td><button type="button" className="list-name" onClick={event => { event.stopPropagation(); on_open(profile) }} onDoubleClick={event => event.stopPropagation()}>{profile.name}</button></td>
                 {multiple_kinds && <td>{kind_labels.get(profile.kind) ?? profile.kind}</td>}
-                <td>{profile.owner?.display_name || profile.owner?.email || 'Admin'}</td>
+                <td>{owner_label(profile.owner)}</td>
                 <td>{profile_share_label(profile)}</td>
                 <td>{profile.revision}</td>
                 <td>{format_datetime(profile.updated_at)}</td>
@@ -343,7 +343,7 @@ export function ModulesPage() {
                                 set_selected_preset_ids(current => checked ? [...new Set([...current, ...selectable_preset_ids])] : current.filter(id => !selectable_preset_ids.includes(id)))
                               }} />}
                           </th>
-                          <th>Name</th><th>Freigabe</th><th>Stand</th><th>Geändert</th><th></th>
+                          <th>Name</th><th>Besitzer</th><th>Freigabe</th><th>Stand</th><th>Geändert</th><th></th>
                         </tr></thead>
                         <tbody>{selected_module_presets.map(preset => {
                           const selectable = !preset.is_standard
@@ -357,6 +357,7 @@ export function ModulesPage() {
                                   onChange={event => set_selected_preset_ids(event.currentTarget.checked ? [...selected_preset_ids, preset.id] : selected_preset_ids.filter(id => id !== preset.id))} />}
                               </td>
                               <td><button type="button" className="list-name" onClick={event => { event.stopPropagation(); set_panel_state({ module_type: selected_module, preset }) }} onDoubleClick={event => event.stopPropagation()}>{preset.name}</button></td>
+                              <td>{owner_label(preset.owner)}</td>
                               <td>{shares_loading ? 'Lade' : preset_share_label(shares_data[preset.id]?.shares)}</td>
                               <td>{preset.revision}</td>
                               <td>{format_datetime(preset.updated_at)}</td>

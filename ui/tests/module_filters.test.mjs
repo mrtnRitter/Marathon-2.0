@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { module_entry_matches, module_filter_counts, module_has_visible_entries } from '../src/lib/module_filters.ts'
+import { module_entry_matches, module_filter_counts, module_has_visible_entries, owner_label } from '../src/lib/module_filters.ts'
 
 const user = { id: 'user-1', is_admin: false }
 const admin = { id: 'admin-1', is_admin: true }
@@ -59,4 +59,10 @@ test('module visibility includes profile-only modules under matching filters', (
 test('admins exclude modules with no own entries from the own filter', () => {
   const foreign_entry = { owner_id: 'user-2', shared: true }
   assert.equal(module_has_visible_entries([foreign_entry], [], 'own', admin), false)
+})
+
+test('owner label prefers the display name, then email, then Admin', () => {
+  assert.equal(owner_label({ display_name: 'Eva', email: 'e@x' }), 'Eva')
+  assert.equal(owner_label({ display_name: '', email: 'e@x' }), 'e@x')
+  assert.equal(owner_label(null), 'Admin')
 })

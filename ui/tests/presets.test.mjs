@@ -122,3 +122,125 @@ test('preset name validation ignores module names and excludes the current prese
   assert.equal(preset_name_error('Copy', []), null)
   assert.equal(preset_name_error('Transcode', [preset, { id: 'other', name: 'Transcode' }], preset), 'Name bereits vergeben: Transcode')
 })
+
+async function render_preset_panel(component_path, export_name, props, state_overrides = {}) {
+  const { rolldown } = await import('rolldown')
+  const preset_helpers = await import('../src/lib/presets.ts')
+  const setting_rules = await import('../src/lib/preset_setting_rules.ts')
+  const calls = []
+  let state_index = 0
+  const react = {
+    useState(initial) {
+      const index = state_index++
+      const value = Object.hasOwn(state_overrides, index) ? state_overrides[index] : typeof initial === 'function' ? initial() : initial
+      return [value, () => {}]
+    },
+    useRef: value => ({ current: value }),
+    useLayoutEffect: effect => { effect() },
+  }
+  const jsx = (type, element_props) => ({ type, props: element_props })
+  const api = {
+    ApiError: class ApiError extends Error {},
+    create_preset: async body => { calls.push({ method: 'create', body }); return { id: 'saved', revision: 1, ...body } },
+    update_preset: async (id, body) => { calls.push({ method: 'update', id, body }); return { id, revision: 2, ...body } },
+    get_module_types: () => [], list_presets: () => [], list_profiles: () => [], get_profile_refs: () => ({}),
+  }
+  const dependencies = {
+    react,
+    'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
+    '../../data/api': api,
+    '../../data/auth': { use_auth_user: () => ({ id: 'admin', role: 'admin' }) },
+    '../../data/use_data': { use_data: () => ({ data: [] }) },
+    '../../lib/presets': preset_helpers,
+    '../../lib/preset_setting_rules': setting_rules,
+    '../../lib/path_ref': { to_path_ref: value => ({ path: value }), typed_path_ref: value => value },
+    '../../lib/profiles': { module_profile_refs: () => [], profile_hints: () => [], choose_profile: () => ({}), accept_profile_update: () => ({}) },
+  }
+  const local_require = name => {
+    if (Object.hasOwn(dependencies, name)) return dependencies[name]
+    if (name.endsWith('.css')) return {}
+    if (name.startsWith('../../components/')) {
+      const component_name = name.split('/').at(-1)
+      return { [component_name]: component_name }
+    }
+    throw new Error(`Unexpected dependency: ${name}`)
+  }
+  const entry = new URL(component_path, import.meta.url).pathname
+  const build = await rolldown({ input: entry, external: id => id !== entry })
+  const output = (await build.generate({ format: 'cjs' })).output[0].code
+  await build.close()
+  const exports = {}
+  new Function('require', 'exports', output)(local_require, exports)
+  const root = exports[export_name](props)
+  const find = (element, type) => {
+    if (!element || typeof element !== 'object') return null
+    if (element.type === type) return element
+    for (const child of [element.props?.children].flat(Infinity)) {
+      const found = find(child, type)
+      if (found) return found
+    }
+    return null
+  }
+  const controls = find(root, export_name === 'PresetPanel' ? 'SlidePanel' : 'Toolbar')
+  assert.ok(controls)
+  await controls.props.actions.find(action => action.primary).on_click()
+  assert.equal(calls.length, 1)
+  return calls[0]
+}
+
+const legacy_transcode_type = {
+  id: 'transcode', settings: [
+    { key: 'renditions', label: 'Ausgänge', type: 'rows', default: [] },
+    { key: 'encoder', label: 'Encoder', type: 'select', default: 'Automatisch', options: ['Automatisch', 'CPU'] },
+  ],
+}
+const legacy_row = { name: 'HD', target: '/archive' }
+const legacy_transcode_settings = { target: 'obsolete', renditions: [legacy_row], encoder: 'CPU' }
+const legacy_transcode_preset = {
+  id: 'legacy', name: 'Legacy', description: '', module_type_id: 'transcode', revision: 1,
+  settings: legacy_transcode_settings, locked_keys: ['encoder', 'target', '_preset', 'renditions'], hidden_keys: ['encoder', '_preset', 'target', 'renditions'],
+}
+
+test('legacy preset payload: module panel removes obsolete top-level settings without changing row targets', async () => {
+  const call = await render_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
+    module_type: legacy_transcode_type, preset: legacy_transcode_preset, on_close() {}, on_changed() {},
+  })
+  assert.equal(call.method, 'update')
+  assert.deepEqual(call.body.settings, { renditions: [legacy_row], encoder: 'CPU' })
+  assert.deepEqual(call.body.locked_keys, ['_preset', 'renditions', 'encoder'])
+  assert.deepEqual(call.body.hidden_keys, ['renditions', 'encoder'])
+  const created = await render_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
+    module_type: legacy_transcode_type, preset: null, on_close() {}, on_changed() {},
+  }, { 0: 'New preset' })
+  assert.equal(created.method, 'create')
+  assert.deepEqual(created.body.settings, { renditions: [], encoder: 'Automatisch' })
+})
+
+test('legacy preset payload: editor creation and overwrite filter settings and preset lists by schema', async () => {
+  const props = {
+    module: { name: 'Legacy', settings: legacy_transcode_settings }, module_type: legacy_transcode_type,
+    presets: [legacy_transcode_preset], on_saved() {}, on_close() {}, on_saving_change() {},
+  }
+  const created = await render_preset_panel('../src/features/workflow-editor/SavePresetPanel.tsx', 'SavePresetPanel', props)
+  assert.equal(created.method, 'create')
+  assert.deepEqual(created.body.settings, { renditions: [legacy_row], encoder: 'CPU' })
+  const updated = await render_preset_panel('../src/features/workflow-editor/SavePresetPanel.tsx', 'SavePresetPanel', props, { 2: 'legacy' })
+  assert.equal(updated.method, 'update')
+  assert.deepEqual(updated.body.settings, { renditions: [legacy_row], encoder: 'CPU' })
+  assert.deepEqual(updated.body.locked_keys, ['_preset', 'renditions', 'encoder'])
+  assert.deepEqual(updated.body.hidden_keys, ['renditions', 'encoder'])
+  for (const id of ['copy', 'move']) {
+    const module_type = { id, settings: [{ key: 'target', label: 'Ordner', type: 'text', default: '' }] }
+    const copied = await render_preset_panel('../src/features/workflow-editor/SavePresetPanel.tsx', 'SavePresetPanel', {
+      ...props, module: { name: 'Copy', settings: { target: '/destination' } }, module_type, presets: [],
+    })
+    assert.deepEqual(copied.body.settings, { target: '/destination' })
+    const existing = { ...legacy_transcode_preset, id, module_type_id: id, locked_keys: ['target'], hidden_keys: ['target'] }
+    const overwritten = await render_preset_panel('../src/features/workflow-editor/SavePresetPanel.tsx', 'SavePresetPanel', {
+      ...props, module: { name: 'Copy', settings: { target: '/destination' } }, module_type, presets: [existing],
+    }, { 2: id })
+    assert.deepEqual(overwritten.body.settings, { target: '/destination' })
+    assert.deepEqual(overwritten.body.locked_keys, ['target'])
+    assert.deepEqual(overwritten.body.hidden_keys, ['target'])
+  }
+})

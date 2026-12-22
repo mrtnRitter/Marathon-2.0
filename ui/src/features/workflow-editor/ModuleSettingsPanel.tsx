@@ -3,12 +3,14 @@ import { Button } from '../../components/Button'
 import { FormField, FormSection } from '../../components/FormField'
 import { Icon } from '../../components/Icon'
 import { RowsField } from '../../components/RowsField'
-import { ApiError, create_profile, get_profile_refs, get_preset_revision, list_presets, list_profiles } from '../../data/api'
+import { notify } from '../../components/Toast'
+import { ApiError, create_profile, get_profile_refs, find_preset_revision, get_preset_revision, list_presets, list_profiles } from '../../data/api'
 import { use_auth_user } from '../../data/auth'
 import { use_data } from '../../data/use_data'
 import type { FieldSpec, FieldValue, ModuleSettingColumn, PresetRevision, Profile, ProfileKind, ProfileRef, RowValue, WorkflowModule } from '../../data/types'
 import { parse_extensions, rename_block_for_profile, run_block_profile_request, setting_errors } from '../../lib/module_settings'
 import { open_output_after_change } from '../../lib/output_list'
+import { with_timeout } from '../../lib/with_timeout'
 import { current_page, page_direction, pop_page, push_page, type PanelPage } from '../../lib/panel_pages'
 import { accept_profile_update, choose_profile, column_profile_kind, default_profile_values, module_profile_refs, profile_hints } from '../../lib/profiles'
 import { check_messages, local_path_hint, local_paths, row_path_key } from '../../lib/local_hints'
@@ -53,31 +55,33 @@ function block_rows(spec: FieldSpec, settings: WorkflowModule['settings']): RowV
 type PresetRevisionWithHidden = PresetRevision & { hidden_keys?: string[] }
 type GraphPresetInfo = NonNullable<WorkflowModule['preset']> & { hidden_keys?: string[]; deleted?: boolean }
 
-const preset_revision_cache = new Map<string, Promise<PresetRevisionWithHidden>>()
+const preset_revision_cache = new Map<string, PresetRevisionWithHidden>()
 
-function cached_preset_revision(id: string, revision: number): Promise<PresetRevisionWithHidden> {
+async function cached_preset_revision(id: string, revision: number): Promise<PresetRevisionWithHidden> {
   const key = JSON.stringify([id, revision])
   const cached = preset_revision_cache.get(key)
   if (cached) return cached
-  const request = get_preset_revision(id, revision) as Promise<PresetRevisionWithHidden>
-  preset_revision_cache.set(key, request)
-  void request.catch(() => {
-    if (preset_revision_cache.get(key) === request) preset_revision_cache.delete(key)
-  })
-  return request
+  const result = await get_preset_revision(id, revision)
+  preset_revision_cache.set(key, result)
+  return result
 }
 
+async function load_preset_lock_revision(id: string, revision: number, signal: AbortSignal, refresh: boolean, is_current: () => boolean): Promise<PresetRevisionWithHidden | null> {
+  const key = JSON.stringify([id, revision])
+  if (refresh) preset_revision_cache.delete(key)
+  const cached = preset_revision_cache.get(key)
+  if (cached) return cached
+  const result = await find_preset_revision(id, revision, signal)
+  signal.throwIfAborted()
+  if (!is_current()) throw new DOMException('Abgebrochen', 'AbortError')
+  if (result) preset_revision_cache.set(key, result)
+  return result
+}
 
-function PresetSettingIndicator({ icon }: { icon: 'lock' | 'eye-off' }) {
-  if (icon === 'lock') return <Icon name="lock" size="sm" />
-  return (
-    <span aria-hidden="true" className="module-preset-eye-off">
-      <Icon name="eye" size="sm" />
-      <svg className="icon icon-sm module-preset-eye-slash" viewBox="0 0 14 14">
-        <path d="M2 2l10 10" stroke="currentColor" />
-      </svg>
-    </span>
-  )
+/** Distinguish a missing revision from a failed load without unlocking on errors. */
+export function preset_lock_load_result(revision: Pick<PresetRevision, 'locked_keys'> & { hidden_keys?: string[] } | null, failed: boolean): { locked_keys: string[] | null; hidden_keys: string[] | null; missing: boolean } {
+  if (failed) return { locked_keys: null, hidden_keys: null, missing: false }
+  return { locked_keys: revision?.locked_keys ?? [], hidden_keys: revision?.hidden_keys ?? [], missing: revision === null }
 }
 
 /** Settings form generated from the module type description. */
@@ -104,7 +108,8 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const return_to_module = () => navigate(() => initial_navigation.stack)
   const [applying_update, set_applying_update] = useState(false)
   const [preset_update_error, set_preset_update_error] = useState<string | null>(null)
-  const [lock_state, set_lock_state] = useState<{ key: string; locked_keys: string[] | null; hidden_keys: string[] | null; error: string | null } | null>(null)
+  const [lock_state, set_lock_state] = useState<{ key: string; locked_keys: string[] | null; hidden_keys: string[] | null; missing: boolean } | null>(null)
+  const [missing_preset, set_missing_preset] = useState<{ module_id: string; id: string; revision: number; name: string | null } | null>(null)
   const local_hints = useContext(LocalHintsContext)
   const user = use_auth_user()
   const is_admin = user?.role === 'admin'
@@ -127,35 +132,60 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const { data: profile_ref_info } = use_data<Record<string, ProfileRef>>(() => has_profiles && profile_reference_ids.length ? get_profile_refs(profile_reference_ids) : Promise.resolve({}), [data.module.type_id, has_profiles, profile_reference_key], { live: ['profiles', 'object_shares'] })
   const current_preset_ref = preset_ref(data.module.settings)
   const graph_preset = data.module.preset as GraphPresetInfo | null | undefined
-  const preset_key = current_preset_ref ? JSON.stringify([current_preset_ref.id, current_preset_ref.revision]) : 'none'
-  const graph_locked_key = [...(graph_preset?.locked_keys ?? []), ...(graph_preset?.hidden_keys ?? [])].join('\0')
-  const graph_preset_key = JSON.stringify([graph_preset?.id ?? null, graph_preset?.revision ?? null, graph_locked_key, graph_preset?.deleted ?? false])
-
+  const graph_preset_deleted = Boolean(current_preset_ref && graph_preset?.id === current_preset_ref.id && graph_preset.deleted)
+  const graph_preset_key = JSON.stringify([graph_preset?.id ?? null, graph_preset?.revision ?? null, graph_preset?.locked_keys ?? [], graph_preset?.hidden_keys ?? [], graph_preset?.deleted ?? false])
+  const preset_key = JSON.stringify([data.module.id, current_preset_ref?.id ?? null, current_preset_ref?.revision ?? null, graph_preset_key])
+  const lock_key_ref = useRef(preset_key)
+  lock_key_ref.current = preset_key
 
   useEffect(() => {
     if (!current_preset_ref) {
-      set_lock_state({ key: preset_key, locked_keys: [], hidden_keys: [], error: null })
+      set_lock_state({ key: preset_key, ...preset_lock_load_result(null, false), missing: false })
       return
     }
-    if (graph_preset?.id === current_preset_ref.id && graph_preset.revision === current_preset_ref.revision) {
-      set_lock_state({ key: preset_key, locked_keys: graph_preset.locked_keys, hidden_keys: graph_preset.hidden_keys ?? [], error: null })
+    if (!graph_preset_deleted && graph_preset?.id === current_preset_ref.id && graph_preset.revision === current_preset_ref.revision) {
+      set_lock_state({ key: preset_key, ...preset_lock_load_result(graph_preset, false) })
+      set_missing_preset(current => current?.module_id === data.module.id ? null : current)
       return
     }
+    const controller = new AbortController()
     let active = true
-    set_lock_state({ key: preset_key, locked_keys: null, hidden_keys: null, error: null })
-    void cached_preset_revision(current_preset_ref.id, current_preset_ref.revision)
-      .then(revision => { if (active) set_lock_state({ key: preset_key, locked_keys: revision.locked_keys, hidden_keys: revision.hidden_keys ?? [], error: null }) })
-      .catch(() => { if (active) set_lock_state({ key: preset_key, locked_keys: null, hidden_keys: null, error: 'Gesperrte Einstellungen konnten nicht geladen werden.' }) })
-    return () => { active = false }
+    set_lock_state({ key: preset_key, ...preset_lock_load_result(null, true) })
+    void with_timeout(signal => load_preset_lock_revision(current_preset_ref.id, current_preset_ref.revision, signal, graph_preset_deleted, () => lock_key_ref.current === preset_key), 15_000, controller.signal)
+      .then(revision => {
+        const module = module_ref.current
+        const reference = preset_ref(module.settings)
+        if (!active || controller.signal.aborted || lock_key_ref.current !== preset_key || module.id !== data.module.id || reference?.id !== current_preset_ref.id || reference.revision !== current_preset_ref.revision) return
+        if (revision === null && graph_preset?.id === reference.id) {
+          set_lock_state({ key: preset_key, ...preset_lock_load_result(null, true) })
+          set_missing_preset(current => current?.module_id === module.id ? null : current)
+          return
+        }
+        const result = preset_lock_load_result(revision, false)
+        set_lock_state({ key: preset_key, ...result })
+        if (!result.missing) {
+          set_missing_preset(current => current?.module_id === module.id ? null : current)
+          return
+        }
+        const name = (graph_preset?.id === reference.id ? graph_preset.name : null) ?? presets?.find(preset => preset.id === reference.id)?.name ?? null
+        set_missing_preset({ module_id: module.id, id: reference.id, revision: reference.revision, name })
+      })
+      .catch(error => {
+        if (!active || controller.signal.aborted || lock_key_ref.current !== preset_key) return
+        set_lock_state({ key: preset_key, ...preset_lock_load_result(null, true) })
+        if (error instanceof DOMException && error.name === 'TimeoutError') notify('Server nicht erreichbar')
+      })
+    return () => { active = false; controller.abort() }
   }, [preset_key, graph_preset_key])
 
   const lock_keys_known = !current_preset_ref || (lock_state?.key === preset_key && lock_state.locked_keys !== null && lock_state.hidden_keys !== null)
   const stored_locked_keys = lock_state?.key === preset_key ? lock_state.locked_keys ?? [] : []
   const stored_hidden_keys = lock_state?.key === preset_key ? lock_state.hidden_keys ?? [] : []
   const locked_keys = lock_keys_known ? [...stored_locked_keys, ...stored_hidden_keys] : data.module_type.settings.map(spec => spec.key)
-  const lock_load_error = lock_state?.key === preset_key ? lock_state.error : null
+  const missing_current = missing_preset?.module_id === data.module.id && (!current_preset_ref || (missing_preset.id === current_preset_ref.id && missing_preset.revision === current_preset_ref.revision && graph_preset?.id !== current_preset_ref.id))
+  const missing_preset_name = (graph_preset?.id === missing_preset?.id ? graph_preset?.name : null) ?? missing_preset?.name ?? presets?.find(preset => preset.id === missing_preset?.id)?.name ?? null
   const preset_options = module_preset_options(presets ?? [], data.module_type)
-  const selected_preset_id = current_preset_ref && !graph_preset?.deleted
+  const selected_preset_id = current_preset_ref && !missing_current && !graph_preset_deleted
     && presets?.some(preset => preset.id === current_preset_ref.id) ? current_preset_ref.id : ''
   const errors = setting_errors(data.module_type, data.module.settings, focus_key, true)
   const path_hints = local_hints
@@ -176,6 +206,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     if (read_only || !on_change) return
     const selected = presets?.find(preset => preset.id === preset_id)
     if (!selected) return
+    set_missing_preset(null)
     on_change({
       ...data.module,
       name: selected.name,
@@ -251,7 +282,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const editable_page = Boolean(on_change && !read_only && page_setting && !locked_keys.includes(page_setting.key))
   const can_edit_profile = editable_page && Boolean(profiles?.find(profile => profile.id === profile_reference?.id)?.can_edit)
   const page_valid = page.kind === 'module' || (page.kind === 'preset' ? can_save_preset
-    : Boolean(page_setting && page_row
+    : Boolean(page_setting && page_row && (lock_keys_known || is_admin)
       && !preset_setting_display(page_setting.key, locked_keys, lock_keys_known ? stored_hidden_keys : [], Boolean(is_admin)).hidden
       && (page.mode === 'edit' || (profile_target && editable_page))))
   useLayoutEffect(() => {
@@ -319,7 +350,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     Number(left.layout === 'blocks') - Number(right.layout === 'blocks')) : data.module_type.settings
   const module_content = <div className={`module-settings-form${read_only ? ' read-only' : ''}`}>
     <div className="module-settings-fields">
-      {path_hints.length > 0 && <div className="module-settings-local-hints" role="status">
+      {(lock_keys_known || is_admin) && path_hints.length > 0 && <div className="module-settings-local-hints" role="status">
         {path_hints.map(({ key, hint }, index) => {
           const action = hint.action
           return <div className="module-settings-local-hint" key={`${key}-${index}`}>
@@ -341,11 +372,11 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
               {!selected_preset_id && <option value="" disabled>Preset wählen</option>}
               {preset_options.map(option => <option key={option.preset.id} value={option.preset.id}>{option.label}</option>)}
             </select>
-            {preset_selection_locked && <span className="form-field-help module-preset-setting-status"><Icon name="lock" size="sm" />Gesperrt</span>}
           </div>
         </div>}
-        {graph_preset?.deleted && current_preset_ref && <div className="module-settings-local-hints" role="status">
-          <div className="module-settings-local-hint"><span>Preset „{graph_preset.name}“ wurde gelöscht.</span></div>
+        {(missing_current || graph_preset_deleted) && <div className="module-settings-local-hints" role="status">
+          <div className="module-settings-local-hint"><span>{(missing_current ? missing_preset_name : graph_preset?.name)
+            ? `Preset „${missing_current ? missing_preset_name : graph_preset?.name}“ wurde gelöscht.` : 'Preset wurde gelöscht.'}</span></div>
         </div>}
         {has_preset_update && <div className="module-settings-local-hints" role="status">
           <div className="module-settings-local-hint">
@@ -354,15 +385,10 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
           </div>
           {preset_update_error && <div className="form-field-error" role="alert">{preset_update_error}</div>}
         </div>}
-        {lock_load_error && <div className="form-field-error" role="alert">{lock_load_error}</div>}
-        {settings.map(spec => {
+        {(lock_keys_known || is_admin) && settings.map(spec => {
           const display = preset_setting_display(spec.key, locked_keys, lock_keys_known ? stored_hidden_keys : [], Boolean(is_admin))
           if (display.hidden) return null
           const is_locked = !lock_keys_known || display.locked
-          const status = is_locked && <span className="form-field-help module-preset-setting-status">
-            {lock_keys_known && display.icon && <PresetSettingIndicator icon={display.icon} />}
-            {lock_keys_known ? display.hint : 'Einstellungen konnten nicht geladen werden.'}
-          </span>
           if (spec.type === 'rows') {
             const setting_refs = module_profile_refs({ ...data.module_type, settings: [spec] }, data.module.settings)
             const setting_hints = profile_hints(setting_refs, profile_ref_info ?? {})
@@ -395,7 +421,6 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
                     </div>
                   })}
                 </div>}
-                {status}
               </div>
             )
           }
@@ -407,7 +432,6 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
               value={data.module.settings[spec.key]}
               disabled={read_only || is_locked}
               error={check_error ?? errors[spec.key]}
-              addon={status}
               on_change={value => {
                 if (spec.type === 'extensions') set_focus_key(spec.key)
                 update_settings(spec.key, value)
