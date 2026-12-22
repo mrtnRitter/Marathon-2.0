@@ -58,11 +58,14 @@ type GraphPresetInfo = NonNullable<WorkflowModule['preset']> & { hidden_keys?: s
 
 const preset_revision_cache = new Map<string, PresetRevisionWithHidden>()
 
-async function cached_preset_revision(id: string, revision: number): Promise<PresetRevisionWithHidden> {
+async function cached_preset_revision(
+  id: string, revision: number, options: { signal: AbortSignal; deadline_signal: AbortSignal },
+): Promise<PresetRevisionWithHidden> {
   const key = JSON.stringify([id, revision])
   const cached = preset_revision_cache.get(key)
   if (cached) return cached
-  const result = await get_preset_revision(id, revision)
+  const result = await get_preset_revision(id, revision, options)
+  options.deadline_signal.throwIfAborted()
   preset_revision_cache.set(key, result)
   return result
 }
@@ -113,6 +116,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     navigate(pop_page)
   }
   const return_to_module = () => navigate(() => initial_navigation.stack)
+  const pending_adoption = useRef<AbortController | null>(null)
   const [applying_update, set_applying_update] = useState(false)
   const [preset_update_error, set_preset_update_error] = useState<string | null>(null)
   const [lock_state, set_lock_state] = useState<{ key: string; locked_keys: string[] | null; hidden_keys: string[] | null; missing: boolean } | null>(null)
@@ -224,35 +228,70 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     profile_setting: key => lock_keys_known ? preset_setting_display(key, locked_keys, stored_hidden_keys, Boolean(is_admin)) : null,
   })
 
+  useLayoutEffect(() => {
+    set_applying_update(false)
+    set_preset_update_error(null)
+    return () => {
+      const controller = pending_adoption.current
+      pending_adoption.current = null
+      controller?.abort()
+    }
+  }, [data.module.id, current_preset_ref?.id, current_preset_ref?.revision, read_only])
+
   const accept_preset_update = async () => {
     const reference = current_preset_ref
     const module_id = data.module.id
-    const current_revision = data.module.preset?.current_revision
-    if (!reference || !current_revision || applying_update) return
+    if (!on_change || read_only || !reference || !graph_preset || pending_adoption.current) return
+    const controller = new AbortController()
+    const is_current = () => {
+      const module = module_ref.current
+      const current_reference = preset_ref(module.settings)
+      return pending_adoption.current === controller && module.id === module_id
+        && current_reference?.id === reference.id && current_reference.revision === reference.revision
+    }
+    pending_adoption.current = controller
     set_applying_update(true)
     set_preset_update_error(null)
     try {
-      const [old_revision, new_revision] = await Promise.all([
-        cached_preset_revision(reference.id, reference.revision),
-        cached_preset_revision(reference.id, current_revision),
-      ])
+      const [old_revision, new_revision] = await with_timeout(deadline_signal => {
+        const signal = controller.signal
+        const options = { signal, deadline_signal: AbortSignal.any([signal, deadline_signal]) }
+        return Promise.all([
+          cached_preset_revision(reference.id, reference.revision, options),
+          cached_preset_revision(reference.id, graph_preset.current_revision, options),
+        ])
+      }, 30_000, controller.signal)
+      if (!is_current()) return
       const current_module = module_ref.current
-      const current_reference = preset_ref(current_module.settings)
-      if (current_module.id !== module_id || !current_reference || current_reference.id !== reference.id || current_reference.revision !== reference.revision) return
       const updated_preset = presets?.find(preset => preset.id === reference.id)
-      on_change?.({
+      on_change({
         ...current_module,
         ...(updated_preset ? { name: updated_preset.name, description: updated_preset.description } : {}),
         settings: apply_preset_update(current_module.settings, old_revision.settings, new_revision.settings, new_revision.locked_keys, new_revision.revision, new_revision.hidden_keys ?? []),
       })
+      notify(`Preset „${updated_preset?.name ?? graph_preset.name}“ übernommen`)
     } catch (error) {
-      const current_reference = preset_ref(module_ref.current.settings)
-      if (module_ref.current.id !== module_id || current_reference?.id !== reference.id || current_reference.revision !== reference.revision) return
-      const detail = error instanceof ApiError ? error.detail : error instanceof Error ? error.message : 'Preset-Stände konnten nicht geladen werden.'
-      set_preset_update_error(detail)
+      controller.abort()
+      if (!is_current()) return
+      if (error instanceof DOMException && error.name === 'TimeoutError') {
+        notify('Übernehmen dauert zu lange. Versuche es erneut.')
+      } else {
+        const detail = error instanceof ApiError ? error.detail : error instanceof Error ? error.message : 'Preset-Stände konnten nicht geladen werden.'
+        set_preset_update_error(detail)
+      }
     } finally {
-      set_applying_update(false)
+      if (pending_adoption.current === controller) {
+        pending_adoption.current = null
+        set_applying_update(false)
+      }
     }
+  }
+
+  const accept_profile_revision = (id: string, revision: number) => {
+    const profile = profile_ref_info?.[id]
+    if (!on_change || !profile) return
+    on_change({ ...data.module, settings: accept_profile_update(data.module.settings, data.module_type, id, revision) })
+    notify(`Profil „${profile.name}“ übernommen`)
   }
 
   const update_block_profile = (spec: FieldSpec, row_index: number, column: ModuleSettingColumn, profile: Profile | null) => {
@@ -423,10 +462,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
               <span><IssueMark issues={[text]} /><span>{text}</span></span>
               {!read_only && accept_revision !== undefined && (kind === 'preset'
                 ? <Button label="Übernehmen" size="md" disabled={applying_update} on_click={() => { void accept_preset_update() }} />
-                : on_change && <Button label="Übernehmen" size="md" on_click={() => on_change({
-                  ...data.module,
-                  settings: accept_profile_update(data.module.settings, data.module_type, id, accept_revision),
-                })} />)}
+                : on_change && <Button label="Übernehmen" size="md" on_click={() => accept_profile_revision(id, accept_revision)} />)}
             </div>
             {kind === 'preset' && accept_revision !== undefined && preset_update_error && <div className="form-field-error" role="alert">{preset_update_error}</div>}
           </div>

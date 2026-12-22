@@ -213,7 +213,17 @@ function lock_panel(request, module = { id: 'module', type_id: 'transcode', sett
       },
     }
     if (name === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props: props ?? {} }), jsxs: (type, props) => ({ type, props: props ?? {} }) }
-    if (name.endsWith('/api')) return { ApiError: MockApiError, update_preset: (...args) => state.update_preset(...args), find_preset_revision: api_call, get_preset_revision: async (id, revision) => { const result = await api_call(id, revision); if (!result) throw new MockApiError(404); return result } }
+    if (name.endsWith('/api')) return {
+      ApiError: MockApiError,
+      update_preset: (...args) => state.update_preset(...args),
+      find_preset_revision: api_call,
+      async get_preset_revision(id, revision, options) {
+        state.requests.push({ id, revision, options })
+        const result = await (state.get_preset_revision ?? request)(id, revision, options)
+        if (!result) throw new MockApiError(404)
+        return result
+      },
+    }
     if (name.endsWith('/Toast')) return { notify: message => state.notifications.push(message) }
     if (name.endsWith('/auth')) return { use_auth_user: () => ({ role: state.role ?? role }) }
     if (name.endsWith('/use_data')) return { use_data: () => { const index = state.data_index++; return { data: index === 0 ? state.preset_data : index === 1 ? state.profiles : index === 2 ? state.profile_refs ?? {} : [], reload() {} } } }
@@ -759,23 +769,150 @@ test('reference with extra properties must fail closed before and after effects'
 })
 
 
-test('late preset adoption does not update another module with the same reference', async () => {
-  const results = [Promise.withResolvers(), Promise.withResolvers()]
-  let next = 0
-  const preset = { id: 'review-async', revision: 1, current_revision: 2, name: 'Alt', locked_keys: [], hidden_keys: [] }
-  const module = { id: 'a', type_id: 'transcode', settings: { quality: 7, _preset: { id: preset.id, revision: 1 } }, preset }
-  const panel = lock_panel(() => results[next++].promise, module, 'admin')
+const adoption_button = tree => panel_nodes(tree, node => node.type === 'Button' && node.props.label === 'Übernehmen')[0]
+const adoption_revision = revision => ({ revision, settings: { quality: 6 + revision }, locked_keys: [], hidden_keys: [] })
+
+function preset_adoption_panel(request, lock_lists = {}) {
+  const preset = { id: 'adopt', revision: 1, current_revision: 2, name: 'Proxy', locked_keys: [], hidden_keys: [], ...lock_lists }
+  const module = { ...make_workflow_module('a', 'Alt', preset), settings: { quality: 7, _preset: { id: preset.id, revision: 1 } } }
+  return { module, panel: lock_panel(request, module) }
+}
+
+test('adopting a preset changes the draft, clears the warning and notifies once', async () => {
+  const { panel, module } = preset_adoption_panel(async (_id, revision) => adoption_revision(revision))
   try {
-    panel.render(); const tree = panel.render()
-    const button = panel_nodes(tree, node => node.type === 'Button' && node.props.label === 'Übernehmen')[0]
-    button.props.on_click()
-    panel.props.data.module = { ...module, id: 'b', settings: { ...module.settings } }
-    panel.render()
-    results[0].resolve({ revision: 1, settings: { quality: 7 }, locked_keys: [], hidden_keys: [] })
-    results[1].resolve({ revision: 2, settings: { quality: 8 }, locked_keys: [], hidden_keys: [] })
-    await panel_flush(); await panel_flush()
-    assert.equal(panel.state.changes, 0)
+    const tree = panel.render()
+    assert.ok(JSON.stringify(tree).includes('Preset „Proxy“ wurde geändert.'))
+    adoption_button(tree).props.on_click()
+    await panel_flush()
+    assert.deepEqual(panel.props.data.module.settings, { quality: 8, _preset: { id: 'adopt', revision: 2 } })
+    assert.equal(panel.state.changes, 1)
+    assert.equal(adoption_button(panel.render()), undefined)
+    assert.deepEqual(panel.state.notifications, ['Preset „Proxy“ übernommen'])
+    panel.props.data.module = module
+    assert.ok(adoption_button(panel.render()))
   } finally { panel.cleanup() }
+})
+
+test('a locked or hidden preset selector adopts values and preserves its updated reference', async () => {
+  for (const key of ['locked_keys', 'hidden_keys']) {
+    const { panel, module } = preset_adoption_panel(async (_id, revision) => ({
+      ...adoption_revision(revision), ...(revision === 1 ? { [key]: ['_preset'] } : {}),
+    }), { [key]: ['_preset'] })
+    panel.state.role = 'user'
+    panel.state.preset_data = [{ ...proxy, id: 'adopt', name: 'Aktuell', description: 'Neue Beschreibung' }]
+    try {
+      panel.render()
+      adoption_button(panel.render()).props.on_click()
+      await panel_flush()
+      assert.deepEqual(panel.props.data.module, { ...module, name: 'Aktuell', description: 'Neue Beschreibung', settings: { quality: 8, _preset: { id: 'adopt', revision: 2 } } })
+      assert.deepEqual(panel.state.notifications, ['Preset „Aktuell“ übernommen'])
+    } finally { panel.cleanup() }
+  }
+})
+
+test('a stuck adoption times out at 30 seconds, ignores a late answer and allows retry', async ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const late = Promise.withResolvers()
+  let retry = false
+  const { panel, module } = preset_adoption_panel(async (_id, revision) => revision === 2 && !retry ? late.promise : adoption_revision(revision))
+  try {
+    const button = adoption_button(panel.render())
+    button.props.on_click()
+    button.props.on_click()
+    await panel_flush()
+    assert.equal(panel.state.requests.length, 2)
+    const options = panel.state.requests.find(request => request.revision === 2).options
+    mock.timers.tick(29_999)
+    await panel_flush()
+    assert.equal(adoption_button(panel.render()).props.disabled, true)
+    assert.deepEqual(panel.state.notifications, [])
+    assert.deepEqual(panel.props.data.module, module)
+    mock.timers.tick(1)
+    await panel_flush()
+    assert.equal(options.deadline_signal.aborted, true)
+    assert.deepEqual(panel.state.notifications, ['Übernehmen dauert zu lange. Versuche es erneut.'])
+    assert.equal(adoption_button(panel.render()).props.disabled, false)
+    assert.deepEqual(panel.props.data.module, module)
+    late.resolve({ ...adoption_revision(2), settings: { quality: 99 } })
+    await panel_flush()
+    assert.equal(panel.state.changes, 0)
+    assert.deepEqual(panel.state.notifications, ['Übernehmen dauert zu lange. Versuche es erneut.'])
+    retry = true
+    adoption_button(panel.render()).props.on_click()
+    await panel_flush()
+    assert.deepEqual(panel.state.notifications, ['Übernehmen dauert zu lange. Versuche es erneut.', 'Preset „Proxy“ übernommen'])
+    assert.equal(panel.props.data.module.settings.quality, 8)
+  } finally { panel.cleanup() }
+})
+
+test('late preset adoption does not update another module with the same reference', async () => {
+  const late = Promise.withResolvers()
+  const { panel, module } = preset_adoption_panel(() => late.promise)
+  const next = { ...module, id: 'b', settings: { ...module.settings, quality: 9 } }
+  try {
+    adoption_button(panel.render()).props.on_click()
+    await panel_flush()
+    const options = panel.state.requests[0].options
+    panel.props.data.module = next
+    panel.render()
+    await panel_flush()
+    assert.equal(options?.signal.aborted, true)
+    assert.equal(options.deadline_signal.aborted, true)
+    assert.equal(adoption_button(panel.render()).props.disabled, false)
+    late.resolve(adoption_revision(2))
+    await panel_flush()
+    assert.equal(panel.state.changes, 0)
+    assert.deepEqual(panel.state.notifications, [])
+    assert.deepEqual(module.settings, { quality: 7, _preset: { id: 'adopt', revision: 1 } })
+    assert.deepEqual(panel.props.data.module.settings, { quality: 9, _preset: { id: 'adopt', revision: 1 } })
+  } finally { panel.cleanup() }
+})
+
+test('closing module settings silently aborts adoption and ignores a late answer', async ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const late = Promise.withResolvers()
+  const { panel, module } = preset_adoption_panel(() => late.promise)
+  adoption_button(panel.render()).props.on_click()
+  await panel_flush()
+  const options = panel.state.requests[0].options
+  panel.cleanup()
+  assert.equal(options?.signal.aborted, true)
+  assert.equal(options.deadline_signal.aborted, true)
+  mock.timers.tick(30_000)
+  late.resolve(adoption_revision(2))
+  await panel_flush()
+  assert.deepEqual(panel.state.notifications, [])
+  assert.deepEqual(panel.props.data.module, module)
+  assert.equal(panel.state.changes, 0)
+})
+
+test('an adoption failure is shown only once even when both revision requests fail', async ({ mock }) => {
+  const { createServer } = await import('vite')
+  const { createElement } = await import('react')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const server = await createServer({ root: new URL('..', import.meta.url).pathname, configFile: false, server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'silent' })
+  const { panel, module } = preset_adoption_panel(() => assert.fail('expected actual revision API'))
+  try {
+    const { get_preset_revision } = await server.ssrLoadModule('/src/data/api.ts')
+    const { ToastHost } = await server.ssrLoadModule('/src/components/Toast.tsx')
+    const failed = 'Preset-Stand nicht verfügbar'
+    const fetch_mock = mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ detail: failed }), { status: 500 }))
+    panel.state.get_preset_revision = get_preset_revision
+    adoption_button(panel.render()).props.on_click()
+    await panel_flush()
+    const tree = panel.render()
+    assert.equal(fetch_mock.mock.callCount(), 2)
+    const errors = panel_nodes(tree, node => node.props?.role === 'alert').map(node => node.props.children)
+    assert.deepEqual(errors, [failed])
+    assert.deepEqual(panel.state.notifications, [])
+    assert.equal(renderToStaticMarkup(createElement(ToastHost)).includes(failed), false)
+    const deadline = panel.state.requests[0].options.deadline_signal
+    assert.ok(fetch_mock.mock.calls.every(call => call.arguments[1].signal === deadline))
+    assert.equal(deadline.aborted, true)
+    assert.deepEqual(panel.props.data.module, module)
+    assert.equal(adoption_button(tree).props.disabled, false)
+  } finally { panel.cleanup(); await server.close() }
 })
 
 
@@ -809,6 +946,7 @@ test('late failed adoption must not show an error on another module', async () =
   try {
     panel.render(); const tree = panel.render()
     panel_nodes(tree, node => node.type === 'Button' && node.props.label === 'Übernehmen')[0].props.on_click()
+    await panel_flush()
     panel.props.data.module = { ...module, id: 'second' }
     panel.render()
     pending[0].reject(new Error('Alter Fehler'))
@@ -949,7 +1087,8 @@ test('preset update unlocks on errors and timeout and ignores replies after swit
         assert.equal(create().disabled, true)
         mock.timers.tick(1)
       } else if (end === 'switch') {
-        panel.props.data.module = { ...module, id: 'second' }
+        await panel_flush()
+    panel.props.data.module = { ...module, id: 'second' }
         panel.render()
       } else panel.cleanup()
       await panel_flush()
@@ -1098,6 +1237,7 @@ test('profile adoption clears the same draft warning and restoring saved setting
     assert.equal(panel.props.data.module.settings.first[0].profile.revision, 2)
     assert.equal(panel.props.data.module.settings.second[0].profile.revision, 2)
     assert.equal(warning(panel.render()).length, 0)
+    assert.deepEqual(panel.state.notifications, ['Profil „Proxy“ übernommen'])
     panel.props.data.module = module
     assert.equal(warning(panel.render()).length, 1)
   } finally { panel.cleanup() }
@@ -1153,4 +1293,18 @@ test('module node shows one warning with preset, profile and visible folder hint
     assert.deepEqual(marks(folder_only)[0].props.issues, [folder_message])
     assert.deepEqual(marks(missing)[0].props.issues, [folder_message])
   }
+})
+
+
+test('an unknown preset selector lock still adopts the new settings', async () => {
+  const preset = { id: 'unknown-lock', revision: 1, current_revision: 2, name: 'Proxy', locked_keys: [], hidden_keys: undefined }
+  const module = { ...make_workflow_module('a', 'Alt', preset), settings: { quality: 7, _preset: { id: preset.id, revision: 1 } } }
+  const panel = lock_panel(async (_id, revision) => ({ ...adoption_revision(revision), hidden_keys: ['_preset'] }), module, 'user')
+  try {
+    panel.render()
+    adoption_button(panel.render()).props.on_click()
+    await panel_flush()
+    assert.deepEqual(panel.props.data.module, { ...module, settings: { quality: 8, _preset: { id: preset.id, revision: 2 } } })
+    assert.deepEqual(panel.state.notifications, ['Preset „Proxy“ übernommen'])
+  } finally { panel.cleanup() }
 })

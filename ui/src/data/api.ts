@@ -340,8 +340,11 @@ export const delete_preset = async (id: string): Promise<void> => {
   await request<null>(`/presets/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
-export const get_preset_revision = (id: string, revision: number): Promise<PresetRevision> =>
-  request<PresetRevision>(`/presets/${encodeURIComponent(id)}/revisions/${revision}`).then(data => data!)
+/** Load a preset revision; with a caller-owned deadline, the caller presents errors. */
+export const get_preset_revision = (
+  id: string, revision: number, options?: { signal?: AbortSignal; deadline_signal?: AbortSignal },
+): Promise<PresetRevision> =>
+  request<PresetRevision>(`/presets/${encodeURIComponent(id)}/revisions/${revision}`, { ...options, quiet: Boolean(options?.deadline_signal) }).then(data => data!)
 
 export const find_preset_revision = (id: string, revision: number, signal?: AbortSignal): Promise<PresetRevision | null> =>
   request<PresetRevision>(`/presets/${encodeURIComponent(id)}/revisions/${revision}`, { signal, allow_404: true })
