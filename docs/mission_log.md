@@ -345,6 +345,7 @@ Niedrige Priorität, ganz hinten (F1).
 ### Zugang und Sicherheit
 
 - [ ] Ausgeblendete Preset-Einstellungen: Die Graphdaten eines Workflows (`GET …/graph`) enthalten deren Werte weiterhin für alle mit Leserecht; die Oberfläche zeigt sie Nutzern nicht. Eine Bereinigung braucht auch die Prüfung der Einstellungen in der Oberfläche (fehlende Pflichtwerte) (CodeZilla, aus E67)
+- [ ] Sperren in den Moduleinstellungen bei stillem Neuladen der Preset-Liste: Liefert der Preset-Stand eines noch nicht gespeicherten Moduls 404, während die Liste im Hintergrund neu lädt, kann kurz „Preset wurde gelöscht.“ erscheinen, und die Einstellungen sind frei. Der Server setzt Sperren beim Speichern durch, ausgeblendete Werte sind für Nutzer schon gefiltert (E67); `use_data` meldet das stille Neuladen nicht als laufend (CodeZilla, aus T8c)
 - [ ] Anbindung an übergeordnetes Ökosystem (SSO / Landingpage mit Tool-Übersicht ohne zweiten Login in Marathon; nutzt `AuthProvider` und `users.external_subject` aus dem Release Zugang & Nutzer)
   - Offen: Übernimmt der übergeordnete Server nur den Login oder auch mehrere Instanzen/Mandanten?
 - [ ] Geführte Ersteinrichtung: Der erste Admin hinterlegt seine E-Mail-Adresse und erhält darüber den Code; der Zugang über das Konto „Server“ per `admin-code` bleibt
