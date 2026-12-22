@@ -6,6 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 
 from marathon.server.api.deps import current_user, get_engine
 from marathon.server.auth.sessions import AuthUser
@@ -29,6 +30,7 @@ class PresetInput(BaseModel):
     name: str
     description: str = ""
     module_type_id: str | None = None
+    base_preset_id: str | None = None
     settings: dict[str, Any] = Field(default_factory=dict)
     locked_keys: list[str] = Field(default_factory=list)
     hidden_keys: list[str] = Field(default_factory=list)
@@ -59,13 +61,9 @@ def _raise_preset_http_error(error: Exception) -> None:
         raise HTTPException(status_code=422, detail=str(error)) from error
     if isinstance(error, PresetConflict):
         raise HTTPException(status_code=409, detail=error.detail) from error
+    if isinstance(error, OperationalError) and getattr(error.orig, "sqlstate", None) in {"55P03", "40P01"}:
+        raise HTTPException(status_code=409, detail="Das Preset wird gerade geändert. Versuche es erneut.") from error
     raise error
-
-
-def _require_admin(user: AuthUser) -> None:
-    """Reject preset management requests from non-administrators."""
-    if not user.is_admin:
-        raise HTTPException(status_code=403, detail="Nur für Admins")
 
 
 @router.get("/presets")
@@ -86,14 +84,13 @@ def post_preset(
     engine: Engine = Depends(get_engine),
 ) -> dict[str, Any]:
     """Create a preset and its first revision."""
-    _require_admin(user)
     try:
         with engine.begin() as connection:
             return create_preset(
                 connection, user, payload.name, payload.description, payload.module_type_id,
-                payload.settings, payload.locked_keys, payload.hidden_keys,
+                payload.settings, payload.locked_keys, payload.hidden_keys, base_preset_id=payload.base_preset_id,
             )
-    except (PresetValidationError, PresetForbidden, PresetConflict, PresetNotFound) as exc:
+    except (PresetValidationError, PresetForbidden, PresetConflict, PresetNotFound, OperationalError) as exc:
         _raise_preset_http_error(exc)
 
 
@@ -105,14 +102,13 @@ def put_preset(
     engine: Engine = Depends(get_engine),
 ) -> dict[str, Any]:
     """Update a preset and append its next revision."""
-    _require_admin(user)
     try:
         with engine.begin() as connection:
             return update_preset(
                 connection, user, preset_id, payload.name, payload.description,
                 payload.settings, payload.locked_keys, payload.hidden_keys, payload.module_type_id,
             )
-    except (PresetValidationError, PresetForbidden, PresetConflict, PresetNotFound) as exc:
+    except (PresetValidationError, PresetForbidden, PresetConflict, PresetNotFound, OperationalError) as exc:
         _raise_preset_http_error(exc)
 
 
@@ -123,11 +119,10 @@ def delete_preset_route(
     engine: Engine = Depends(get_engine),
 ) -> Response:
     """Move a preset to the trash."""
-    _require_admin(user)
     try:
         with engine.begin() as connection:
             delete_preset(connection, user, preset_id)
-    except (PresetForbidden, PresetConflict, PresetNotFound) as exc:
+    except (PresetForbidden, PresetConflict, PresetNotFound, OperationalError) as exc:
         _raise_preset_http_error(exc)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

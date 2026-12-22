@@ -5,8 +5,14 @@ from datetime import datetime
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import OperationalError
 
 from marathon.server.auth.codes import emergency_user_id, unlock
+from marathon.server.db.object_access import lock_user_resharing_objects, prune_reshares
+
+
+class UserShareConflict(Exception):
+    """Raised when concurrent changes prevent deleting a user."""
 
 
 class UserNotFound(Exception):
@@ -95,7 +101,17 @@ def set_user_role(connection: Connection, user_id: str, role: str) -> dict:
 
 
 def delete_user(connection: Connection, user_id: str) -> None:
-    """Delete an account unless it is the emergency or last administrator."""
+    """Delete an account and clean up its transitive delegations in the same transaction."""
+    connection.execute(text("SET LOCAL lock_timeout = '5s'"))
+    try:
+        _delete_user(connection, user_id)
+    except OperationalError as error:
+        if getattr(error.orig, "sqlstate", None) not in {"55P03", "40P01"}:
+            raise
+        raise UserShareConflict from error
+
+
+def _delete_user(connection: Connection, user_id: str) -> None:
     connection.execute(text("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE"))
     row = connection.execute(
         text("SELECT id, email, role FROM users WHERE id = :id FOR UPDATE"), {"id": user_id}
@@ -110,7 +126,11 @@ def delete_user(connection: Connection, user_id: str) -> None:
         ).scalar_one()
         if admin_count <= 1:
             raise LastAdmin
+    # The user row lock prevents new foreign-key references before the cascade.
+    affected = lock_user_resharing_objects(connection, user_id)
     connection.execute(text("DELETE FROM users WHERE id = :id"), {"id": user_id})
+    for object_type, object_id in affected:
+        prune_reshares(connection, object_type, object_id)
 
 
 def unlock_user(connection: Connection, user_id: str) -> bool:

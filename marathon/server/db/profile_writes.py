@@ -51,6 +51,7 @@ def _profile_entry(row: Mapping[str, Any]) -> dict[str, Any]:
             "email": row["owner_email"],
             "display_name": row["owner_display_name"],
         }
+    can_edit = row["viewer_is_admin"] or (row["owner_id"] is not None and row["owner_id"] == row["viewer_id"])
     return {
         "id": row["id"],
         "module_type_id": row["module_type_id"],
@@ -61,7 +62,9 @@ def _profile_entry(row: Mapping[str, Any]) -> dict[str, Any]:
         "values": row["values"],
         "updated_at": row["updated_at"].isoformat(),
         "shared": row["shared"],
-        "can_edit": row["viewer_is_admin"] or (row["owner_id"] is not None and row["owner_id"] == row["viewer_id"]),
+        "can_reshare": row["can_reshare"],
+        "can_edit": can_edit,
+        "can_share": can_edit or row["can_reshare"],
     }
 
 
@@ -93,7 +96,7 @@ def _profile_rows(
     rows = connection.execute(
         text(
             "SELECT profile.id, profile.module_type_id, profile.kind, profile.name, profile.revision, "
-            'profile."values", profile.updated_at, profile.owner_user_id AS owner_id, '
+            'profile."values", profile.updated_at, profile.can_reshare, profile.owner_user_id AS owner_id, '
             "owner.email AS owner_email, owner.display_name AS owner_display_name, :viewer_id AS viewer_id, "
             ":viewer_is_admin AS viewer_is_admin, "
             "CASE WHEN shares.all_users THEN 'Alle' "

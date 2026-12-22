@@ -1,6 +1,6 @@
 # Datenbank
 
-Der geltende Schema-Stand entsteht aus den Alembic-Migrationen `marathon/server/db/migrations/versions/0001_initial.py` bis `0010_module_names.py`. Die Basis kann nicht zurückgenommen werden. Alle Datumsangaben sind `TIMESTAMPTZ`, sofern nicht anders angegeben. `PK`, `FK`, `UQ` und `CHECK` bezeichnen Primär-, Fremd- und Eindeutigkeitsbedingungen sowie Prüfbedingungen.
+Der geltende Schema-Stand entsteht aus den Alembic-Migrationen `marathon/server/db/migrations/versions/0001_initial.py` bis `0012_user_presets.py`. Die Basis kann nicht zurückgenommen werden. Alle Datumsangaben sind `TIMESTAMPTZ`, sofern nicht anders angegeben. `PK`, `FK`, `UQ` und `CHECK` bezeichnen Primär-, Fremd- und Eindeutigkeitsbedingungen sowie Prüfbedingungen.
 
 ## Tabellen
 
@@ -45,6 +45,12 @@ Der geltende Schema-Stand entsteht aus den Alembic-Migrationen `marathon/server/
 `0002_presets.py` legt für `presets` dieselben beiden Trigger an. `0006_release_a.py` legt keine Trigger an; bestehende Presets erhalten den Stand 1 in `preset_revisions`. `0007_release_b.py` legt keine Trigger an (auch nicht für `job_progress`); Datenschritte: bestehende Presets mit Baustein und ohne Nutzer-Besitzer erhalten eine Freigabe für „Alle“ mit `use`; der Server-Worker erhält fehlende Fähigkeiten `delete_file` und `transcode` am Ende seiner Liste (in dieser Reihenfolge). Für keine der übrigen Tabellen aus `0001_initial.py` oder `0002_presets.py` werden Live-Trigger angelegt.
 
 `0010_module_names.py` legt keine Trigger an; es benennt gespeicherte Modulkennungen um: `qc` → `analyse` („Analyse“), `copy_file` → `copy` („Kopieren“), `move_file` → `move` („Verschieben“), `delete_file` → `delete` („Löschen“), `rename_file` → `rename` („Umbenennen“). Je Paar entsteht die neue Zeile in `module_types` als Kopie der alten (oder eine vorhandene erhält den neuen Namen); danach werden `workflow_modules.type_id`, `presets.module_type_id`, `jobs.type_id` sowie die Einträge in `workers.capabilities` und `workers.skills` (Reihenfolge erhalten, ohne Dubletten) umgestellt und die alte Zeile gelöscht; fehlt die alte Zeile, werden nur `jobs.type_id` und die Worker-Einträge umgestellt. `workflow_modules.name` wechselt nur, wenn er dem bisherigen Namen des Modultyps entspricht; Historie, Logs und Berichte bleiben unverändert. Hat der neue Typ schon ein Standard-Preset, verliert das Standard-Preset des alten Typs vor dem Umstellen die Standardmarkierung (`is_standard = false`); es wird nichts gelöscht. Der Downgrade stellt spiegelbildlich alle Verweise der neuen Kennung auf die alte um.
+
+## Migration `0012_user_presets.py`
+
+`presets` erhält `base_locked_keys` und `base_hidden_keys` (`JSONB NOT NULL DEFAULT '[]'`) sowie `can_reshare` und `share_blocked` (`BOOLEAN NOT NULL DEFAULT false`). `profiles` erhält `can_reshare BOOLEAN NOT NULL DEFAULT false`. `object_shares` erhält `granted_by TEXT NULL` mit Fremdschlüssel auf `users(id) ON DELETE CASCADE`: Wird ein Nutzer gelöscht, entfallen die von ihm weitergegebenen Freigaben.
+
+Bestehende Zeilen erhalten nur die Standardwerte; `granted_by` bleibt bei ihnen `NULL`. Die Migration schreibt keine Bestandsdaten um und ändert keine Rechteprüfungen oder Trigger. Ein Downgrade entfernt genau diese Spalten einschließlich des neuen Fremdschlüssels.
 
 ## Grundregeln und Seed
 

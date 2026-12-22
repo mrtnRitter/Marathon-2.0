@@ -4,15 +4,17 @@
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
-from pydantic import BaseModel
-from sqlalchemy import text
+from pydantic import BaseModel, SkipValidation
 from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.exc import OperationalError
 
 from marathon.server.api.deps import current_user, get_engine
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.edit_locks import LockHeld, acquire_lock, break_lock, lock_status, release_lock
 from marathon.server.db.object_access import (
+    SharePolicy,
     ShareValidationError,
+    deny_resharing,
     list_events,
     list_shares,
     log_event,
@@ -21,7 +23,10 @@ from marathon.server.db.object_access import (
     owner_record,
     object_types,
     share_object_types,
+    prepare_resharing,
+    replace_resharing,
     replace_shares,
+    reshare_object_types,
     require_access,
     set_owner,
 )
@@ -45,6 +50,8 @@ class SharesInput(BaseModel):
     """Replacement list of object access grants."""
 
     shares: list[ShareInput]
+    # Workflow requests continue to ignore this field.
+    can_reshare: SkipValidation[bool] = False
 
 
 class OwnerInput(BaseModel):
@@ -65,19 +72,9 @@ def _prepare_object(
 ) -> None:
     """Validate object type and visibility in the specified contract order."""
     supported_types = share_object_types if shares else object_types
-    if object_type not in supported_types or (object_type == "profile" and not shares):
+    if object_type not in supported_types:
         raise HTTPException(status_code=404, detail="Unbekannter Objekttyp")
-    if object_type == "profile" and shares:
-        profile = connection.execute(
-            text("SELECT owner_user_id FROM profiles WHERE id = :id AND deleted_at IS NULL"),
-            {"id": object_id},
-        ).mappings().one_or_none()
-        if profile is None:
-            raise HTTPException(status_code=404, detail="Profil nicht gefunden")
-        if not user.is_admin and profile["owner_user_id"] != user.id:
-            raise HTTPException(status_code=403, detail="Nur für Besitzer oder Admins")
-        return
-    if (admin_only or object_type == "preset") and not user.is_admin:
+    if admin_only and not user.is_admin:
         raise HTTPException(status_code=403, detail="Nur für Admins")
     require_access(connection, user, object_type, object_id, minimum)
 
@@ -87,6 +84,40 @@ def _shares_response(connection: Connection, object_type: str, object_id: str) -
         "owner": owner_record(connection, object_type, object_id),
         "shares": list_shares(connection, object_type, object_id),
     }
+
+
+def _resharing_response(
+    connection: Connection, object_type: str, object_id: str, policy: SharePolicy, grantor: str | None,
+) -> dict[str, Any]:
+    result = {
+        "owner": owner_record(connection, object_type, object_id),
+        "shares": list_shares(connection, object_type, object_id, granted_by=grantor),
+        "can_reshare": policy.can_reshare,
+        "can_manage": policy.can_manage,
+    }
+    if object_type == "preset":
+        result["share_blocked"] = policy.share_blocked
+    return result
+
+
+def _put_resharing(
+    connection: Connection, user: AuthUser, object_type: str, object_id: str, body: SharesInput,
+) -> dict[str, Any]:
+    policy = prepare_resharing(connection, user, object_type, object_id, writing=True)
+    grantor = None if policy.can_manage else user.id
+    can_reshare = None
+    if "can_reshare" in body.model_fields_set:
+        if not policy.can_manage:
+            deny_resharing(object_type)
+        if not isinstance(body.can_reshare, bool):
+            raise HTTPException(status_code=422, detail="Weiterteilen erlaubt: Wahrheitswert erwartet")
+        can_reshare = body.can_reshare
+    replace_resharing(connection, object_type, object_id, [share.model_dump() for share in body.shares],
+                      policy, grantor, can_reshare)
+    log_intervention(connection, user, object_type, object_id, "Freigaben geändert")
+    if can_reshare is not None:
+        policy = SharePolicy(policy.owner_id, policy.can_manage, can_reshare, policy.share_blocked)
+    return _resharing_response(connection, object_type, object_id, policy, grantor)
 
 
 def _raise_share_validation(error: ShareValidationError) -> None:
@@ -102,6 +133,10 @@ def get_shares(
     engine: Engine = Depends(get_engine),
 ) -> dict[str, Any]:
     with engine.begin() as connection:
+        if object_type in reshare_object_types:
+            policy = prepare_resharing(connection, user, object_type, object_id)
+            grantor = None if policy.can_manage else user.id
+            return _resharing_response(connection, object_type, object_id, policy, grantor)
         _prepare_object(connection, user, object_type, object_id, "owner", shares=True)
         return _shares_response(connection, object_type, object_id)
 
@@ -114,6 +149,16 @@ def put_shares(
     user: AuthUser = Depends(current_user),
     engine: Engine = Depends(get_engine),
 ) -> dict[str, Any]:
+    if object_type in reshare_object_types:
+        try:
+            with engine.begin() as connection:
+                return _put_resharing(connection, user, object_type, object_id, body)
+        except ShareValidationError as error:
+            _raise_share_validation(error)
+        except OperationalError as error:
+            if getattr(error.orig, "sqlstate", None) not in {"55P03", "40P01"}:
+                raise
+            raise HTTPException(status_code=409, detail="Die Freigaben werden gerade geändert. Versuche es erneut.") from error
     with engine.begin() as connection:
         _prepare_object(connection, user, object_type, object_id, "owner", shares=True)
         try:

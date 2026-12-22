@@ -173,6 +173,7 @@ def test_profile_sharing_list_refs_and_read_only_access(profile_api):
     assert listed.status_code == 200, listed.text
     assert [item["id"] for item in listed.json()["profiles"]] == [profile["id"]]
     assert listed.json()["profiles"][0]["can_edit"] is False
+    assert listed.json()["profiles"][0]["can_reshare"] is False
     denied = client.put(f"/api/v1/profiles/{profile['id']}", json={
         "name": "Changed", "values": _profile_values(),
     })
@@ -180,7 +181,7 @@ def test_profile_sharing_list_refs_and_read_only_access(profile_api):
 
     denied_shares = client.get(f"/api/v1/access/profile/{profile['id']}/shares")
     assert (denied_shares.status_code, denied_shares.json()) == (
-        403, {"detail": "Nur für Besitzer oder Admins"},
+        403, {"detail": "Keine Berechtigung für dieses Profil"},
     )
 
     refs = client.get("/api/v1/profiles/refs", params={"ids": profile["id"]})

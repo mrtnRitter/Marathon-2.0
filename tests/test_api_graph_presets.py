@@ -432,7 +432,8 @@ def test_non_admin_may_move_only_preset_original_block_layout(preset_api):
 
 
 @pytest.mark.parametrize("role", ["admin", "guest"])
-def test_graph_overrides_locked_and_hidden_values_for_every_user(preset_api, role):
+@pytest.mark.parametrize("case", ["overridden", "omitted"])
+def test_graph_restores_locked_and_hidden_values_for_every_user(preset_api, role, case):
     app, client, _engine, admin, _owner, guest = preset_api
     preset = _create_watch_preset(client, f"Gesperrt und verborgen {role}")
     updated = client.put(f"/api/v1/presets/{preset['id']}", json={
@@ -461,8 +462,7 @@ def test_graph_overrides_locked_and_hidden_values_for_every_user(preset_api, rol
         path="\\\\server\\share",
         include=".avi",
         exclude=".tmp",
-        wait_s=0,
-        recursive=True,
+        **({"wait_s": 0, "recursive": True} if case == "overridden" else {}),
     )
 
     response = client.put(
@@ -487,7 +487,7 @@ def test_graph_overrides_locked_and_hidden_values_for_every_user(preset_api, rol
     }
 
 
-def test_release_a_preset_owner_may_use_but_not_manage_it(preset_api):
+def test_preset_owner_may_use_and_manage_it(preset_api):
     app, client, db_engine, _admin, _owner, guest = preset_api
     preset = _create_watch_preset(client, "Release-A-Besitzer")
     with db_engine.begin() as connection:
@@ -517,8 +517,8 @@ def test_release_a_preset_owner_may_use_but_not_manage_it(preset_api):
         "locked_keys": preset["locked_keys"],
         "hidden_keys": preset["hidden_keys"],
     })
-    assert changed.status_code == 403
-    assert changed.json() == {"detail": "Nur für Admins"}
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["revision"] == 2
 
 
 def test_non_admin_may_add_module_without_settings_without_preset(preset_api):

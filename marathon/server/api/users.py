@@ -27,6 +27,8 @@ def _raise_user_error(error: Exception) -> None:
         raise HTTPException(status_code=409, detail="Das Konto „Server“ lässt sich nicht ändern oder löschen") from error
     if isinstance(error, user_writes.LastAdmin):
         raise HTTPException(status_code=409, detail="Der letzte Admin kann nicht herabgestuft oder gelöscht werden") from error
+    if isinstance(error, user_writes.UserShareConflict):
+        raise HTTPException(status_code=409, detail="Die Freigaben werden gerade geändert. Versuche es erneut.") from error
     raise error
 
 
@@ -77,7 +79,7 @@ def delete_user(
     try:
         with engine.begin() as connection:
             user_writes.delete_user(connection, user_id)
-    except (user_writes.UserNotFound, user_writes.UserProtected, user_writes.LastAdmin) as error:
+    except (user_writes.UserNotFound, user_writes.UserProtected, user_writes.LastAdmin, user_writes.UserShareConflict) as error:
         _raise_user_error(error)
     return Response(status_code=204)
 

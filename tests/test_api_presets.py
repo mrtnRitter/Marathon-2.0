@@ -6,7 +6,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from sqlalchemy import text
+from sqlalchemy import event, text
 
 from auth_helpers import create_users, edit_lock_headers, sign_in
 from marathon.server.api.deps import current_user
@@ -49,12 +49,10 @@ def _without_standard_presets(db_engine, presets: list[dict]) -> list[dict]:
 def test_user_creates_private_preset(preset_api):
     app, client, db_engine, admin, owner, guest = preset_api
     _as_user(app, owner)
-    denied = client.post("/api/v1/presets", json={"name": "Private", "module_type_id": "wait"})
-    assert (denied.status_code, denied.json()) == (403, {"detail": "Nur für Admins"})
-
-    _as_user(app, admin)
+    standard = next(item for item in client.get("/api/v1/presets", params={"module_type_id": "wait"}).json()["presets"]
+                    if item["is_standard"])
     created = client.post("/api/v1/presets", json={
-        "name": "  Private  ", "description": "  notes  ", "module_type_id": "wait",
+        "name": "  Private  ", "description": "  notes  ", "module_type_id": "wait", "base_preset_id": standard["id"],
     })
     assert created.status_code == 201, created.text
     preset = created.json()
@@ -62,14 +60,11 @@ def test_user_creates_private_preset(preset_api):
     int(preset["id"][3:], 16)
     assert preset["name"] == "Private"
     assert preset["description"] == "  notes  "
-    assert preset["owner"] is None
+    assert preset["owner"] == {"id": owner.id, "email": owner.email, "display_name": ""}
     assert preset["updated_at"]
-    with db_engine.begin() as connection:
-        connection.execute(text("UPDATE presets SET owner_user_id = :owner WHERE id = :id"), {
-            "owner": owner.id, "id": preset["id"],
-        })
+    assert preset["can_edit"] is True
+    assert preset["can_share"] is False
 
-    _as_user(app, owner)
     visible = _without_standard_presets(
         db_engine, client.get("/api/v1/presets", params={"module_type_id": "wait"}).json()["presets"],
     )
@@ -82,6 +77,10 @@ def test_user_creates_private_preset(preset_api):
     _as_user(app, admin)
     listed = _without_standard_presets(db_engine, client.get("/api/v1/presets").json()["presets"])
     assert len(listed) == 1 and listed[0]["owner"] == visible[0]["owner"]
+    assert listed[0]["base_locked_keys"] == []
+    assert listed[0]["base_hidden_keys"] == []
+    assert listed[0]["can_reshare"] is False
+    assert listed[0]["share_blocked"] is True
 def test_admin_preset_has_no_user_owner(preset_api):
     _, client, _, _, _, _ = preset_api
     created = client.post("/api/v1/presets", json={"name": "Admin preset", "module_type_id": "wait"})
@@ -306,7 +305,7 @@ def test_preset_updates_create_readable_revisions_and_enforce_ownership(preset_a
     forbidden = client.put(f"/api/v1/presets/{created['id']}", json={
         "name": "No", "description": "", "settings": {"wait_s": 20}, "locked_keys": [], "hidden_keys": [],
     })
-    assert (forbidden.status_code, forbidden.json()) == (403, {"detail": "Nur für Admins"})
+    assert (forbidden.status_code, forbidden.json()) == (403, {"detail": "Keine Berechtigung für dieses Preset"})
 
     _as_user(app, admin)
     unshared = client.post("/api/v1/presets", json={
@@ -317,16 +316,9 @@ def test_preset_updates_create_readable_revisions_and_enforce_ownership(preset_a
     hidden_update = client.put(f"/api/v1/presets/{unshared['id']}", json={
         "name": "Hidden", "description": "", "settings": {"wait_s": 20}, "locked_keys": [], "hidden_keys": [],
     })
-    assert (hidden_update.status_code, hidden_update.json()) == (403, {"detail": "Nur für Admins"})
-def test_preset_locked_keys_require_admin_and_admin_can_change_them(preset_api):
-    app, client, _, admin, owner, _guest = preset_api
-    _as_user(app, owner)
-    denied_create = client.post("/api/v1/presets", json={
-        "name": "Locked", "module_type_id": "wait", "locked_keys": ["wait_s"],
-    })
-    assert (denied_create.status_code, denied_create.json()) == (403, {"detail": "Nur für Admins"})
-
-    _as_user(app, admin)
+    assert (hidden_update.status_code, hidden_update.json()) == (404, {"detail": "Preset nicht gefunden"})
+def test_admin_can_change_preset_locks(preset_api):
+    _, client, _, _, _, _ = preset_api
     created = client.post("/api/v1/presets", json={
         "name": "Unlocked", "module_type_id": "wait", "settings": {"wait_s": 60},
     }).json()
@@ -336,14 +328,6 @@ def test_preset_locked_keys_require_admin_and_admin_can_change_them(preset_api):
     })
     assert locked.status_code == 200, locked.text
     assert locked.json()["locked_keys"] == ["wait_s"]
-    _as_user(app, owner)
-    denied_update = client.put(f"/api/v1/presets/{created['id']}", json={
-        "name": "Owner overwrite", "description": "", "settings": {"wait_s": 90},
-        "locked_keys": ["wait_s"], "hidden_keys": [],
-    })
-    assert (denied_update.status_code, denied_update.json()) == (403, {"detail": "Nur für Admins"})
-
-    _as_user(app, admin)
     admin_update = client.put(f"/api/v1/presets/{created['id']}", json={
         "name": "Admin unlock", "description": "", "settings": {"wait_s": 90}, "locked_keys": [], "hidden_keys": [],
     })
@@ -352,7 +336,7 @@ def test_preset_locked_keys_require_admin_and_admin_can_change_them(preset_api):
     assert client.get(f"/api/v1/presets/{created['id']}/revisions/2").json()["locked_keys"] == ["wait_s"]
 # RELEASE B TESTS
 
-def test_admin_only_preset_management_and_response_fields(preset_api):
+def test_preset_management_errors_and_response_fields(preset_api):
     app, client, _, admin, _owner, guest = preset_api
     created = client.post("/api/v1/presets", json={
         "name": "Shared", "module_type_id": "wait", "settings": {"wait_s": 30},
@@ -362,10 +346,12 @@ def test_admin_only_preset_management_and_response_fields(preset_api):
     assert set(entry) == {
         "id", "name", "description", "owner", "updated_at", "module_type_id",
         "module_type_name", "revision", "settings", "locked_keys", "hidden_keys", "is_standard",
+        "base_locked_keys", "base_hidden_keys", "can_reshare", "share_blocked", "can_edit", "can_share",
     }
     assert entry["owner"] is None
     assert entry["hidden_keys"] == []
     assert entry["is_standard"] is False
+    assert entry["can_edit"] is True and entry["can_share"] is True
 
     _as_user(app, guest)
     put_body = {
@@ -376,17 +362,27 @@ def test_admin_only_preset_management_and_response_fields(preset_api):
         client.post("/api/v1/presets", json={"name": "Denied", "module_type_id": "wait"}),
         client.put(f"/api/v1/presets/{entry['id']}", json=put_body),
         client.delete(f"/api/v1/presets/{entry['id']}"),
-        client.get(f"/api/v1/access/preset/{entry['id']}/shares"),
-        client.put(f"/api/v1/access/preset/{entry['id']}/shares", json={"shares": []}),
     ]
     assert [(response.status_code, response.json()) for response in responses] == [
-        (403, {"detail": "Nur für Admins"})
-    ] * len(responses)
+        (422, {"detail": "Basis-Preset fehlt"}),
+        (404, {"detail": "Preset nicht gefunden"}),
+        (404, {"detail": "Preset nicht gefunden"}),
+    ]
 
     _as_user(app, admin)
     missing_module = client.post("/api/v1/presets", json={"name": "No module"})
     assert (missing_module.status_code, missing_module.json()) == (422, {"detail": "Baustein fehlt"})
 
+
+
+def test_invisible_preset_shares_return_not_found(preset_api):
+    app, client, _, _, _, guest = preset_api
+    preset = client.post("/api/v1/presets", json={"name": "Private shares", "module_type_id": "wait"})
+    assert preset.status_code == 201, preset.text
+    _as_user(app, guest)
+    path = f"/api/v1/access/preset/{preset.json()['id']}/shares"
+    for response in (client.get(path), client.put(path, json={"shares": []})):
+        assert (response.status_code, response.json()) == (404, {"detail": "Preset nicht gefunden"})
 
 
 def test_standard_preset_can_be_renamed_and_keeps_module_name_available(preset_api):
@@ -593,7 +589,7 @@ def test_preset_soft_delete_hides_and_rejects_future_management(preset_api):
 def test_revision_is_readable_through_shared_workflow_module(preset_api):
     app, client, db_engine, _admin, _owner, guest = preset_api
     preset = client.post("/api/v1/presets", json={
-        "name": "Workflow reference", "module_type_id": "wait", "settings": {"wait_s": 60},
+        "name": "Workflow reference", "module_type_id": "wait", "settings": {"wait_s": 60}, "hidden_keys": ["wait_s"],
     }).json()
     workflow_response = client.post("/api/v1/workflows", json={"name": "Readable workflow"})
     assert workflow_response.status_code == 201, workflow_response.text
@@ -616,7 +612,8 @@ def test_revision_is_readable_through_shared_workflow_module(preset_api):
     revision = client.get(f"/api/v1/presets/{preset['id']}/revisions/1")
     assert revision.status_code == 200, revision.text
     assert revision.json()["preset_id"] == preset["id"]
-    assert "hidden_keys" in revision.json()
+    assert revision.json()["hidden_keys"] == ["wait_s"]
+    assert revision.json()["settings"] == {}
 
 
 
@@ -819,3 +816,341 @@ def test_restoring_preset_with_taken_display_name_returns_conflict(preset_api):
     assert (restored.status_code, restored.json()) == (
         409, {"detail": "Name bereits vergeben: Reused preset name"},
     )
+
+
+def test_update_preset_returns_existing_inherited_and_sharing_fields(preset_api):
+    """The update response preserves stored metadata rather than replacing it with defaults."""
+    _, client, db_engine, _, _, _ = preset_api
+    created = client.post("/api/v1/presets", json={
+        "name": "Stored fields", "module_type_id": "watchfolder",
+        "locked_keys": ["wait_s"], "hidden_keys": ["recursive"],
+    })
+    assert created.status_code == 201, created.text
+    preset_id = created.json()["id"]
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "UPDATE presets SET base_locked_keys = '[\"wait_s\"]', base_hidden_keys = '[\"recursive\"]', "
+            "can_reshare = true, share_blocked = true WHERE id = :id"
+        ), {"id": preset_id})
+
+    updated = client.put(f"/api/v1/presets/{preset_id}", json={
+        "name": "Updated fields", "description": "", "settings": {}, "locked_keys": ["wait_s"], "hidden_keys": ["recursive"],
+    })
+    assert updated.status_code == 200, updated.text
+    assert {key: updated.json()[key] for key in (
+        "base_locked_keys", "base_hidden_keys", "can_reshare", "share_blocked",
+    )} == {
+        "base_locked_keys": ["wait_s"], "base_hidden_keys": ["recursive"],
+        "can_reshare": True, "share_blocked": True,
+    }
+
+
+def _share_preset_for_test(db_engine, preset_id: str, user_id: str | None) -> None:
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO object_shares (object_type, object_id, user_id, access) "
+            "VALUES ('preset', :id, :user_id, 'use')"
+        ), {"id": preset_id, "user_id": user_id})
+
+
+@pytest.mark.parametrize("case", ["missing", "unknown", "deleted", "private", "wrong_module"])
+def test_preset_base_validation_precedes_metadata(preset_api, case):
+    app, client, db_engine, _, owner, _ = preset_api
+    created = client.post("/api/v1/presets", json={"name": "Base check", "module_type_id": "wait"})
+    assert created.status_code == 201, created.text
+    preset_id = created.json()["id"]
+    if case == "deleted":
+        _share_preset_for_test(db_engine, preset_id, owner.id)
+        assert client.delete(f"/api/v1/presets/{preset_id}").status_code == 204
+    if case == "wrong_module":
+        _share_preset_for_test(db_engine, preset_id, owner.id)
+    _as_user(app, owner)
+    module_type_id = "watchfolder" if case == "wrong_module" else "wait"
+    base_id = {"missing": None, "unknown": "unknown-preset"}.get(case, preset_id)
+    response = client.post("/api/v1/presets", json={
+        "name": "", "module_type_id": module_type_id, "base_preset_id": base_id,
+    })
+    detail = "Basis-Preset fehlt" if case == "missing" else "Basis-Preset nicht verfügbar"
+    assert (response.status_code, response.json()) == (422, {"detail": detail})
+
+
+@pytest.fixture
+def locked_preset_base(preset_api):
+    app, client, db_engine, _, owner, _ = preset_api
+    response = client.post("/api/v1/presets", json={
+        "name": "Locked base", "module_type_id": "watchfolder",
+        "settings": {"path": r"\\server\share", "exclude": ".tmp", "wait_s": 30, "recursive": True},
+        "locked_keys": ["wait_s"], "hidden_keys": ["recursive"],
+    })
+    assert response.status_code == 201, response.text
+    base = response.json()
+    _share_preset_for_test(db_engine, base["id"], owner.id)
+    return base
+
+
+def test_preset_derivation_merges_values_and_normalizes_key_lists(preset_api, locked_preset_base):
+    app, client, _, admin, owner, _ = preset_api
+    _as_user(app, owner)
+    response = client.post("/api/v1/presets", json={
+        "name": "Derived values", "module_type_id": "watchfolder", "base_preset_id": locked_preset_base["id"],
+        "settings": {"exclude": ".avi", "wait_s": "invalid", "recursive": False},
+        "locked_keys": ["wait_s", "path", "path", "_preset"], "hidden_keys": ["exclude", "exclude"],
+    })
+    assert response.status_code == 201, response.text
+    child = response.json()
+    assert child["base_locked_keys"] == ["wait_s"]
+    assert child["base_hidden_keys"] == ["recursive"]
+    assert child["locked_keys"] == ["_preset", "path", "wait_s"]
+    assert child["hidden_keys"] == ["exclude", "recursive"]
+    expected = {**locked_preset_base["settings"], "exclude": ".avi"}
+    assert child["settings"] == {key: value for key, value in expected.items() if key != "recursive"}
+    _as_user(app, admin)
+    assert client.get(f"/api/v1/presets/{child['id']}/revisions/1").json()["settings"] == expected
+
+
+def test_preset_derivation_from_own_base_keeps_only_original_inherited_keys(preset_api, locked_preset_base):
+    app, client, _, _, owner, _ = preset_api
+    _as_user(app, owner)
+    body = {"module_type_id": "watchfolder", "hidden_keys": ["exclude"], "locked_keys": ["path"]}
+    first = client.post("/api/v1/presets", json={**body, "name": "First child", "base_preset_id": locked_preset_base["id"]})
+    assert first.status_code == 201, first.text
+    second = client.post("/api/v1/presets", json={
+        "name": "Second child", "module_type_id": "watchfolder", "base_preset_id": first.json()["id"],
+        "settings": {"exclude": ".ignored"},
+    })
+    assert second.status_code == 201, second.text
+    child = second.json()
+    assert child["base_locked_keys"] == ["wait_s"] and child["base_hidden_keys"] == ["recursive"]
+    assert child["locked_keys"] == ["path", "wait_s"] and child["hidden_keys"] == ["exclude", "recursive"]
+    assert child["settings"]["exclude"] == ".tmp"
+    assert child["share_blocked"] is True and child["can_reshare"] is False
+
+
+def test_admin_preset_with_base_stays_ownerless_and_has_no_inherited_restrictions(preset_api, locked_preset_base):
+    _, client, db_engine, _, _, _ = preset_api
+    with db_engine.begin() as connection:
+        connection.execute(text("UPDATE presets SET share_blocked = true WHERE id = :id"), {"id": locked_preset_base["id"]})
+    response = client.post("/api/v1/presets", json={
+        "name": "Admin child", "module_type_id": "watchfolder", "base_preset_id": locked_preset_base["id"],
+        "settings": {"wait_s": "invalid", "recursive": False},
+    })
+    assert response.status_code == 201, response.text
+    child = response.json()
+    assert child["owner"] is None
+    assert child["base_locked_keys"] == child["base_hidden_keys"] == []
+    assert child["share_blocked"] is True and child["can_reshare"] is False
+    for field in ("settings", "locked_keys", "hidden_keys"):
+        assert child[field] == locked_preset_base[field]
+
+
+@pytest.mark.parametrize("audience", ["direct", "all"])
+def test_preset_can_share_and_can_edit_follow_ownership_and_forwarding(preset_api, locked_preset_base, audience):
+    app, client, db_engine, admin, owner, guest = preset_api
+    preset_id = locked_preset_base["id"]
+    if audience == "all":
+        _share_preset_for_test(db_engine, preset_id, None)
+    with db_engine.begin() as connection:
+        connection.execute(text("UPDATE presets SET can_reshare = true WHERE id = :id"), {"id": preset_id})
+    _as_user(app, owner if audience == "direct" else guest)
+    visible = next(item for item in client.get("/api/v1/presets").json()["presets"] if item["id"] == preset_id)
+    assert visible["can_edit"] is False and visible["can_share"] is True
+    child = client.post("/api/v1/presets", json={
+        "name": "Shareable child", "module_type_id": "watchfolder", "base_preset_id": preset_id,
+    })
+    assert child.status_code == 201, child.text
+    entry = child.json()
+    assert entry["can_edit"] is True and entry["can_share"] is True
+    assert entry["share_blocked"] is False and entry["can_reshare"] is False
+    with db_engine.begin() as connection:
+        connection.execute(text("UPDATE presets SET share_blocked = true WHERE id = :id"), {"id": preset_id})
+    blocked = client.post("/api/v1/presets", json={
+        "name": "Blocked child", "module_type_id": "watchfolder", "base_preset_id": preset_id,
+    })
+    assert blocked.status_code == 201, blocked.text
+    assert blocked.json()["share_blocked"] is True and blocked.json()["can_share"] is False
+    _as_user(app, admin)
+    entries = {item["id"]: item for item in client.get("/api/v1/presets").json()["presets"]}
+    assert entries[blocked.json()["id"]]["can_share"] is True
+
+
+@pytest.fixture
+def derived_preset(preset_api, locked_preset_base):
+    app, client, _, _, owner, _ = preset_api
+    _as_user(app, owner)
+    response = client.post("/api/v1/presets", json={
+        "name": "Derived preset", "module_type_id": "watchfolder", "base_preset_id": locked_preset_base["id"],
+        "hidden_keys": ["exclude"],
+    })
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_preset_write_rights_distinguish_owner_shared_hidden_and_standard(preset_api, derived_preset):
+    app, client, db_engine, admin, owner, guest = preset_api
+    preset_id = derived_preset["id"]
+    path = f"/api/v1/presets/{preset_id}"
+    body = {"name": "", "settings": {}, "locked_keys": [], "hidden_keys": []}
+    _as_user(app, guest)
+    assert client.delete(path).json() == {"detail": "Preset nicht gefunden"}
+    _share_preset_for_test(db_engine, preset_id, guest.id)
+    for response in (client.put(path, json=body), client.delete(path)):
+        assert (response.status_code, response.json()) == (403, {"detail": "Keine Berechtigung für dieses Preset"})
+    standard = next(item for item in client.get("/api/v1/presets", params={"module_type_id": "wait"}).json()["presets"]
+                    if item["is_standard"])
+    standard_path = f"/api/v1/presets/{standard['id']}"
+    assert standard["can_edit"] is False and standard["can_share"] is False
+    for response in (client.put(standard_path, json=body), client.delete(standard_path)):
+        assert (response.status_code, response.json()) == (403, {"detail": "Nur für Admins"})
+    _as_user(app, admin)
+    assert client.delete(standard_path).status_code == 409
+    _as_user(app, owner)
+    assert client.delete(path).status_code == 204
+    missing = client.put(path, json={**body, "name": "Deleted preset"})
+    assert (missing.status_code, missing.json()) == (404, {"detail": "Preset nicht gefunden"})
+
+
+@pytest.mark.parametrize(("list_name", "label"), [("locked_keys", "Wartezeit"), ("hidden_keys", "Unterordner einbeziehen")])
+def test_owner_cannot_remove_inherited_preset_keys(preset_api, derived_preset, list_name, label):
+    _, client, _, _, _, _ = preset_api
+    body = {"name": "", "settings": {}, "locked_keys": ["wait_s"], "hidden_keys": ["recursive"]}
+    body[list_name] = []
+    response = client.put(f"/api/v1/presets/{derived_preset['id']}", json=body)
+    assert (response.status_code, response.json()) == (422, {"detail": f"{label}: geerbte Sperre lässt sich nicht lösen"})
+
+
+def test_owner_updates_only_non_inherited_values_and_admin_can_override(preset_api, derived_preset):
+    app, client, _, admin, _, _ = preset_api
+    path = f"/api/v1/presets/{derived_preset['id']}"
+    body = {"name": "Updated child", "settings": {**derived_preset["settings"], "wait_s": "invalid", "exclude": ".avi"},
+            "locked_keys": ["wait_s", "exclude"], "hidden_keys": ["recursive"]}
+    response = client.put(path, json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["revision"] == 2
+    assert response.json()["locked_keys"] == ["exclude", "wait_s"]
+    assert response.json()["settings"]["wait_s"] == 30
+    assert response.json()["settings"]["exclude"] == ".avi"
+    assert "recursive" not in response.json()["settings"]
+    _as_user(app, admin)
+    assert client.get(f"{path}/revisions/2").json()["settings"]["recursive"] is True
+    response = client.put(path, json={**body, "settings": {**body["settings"], "wait_s": 90, "recursive": False},
+                                      "locked_keys": [], "hidden_keys": []})
+    assert response.status_code == 200, response.text
+    assert response.json()["settings"]["wait_s"] == 90 and response.json()["settings"]["recursive"] is False
+    assert response.json()["locked_keys"] == response.json()["hidden_keys"] == []
+
+
+def test_preset_settings_redaction_uses_viewer_and_historical_hidden_keys(preset_api, derived_preset):
+    app, client, db_engine, admin, owner, guest = preset_api
+    preset_id = derived_preset["id"]
+    path = f"/api/v1/presets/{preset_id}"
+    _share_preset_for_test(db_engine, preset_id, guest.id)
+    edited = client.put(path, json={
+        "name": "With different hidden keys", "settings": derived_preset["settings"],
+        "locked_keys": ["wait_s"], "hidden_keys": ["recursive", "path"],
+    })
+    assert edited.status_code == 200, edited.text
+    for actor, hidden_current, hidden_history in (
+        (guest, {"recursive", "path"}, {"recursive", "exclude"}),
+        (owner, {"recursive"}, {"recursive"}),
+        (admin, set(), set()),
+    ):
+        _as_user(app, actor)
+        entry = next(item for item in client.get("/api/v1/presets").json()["presets"] if item["id"] == preset_id)
+        revision = client.get(f"{path}/revisions/1").json()
+        keys = {"recursive", "path", "exclude", "include", "wait_s"}
+        assert set(entry["settings"]) == keys - hidden_current
+        assert set(revision["settings"]) == keys - hidden_history
+        assert revision["hidden_keys"] == ["exclude", "recursive"]
+
+
+@pytest.mark.parametrize("removed", ["locked_keys", "hidden_keys"])
+def test_owner_can_update_after_admin_removes_inherited_key(preset_api, derived_preset, removed):
+    app, client, _, admin, owner, _ = preset_api
+    path = f"/api/v1/presets/{derived_preset['id']}"
+    body = {
+        "name": "Released restriction",
+        "settings": {**derived_preset["settings"], "recursive": True},
+        "locked_keys": [] if removed == "locked_keys" else ["wait_s"],
+        "hidden_keys": ["exclude"] if removed == "hidden_keys" else ["exclude", "recursive"],
+    }
+    _as_user(app, admin)
+    response = client.put(path, json=body)
+    assert response.status_code == 200, response.text
+
+    _as_user(app, owner)
+    released_key, value = ("wait_s", 90) if removed == "locked_keys" else ("recursive", False)
+    body["settings"][released_key] = value
+    response = client.put(path, json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["settings"][released_key] == value
+    assert response.json()["base_locked_keys"] == body["locked_keys"]
+    assert response.json()["base_hidden_keys"] == [key for key in body["hidden_keys"] if key != "exclude"]
+
+
+@pytest.mark.parametrize(("method", "lock"), [("POST", "name"), ("PUT", "name"), ("PUT", "row"), ("DELETE", "row")])
+def test_preset_lock_timeout_returns_conflict_without_changes(preset_api, method, lock):
+    _, client, db_engine, _, _, _ = preset_api
+    collection = "/api/v1/presets"
+    body = {"name": "Locked preset", "module_type_id": "wait", "settings": {"wait_s": 30},
+            "locked_keys": [], "hidden_keys": []}
+    created = client.post(collection, json=body)
+    assert created.status_code == 201, created.text
+    path = f"{collection}/{created.json()['id']}"
+    before = client.get(collection).json()
+    revision = client.get(f"{path}/revisions/1").json()
+
+    def shorten_test_timeout(connection, cursor, statement, parameters, context, executemany):
+        if statement == "SET LOCAL lock_timeout = '10s'":
+            statement = "SET LOCAL lock_timeout = '100ms'"
+        return statement, parameters
+
+    def bound_test_query(connection):
+        connection.exec_driver_sql("SET LOCAL statement_timeout = '3s'")
+
+    with db_engine.begin() as blocker:
+        if lock == "name":
+            blocker.execute(text("SELECT pg_advisory_xact_lock(842672415)"))
+        else:
+            blocker.execute(text("SELECT id FROM presets WHERE id = :id FOR UPDATE"), {"id": created.json()["id"]})
+        event.listen(db_engine, "before_cursor_execute", shorten_test_timeout, retval=True)
+        event.listen(db_engine, "begin", bound_test_query)
+        try:
+            if method == "DELETE":
+                response = client.delete(path)
+            else:
+                response = client.request(method, collection if method == "POST" else path,
+                                          json={**body, "name": "Concurrent change", "settings": {"wait_s": 90}})
+        finally:
+            event.remove(db_engine, "begin", bound_test_query)
+            event.remove(db_engine, "before_cursor_execute", shorten_test_timeout)
+
+    assert (response.status_code, response.json()) == (
+        409, {"detail": "Das Preset wird gerade geändert. Versuche es erneut."},
+    )
+    assert client.get(collection).json() == before
+    assert client.get(f"{path}/revisions/1").json() == revision
+    assert client.get(f"{path}/revisions/2").status_code == 404
+
+
+def test_preset_deadlock_rolls_back(preset_api, monkeypatch):
+    from psycopg.errors import DeadlockDetected
+    from sqlalchemy.exc import OperationalError
+    from marathon.server.api import presets
+    _, client, engine, _, _, _ = preset_api
+    created = client.post("/api/v1/presets", json={"name": "Deadlock preset", "module_type_id": "wait"})
+    assert created.status_code == 201, created.text
+    preset = created.json()
+    original = presets.update_preset
+
+    def deadlocked(*args, **kwargs):
+        original(*args, **kwargs)
+        raise OperationalError(None, None, DeadlockDetected())
+
+    monkeypatch.setattr(presets, "update_preset", deadlocked)
+    response = client.put(f"/api/v1/presets/{preset['id']}", json={
+        "name": "Changed", "module_type_id": "wait", "settings": preset["settings"],
+        "locked_keys": preset["locked_keys"], "hidden_keys": preset["hidden_keys"],
+    })
+    assert (response.status_code, response.json()) == (409, {"detail": "Das Preset wird gerade geändert. Versuche es erneut."})
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT name FROM presets WHERE id = :id"), {"id": preset["id"]}).scalar_one() == "Deadlock preset"
