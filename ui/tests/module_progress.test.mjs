@@ -252,3 +252,27 @@ test('workflow progress keeps the editor memoized with stable callbacks', async 
   assert.match(source, /const handle_saved = useCallback\(/)
   assert.match(source, /<MemoizedEditor\b/)
 })
+
+
+test('progress is right-aligned inside the module type row and shares its typography', async () => {
+  const editor = new URL('../src/features/workflow-editor/', import.meta.url)
+  const source = await readFile(new URL('ModuleNode.tsx', editor), 'utf8')
+  const css = await readFile(new URL('editor.css', editor), 'utf8')
+  const type_row = source.match(/<div className="module-node-type">([\s\S]*?)<\/div>/)?.[1] ?? ''
+  assert.match(type_row, /\{module_type\.name\}/)
+  assert.match(type_row, /className="module-node-progress nodrag nopan"/)
+  assert.match(type_row, /className="module-node-progress"/)
+  assert.match(css, /\.module-node-type\s*\{[^}]*font-size:\s*var\(--font-size-xs\);[^}]*color:\s*var\(--text-dim\);/)
+  const progress_style = css.match(/^\.module-node-progress\s*\{([^}]+)\}/m)?.[1] ?? ''
+  assert.match(progress_style, /font:\s*inherit;/)
+  assert.match(progress_style, /color:\s*inherit;/)
+  assert.match(progress_style, /margin-inline-start:\s*auto;/)
+})
+
+test('progress does not change the header, name, description, or warning layout', async () => {
+  const css = await readFile(new URL('../src/features/workflow-editor/editor.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(css, /\.module-node-head:has\(\.module-node-progress\)/)
+  assert.doesNotMatch(css, /\.module-node-title:has\(\.module-node-progress\)/)
+  assert.match(css, /\.module-node-type:has\(\.module-node-progress\)\s*\{[^}]*display:\s*flex;/)
+  assert.match(css, /\.module-node-progress\s*\{[^}]*margin-inline-start:\s*auto;/)
+})

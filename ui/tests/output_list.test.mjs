@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
 import { open_output_after_change, output_profile_text, toggle_output } from '../src/lib/output_list.ts'
 
 const reference = { id: 'p', revision: 1 }
@@ -23,4 +24,18 @@ test('output_profile_text resolves names and distinguishes missing and unknown p
   assert.deepEqual(output_profile_text(reference, profiles, refs), { text: 'Profilname', dim: false })
   assert.deepEqual(output_profile_text(reference, undefined, refs), { text: 'Referenzname', dim: false })
   assert.deepEqual(output_profile_text(reference, [profiles[0]], {}), { text: 'Profil unbekannt', dim: true })
+})
+
+
+const editor_css = readFileSync(new URL('../src/features/workflow-editor/editor.css', import.meta.url), 'utf8')
+
+test('the output name stays unadorned on hover and focus and keeps its hover color', () => {
+  const hover = editor_css.match(/\.module-output-toggle:hover:not\(:disabled\) \.module-output-name\s*\{([^}]+)\}/)?.[1] ?? ''
+  assert.match(hover, /text-decoration:\s*none;/)
+  assert.match(hover, /color:\s*var\(--text-strong\);/)
+  assert.match(editor_css, /\.module-output-toggle:focus \.module-output-name\s*\{[^}]*text-decoration:\s*none;/)
+})
+
+test('the output profile is spaced one space-2 token from its name', () => {
+  assert.match(editor_css, /\.module-output-profile\s*\{[^}]*margin-inline-start:\s*var\(--space-2\);/)
 })

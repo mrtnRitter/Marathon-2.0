@@ -55,6 +55,8 @@ export function WorkflowDetailPage() {
   const [start_prompt, set_start_prompt] = useState<StartPrompt | null>(null)
   const [stopping, set_stopping] = useState(false)
   const [dirty, set_dirty] = useState(false)
+  const can_pause = Boolean(workflow && can_pause_workflow(workflow))
+  const start_dirty = dirty && !can_pause
   const [status_slot, set_status_slot] = useState<HTMLElement | null>(null)
   const [actions_slot, set_actions_slot] = useState<HTMLElement | null>(null)
   const header_slots = useMemo<EditorHeaderSlots>(() => ({ status: status_slot, actions: actions_slot }), [status_slot, actions_slot])
@@ -117,7 +119,7 @@ export function WorkflowDetailPage() {
   }, [fetched_graph])
 
   const run_start = async () => {
-    if (!workflow || !can_run || busy || stopping) return
+    if (!workflow || !can_run || busy || stopping || dirty) return
     set_busy(true)
     try { await set_workflows_active([workflow], true) } catch { /* request already reported */ } finally { set_busy(false); set_start_prompt(null); reload() }
   }
@@ -159,6 +161,7 @@ export function WorkflowDetailPage() {
   const toggle = async () => {
     if (!workflow || !can_run || busy || stopping || binding) return
     if (can_start_workflow(workflow)) {
+      if (dirty) return
       if (stopped && !graph_loading && detection_complete) {
         const choice = start_choice(paths, detected, workers)
         if (choice.kind === 'ask') {
@@ -213,15 +216,16 @@ export function WorkflowDetailPage() {
           set_mode(next_mode)
           if (tab !== 'modules') navigate(`/workflows/${workflow_id}/modules`)
         }} items={workflow_view_tabs(can_edit, asset_total)} />}
-        actions={can_run && workflow ? [
-          { label: can_pause_workflow(workflow) ? 'Pause' : 'Starten', icon: can_pause_workflow(workflow) ? 'pause' : 'play', on_click: toggle, disabled: busy || stopping || binding || (stopped && (editor_loading || !detection_complete)) },
-          { label: workflow_cancel_action_label, icon: workflow_cancel_action_icon, on_click: request_stop, disabled: !can_stop_workflow(workflow) || busy || stopping },
-        ] : []}
       >
-        {tab === 'modules' && <>
-          <span ref={set_status_slot} className="workflow-header-slot" />
-          <span ref={set_actions_slot} className="workflow-header-slot" />
-        </>}
+        <span ref={set_status_slot} className="workflow-header-slot" />
+        <span ref={set_actions_slot} className="workflow-header-slot" />
+        {can_run && workflow && <span className="workflow-header-slot">
+          <Button label={can_pause ? 'Pause' : 'Starten'} icon={can_pause ? 'pause' : 'play'} size="md" on_click={toggle}
+            disabled={start_dirty || busy || stopping || binding || (stopped && (editor_loading || !detection_complete))}
+            title={start_dirty ? 'Erst speichern oder verwerfen' : undefined} />
+          <Button label={workflow_cancel_action_label} icon={workflow_cancel_action_icon} size="md" on_click={request_stop}
+            disabled={!can_stop_workflow(workflow) || busy || stopping} />
+        </span>}
       </PageHeader>
       {hint && <div className="workflow-local-hint-banner" role="status">
         <span>{hint.text}</span>

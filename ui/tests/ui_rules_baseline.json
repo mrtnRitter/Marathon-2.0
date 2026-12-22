@@ -8,14 +8,6 @@
     "count": 2
   },
   {
-    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-layer-output { position: relative; display: flex; align-items: center; justify-content: center; gap: var(--space-1); padding: var(--space-0-5) var(--space-2) 7px; font-size: var(--font-size-xs); }",
-    "count": 1
-  },
-  {
-    "key": "G1|ui/src/features/workflow-editor/editor.css|.module-layer-output:not(.module-layer-output-wide) { padding-block: 4.5px; }",
-    "count": 1
-  },
-  {
     "key": "G1|ui/src/features/workflow-editor/editor.css|.module-node .react-flow__handle.module-input-handle.connecting { top: -5px; left: 0; right: 0; bottom: 0; width: auto; height: auto; min-width: 0; min-height: 0; transform: none; border: none; border-radius: 0; background: transparent; pointer-events: all; z-index: 1; }",
     "count": 1
   },

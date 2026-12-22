@@ -54,6 +54,8 @@
 .module-node-icon { display: grid; place-items: center; flex-shrink: 0; width: var(--control-md); height: var(--control-md); border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent); }
 .module-node-name { font-weight: 500; font-size: var(--font-size-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .module-node-type { font-size: var(--font-size-xs); color: var(--text-dim); }
+.module-node-type:has(.module-node-progress) { display: flex; align-items: baseline; gap: var(--space-2); }
+.module-node-type:has(.module-node-progress) > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .module-node-counters { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--border); }
 .module-counter { display: flex; flex-direction: column; align-items: center; padding: var(--space-1) var(--space-0-5); }
 .module-counter + .module-counter { border-left: 1px solid var(--border); }
@@ -79,9 +81,10 @@
 .module-node .react-flow__handle-top { color: var(--text-muted); }
 
 .module-output-layer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--border); }
-.module-layer-output { position: relative; display: flex; align-items: center; justify-content: center; gap: var(--space-1); padding: var(--space-0-5) var(--space-2) 7px; font-size: var(--font-size-xs); }
+.module-layer-output { position: relative; display: flex; align-items: center; justify-content: center; padding: var(--space-0-5) var(--space-2) var(--space-1-5); font-size: var(--font-size-xs); }
+.module-output, .module-layer-output { box-sizing: content-box; line-height: var(--space-4); min-height: var(--space-4); }
 .module-layer-output-wide { grid-column: 1 / -1; }
-.module-layer-output:not(.module-layer-output-wide) { padding-block: 4.5px; }
+.module-layer-output:not(.module-layer-output-wide) { padding-block: var(--space-1); }
 .module-layer-output + .module-layer-output { border-left: 1px solid var(--border); }
 .module-layer-output span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .module-node .module-layer-output .react-flow__handle-left::after { top: 50%; left: 0; bottom: auto; transform: translate(-50%, -50%); }
@@ -121,17 +124,18 @@
 }
 .module-output-toggle {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-0-5); min-width: 0;
-  appearance: none; background: none; border: 0; padding: 0; color: inherit; text-align: left; cursor: pointer;
+  appearance: none; background: none; border: 0; padding: 0; color: inherit; text-align: left; cursor: pointer; text-decoration: none;
 }
 .module-output-toggle:disabled { cursor: default; }
-.module-output-toggle:hover:not(:disabled) .module-output-name { color: var(--text-strong); }
-.module-output-heading { display: flex; align-items: center; gap: var(--space-1); min-height: var(--control-md); }
-.module-output-heading > svg { flex: none; }
+.module-output-toggle:hover:not(:disabled) .module-output-name { color: var(--text-strong); text-decoration: none; }
+.module-output-toggle:focus .module-output-name { text-decoration: none; }
+.module-output-heading { display: flex; align-items: center; min-height: var(--control-md); }
+.module-output-heading > svg { flex: none; margin-inline-end: var(--space-1); }
 .module-output-name, .module-output-profile {
   flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .module-output-name { max-width: 60%; font-weight: 700; }
-.module-output-profile { color: var(--text-muted); }
+.module-output-profile { color: var(--text-muted); margin-inline-start: var(--space-2); }
 .module-output-path { font-size: var(--font-size-xs); color: color-mix(in srgb, var(--accent) 65%, var(--bg-panel)); }
 .module-output-profile.dim, .module-output-path.dim { color: var(--text-dim); }
 .module-output-actions { display: flex; gap: var(--space-1); }
@@ -204,5 +208,5 @@ span.module-node-lock { cursor: default; }
 .module-settings .profile-checkbox-box { min-height: var(--control-md); }
 .module-settings .form-switch { margin-top: calc((var(--control-md) - var(--icon-lg)) / 2); vertical-align: top; }
 
-.module-node-progress { color: var(--text-muted); font-size: var(--font-size-xs); white-space: nowrap; }
+.module-node-progress { margin-inline-start: auto; font: inherit; color: inherit; white-space: nowrap; }
 button.module-node-progress { appearance: none; background: none; border: 0; padding: 0; cursor: pointer; }

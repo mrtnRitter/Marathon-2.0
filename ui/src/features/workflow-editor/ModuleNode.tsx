@@ -90,27 +90,29 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
         <span className="module-node-icon"><Icon name={module_type.icon} size="md" /></span>
         <div className="module-node-title">
           <div className="module-node-name" title={module.name}>{module.name}</div>
-          <div className="module-node-type">{module_type.name}</div>
+          <div className="module-node-type">
+            <span>{module_type.name}</span>
+            {displayed_progress_view !== null && progress_text && progress_entry && (progress_entry.kind === 'job' ? (
+              <button
+                type="button"
+                className="module-node-progress nodrag nopan"
+                aria-label="Fortschrittsansicht wechseln"
+                onPointerDown={event => event.stopPropagation()}
+                onMouseDown={event => event.stopPropagation()}
+                onClick={event => {
+                  event.stopPropagation()
+                  const next_view = next_available_progress_view(progress_entry, displayed_progress_view)
+                  set_progress_view(next_view)
+                  save_progress_view(progress_storage(), progress_key, next_view)
+                }}
+              >{progress_text}</button>
+            ) : (
+              <span className="module-node-progress">{progress_text}</span>
+            ))}
+          </div>
           {description && <div className="module-node-desc" title={description}>{description}</div>}
         </div>
         {local_hint && <span className="module-node-local-warning" title={local_hint.text} aria-label={local_hint.text}><Icon name="alert" size="sm" /></span>}
-        {displayed_progress_view !== null && progress_text && progress_entry && (progress_entry.kind === 'job' ? (
-          <button
-            type="button"
-            className="module-node-progress nodrag nopan"
-            aria-label="Fortschrittsansicht wechseln"
-            onPointerDown={event => event.stopPropagation()}
-            onMouseDown={event => event.stopPropagation()}
-            onClick={event => {
-              event.stopPropagation()
-              const next_view = next_available_progress_view(progress_entry, displayed_progress_view)
-              set_progress_view(next_view)
-              save_progress_view(progress_storage(), progress_key, next_view)
-            }}
-          >{progress_text}</button>
-        ) : (
-          <span className="module-node-progress">{progress_text}</span>
-        ))}
       </div>
       {mode === 'monitor' && (
         <div className="module-node-counters" style={{ gridTemplateColumns: `repeat(${counter_keys.length}, 1fr)` }}>
@@ -125,8 +127,6 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
       {layered_rows ? (
         <LayeredOutputs
           rows={layered_rows}
-          counters={module.counters.outputs}
-          show_counters={mode === 'monitor'}
           can_connect={mode === 'edit' && !module.locked}
           connecting={connection_in_progress}
         />
@@ -134,7 +134,7 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
         <div className="module-node-outputs">
           {output_groups.fixed_outputs.map(output => (
             <div key={output.id} className="module-output" style={{ color: output_color(output.id) }} data-tip={output.description}>
-              <span>{output.label}{mode === 'monitor' && (module.counters.outputs?.[output.id] ?? 0) > 0 ? ` · ${module.counters.outputs?.[output.id]}` : ''}</span>
+              <span>{output.label}</span>
               <Handle type="source" id={output.id} position={Position.Bottom} className={`module-handle module-output-handle${connection_in_progress ? ' connecting' : ''}`} isConnectable={mode === 'edit' && !module.locked} isConnectableStart={mode === 'edit' && !module.locked} isConnectableEnd={false} />
             </div>
           ))}
