@@ -78,10 +78,14 @@ async function load_preset_lock_revision(id: string, revision: number, signal: A
   return result
 }
 
-/** Distinguish a missing revision from a failed load without unlocking on errors. */
+/** Distinguish a missing revision from a failed or incomplete load. */
 export function preset_lock_load_result(revision: Pick<PresetRevision, 'locked_keys'> & { hidden_keys?: string[] } | null, failed: boolean): { locked_keys: string[] | null; hidden_keys: string[] | null; missing: boolean } {
-  if (failed) return { locked_keys: null, hidden_keys: null, missing: false }
-  return { locked_keys: revision?.locked_keys ?? [], hidden_keys: revision?.hidden_keys ?? [], missing: revision === null }
+  if (!failed && revision === null) return { locked_keys: [], hidden_keys: [], missing: true }
+  if (failed || !Array.isArray(revision?.locked_keys) || !revision.locked_keys.every(key => typeof key === 'string' && key.length > 0)
+    || !Array.isArray(revision?.hidden_keys) || !revision.hidden_keys.every(key => typeof key === 'string' && key.length > 0)) {
+    return { locked_keys: null, hidden_keys: null, missing: false }
+  }
+  return { locked_keys: revision.locked_keys, hidden_keys: revision.hidden_keys, missing: false }
 }
 
 /** Settings form generated from the module type description. */
@@ -109,11 +113,10 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const [applying_update, set_applying_update] = useState(false)
   const [preset_update_error, set_preset_update_error] = useState<string | null>(null)
   const [lock_state, set_lock_state] = useState<{ key: string; locked_keys: string[] | null; hidden_keys: string[] | null; missing: boolean } | null>(null)
-  const [missing_preset, set_missing_preset] = useState<{ module_id: string; id: string; revision: number; name: string | null } | null>(null)
   const local_hints = useContext(LocalHintsContext)
   const user = use_auth_user()
   const is_admin = user?.role === 'admin'
-  const { data: presets } = use_data(() => on_change ? list_presets(data.module.type_id) : Promise.resolve([]), [data.module.type_id, Boolean(on_change)], { live: ['presets', 'object_shares'] })
+  const { data: presets, loading: preset_list_loading } = use_data(() => on_change ? list_presets(data.module.type_id) : Promise.resolve([]), [data.module.type_id, Boolean(on_change)], { live: ['presets', 'object_shares'] })
   const has_profiles = Boolean(data.module_type.profiles?.length)
   const [created_profiles, set_created_profiles] = useState<Profile[]>([])
   const { data: available_profiles, reload: reload_profiles } = use_data(() => has_profiles ? list_profiles(data.module.type_id) : Promise.resolve([]), [data.module.type_id, has_profiles], { live: ['profiles', 'object_shares'] })
@@ -131,22 +134,25 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const profile_reference_key = JSON.stringify(profile_reference_ids)
   const { data: profile_ref_info } = use_data<Record<string, ProfileRef>>(() => has_profiles && profile_reference_ids.length ? get_profile_refs(profile_reference_ids) : Promise.resolve({}), [data.module.type_id, has_profiles, profile_reference_key], { live: ['profiles', 'object_shares'] })
   const current_preset_ref = preset_ref(data.module.settings)
+  const invalid_preset_ref = !current_preset_ref && Object.hasOwn(data.module.settings, '_preset')
   const graph_preset = data.module.preset as GraphPresetInfo | null | undefined
   const graph_preset_deleted = Boolean(current_preset_ref && graph_preset?.id === current_preset_ref.id && graph_preset.deleted)
-  const graph_preset_key = JSON.stringify([graph_preset?.id ?? null, graph_preset?.revision ?? null, graph_preset?.locked_keys ?? [], graph_preset?.hidden_keys ?? [], graph_preset?.deleted ?? false])
-  const preset_key = JSON.stringify([data.module.id, current_preset_ref?.id ?? null, current_preset_ref?.revision ?? null, graph_preset_key])
+  const graph_preset_key = JSON.stringify([graph_preset?.id ?? null, graph_preset?.revision ?? null, graph_preset?.locked_keys ?? null, graph_preset?.hidden_keys ?? null, graph_preset?.deleted ?? false])
+  const preset_key = JSON.stringify([data.module.id, current_preset_ref?.id ?? null, current_preset_ref?.revision ?? null, invalid_preset_ref, graph_preset_key])
   const lock_key_ref = useRef(preset_key)
   lock_key_ref.current = preset_key
 
   useEffect(() => {
     if (!current_preset_ref) {
-      set_lock_state({ key: preset_key, ...preset_lock_load_result(null, false), missing: false })
+      set_lock_state({ key: preset_key, ...preset_lock_load_result(null, invalid_preset_ref), missing: false })
       return
     }
-    if (!graph_preset_deleted && graph_preset?.id === current_preset_ref.id && graph_preset.revision === current_preset_ref.revision) {
-      set_lock_state({ key: preset_key, ...preset_lock_load_result(graph_preset, false) })
-      set_missing_preset(current => current?.module_id === data.module.id ? null : current)
-      return
+    if (graph_preset?.id === current_preset_ref.id && graph_preset.revision === current_preset_ref.revision) {
+      const result = preset_lock_load_result(graph_preset, false)
+      if (!graph_preset_deleted || result.locked_keys === null) {
+        set_lock_state({ key: preset_key, ...result })
+        return
+      }
     }
     const controller = new AbortController()
     let active = true
@@ -156,19 +162,8 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
         const module = module_ref.current
         const reference = preset_ref(module.settings)
         if (!active || controller.signal.aborted || lock_key_ref.current !== preset_key || module.id !== data.module.id || reference?.id !== current_preset_ref.id || reference.revision !== current_preset_ref.revision) return
-        if (revision === null && graph_preset?.id === reference.id) {
-          set_lock_state({ key: preset_key, ...preset_lock_load_result(null, true) })
-          set_missing_preset(current => current?.module_id === module.id ? null : current)
-          return
-        }
-        const result = preset_lock_load_result(revision, false)
-        set_lock_state({ key: preset_key, ...result })
-        if (!result.missing) {
-          set_missing_preset(current => current?.module_id === module.id ? null : current)
-          return
-        }
-        const name = (graph_preset?.id === reference.id ? graph_preset.name : null) ?? presets?.find(preset => preset.id === reference.id)?.name ?? null
-        set_missing_preset({ module_id: module.id, id: reference.id, revision: reference.revision, name })
+        const failed = revision === null && graph_preset?.id === reference.id
+        set_lock_state({ key: preset_key, ...preset_lock_load_result(revision, failed) })
       })
       .catch(error => {
         if (!active || controller.signal.aborted || lock_key_ref.current !== preset_key) return
@@ -178,18 +173,22 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     return () => { active = false; controller.abort() }
   }, [preset_key, graph_preset_key])
 
-  const lock_keys_known = !current_preset_ref || (lock_state?.key === preset_key && lock_state.locked_keys !== null && lock_state.hidden_keys !== null)
-  const stored_locked_keys = lock_state?.key === preset_key ? lock_state.locked_keys ?? [] : []
-  const stored_hidden_keys = lock_state?.key === preset_key ? lock_state.hidden_keys ?? [] : []
+  const current_locks = lock_state?.key === preset_key ? lock_state : null
+  const preset_in_list = presets?.some(preset => preset.id === current_preset_ref?.id)
+  const missing_current = current_locks?.missing === true && (!on_change || (!preset_list_loading && preset_in_list === false))
+  const lock_keys_known = !invalid_preset_ref && (!current_preset_ref || (current_locks !== null
+    && current_locks.locked_keys !== null && current_locks.hidden_keys !== null && (!current_locks.missing || missing_current)))
+  const stored_locked_keys = current_locks?.locked_keys ?? []
+  const stored_hidden_keys = current_locks?.hidden_keys ?? []
   const locked_keys = lock_keys_known ? [...stored_locked_keys, ...stored_hidden_keys] : data.module_type.settings.map(spec => spec.key)
-  const missing_current = missing_preset?.module_id === data.module.id && (!current_preset_ref || (missing_preset.id === current_preset_ref.id && missing_preset.revision === current_preset_ref.revision && graph_preset?.id !== current_preset_ref.id))
-  const missing_preset_name = (graph_preset?.id === missing_preset?.id ? graph_preset?.name : null) ?? missing_preset?.name ?? presets?.find(preset => preset.id === missing_preset?.id)?.name ?? null
   const preset_options = module_preset_options(presets ?? [], data.module_type)
-  const selected_preset_id = current_preset_ref && !missing_current && !graph_preset_deleted
-    && presets?.some(preset => preset.id === current_preset_ref.id) ? current_preset_ref.id : ''
+  const selected_preset_id = current_preset_ref && !missing_current && !graph_preset_deleted && preset_in_list ? current_preset_ref.id : ''
   const errors = setting_errors(data.module_type, data.module.settings, focus_key, true)
-  const path_hints = local_hints
-    ? local_paths([data.module], [data.module_type]).flatMap(path => {
+  const path_hints = local_hints && (lock_keys_known || is_admin)
+    ? local_paths([data.module], [{
+      ...data.module_type,
+      settings: data.module_type.settings.filter(spec => !preset_setting_display(spec.key, locked_keys, stored_hidden_keys, is_admin).hidden),
+    }]).flatMap(path => {
       const hint = local_path_hint(path, local_hints.detected, local_hints.workers, { can_edit: local_hints.can_edit, is_admin: local_hints.is_admin })
       return hint ? [{ key: path.key, hint }] : []
     })
@@ -206,7 +205,6 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     if (read_only || !on_change) return
     const selected = presets?.find(preset => preset.id === preset_id)
     if (!selected) return
-    set_missing_preset(null)
     on_change({
       ...data.module,
       name: selected.name,
@@ -214,7 +212,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
       settings: apply_preset(data.module.settings, selected),
     })
   }
-  const preset_selection_locked = Boolean(current_preset_ref && lock_keys_known && stored_locked_keys.includes('_preset'))
+  const preset_display = preset_setting_display('_preset', locked_keys, stored_hidden_keys, Boolean(is_admin))
   const matching_graph_preset = current_preset_ref
     && data.module.preset?.id === current_preset_ref.id
     && data.module.preset.revision === current_preset_ref.revision
@@ -222,6 +220,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
 
   const accept_preset_update = async () => {
     const reference = current_preset_ref
+    const module_id = data.module.id
     const current_revision = data.module.preset?.current_revision
     if (!reference || !current_revision || applying_update) return
     set_applying_update(true)
@@ -233,7 +232,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
       ])
       const current_module = module_ref.current
       const current_reference = preset_ref(current_module.settings)
-      if (!current_reference || current_reference.id !== reference.id || current_reference.revision !== reference.revision) return
+      if (current_module.id !== module_id || !current_reference || current_reference.id !== reference.id || current_reference.revision !== reference.revision) return
       const updated_preset = presets?.find(preset => preset.id === reference.id)
       on_change?.({
         ...current_module,
@@ -241,6 +240,8 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
         settings: apply_preset_update(current_module.settings, old_revision.settings, new_revision.settings, new_revision.locked_keys, new_revision.revision, new_revision.hidden_keys ?? []),
       })
     } catch (error) {
+      const current_reference = preset_ref(module_ref.current.settings)
+      if (module_ref.current.id !== module_id || current_reference?.id !== reference.id || current_reference.revision !== reference.revision) return
       const detail = error instanceof ApiError ? error.detail : error instanceof Error ? error.message : 'Preset-Stände konnten nicht geladen werden.'
       set_preset_update_error(detail)
     } finally {
@@ -349,7 +350,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const settings = ordered_module_settings(data.module_type.settings)
   const module_content = <div className={`module-settings-form${read_only ? ' read-only' : ''}`}>
     <div className="module-settings-fields">
-      {(lock_keys_known || is_admin) && path_hints.length > 0 && <div className="module-settings-local-hints" role="status">
+      {path_hints.length > 0 && <div className="module-settings-local-hints" role="status">
         {path_hints.map(({ key, hint }, index) => {
           const action = hint.action
           return <div className="module-settings-local-hint" key={`${key}-${index}`}>
@@ -363,10 +364,10 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
         })}
       </div>}
       <FormSection title={`Einstellungen · ${data.module_type.name}`}>
-        {on_change && data.module_type.settings.length > 0 && <div className="form-field">
+        {on_change && data.module_type.settings.length > 0 && (lock_keys_known || is_admin) && !preset_display.hidden && <div className="form-field">
           <label htmlFor="module-preset" className="form-field-label">Preset</label>
           <div className="form-field-control">
-            <select id="module-preset" className="input" value={selected_preset_id} disabled={read_only || !presets || !lock_keys_known || preset_selection_locked}
+            <select id="module-preset" className="input" value={selected_preset_id} disabled={read_only || !presets || !lock_keys_known || preset_display.locked}
               onChange={event => apply_selected_preset(event.target.value)}>
               {!selected_preset_id && <option value="" disabled>Preset wählen</option>}
               {preset_options.map(option => <option key={option.preset.id} value={option.preset.id}>{option.label}</option>)}
@@ -374,8 +375,8 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
           </div>
         </div>}
         {(missing_current || graph_preset_deleted) && <div className="module-settings-local-hints" role="status">
-          <div className="module-settings-local-hint"><span>{(missing_current ? missing_preset_name : graph_preset?.name)
-            ? `Preset „${missing_current ? missing_preset_name : graph_preset?.name}“ wurde gelöscht.` : 'Preset wurde gelöscht.'}</span></div>
+          <div className="module-settings-local-hint"><span>{graph_preset_deleted && graph_preset?.name
+            ? `Preset „${graph_preset.name}“ wurde gelöscht.` : 'Preset wurde gelöscht.'}</span></div>
         </div>}
         {has_preset_update && <div className="module-settings-local-hints" role="status">
           <div className="module-settings-local-hint">

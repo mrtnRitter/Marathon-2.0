@@ -45,15 +45,33 @@ test('locked and hidden lists follow module setting order', () => {
 })
 
 
-test('preset selection lock is first and cannot be hidden', () => {
+test('preset selection comes first in both rule lists', () => {
   assert.deepEqual(normalize_preset_setting_lists(['first', 'second'], ['second', '_preset'], ['first', '_preset']), {
     locked_keys: ['_preset', 'first', 'second'],
-    hidden_keys: ['first'],
+    hidden_keys: ['_preset', 'first'],
   })
   assert.deepEqual(update_preset_setting(['first'], ['first'], [], '_preset', 'lock', true), {
     locked_keys: ['_preset', 'first'],
     hidden_keys: [],
   })
+})
+
+test('preset selection can be hidden without a value', () => {
+  const { preset_panel_policy, preset_panel_setting_flags } = setting_rules
+  const admin = preset_panel_policy(null, null, true)
+  const visible = preset_panel_setting_flags('_preset', [], [], false, admin)
+  assert.equal(visible.eye_disabled, false)
+  const hidden = update_preset_setting(['first'], [], [], '_preset', 'eye', true)
+  assert.deepEqual(hidden, { locked_keys: ['_preset'], hidden_keys: ['_preset'] })
+  const flags = preset_panel_setting_flags('_preset', hidden.locked_keys, hidden.hidden_keys, false, admin)
+  assert.equal(flags.hidden, true)
+  assert.equal(flags.lock_disabled, true)
+  assert.deepEqual(update_preset_setting(['first'], hidden.locked_keys, hidden.hidden_keys, '_preset', 'lock', false), hidden)
+  assert.deepEqual(update_preset_setting(['first'], hidden.locked_keys, hidden.hidden_keys, '_preset', 'eye', false), {
+    locked_keys: ['_preset'], hidden_keys: [],
+  })
+  const inherited = preset_panel_policy({ can_edit: true, base_hidden_keys: ['_preset'] }, null, false)
+  assert.equal(preset_panel_setting_flags('_preset', [], [], false, inherited).visible, false)
 })
 
 const required_text = { key: 'name', label: 'Name', type: 'text', required: true }

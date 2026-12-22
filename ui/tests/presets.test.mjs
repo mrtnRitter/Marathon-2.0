@@ -224,7 +224,7 @@ test('legacy preset payload: module panel removes obsolete top-level settings wi
   assert.equal(call.method, 'update')
   assert.deepEqual(call.body.settings, { renditions: [legacy_row], encoder: 'CPU' })
   assert.deepEqual(call.body.locked_keys, ['_preset', 'renditions', 'encoder'])
-  assert.deepEqual(call.body.hidden_keys, ['renditions', 'encoder'])
+  assert.deepEqual(call.body.hidden_keys, ['_preset', 'renditions', 'encoder'])
   const created = await render_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
     module_type: legacy_transcode_type, preset: null, is_admin: true, on_close() {}, on_changed() {},
   }, { 0: 'New preset' })
@@ -245,7 +245,7 @@ test('legacy preset payload: editor creation and overwrite filter settings and p
   assert.equal(updated.method, 'update')
   assert.deepEqual(updated.body.settings, { renditions: [legacy_row], encoder: 'CPU' })
   assert.deepEqual(updated.body.locked_keys, ['_preset', 'renditions', 'encoder'])
-  assert.deepEqual(updated.body.hidden_keys, ['renditions', 'encoder'])
+  assert.deepEqual(updated.body.hidden_keys, ['_preset', 'renditions', 'encoder'])
   for (const id of ['copy', 'move']) {
     const module_type = { id, settings: [{ key: 'target', label: 'Ordner', type: 'text', default: '' }] }
     const copied = await render_preset_panel('../src/features/workflow-editor/SavePresetPanel.tsx', 'SavePresetPanel', {

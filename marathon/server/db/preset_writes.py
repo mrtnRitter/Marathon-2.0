@@ -178,11 +178,8 @@ def _normalize_module_values(
                 if key in errors and (supports_allow_empty or not _is_empty_setting_value(supplied_settings.get(key))):
                     raise PresetValidationError(f"{labels[key]}: {errors[key]}")
 
-    for key in supplied_locks:
+    for key in (*supplied_locks, *supplied_hidden):
         if key != "_preset" and key not in known_keys:
-            raise PresetValidationError(f"Unbekannte Einstellung: {key}")
-    for key in supplied_hidden:
-        if key not in known_keys:
             raise PresetValidationError(f"Unbekannte Einstellung: {key}")
 
     profile_errors = validate_module_profile_refs(module.MODULE["id"], complete_settings, profile_lookup(connection))
@@ -191,10 +188,9 @@ def _normalize_module_values(
             if key in profile_errors and not _is_empty_setting_value(supplied_settings.get(key)):
                 raise PresetValidationError(f"{labels[key]}: {profile_errors[key]}")
 
-    ordered_locks = (["_preset"] if "_preset" in requested_locks else []) + [
-        key for key in setting_order if key in requested_locks
-    ]
-    ordered_hidden = [key for key in setting_order if key in requested_hidden]
+    rule_order = ["_preset", *setting_order]
+    ordered_locks = [key for key in rule_order if key in requested_locks]
+    ordered_hidden = [key for key in rule_order if key in requested_hidden]
     return complete_settings, ordered_locks, ordered_hidden
 
 
@@ -467,7 +463,9 @@ def _preserve_inherited_values(
         if missing is not None:
             module = catalog_module(row["module_type_id"])
             specs = module.MODULE["settings"] if module else []
-            label = next((spec.get("label", missing) for spec in specs if spec["key"] == missing), missing)
+            label = "Preset" if missing == "_preset" else next(
+                (spec.get("label", missing) for spec in specs if spec["key"] == missing), missing,
+            )
             raise PresetValidationError(f"{label}: geerbte Sperre lässt sich nicht lösen")
     inherited_keys = set(inherited_locks) | set(inherited_hidden)
     return {

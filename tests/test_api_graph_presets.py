@@ -633,3 +633,47 @@ def test_graph_rejects_changing_a_locked_preset_selection(preset_api):
     assert (changed.status_code, changed.json()) == (
         422, {"detail": "Preset ist gesperrt: Locked selection"},
     )
+
+
+@pytest.mark.parametrize("role", ["admin", "guest"])
+def test_graph_rejects_changing_a_hidden_preset_selection(preset_api, role):
+    app, client, engine, _, _, guest = preset_api
+    original = _create_watch_preset(client, "Hidden selection")
+    replacement = _create_watch_preset(client, "Other selection")
+    newer = client.put(f"/api/v1/presets/{original['id']}", json={
+        "name": original["name"], "description": "", "settings": original["settings"],
+        "locked_keys": [], "hidden_keys": [],
+    })
+    assert newer.status_code == 200, newer.text
+    # Exercise the graph guard independently of preset write validation.
+    with engine.begin() as connection:
+        connection.execute(text(
+            "UPDATE preset_revisions SET hidden_keys = '[\"_preset\"]'::jsonb "
+            "WHERE preset_id = :id AND revision = :revision"
+        ), {"id": original["id"], "revision": original["revision"]})
+    if role == "guest":
+        for preset in (original, replacement):
+            shared = client.put(f"/api/v1/access/preset/{preset['id']}/shares", json={
+                "shares": [{"user_id": guest.id, "access": "use"}],
+            })
+            assert shared.status_code == 200, shared.text
+        sign_in(app, guest)
+
+    workflow, headers = _create_workflow(client, "Hidden preset selection")
+    path = f"/api/v1/workflows/{workflow['id']}/graph"
+
+    def save(current, preset):
+        reference = {"id": preset["id"], "revision": preset["revision"]}
+        return client.put(path, json=_graph_body(current, _module_settings(reference, **original["settings"])), headers=headers)
+
+    initial = save(workflow, original)
+    assert initial.status_code == 200, initial.text
+    changed = save(initial.json(), replacement)
+    assert (changed.status_code, changed.json().get("detail")) == (
+        422, "Preset ist gesperrt: Hidden selection",
+    )
+    advanced = save(initial.json(), newer.json())
+    assert advanced.status_code == 200, advanced.text
+    assert advanced.json()["modules"][0]["settings"]["_preset"] == {
+        "id": original["id"], "revision": newer.json()["revision"],
+    }

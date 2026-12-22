@@ -77,6 +77,7 @@ export function PresetPanel({ module_type, preset, base_preset = null, is_admin,
   const name_check_error = presets_state.error || module_types_state.error ? 'Namensprüfung konnte nicht geladen werden.' : ''
   const flags_for = (key: string, required_empty = false) => preset_panel_setting_flags(key, locked_keys, hidden_keys, required_empty, policy)
   const preset_flags = flags_for('_preset')
+  const preset_icon_variants = preset_rule_icon_variants(preset_flags)
   const form_setting_errors = preset_form_setting_errors(module_type, settings)
 
   const close = () => {
@@ -189,14 +190,18 @@ export function PresetPanel({ module_type, preset, base_preset = null, is_admin,
         </div>
         <section className="modules-form-settings">
           <h3>Einstellungen</h3>
-          {can_edit && <div className="modules-setting-row">
+          {preset_flags.visible && <div className="modules-setting-row">
             <div className="modules-setting-field"><span className="form-field-label">Preset</span></div>
-            <div className="modules-setting-controls">
+            {preset_flags.show_controls && <div className="modules-setting-controls">
               <Button label={`Preset: ${preset_flags.locked ? 'Gesperrt' : 'Frei'}`} title={preset_flags.locked ? 'Gesperrt' : 'Frei'}
-                icon={preset_flags.locked ? 'lock' : 'lock-open'} variant={preset_rule_icon_variants(preset_flags).lock}
+                icon={preset_flags.locked ? 'lock' : 'lock-open'} variant={preset_icon_variants.lock}
                 icon_only size="sm" disabled={saving || preset_flags.lock_disabled}
                 on_click={() => change_setting_rule('_preset', 'lock', !preset_flags.locked)} />
-            </div>
+              <Button label={`Preset: ${preset_flags.hidden ? 'Ausgeblendet' : 'Sichtbar'}`}
+                title={preset_flags.hidden ? 'Ausgeblendet' : 'Sichtbar'} icon={preset_flags.hidden ? 'eye-off' : 'eye'}
+                variant={preset_icon_variants.eye} icon_only size="sm" disabled={saving || preset_flags.eye_disabled}
+                on_click={() => change_setting_rule('_preset', 'eye', !preset_flags.hidden)} />
+            </div>}
           </div>}
           {visible_settings.map(setting => {
             const raw_value = settings[setting.key] === undefined ? setting.default : settings[setting.key]

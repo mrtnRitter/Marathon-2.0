@@ -85,7 +85,8 @@ def _require_locked_preset_selections(
             "ON revision.preset_id = module.settings->'_preset'->>'id' "
             "AND revision.revision = (module.settings->'_preset'->>'revision')::integer "
             "WHERE module.workflow_id = :workflow_id AND module.version = :version "
-            "AND revision.locked_keys @> '[\"_preset\"]'::jsonb"
+            "AND (revision.locked_keys @> '[\"_preset\"]'::jsonb "
+            "OR revision.hidden_keys @> '[\"_preset\"]'::jsonb)"
         ),
         {"workflow_id": workflow_id, "version": current_version},
     ).mappings()

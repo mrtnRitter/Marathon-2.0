@@ -149,7 +149,7 @@ export function preset_ref(settings: Record<string, FieldValue>): { id: string; 
   const value = settings._preset
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
   const reference = value as { id?: unknown; revision?: unknown }
-  return typeof reference.id === 'string' && reference.id.length > 0 && Number.isInteger(reference.revision)
+  return Object.keys(reference).length === 2 && typeof reference.id === 'string' && reference.id.length > 0 && Number.isInteger(reference.revision)
     ? { id: reference.id, revision: reference.revision as number }
     : null
 }
@@ -188,6 +188,7 @@ export function apply_preset_update(
 ): Record<string, FieldValue> {
   const updated = _without_layout(settings)
   for (const [key, new_value] of Object.entries(_without_layout(new_settings))) {
+    if (key === '_preset') continue
     if (new_locked_keys.includes(key) || new_hidden_keys.includes(key) || _deep_equal(settings[key], old_settings[key])) updated[key] = new_value
   }
   const reference = preset_ref(settings)
@@ -256,12 +257,12 @@ export function module_preset_update_body(
   target: Pick<Preset, 'locked_keys' | 'hidden_keys'>,
   module_type: Pick<ModuleType, 'settings'>,
 ): ReturnType<typeof preset_update_body> {
-  const setting_order = module_type.settings.map(setting => setting.key)
+  const rule_order = ['_preset', ...module_type.settings.map(setting => setting.key)]
   const locked = new Set(target.locked_keys)
   const hidden = new Set(target.hidden_keys)
   return preset_update_body(name, description, module_settings_for_save(settings, module_type), {
-    locked_keys: [...(locked.has('_preset') ? ['_preset'] : []), ...setting_order.filter(key => locked.has(key))],
-    hidden_keys: setting_order.filter(key => hidden.has(key)),
+    locked_keys: rule_order.filter(key => locked.has(key)),
+    hidden_keys: rule_order.filter(key => hidden.has(key)),
   })
 }
 

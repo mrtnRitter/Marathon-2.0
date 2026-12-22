@@ -718,14 +718,18 @@ def test_preset_display_names_are_unique_across_modules_and_module_names(preset_
     )
 
 
-def test_preset_selection_cannot_be_hidden(preset_api):
+def test_put_can_hide_preset_selection(preset_api):
     _, client, _, _, _, _ = preset_api
-    response = client.post("/api/v1/presets", json={
-        "name": "Hidden selector", "module_type_id": "wait", "hidden_keys": ["_preset"],
+    created = client.post("/api/v1/presets", json={
+        "name": "Hidden selector", "module_type_id": "wait",
     })
-    assert (response.status_code, response.json()) == (
-        422, {"detail": "Unbekannte Einstellung: _preset"},
-    )
+    assert created.status_code == 201, created.text
+    response = client.put(f"/api/v1/presets/{created.json()['id']}", json={
+        "name": "Hidden selector", "settings": {}, "locked_keys": [], "hidden_keys": ["_preset"],
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()["hidden_keys"] == ["_preset"]
+    assert "_preset" not in response.json()["settings"]
 
 
 
@@ -1016,6 +1020,28 @@ def test_owner_cannot_remove_inherited_preset_keys(preset_api, derived_preset, l
     body[list_name] = []
     response = client.put(f"/api/v1/presets/{derived_preset['id']}", json=body)
     assert (response.status_code, response.json()) == (422, {"detail": f"{label}: geerbte Sperre lässt sich nicht lösen"})
+
+
+def test_owner_cannot_remove_inherited_hidden_preset_selection(preset_api):
+    app, client, db_engine, _, owner, _ = preset_api
+    base = client.post("/api/v1/presets", json={
+        "name": "Hidden selector base", "module_type_id": "wait", "hidden_keys": ["_preset"],
+    })
+    assert base.status_code == 201, base.text
+    base_id = base.json()["id"]
+    _share_preset_for_test(db_engine, base_id, owner.id)
+    _as_user(app, owner)
+    derived = client.post("/api/v1/presets", json={
+        "name": "Hidden selector derived", "module_type_id": "wait", "base_preset_id": base_id,
+    })
+    assert derived.status_code == 201, derived.text
+    assert derived.json()["base_hidden_keys"] == ["_preset"]
+    response = client.put(f"/api/v1/presets/{derived.json()['id']}", json={
+        "name": "Hidden selector derived", "settings": {}, "locked_keys": [], "hidden_keys": [],
+    })
+    assert (response.status_code, response.json()) == (
+        422, {"detail": "Preset: geerbte Sperre lässt sich nicht lösen"},
+    )
 
 
 def test_owner_updates_only_non_inherited_values_and_admin_can_override(preset_api, derived_preset):
