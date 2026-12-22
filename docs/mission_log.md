@@ -96,6 +96,7 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
   - **E66** F20 als Merkmal `share_blocked`: gesetzt, wenn die Basis es trägt oder der Anlegende weder Admin noch Besitzer der Basis ist und die Basis kein „Weiterteilen erlaubt“ hat; der Besitzer kann ein solches Preset nicht teilen, Admins schon (CodeZilla)
   - **E67** Nicht-Admins erhalten keine Werte ausgeblendeter Einstellungen (alle `hidden_keys`, beim Besitzer nur die geerbten); der Server ergänzt sie beim Speichern eines Graphen aus dem Stand (CodeZilla)
   - **E68** Profile: „Weiterteilen erlaubt“, Weitergaben und Wegfall wie bei Presets; Teilverbot beim Ableiten und geerbte Sperren gibt es bei Profilen nicht, weil ihre Werte für Empfänger ohnehin sichtbar sind (CodeZilla)
+  - **E70** Wegfall über Erreichbarkeit: Eine Weitergabe bleibt nur, wenn sie über eine Kette auf eine Freigabe des Besitzers oder eines Admins zurückgeht; so entfallen auch gegenseitige Weitergaben und Weitergaben gelöschter Nutzer über alle Stufen (CodeZilla)
 - [ ] Seite „Module“ für Nutzer: eigene Presets in der Übersicht sehen und bearbeiten; das Preset-Panel steht Besitzern offen, nicht nur Admins (Martin)
   - Stand: Die Seite ist für Nutzer sichtbar, Presets nur schreibgeschützt
   - **E69** Nutzer erhalten dieselbe Ansicht wie Admins (Bausteine links, Tabellen „Presets“ und „Profile“ rechts) mit den für sie sichtbaren Einträgen. Der Name öffnet das Preset-Panel: für Besitzer bearbeitbar mit Schloss und Auge (geerbte gesperrt), sonst schreibgeschützt ohne ausgeblendete Einstellungen. „Neues Preset“ nutzt das ausgewählte Preset als Basis, sonst das Standard-Preset des Bausteins, ohne sichtbares Preset gesperrt; „Löschen“ für eigene; „Teilen“ je Zeile, wo erlaubt; im Teilen-Dialog Schalter „Weiterteilen erlaubt“ für Besitzer und Admins (CodeZilla)
@@ -343,6 +344,7 @@ Niedrige Priorität, ganz hinten (F1).
 
 ### Zugang und Sicherheit
 
+- [ ] Ausgeblendete Preset-Einstellungen: Die Graphdaten eines Workflows (`GET …/graph`) enthalten deren Werte weiterhin für alle mit Leserecht; die Oberfläche zeigt sie Nutzern nicht. Eine Bereinigung braucht auch die Prüfung der Einstellungen in der Oberfläche (fehlende Pflichtwerte) (CodeZilla, aus E67)
 - [ ] Anbindung an übergeordnetes Ökosystem (SSO / Landingpage mit Tool-Übersicht ohne zweiten Login in Marathon; nutzt `AuthProvider` und `users.external_subject` aus dem Release Zugang & Nutzer)
   - Offen: Übernimmt der übergeordnete Server nur den Login oder auch mehrere Instanzen/Mandanten?
 - [ ] Geführte Ersteinrichtung: Der erste Admin hinterlegt seine E-Mail-Adresse und erhält darüber den Code; der Zugang über das Konto „Server“ per `admin-code` bleibt
