@@ -182,6 +182,7 @@ test('carry_node_selection preserves selection by module id across graph replace
 const { default: fs } = await import('node:fs')
 const { transformSync } = await import('rolldown/utils')
 const { ordered_module_settings } = await import('../src/lib/module_settings.ts')
+const { open_output_after_change } = await import('../src/lib/output_list.ts')
 const { to_path_ref } = await import('../src/lib/path_ref.ts')
 const { with_timeout } = await import('../src/lib/with_timeout.ts')
 
@@ -207,7 +208,8 @@ function lock_panel(request, module = { id: 'module', type_id: 'transcode', sett
     if (name.endsWith('/auth')) return { use_auth_user: () => ({ role }) }
     if (name.endsWith('/use_data')) return { use_data: () => { const index = state.data_index++; return { data: index === 0 ? state.preset_data : index === 2 ? {} : [], reload() {} } } }
     if (name.endsWith('/module_settings')) return { ordered_module_settings, setting_errors: () => ({}) }
-    if (name.endsWith('/profiles')) return { module_profile_refs: () => [] }
+    if (name.endsWith('/profiles')) return { module_profile_refs: () => [], profile_hints: () => [] }
+    if (name.endsWith('/output_list')) return { open_output_after_change }
     if (name.endsWith('/panel_pages')) return { current_page: stack => stack.at(-1), page_direction: () => null }
     if (name.endsWith('/path_ref')) return { to_path_ref }
     if (name.endsWith('/local_hints')) return {
@@ -803,5 +805,38 @@ test('late failed adoption must not show an error on another module', async () =
     pending[1].resolve({ revision: 2, settings: {}, locked_keys: [], hidden_keys: [] })
     await panel_flush(); await panel_flush()
     assert.equal(JSON.stringify(panel.render()).includes('Alter Fehler'), false)
+  } finally { panel.cleanup() }
+})
+
+
+test('block settings use a read-only static output list in monitoring and remain interactive in editing', () => {
+  const rows = [{ id: 'a', name: 'Master' }]
+  const module = { id: 'outputs', type_id: 'transcode', settings: { outputs: rows } }
+  const panel = lock_panel(() => assert.fail('no preset request expected'), module, 'user')
+  try {
+    panel.props.data.module_type.settings = [{ key: 'outputs', type: 'rows', layout: 'blocks' }]
+    const on_change = panel.props.on_change
+    delete panel.props.on_change
+    panel.props.read_only = true
+    const assert_output_list = tree => {
+      assert.equal(panel_nodes(tree, node => node.type === 'RowsField').length, 0)
+      const lists = panel_nodes(tree, node => node.type === 'OutputList')
+      assert.equal(lists.length, 1)
+      assert.deepEqual(lists[0].props.rows, rows)
+      return lists[0].props
+    }
+    const monitor = assert_output_list(panel.render())
+    assert.equal(monitor.read_only, true)
+    assert.equal(monitor.expandable, false)
+    assert.equal(monitor.on_new_profile, undefined)
+
+    Object.assign(panel.props, { sidebar: true, read_only: false, on_change })
+    const edit = assert_output_list(panel.render())
+    assert.equal(edit.read_only, false)
+    assert.notEqual(edit.expandable, false)
+    assert.equal(typeof edit.on_new_profile, 'function')
+    assert.equal(typeof edit.on_edit_profile, 'function')
+    edit.on_open_row_change('a')
+    assert.equal(assert_output_list(panel.render()).open_row_id, 'a')
   } finally { panel.cleanup() }
 })

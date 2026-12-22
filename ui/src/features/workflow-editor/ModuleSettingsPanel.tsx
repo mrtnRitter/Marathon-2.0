@@ -396,8 +396,8 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
             const rows = block_rows(spec, data.module.settings)
             return (
               <div key={spec.key}>
-                {sidebar && spec.layout === 'blocks' ? <OutputList
-                  setting={spec} rows={rows} read_only={fields.read_only} block={fields}
+                {spec.layout === 'blocks' ? <OutputList
+                  setting={spec} rows={rows} read_only={!sidebar || fields.read_only} expandable={sidebar} block={fields}
                   profiles={profiles} refs={profile_ref_info ?? {}} error={fields.error} path_error={fields.path_error} on_change={fields.on_change}
                   on_profile_change={fields.on_block_profile_change}
                   open_row_id={open_output_after_change(open_output, rows)} on_open_row_change={set_open_output}

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
+import { transformSync } from 'rolldown/utils'
 import { open_output_after_change, output_profile_text, toggle_output } from '../src/lib/output_list.ts'
 
 const reference = { id: 'p', revision: 1 }
@@ -38,4 +39,53 @@ test('the output name stays unadorned on hover and focus and keeps its hover col
 
 test('the output profile is spaced one space-2 token from its name', () => {
   assert.match(editor_css, /\.module-output-profile\s*\{[^}]*margin-inline-start:\s*var\(--space-2\);/)
+})
+
+
+test('a non-expandable output has a static summary even with an open row id', () => {
+  const path = '../src/features/workflow-editor/OutputList.tsx'
+  const source = transformSync(path, readFileSync(new URL(path, import.meta.url), 'utf8'), { jsx: { runtime: 'automatic' } }).code
+    .replace('export function OutputList', 'function OutputList')
+    .replace(/import \{([^}]+)\} from ["']([^"']+)["'];/g, (_, members, dependency) =>
+      `const {${members.replace(/\s+as\s+/g, ': ')}} = require(${JSON.stringify(dependency)});`)
+  const jsx = (type, props) => ({ type, props })
+  const require_mock = name => {
+    if (name === 'react') return {
+      useRef: current => ({ current }), useState: value => [value], useEffect() {}, useLayoutEffect() {},
+    }
+    if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'Fragment' }
+    if (name.endsWith('/module_settings')) return { output_row_errors: () => ({ fields: {} }) }
+    if (name.endsWith('/output_list')) return { output_profile_text, toggle_output }
+    if (name.endsWith('/output_path')) return { pinned_container: () => null, output_path_label: () => '' }
+    if (name.endsWith('/profiles')) return { column_profile_kind: () => 'encoder', profile_options: () => [] }
+    return new Proxy({}, { get: (_, key) => String(key) })
+  }
+  const OutputList = new Function('require', `${source}\nreturn OutputList`)(require_mock)
+  const props = {
+    setting: { columns: [{ key: 'profile', type: 'profile' }] }, rows: [{ id: 'a', name: 'Master', profile: reference }],
+    read_only: true, refs: { p: { name: 'Archivprofil' } }, on_open_row_change: () => assert.fail('static output opened'),
+  }
+  for (const open_row_id of [null, 'a']) {
+    const list = OutputList({ ...props, open_row_id, expandable: false })
+    const [ul] = list.props.children
+    const [row] = ul.props.children
+    const [head, detail] = row.props.children
+    const [summary] = head.props.children
+    assert.equal(summary.type, 'div')
+    summary.props.onClick?.()
+    for (const key of ['Enter', ' ']) summary.props.onKeyDown?.({ key })
+    for (const key of ['onClick', 'onKeyDown', 'tabIndex', 'role', 'aria-expanded']) assert.equal(summary.props[key], undefined, key)
+    const markup = JSON.stringify(row)
+    assert.doesNotMatch(markup, /module-output-toggle|module-output-open|chevron-(right|down)/)
+    assert.match(markup, /Master/)
+    assert.match(markup, /Archivprofil/)
+    assert.equal(Boolean(detail), false)
+  }
+  const changes = []
+  const [ul] = OutputList({ ...props, open_row_id: null, on_open_row_change: id => changes.push(id) }).props.children
+  const [head] = ul.props.children[0].props.children
+  const [toggle] = head.props.children
+  assert.equal(toggle.type, 'button')
+  toggle.props.onClick()
+  assert.deepEqual(changes, ['a'])
 })
