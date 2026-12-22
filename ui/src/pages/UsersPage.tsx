@@ -176,14 +176,18 @@ export function UsersPage() {
     },
     { key: 'locked_until', label: 'Status', render: user => user.locked_until ? `Gesperrt bis ${format_datetime(user.locked_until)}` : '', sort_value: user => user.locked_until ?? '' },
     {
-      key: 'actions', label: 'Aktionen', render: user => <div className="users-actions">
-        {row_action({ label: 'Alle abmelden',
-          disabled: busy_user_ids.includes(user.id) || user.session_count === 0,
-          on_click: () => { void perform_user_action(user.id, () => sign_out_all(user.id)) } })}
-        {user.locked_until && row_action({ label: 'Sperre aufheben', disabled: busy_user_ids.includes(user.id),
-          on_click: () => { void perform_user_action(user.id, () => unlock_user(user.id)) } })}
-        {row_action({ label: 'Löschen', disabled: busy_user_ids.includes(user.id) || user.protected || user.id === current_user?.id,
-          on_click: () => request_delete([user]) })}
+      key: 'actions', label: 'Aktionen', render: user => <div className="users-actions"
+        onClick={event => { if (event.target !== event.currentTarget) event.stopPropagation() }}
+        onDoubleClick={event => { if (event.target !== event.currentTarget) event.stopPropagation() }}>
+        <Button label="Alle abmelden" icon="log-out" icon_only size="sm"
+          disabled={busy_user_ids.includes(user.id) || user.session_count === 0}
+          on_click={() => { void perform_user_action(user.id, () => sign_out_all(user.id)) }} />
+        {user.locked_until && <Button label="Sperre aufheben" icon="lock-open" icon_only size="sm"
+          disabled={busy_user_ids.includes(user.id)}
+          on_click={() => { void perform_user_action(user.id, () => unlock_user(user.id)) }} />}
+        <Button label="Löschen" icon="trash" icon_only size="sm"
+          disabled={busy_user_ids.includes(user.id) || user.protected || user.id === current_user?.id}
+          on_click={() => request_delete([user])} />
       </div>,
       sort_value: () => '',
     },
@@ -205,7 +209,7 @@ export function UsersPage() {
 
   const actions: ToolbarAction[] = [
     { label: 'Alle abmelden', icon: 'log-out', on_click: () => { void sign_out_selected() }, disabled: selected_sessions_count === 0 || busy_user_ids.length > 0 },
-    { label: 'Löschen', icon: 'trash', danger: true, on_click: delete_selected, disabled: !selection_can_be_deleted || busy_user_ids.length > 0 },
+    { label: 'Löschen', icon: 'trash', on_click: delete_selected, disabled: !selection_can_be_deleted || busy_user_ids.length > 0 },
   ]
 
   const delete_count = delete_targets.length

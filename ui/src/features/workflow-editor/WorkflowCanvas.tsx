@@ -559,12 +559,10 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
             </>,
             header_slots.status,
           )}
-          {header_slots.actions && editing && createPortal(
+          {header_slots.actions && can_edit && mode === 'edit' && createPortal(
             <>
-              {editing && <>
-                <Button label="Verwerfen" icon="undo" on_click={reset} disabled={!dirty} />
-                <Button label="Speichern" icon="save" primary on_click={save} disabled={!dirty || saving} />
-              </>}
+              <Button label="Speichern" icon="save" primary on_click={save} disabled={!editing || !dirty || saving} />
+              <Button label="Verwerfen" icon="undo" on_click={reset} disabled={!editing || !dirty} />
             </>,
             header_slots.actions,
           )}

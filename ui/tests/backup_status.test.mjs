@@ -149,7 +149,32 @@ test('backup toolbar action exposes and clears its disabled-reason tooltip', asy
   assert.match(toolbar, /title\?: string/)
   assert.match(toolbar, /<BaseButton\b[^>]*\btitle=\{title\}/)
   assert.match(button, /<button\b[^>]*\btitle=\{title\}/)
-  assert.match(settings, /label: 'Jetzt sichern',[\s\S]*?title: backup\.disabled_reason \?\? undefined/)
+  assert.match(settings, /label: 'Backup erstellen',[\s\S]*?title: backup\.disabled_reason \?\? undefined/)
+})
+
+test('settings toolbar shows the actions in order with their assigned icons', async () => {
+  const settings = await readFile(new URL('../src/pages/SettingsPage.tsx', import.meta.url), 'utf8')
+  const actions = settings.match(/const actions: ToolbarAction\[\] = ([\s\S]*?)\n\s*useEffect\(/)
+  assert.ok(actions)
+  assert.match(settings, /<PageHeader title="Einstellungen" actions=\{actions\} \/>/)
+  const buttons = [...actions[1].matchAll(/\{ label: '([^']+)', icon: '([^']+)'(, primary: true)?/g)]
+  assert.deepEqual(buttons.map(([, label, icon, primary]) => [label, icon, Boolean(primary)]), [
+    ['Speichern', 'save', true],
+    ['Backup erstellen', 'archive', false],
+    ['Backup einspielen', 'archive-restore', false],
+    ['Update einspielen', 'upload', false],
+    ['Server neu starten', 'server', false],
+  ])
+  assert.doesNotMatch(settings, /Jetzt sichern/)
+})
+
+test('sidebar shows only Abmelden for every account in either sidebar state', async () => {
+  const sidebar = await readFile(new URL('../src/components/Sidebar.tsx', import.meta.url), 'utf8')
+  const account = sidebar.match(/<div className="sidebar-account">([\s\S]*?)<\/div>/)
+  assert.ok(account)
+  const button = account[1].trim().match(/^<button\b([^<]*?) aria-label="Abmelden">\s*<Icon name="log-out" size="md" \/>\s*\{!collapsed && <span>Abmelden<\/span>\}\s*<\/button>$/)
+  assert.ok(button, 'expanded sidebar has only the Abmelden button, with no account name or email')
+  assert.match(button[1], /title=\{collapsed \? 'Abmelden' : undefined\}/)
 })
 
 test('restore panel clears its password when closed', async () => {

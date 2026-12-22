@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { transformWithOxc } from 'vite'
 import * as jsx_runtime from 'react/jsx-runtime'
+import { has_access } from '../src/lib/access.ts'
+import { can_pause_workflow, can_start_workflow, can_stop_workflow, workflow_cancel_action_icon, workflow_cancel_action_label } from '../src/lib/workflow_control.ts'
 
 async function load_component(path, bindings) {
   const source = readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8')
@@ -57,10 +59,12 @@ async function fixture() {
     use_server_connected: () => true,
     use_data: source => ({ data: source === 'get_dashboard' ? { workflows: rows, totals: {}, workers: [] } : rows, reload: noop }),
     use_edit_lock: () => ({ state: { status: 'held' }, token: 'test' }),
-    has_access: (access, level) => access === level,
+    has_access,
     matches_workflow_filter: () => true,
     workflow_filter_items: () => [],
-    can_start_workflow: () => false,
+    can_pause_workflow,
+    can_start_workflow,
+    can_stop_workflow,
     workflow_state_meta: noop,
     owner_label: noop,
     access_label: noop,
@@ -71,7 +75,8 @@ async function fixture() {
     stop_confirm_text: noop,
     open_asset_count: () => 0,
     workflow_cancel_confirm_label: () => 'Bestätigen',
-    workflow_cancel_action_icon: 'jobs-cancel-red',
+    workflow_cancel_action_icon,
+    workflow_cancel_action_label,
   }, { get: (values, name) => values[name] ?? name })
   const render = (component, props) => {
     if (!states.has(component)) states.set(component, [])
@@ -93,6 +98,36 @@ async function workflow_list() {
     find_element(element.props.children, child => child.props.children === name))
   return { rows, destinations, page, table_props, properties_name, table_row }
 }
+
+test('H0–H4 Workflow-Liste: Hauptmenü behält Reihenfolge und sperrt unpassende Aktionen', async () => {
+  const { rows: [first, second, read_only], page, table_props } = await workflow_list()
+  Object.assign(first, { access: 'owner', active: true })
+  const actions = () => find_element(page(), element => element.type === 'PageHeader').props.actions
+  const select = (...rows) => table_props(page()).on_selection_change(rows.map(row => row.id))
+  const label_icons = () => actions().map(({ label, icon }) => [label, icon])
+  const disabled_labels = () => actions().filter(action => action.disabled).map(action => action.label)
+  const expected = [
+    ['Neu', 'plus'], ['Öffnen', 'external-link'], ['Eigenschaften', 'settings'], ['Duplizieren', 'copy'],
+    ['Teilen', 'users'], ['Starten', 'play'], ['Abbrechen', 'jobs-cancel-red'], ['Löschen', 'trash'],
+  ]
+  assert.deepEqual(label_icons(), expected)
+  assert.deepEqual(disabled_labels(), expected.slice(1).map(([label]) => label))
+  assert.deepEqual(actions().filter(action => action.primary).map(action => action.label), ['Neu'])
+  assert.ok(!actions().find(action => action.label === 'Löschen').danger)
+
+  select(first)
+  const active_expected = expected.with(5, ['Pause', 'pause'])
+  assert.deepEqual(label_icons(), active_expected)
+  assert.deepEqual(disabled_labels(), [])
+
+  select(second)
+  assert.deepEqual(label_icons(), expected)
+  assert.deepEqual(disabled_labels(), ['Teilen', 'Abbrechen', 'Löschen'])
+
+  select(read_only)
+  assert.deepEqual(label_icons(), expected)
+  assert.deepEqual(disabled_labels(), ['Eigenschaften', 'Teilen', 'Starten', 'Abbrechen', 'Löschen'])
+})
 
 test('B4 Workflow-Liste: Name öffnet die Eigenschaften der angeklickten statt der ausgewählten Zeile', async () => {
   const { rows, destinations, page, table_props, properties_name, table_row } = await workflow_list()

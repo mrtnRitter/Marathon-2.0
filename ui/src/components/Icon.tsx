@@ -1,7 +1,7 @@
 import {
-  Activity, ArrowLeft, ArrowUpToLine, Blocks, ChartColumn, TriangleAlert, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleHelp, CircleX, Clock, Copy, Cpu, Download, Eye, EyeOff, Files,
-  Film, Folder, FolderInput, FolderOpen, GitBranch, LayoutDashboard, Lock, LockOpen, LogIn, MousePointerClick, Pause, Pencil, Play, Plus, RotateCcw, Rocket, Save, Search, Square,
-  ListOrdered, LogOut, MoveRight, Send, Server, Settings, Tag, GitMerge, SlidersHorizontal, TextCursorInput, Timer, Trash2, Undo2, Upload, Users, Workflow, X, type LucideIcon,
+  Activity, Archive, ArchiveRestore, ArrowLeft, ArrowUpToLine, Blocks, ChartColumn, TriangleAlert, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleHelp, CircleX, Clock, Copy, Cpu, Download, Eye, EyeOff, ExternalLink, Files,
+  Film, Folder, FolderInput, FolderOpen, GitBranch, LayoutDashboard, Lock, LockOpen, LogIn, MousePointerClick, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Rocket, Save, Search, Square,
+  ListOrdered, LogOut, MoveRight, Send, Server, Settings, ShieldCheck, Tag, GitMerge, SlidersHorizontal, TextCursorInput, Timer, Trash2, Undo2, Upload, Users, Workflow, X, type LucideIcon,
 } from 'lucide-react'
 import './Icon.css'
 
@@ -10,8 +10,9 @@ const icons: Record<string, LucideIcon> = {
   rename: TextCursorInput, 'list-ordered': ListOrdered, 'jobs-drain': Square, 'chevron-up': ChevronUp, 'chevron-down': ChevronDown, 'chevron-left': ChevronLeft,
   'chevron-right': ChevronRight, help: CircleHelp, cancel: CircleX, clock: Clock, copy: Copy, cpu: Cpu, eye: Eye, 'eye-off': EyeOff, files: Files,
   film: Film, tag: Tag, merge: GitMerge, module: Blocks, folder: Folder, 'folder-open': FolderOpen, 'folder-input': FolderInput, 'git-branch': GitBranch, dashboard: LayoutDashboard, blocks: Blocks, report: ChartColumn, download: Download, lock: Lock, 'lock-open': LockOpen, 'log-in': LogIn,
-  'mouse-pointer-click': MousePointerClick, pause: Pause, pencil: Pencil, play: Play, stop: Square, plus: Plus, reprocess: RotateCcw, restore: RotateCcw, 'delete-forever': Trash2, rocket: Rocket, save: Save, search: Search,
+  'mouse-pointer-click': MousePointerClick, pause: Pause, pencil: Pencil, play: Play, stop: Square, plus: Plus, reprocess: RefreshCw, restore: RotateCcw, 'delete-forever': Trash2, rocket: Rocket, save: Save, search: Search,
   send: Send, server: Server, settings: Settings, presets: SlidersHorizontal, trash: Trash2, undo: Undo2, upload: Upload, workflow: Workflow, close: X, users: Users, 'log-out': LogOut,
+  archive: Archive, 'archive-restore': ArchiveRestore, 'external-link': ExternalLink, 'shield-check': ShieldCheck,
 }
 
 export const icon_names: string[] = Object.keys(icons)

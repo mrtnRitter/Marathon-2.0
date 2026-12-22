@@ -68,8 +68,8 @@ export function AssetList({ workflow_id, workflows, initial_status, workflow_acc
     ...(context_has_access('edit') ? [{ label: 'Nach oben', icon: 'arrow-up', disabled: none || !selected_can_edit }] : []),
     ...(context_has_access('use') ? [
       { label: 'Erneut verarbeiten', icon: 'reprocess', disabled: none || selected_in_progress || !selected_can_run, on_click: () => set_reprocess_open(true) },
-      { label: 'Abbrechen', icon: 'cancel', disabled: none || !selected_can_run },
       { label: status === 'on_hold' ? 'Freigeben' : 'Anhalten', icon: status === 'on_hold' ? 'play' : 'pause', disabled: none || !selected_can_run },
+      { label: 'Abbrechen', icon: 'jobs-cancel-red', disabled: none || !selected_can_run },
     ] : []),
     ...(context_has_access('owner') ? [{ label: 'Entfernen', icon: 'trash', disabled: none || !selected_can_manage }] : []),
   ]

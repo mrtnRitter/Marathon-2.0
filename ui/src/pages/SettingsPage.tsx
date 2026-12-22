@@ -311,15 +311,16 @@ export function SettingsPage() {
     }
   }
 
-  const actions: ToolbarAction[] = []
+  const actions: ToolbarAction[] = [
+    { label: 'Speichern', icon: 'save', primary: true, on_click: () => { void save() }, disabled },
+  ]
   if (is_admin) actions.push(
-    { label: 'Jetzt sichern', icon: 'save', title: backup.disabled_reason ?? undefined, on_click: () => { void backup.start_backup() }, disabled: disabled || backup.backup_running || backup.disabled_reason !== null },
-    { label: 'Backup einspielen', icon: 'upload', on_click: () => set_restore_panel_open(true), disabled: disabled || backup.backup_running },
+    { label: 'Backup erstellen', icon: 'archive', title: backup.disabled_reason ?? undefined, on_click: () => { void backup.start_backup() }, disabled: disabled || backup.backup_running || backup.disabled_reason !== null },
+    { label: 'Backup einspielen', icon: 'archive-restore', on_click: () => set_restore_panel_open(true), disabled: disabled || backup.backup_running },
     { label: 'Update einspielen', icon: 'upload', on_click: () => set_update_panel_open(true) },
   )
   actions.push(
     { label: 'Server neu starten', icon: 'server', on_click: () => set_restart_panel_open(true), disabled },
-    { label: 'Speichern', icon: 'save', primary: true, on_click: () => { void save() }, disabled },
   )
 
 

@@ -260,21 +260,17 @@ export function WorkflowsPage() {
 
   const actions: ToolbarAction[] = [
     { label: 'Neu', icon: 'plus', primary: true, on_click: open_new },
-    { label: 'Öffnen', icon: 'pencil', on_click: open, disabled: selected.length !== 1 },
-    ...(selected_workflows.length === 1 && can_edit_workflow(selected_workflows[0])
-      ? [{ label: 'Eigenschaften', icon: 'settings', on_click: () => open_properties(selected_workflows[0]) }]
-      : []),
+    { label: 'Öffnen', icon: 'external-link', on_click: open, disabled: selected.length !== 1 },
+    { label: 'Eigenschaften', icon: 'settings', on_click: () => open_properties(selected_workflows[0]),
+      disabled: selected_workflows.length !== 1 || !can_edit_workflow(selected_workflows[0]) },
     { label: 'Duplizieren', icon: 'copy', on_click: duplicate_selected, disabled: selected.length !== 1 || selected_workflows.length !== 1 || !selected_workflows.every(workflow => has_access(workflow.access, 'view')) || duplicating },
+    { label: 'Teilen', icon: 'users', on_click: () => set_sharing_workflow(selected_workflows[0]),
+      disabled: selected_workflows.length !== 1 || !can_manage_workflow(selected_workflows[0]) },
     { label: activate ? 'Starten' : 'Pause', icon: activate ? 'play' : 'pause', on_click: toggle_selected, disabled: !selected.length || selected_workflows.length !== selected.length || !selected_workflows.every(can_run_workflow) || toggling || stopping },
-    ...(selected.length > 0 && selected_workflows.length === selected.length && selected_workflows.every(can_run_workflow)
-      ? [{ label: workflow_cancel_action_label, icon: workflow_cancel_action_icon, title: workflow_cancel_action_label, on_click: () => request_stop(selected_workflows), disabled: !selected_workflows.some(can_stop_workflow) || toggling || stopping }]
-      : []),
-    ...(selected.length > 0 && selected_workflows.length === selected.length && selected_workflows.every(can_manage_workflow)
-      ? [{ label: 'Löschen', icon: 'trash', on_click: delete_selected }]
-      : []),
-    ...(selected_workflows.length === 1 && can_manage_workflow(selected_workflows[0])
-      ? [{ label: 'Teilen', icon: 'users', on_click: () => set_sharing_workflow(selected_workflows[0]) }]
-      : []),
+    { label: workflow_cancel_action_label, icon: workflow_cancel_action_icon, title: workflow_cancel_action_label, on_click: () => request_stop(selected_workflows),
+      disabled: !selected.length || selected_workflows.length !== selected.length || !selected_workflows.every(can_run_workflow) || !selected_workflows.some(can_stop_workflow) || toggling || stopping },
+    { label: 'Löschen', icon: 'trash', on_click: delete_selected,
+      disabled: !selected.length || selected_workflows.length !== selected.length || !selected_workflows.every(can_manage_workflow) },
   ]
 
   const share_target = sharing_workflow && data?.find(workflow => workflow.id === sharing_workflow.id)

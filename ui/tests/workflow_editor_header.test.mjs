@@ -18,7 +18,10 @@ function load_component(path, name, modules) {
 }
 
 const jsx = { 'react/jsx-runtime': jsx_runtime }
-const Button = load_component('components/Button.tsx', 'Button', { ...jsx, '../lib/button': { button_class_name } })
+const Button = load_component('components/Button.tsx', 'Button', {
+  ...jsx, '../lib/button': { button_class_name }, './Icon': { Icon: 'icon-stub' },
+})
+const ActionButton = load_component('components/Toolbar.tsx', 'Button', { ...jsx, './Button': { Button } })
 const Toolbar = load_component('components/Toolbar.tsx', 'Toolbar', { ...jsx, './Button': { Button } })
 const Tabs = load_component('components/Tabs.tsx', 'Tabs', jsx)
 const PageHeader = load_component('components/PageHeader.tsx', 'PageHeader', { ...jsx, './Toolbar': { Toolbar } })
@@ -32,7 +35,7 @@ function* descendants(node) {
   }
 }
 
-function render_page({ active = false, loading = false } = {}) {
+function render_page({ active = false, loading = false, missing = false, tab = 'modules', mode = 'monitor' } = {}) {
   const state = []
   let cursor = 0
   let mounting = true
@@ -50,7 +53,7 @@ function render_page({ active = false, loading = false } = {}) {
       useRef: current => ({ current }), useMemo: create => create(), useCallback: fn => fn,
       useEffect: run => { if (mounting) run() },
     },
-    'react-router-dom': { useParams: () => ({ workflow_id: 'workflow' }), useLocation: () => ({}), useNavigate: () => () => { navigations++ } },
+    'react-router-dom': { useParams: () => ({ workflow_id: 'workflow', tab }), useLocation: () => ({ state: { mode } }), useNavigate: () => () => { navigations++ } },
     '../components/Button': { Button },
     '../components/PageHeader': { PageHeader },
     '../components/Tabs': { Tabs },
@@ -58,7 +61,8 @@ function render_page({ active = false, loading = false } = {}) {
     '../data/use_data': { use_data(load) {
       if (load === api.get_module_types) return { data: [], loading }
       if ([api.get_workers, api.get_auth_me].includes(load)) return {}
-      return load.toString().includes('get_workflow_graph') ? { loading } : { data: { id: 'workflow', active, asset_counts: {} }, reload() {} }
+      if (load.toString().includes('get_workflow_graph') || missing) return { loading }
+      return { data: { id: 'workflow', name: 'Testworkflow', active, asset_counts: {} }, reload() {} }
     } },
     '../data/local_worker': { detect_local_worker: async () => ({ state: 'no_client' }) },
     '../lib/workflows': { set_workflows_active: async (_, active) => { if (active) starts++ } },
@@ -81,6 +85,59 @@ function render_page({ active = false, loading = false } = {}) {
     [...descendants(node)].some(child => child.type === 'span' && child.props.children === label))
   return { set_dirty, set_mask_open, action, header, header_wrapper, starts: () => starts, navigations: () => navigations }
 }
+
+function render_editor({ mode = 'edit', can_edit = true, actions_slot = {} } = {}) {
+  const state = []
+  let cursor = 0
+  const portals = new Map()
+  const noop = () => {}
+  const Provider = 'context-stub'
+  const Editor = load_component('features/workflow-editor/WorkflowCanvas.tsx', 'Editor', {
+    ...jsx,
+    react: {
+      memo: component => component,
+      useState(initial) {
+        const index = cursor++
+        if (!(index in state)) state[index] = typeof initial === 'function' ? initial() : initial
+        return [state[index], value => { state[index] = value }]
+      },
+      useRef: current => ({ current }), useMemo: create => create(), useCallback: fn => fn,
+      useEffect: noop, useLayoutEffect: noop,
+    },
+    'react-dom': { createPortal: (content, slot) => { portals.set(slot, content); return null } },
+    '@xyflow/react': {
+      ReactFlow: 'flow-stub', BackgroundVariant: {}, SelectionMode: {},
+      useNodesState: nodes => [nodes, noop, noop], useEdgesState: edges => [edges, noop],
+      useUpdateNodeInternals: () => noop, useReactFlow: () => ({}),
+      useStoreApi: () => ({ getState: () => ({}) }), useStore: () => null,
+    },
+    '../../components/Toolbar': { Button: ActionButton },
+    '../../lib/current_profile_refs': { create_palette_profile_updates: () => ({}) },
+    '../../lib/presets': { changed_preset_module_names: () => [] },
+    './editor_types': { EditorActionsContext: { Provider }, EditorModeContext: { Provider } },
+    './graph_mapping': {
+      to_nodes: () => [], to_edges: () => [], locked_ids: () => new Set(),
+      lock_edges: edges => edges, view_nodes: nodes => nodes,
+    },
+    './connections': { reconnectable_edge_ids: () => new Set() },
+    './selection': { ignore_select_changes: () => false },
+  })
+  const render = (status, lock_token = status === 'held' ? 'test-token' : null) => {
+    cursor = 0
+    portals.clear()
+    return Editor({ graph: { workflow_id: 'workflow' }, module_types: [], mode, can_edit,
+      lock_state: { status }, lock_token, header_slots: { actions: actions_slot } })
+  }
+  const make_dirty = () => {
+    const flow = [...descendants(render('held'))].find(node => node.type === 'flow-stub')
+    flow.props.onNodesChange([{ type: 'position', id: 'module' }])
+  }
+  return { render, make_dirty, actions: () => portals.get(actions_slot) }
+}
+
+const buttons = tree => [...descendants(tree)].filter(node => node.type === 'button')
+const button_label = button => [...descendants(button)].find(node => node.type === 'span')?.props.children
+const button_icon = button => [...descendants(button)].find(node => node.type === 'icon-stub')?.props.name
 
 const ready = () => new Promise(resolve => setImmediate(resolve))
 
@@ -114,22 +171,58 @@ test('E34: after clearing dirty, Starten uses the previous availability rules', 
   assert.equal(page.starts(), 1)
 })
 
-test('editor header actions use matching groups and the same md button with visible text', () => {
-  const page = render_page()
-  const tree = page.header()
-  const groups = [...descendants(tree)].filter(node => node.props.className === 'workflow-header-slot')
-  assert.ok(groups[1].props.ref, 'save/discard portal mount')
-  const buttons = [...descendants(groups[2])].filter(node => node.type === 'button')
-  for (const label of ['Starten', 'Abbrechen']) assert.ok(buttons.some(button => [...descendants(button)].some(node => node.type === 'span' && node.props.children === label)), label)
-  for (const button of buttons) assert.equal(button.props.className, button_class_name({ size: 'md' }))
-  const canvas = read('features/workflow-editor/WorkflowCanvas.tsx')
-  for (const label of ['Verwerfen', 'Speichern']) {
-    const button = canvas.match(new RegExp(`<Button label="${label}"[^\\n]+`))?.[0]
-    assert.ok(button)
-    assert.doesNotMatch(button, /\bicon_only\b|\bsize="(?:sm|lg)"/)
+test('H1: editor actions show text and symbols in order, with Save highlighted', () => {
+  for (const active of [false, true]) {
+    const page = render_page({ active, mode: 'edit' })
+    const groups = [...descendants(page.header())].filter(node => node.props.className === 'workflow-header-slot')
+    const editor = render_editor({ actions_slot: groups[1].props.ref })
+    assert.ok(groups[1].props.ref, 'save/discard portal mount')
+    editor.render('held')
+    const actions = groups.flatMap(group => buttons(group === groups[1] ? editor.actions() : group))
+    assert.deepEqual(actions.map(button_label), ['Speichern', 'Verwerfen', active ? 'Pause' : 'Starten', 'Abbrechen'])
+    assert.deepEqual(actions.map(button_icon), ['save', 'undo', active ? 'pause' : 'play', 'jobs-cancel-red'])
+    assert.equal(actions[0].props.className, button_class_name({ variant: 'primary', size: 'md' }))
+    for (const button of actions.slice(1)) assert.equal(button.props.className, button_class_name({ size: 'md' }))
   }
 })
 
+test('H4: Save and Discard stay visible but disabled without an edit lock', () => {
+  const editor = render_editor()
+  const assert_disabled = (expected, state) => {
+    const actions = buttons(editor.actions())
+    assert.equal(actions.length, 2, state)
+    for (const action of actions) assert.equal(action.props.disabled, expected, `${state}: ${button_label(action)}`)
+  }
+  for (const status of ['idle', 'acquiring', 'denied']) {
+    editor.render(status)
+    assert_disabled(true, status)
+  }
+  editor.render('held')
+  assert_disabled(true, 'clean with lock')
+  editor.make_dirty()
+  editor.render('held')
+  assert_disabled(false, 'dirty with lock')
+  editor.render('lost')
+  assert_disabled(true, 'dirty after lock loss')
+  editor.render('held', null)
+  assert_disabled(true, 'dirty without lock token')
+})
+
+test('H4: Save and Discard are absent without edit permission or outside Edit', () => {
+  for (const options of [{ can_edit: false }, { mode: 'monitor' }]) {
+    const editor = render_editor(options)
+    editor.render('held')
+    assert.deepEqual(buttons(editor.actions()), [])
+  }
+})
+
+test('F23: the workflow header has no breadcrumb in any view or load state', () => {
+  for (const options of [{ mode: 'edit' }, {}, { tab: 'assets' }, { missing: true, loading: true }, { missing: true }]) {
+    const nodes = [...descendants(render_page(options).header())]
+    assert.ok(nodes.some(node => node.type === 'h1'))
+    assert.ok(!nodes.some(node => node.props.className === 'page-header-breadcrumb'))
+  }
+})
 
 test('F13: the whole workflow header, including tabs and the action portal, is inert and dimmed until the mask closes', async () => {
   const page = render_page()

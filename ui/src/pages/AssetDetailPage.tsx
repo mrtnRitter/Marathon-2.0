@@ -36,10 +36,11 @@ export function AssetDetailPage() {
   const can_edit = Boolean(workflow && has_access(workflow.access, 'edit'))
   const can_manage = Boolean(workflow && has_access(workflow.access, 'owner'))
 
+  const back_action = { label: 'Zurück', icon: 'arrow-left', on_click: () => navigate(-1) }
   if (!asset) {
     return (
       <>
-        <PageHeader title={loading ? '…' : 'Asset nicht gefunden'} breadcrumb={<Link to="/assets">Assets</Link>} />
+        <PageHeader title={loading ? '…' : 'Asset nicht gefunden'} actions={[back_action]} />
         {!loading && <div className="page-content"><p className="muted">Kein Asset mit dieser Kennung.</p></div>}
       </>
     )
@@ -47,15 +48,14 @@ export function AssetDetailPage() {
   return (
     <>
       <PageHeader
-        breadcrumb={<><Link to="/assets">Assets</Link> / {workflow && <Link to={`/workflows/${workflow.id}/assets`}>{workflow.name}</Link>}</>}
         title={<>{asset.name}<StatusBadge meta={asset_status_meta[asset.status]} /></>}
         actions={[
-          { label: 'Zurück', icon: 'arrow-left', on_click: () => navigate(-1) },
+          back_action,
           ...(can_edit ? [{ label: 'Nach oben', icon: 'arrow-up' }] : []),
           ...(can_reprocess ? [
             { label: 'Erneut verarbeiten', icon: 'reprocess', disabled: asset.status === 'in_progress', on_click: () => set_reprocess_open(true) },
-            { label: 'Abbrechen', icon: 'cancel' },
             { label: asset.status === 'on_hold' ? 'Freigeben' : 'Anhalten', icon: asset.status === 'on_hold' ? 'play' : 'pause' },
+            { label: 'Abbrechen', icon: 'jobs-cancel-red' },
           ] : []),
           ...(can_manage ? [{ label: 'Entfernen', icon: 'trash' }] : []),
         ]}

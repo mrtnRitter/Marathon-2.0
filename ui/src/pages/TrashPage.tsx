@@ -82,14 +82,14 @@ export function TrashPage() {
       key: 'actions', label: 'Aktionen',
       render: item => <div className="trash-row-actions" onClick={stop_action_event} onDoubleClick={stop_action_event}>
         <Button label="Wiederherstellen" icon="restore" icon_only size="sm" disabled={busy} on_click={() => { void restore([item]) }} />
-        <Button label="Endgültig löschen" icon="delete-forever" icon_only size="sm" disabled={busy} on_click={() => request_purge([item])} />
+        <Button label="Endgültig löschen" icon="trash" icon_only size="sm" variant="danger" disabled={busy} on_click={() => request_purge([item])} />
       </div>,
     },
   ]
 
   const actions = [
-    { label: 'Wiederherstellen', icon: 'undo', on_click: () => { void restore(selected_items) }, disabled: !valid_selection || busy },
-    { label: 'Endgültig löschen', icon: 'trash', danger: true, on_click: () => request_purge(selected_items), disabled: !valid_selection || busy },
+    { label: 'Wiederherstellen', icon: 'restore', on_click: () => { void restore(selected_items) }, disabled: !valid_selection || busy },
+    { label: 'Endgültig löschen', icon: 'trash', on_click: () => request_purge(selected_items), disabled: !valid_selection || busy },
   ]
   const purge_confirmation = trash_purge_confirmation(purge_targets)
 

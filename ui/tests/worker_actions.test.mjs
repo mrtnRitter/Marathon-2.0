@@ -109,7 +109,7 @@ function find(node, matches) {
   return matches(node) ? node : find(node.props.children, matches)
 }
 
-function worker_page() {
+function worker_page(role = 'admin') {
   const workers = [worker({ name: 'Erster Worker', skills: [], capabilities: [] }), worker({ id: 'worker-2', name: 'Zweiter Worker', skills: [], capabilities: [] })]
   const values = []
   let cursor = 0
@@ -126,7 +126,7 @@ function worker_page() {
   const api = { get_client_info() {} }
   const WorkersPage = load_component('../src/pages/WorkersPage.tsx', {
     react, api, worker_actions,
-    auth: { use_auth_user: () => ({ role: 'admin' }) },
+    auth: { use_auth_user: () => ({ role }) },
     use_connection: { use_server_connected: () => true },
     use_data: { use_data: request => ({ data: request === api.get_client_info ? null : [workers, []] }) },
     status: { worker_display_meta: {} },
@@ -140,6 +140,40 @@ function worker_page() {
 const table_in = tree => find(tree, node => node.type === 'DataTable').props
 const panel_in = tree => find(tree, node => node.type === 'SlidePanel' && node.props.open)
 const toolbar_in = tree => find(tree, node => node.type === 'PageHeader').props.actions
+
+function header_buttons(tree) {
+  const PageHeader = load_component('../src/components/PageHeader.tsx', {})
+  const header = find(tree, node => node.type === 'PageHeader')
+  const tools = find(PageHeader(header.props), node => node.props.className === 'page-header-tools')
+  return tools.props.children.filter(Boolean).flatMap(node => {
+    if (node.type === 'Toolbar') return node.props.actions
+    assert.equal(node.type, 'Button')
+    assert.equal(node.props.variant ?? 'normal', 'normal')
+    return [node.props]
+  }).map(({ label, icon }) => [label, icon])
+}
+
+test('H1–H3: Admins sehen die Worker-Hauptaktionen in der festgelegten Reihenfolge', () => {
+  const { render, workers } = worker_page()
+  const expected = [
+    ['Client herunterladen', 'download'],
+    ['Starten', 'play'],
+    ['Jobs abbrechen', 'jobs-cancel-red'],
+    ['Bearbeiten', 'pencil'],
+    ['Version ausrollen', 'rocket'],
+    ['Zulassen', 'check'],
+    ['Entfernen', 'trash'],
+  ]
+  assert.deepEqual(header_buttons(render()), expected)
+  table_in(render()).on_selection_change([workers[0].id])
+  expected[1] = ['Keine neuen Jobs', 'jobs-drain']
+  assert.deepEqual(header_buttons(render()), expected)
+})
+
+test('H4: Nutzer sehen in der Worker-Hauptleiste nur den normalen Client-Download', () => {
+  const { render } = worker_page('user')
+  assert.deepEqual(header_buttons(render()), [['Client herunterladen', 'download']])
+})
 
 test('B4: Der Namensknopf öffnet das Bearbeitungspanel ohne Zeilenauswahl', () => {
   const { render, workers } = worker_page()

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
 import { Button } from '../components/Button'
 import { IssueMark } from '../components/IssueMark'
@@ -242,7 +242,6 @@ export function WorkflowDetailPage() {
     <>
       <div inert={profile_mask_open || undefined} aria-disabled={profile_mask_open || undefined}>
         <PageHeader
-          breadcrumb={<><Link to="/workflows">Workflows</Link> / {workflow?.name ?? workflow_id}</>}
           title={<>{workflow?.name ?? (loading ? '…' : 'Workflow nicht gefunden')}{workflow && <><IssueMark issues={workflow.issues} /><StatusBadge meta={workflow_state_meta(workflow)} /></>}</>}
           className="workflow-detail-header"
           nav={<Tabs active={active_view(tab, current_mode)} on_change={view => {

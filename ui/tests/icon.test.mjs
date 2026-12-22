@@ -26,6 +26,23 @@ test('IconSize uses a class without forwarding size or strokeWidth', () => {
   assert.match(source, /<Component[^\n]*className=\{class_name\}/)
 })
 
+for (const [name, symbol] of [
+  ['shield-check', 'ShieldCheck'],
+  ['archive', 'Archive'],
+  ['archive-restore', 'ArchiveRestore'],
+  ['external-link', 'ExternalLink'],
+]) {
+  test(`${name} uses ${symbol} rather than the fallback icon`, () => {
+    assert.match(component('Icon.tsx'), new RegExp(`(?:^|[,{]\\s*)(?:'${name}'|${name}): ${symbol}\\b`, 'm'))
+  })
+}
+
+test('reprocess and restore use different icons', () => {
+  const source = component('Icon.tsx')
+  assert.match(source, /\breprocess: RefreshCw\b/)
+  assert.match(source, /\brestore: RotateCcw\b/)
+})
+
 test('Icon.css sets dimensions and stroke from the icon tokens', () => {
   const rules = parse_css_rules(component('Icon.css'))
   assert.equal(declarations(rules, '.icon')['stroke-width'], 'var(--icon-stroke)')

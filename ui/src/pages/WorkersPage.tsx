@@ -278,10 +278,10 @@ export function WorkersPage() {
       <PageHeader title="Worker" actions={is_admin ? [
         { label: selected_toggle_action === 'start' ? 'Starten' : 'Keine neuen Jobs', icon: selected_toggle_action === 'start' ? 'play' : 'jobs-drain', disabled: acting || !selected_workers.some(action_allowed[selected_toggle_action]), on_click: () => { void run_selected_action(selected_toggle_action) } },
         { label: 'Jobs abbrechen', icon: 'jobs-cancel-red', disabled: acting || !selected_workers.some(can_stop_now), on_click: () => { void run_selected_action('stop_now') } },
-        { label: 'Zulassen', icon: 'check', disabled: acting || !selected_workers.some(worker => !worker.approved), on_click: () => { void run_selected_action('approve') } },
-        { label: 'Entfernen', icon: 'trash', disabled: !selected_workers.some(can_delete), on_click: open_removal },
         { label: 'Bearbeiten', icon: 'pencil', disabled: selected_workers.length !== 1 || !workers, on_click: () => { const worker = selected_workers[0]; if (worker) edit(worker) } },
         { label: 'Version ausrollen', icon: 'rocket', disabled: none, on_click: not_available },
+        { label: 'Zulassen', icon: 'check', disabled: acting || !selected_workers.some(worker => !worker.approved), on_click: () => { void run_selected_action('approve') } },
+        { label: 'Entfernen', icon: 'trash', disabled: !selected_workers.some(can_delete), on_click: open_removal },
       ] : []}>
         <Button label="Client herunterladen" icon="download" href={client_download_url} download
           disabled={!client_info?.available} title={client_info?.available ? undefined : client_unavailable_title} />
