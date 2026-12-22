@@ -132,7 +132,10 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
   - F16 (Fortsetzung): Auf der Seite „Module“ gibt es keine Warnung und keine Übernahme, dort gelten immer die aktuellen Stände; ein neu in den Workflow gelegtes Modul trägt ebenfalls die aktuellen Stände (Beispiel: Transcode1 hat die Warnung zum Profil „Proxy“, das danach eingefügte Transcode2 nicht) (Martin)
   - **E41** Warnzeichen auch in „Überwachen“; „Übernehmen“ nur in „Bearbeiten“, weil die Übernahme ein Speichern braucht (CodeZilla)
   - **E42** Das Warnzeichen am Modul ist das bestehende Symbol neben dem Modulnamen; liegen zusätzlich Ordnerhinweise vor, bleibt es ein Symbol und der Tooltip nennt alle Meldungen (CodeZilla)
-**4. Workflow-Editor: Hauptmenüleiste**
+- an verschiedenen stellen gibt es Hinweise wie "Gesperrte Einstellungen konnten nicht geladen werden" oder "Profil xy wurde geändert" oder (da bin ich mir nicht mehr ganz sicher): "Preset xy wurde geändert". Diese Meldungen lassen sich nicht schließen und stören. Infos über gesperrte Einstellungen braucht es grundsätzlich nicht, da der nutzer diese auch nicht entsperren kann, oder zumindest nicht dort, wo die meldung steht. Infos über Profil- und Presetsupdates können als kurze Notifikation auftauchen (unten rechts haben wir einen bereich, in dem Notifikations kommen), sollen aber nicht dauerhaft sichtbar sein. 
+
+
+**4. Workflow-Editor: Hauptmenüleiste
 
 - [ ] „Starten“ und „Abbrechen“ sind so groß wie „Verwerfen“ und „Speichern“ (Martin)
 - [ ] Ein Workflow mit ungespeicherten Änderungen lässt sich nicht starten (Martin)
