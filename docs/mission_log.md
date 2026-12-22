@@ -74,20 +74,7 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
 
 **Offene Fragen CodeZilla**
 
-- **C6** Hinweise auf neue Stände (Abschnitt 3): F16 sieht in den Moduleinstellungen ganz oben eine Meldung mit „Übernehmen“ vor; nach Deinem neuen Punkt sollen die Meldungen nicht dauerhaft sichtbar sein. Wo sitzt dann „Übernehmen“?
-  - a) Warnzeichen am Modul bleibt bis zur Übernahme (wie F16); beim Öffnen der Moduleinstellungen kommt eine kurze Notifikation unten rechts; „Übernehmen“ steht als kleiner Knopf direkt beim Betroffenen: neben der Preset-Auswahl bzw. in der Zeile des Ausgangs mit dem geänderten Profil; keine Meldung oben in den Einstellungen (Vorschlag)
-  - b) Wie a, aber „Übernehmen“ steht nur in der Notifikation; ist sie verschwunden, bleibt nur das Warnzeichen am Modul, beim nächsten Öffnen der Einstellungen kommt sie erneut
-  - c) F16 bleibt, die Meldung oben lässt sich aber schließen; das Warnzeichen am Modul bleibt bis zur Übernahme
-  - nein, da mißverstehen wir uns. Es soll bei einem Update von Profil oder Preset eine Meldung ganz oben in den Moduleinstellungen geben mit Option, diese zu übernehmen. So wie besprochen. Dahingehend sehe ich auf dem aktuellen Stand hier und da Banner-Meldungen, im Sinne von "... wurde übernommen". Diese Meldungen tauchten auf, nachdem ich ein Profil aktualisiert und übernommen habe. Diese Art von Meldung soll in Zukunft nicht dauerhaft erscheinen, sondern einmal als Notifikation. Du musst also alle Stellen suchen, die diese Meldung anzeigen oder auslösen und das in die Notifkations umlenken und dafür sorgen, dass es nur einmal pro Übernahme kommt.
-- **C7** Gesperrte Einstellungen (Abschnitt 3): Welche Sperrhinweise entfallen?
-  - Stand: „Gesperrte Einstellungen konnten nicht geladen werden.“ ist eine Fehlermeldung: Die Sperren des Presets ließen sich nicht laden, darum sind vorsorglich alle Einstellungen gesperrt, und unter jeder steht „Einstellungen konnten nicht geladen werden.“ (`ui/src/features/workflow-editor/ModuleSettingsPanel.tsx:148`, `:364`). Unter gesperrten Einstellungen steht außerdem „Im Preset gesperrt“ bzw. für Admins „Im Preset ausgeblendet“ mit Symbol (`ui/src/lib/presets.ts`, `preset_setting_display`)
-  - a) Nur die Fehlermeldung wird eine kurze Notifikation, der Text unter jeder Einstellung entfällt; die Einstellungen bleiben vorsorglich gesperrt und ausgegraut (G3); „Im Preset gesperrt“/„Im Preset ausgeblendet“ bleiben (Vorschlag)
-  - b) Wie a, zusätzlich entfällt der Text „Im Preset gesperrt“/„Im Preset ausgeblendet“, nur das Symbol bleibt
-  - c) Wie a, zusätzlich entfallen Text und Symbol; die Sperre zeigt nur das Ausgrauen (G3)
-  - hmm, das müssen wir sortieren. 
-    - 1. eben kommt mal wieder die Meldung beim Speichern: "Unbekannte Einstellung: target"
-    - 2. Die Fehlermeldung verstehe ich nicht, das anzeigen oder nicht anzeigen von Preset-Einstellungen erscheint mir trivial, wiese geht das schief? Das System sollte hier so robust sein, dass eine solche Fehlermeldung nie erscheinen muss. Vielleicht liegt es am vorherigen Release, der erst mit diesem Release komplett abgeschlossen ist.
-    - 3. "Im Preset gesperrt" für User entfällt. Die User sollen nicht sehen, das sie etwas nicht sehen. Für den Admin braucht es diese Meldung ebenfalls nicht. Was User sehen und was sie bearbeiten können, ergibt sich in der Modul-Seite beim Preset. 
+- keine
 
 **Abschluss dieses Release**
 
@@ -145,10 +132,18 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
   - F16 (Fortsetzung): Auf der Seite „Module“ gibt es keine Warnung und keine Übernahme, dort gelten immer die aktuellen Stände; ein neu in den Workflow gelegtes Modul trägt ebenfalls die aktuellen Stände (Beispiel: Transcode1 hat die Warnung zum Profil „Proxy“, das danach eingefügte Transcode2 nicht) (Martin)
   - **E41** Warnzeichen auch in „Überwachen“; „Übernehmen“ nur in „Bearbeiten“, weil die Übernahme ein Speichern braucht (CodeZilla)
   - **E42** Das Warnzeichen am Modul ist das bestehende Symbol neben dem Modulnamen; liegen zusätzlich Ordnerhinweise vor, bleibt es ein Symbol und der Tooltip nennt alle Meldungen (CodeZilla)
-- [ ] Hinweise in den Moduleinstellungen lassen sich nicht schließen und stören: Infos über gesperrte Einstellungen braucht es grundsätzlich nicht, da der Nutzer sie dort nicht entsperren kann; Infos über neue Stände von Preset und Profil erscheinen als kurze Notifikation unten rechts und sind nicht dauerhaft sichtbar (Martin; Offen: C6, C7)
-  - Stand: Betroffen sind „Gesperrte Einstellungen konnten nicht geladen werden.“, „Preset „{Name}“ wurde geändert.“ und „Profil „{Name}“ wurde geändert.“; daneben gibt es „Preset „{Name}“ wurde gelöscht.“ und „Profil „{Name}“ wurde gelöscht.“ (ohne Übernahme)
+- [ ] Hinweise in den Moduleinstellungen lassen sich nicht schließen und stören: Infos über gesperrte Einstellungen braucht es grundsätzlich nicht, da der Nutzer sie dort nicht entsperren kann; Bestätigungen nach einer Übernahme erscheinen einmal als kurze Notifikation unten rechts und sind nicht dauerhaft sichtbar (Martin)
+  - Stand: Dauerhaft stehen dort „Gesperrte Einstellungen konnten nicht geladen werden.“, „Im Preset gesperrt“ bzw. „Im Preset ausgeblendet“ sowie „Preset/Profil „{Name}“ wurde geändert.“ (mit „Übernehmen“) und „… wurde gelöscht.“ (ohne Übernahme)
   - Stand: Die Notifikation unten rechts (`ui/src/components/Toast.tsx`, `notify`) zeigt nur Text und verschwindet nach 2,6 s
   - **E57** Die Meldungen „… wurde gelöscht.“ folgen derselben Regel wie „… wurde geändert.“; das Warnzeichen am Modul bleibt, solange das gelöschte Preset oder Profil zugeordnet ist (CodeZilla)
+  - **F30** Bei einem neuen Stand von Profil oder Preset bleibt die Meldung ganz oben in den Moduleinstellungen mit der Übernahme, wie besprochen (F16). Meldungen im Sinne von „… wurde übernommen“, die nach dem Aktualisieren und Übernehmen eines Profils erscheinen, sind nicht dauerhaft sichtbar, sondern kommen genau einmal pro Übernahme als Notifikation; alle Stellen, die sie anzeigen oder auslösen, werden dorthin umgelenkt (Martin, aus C6)
+  - **F31** „Im Preset gesperrt“ entfällt für Nutzer und Admins: Nutzer sollen nicht sehen, dass sie etwas nicht sehen; was Nutzer sehen und bearbeiten können, ergibt sich auf der Seite „Module“ beim Preset (Martin, aus C7)
+  - **F32** „Gesperrte Einstellungen konnten nicht geladen werden.“ darf nie erscheinen; Anzeigen oder Ausblenden von Preset-Einstellungen muss so robust sein, dass das Laden nicht scheitert; möglicherweise eine Folge des vorherigen Release (Martin, aus C7)
+  - **E59** Nach einer eigenen Aktion trägt das Modul sofort den neuen Stand und zeigt dazu keine Meldung: nach „Übernehmen“, „Preset aktualisieren“ und „Profil aktualisieren“ (bis zu deren Einführung nach „Speichern“ in der Profilmaske). Stattdessen kommt genau eine Notifikation: „Preset „{Name}“ übernommen“, „Profil „{Name}“ übernommen“, „Preset „{Name}“ aktualisiert“ bzw. „Profil „{Name}“ aktualisiert“. Andere Module mit demselben Preset oder Profil zeigen die Meldung nach F16 (CodeZilla)
+  - **E60** Scheitert das Laden der Sperren trotz Behebung (z. B. Server nicht erreichbar), bleiben die Einstellungen gesperrt und ausgegraut; eine eigene Meldung gibt es nicht, die bestehende Notifikation „Server nicht erreichbar“ genügt (CodeZilla)
+  - **E61** In den Moduleinstellungen („Bearbeiten“ und „Überwachen“) entfallen Text und Symbol zu Sperre und Ausblendung, auch „Gesperrt“ an der Preset-Auswahl; gesperrte Einstellungen sind nur ausgegraut (G3), im Preset ausgeblendete sehen Admins ausgegraut wie gesperrte. Schloss und Auge gibt es nur im Preset-Panel auf der Seite „Module“ (CodeZilla)
+- [ ] Fehler: Beim Speichern erscheint „Unbekannte Einstellung: target“ (Martin, aus C7)
+  - Stand: Die Meldung kommt nur beim Speichern von Presets (`marathon/server/db/preset_writes.py:170`, `:189`, `:192`); bei Transcode ist `target` keine eigene Einstellung, sondern die Spalte „Ordner“ der Ausgänge (`marathon/modules/transcode/__init__.py:71`), bei Kopieren und Verschieben eine eigene Einstellung
 
 
 **4. Workflow-Editor: Hauptmenüleiste**
