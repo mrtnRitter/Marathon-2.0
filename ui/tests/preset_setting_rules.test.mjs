@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import * as setting_rules from '../src/lib/preset_setting_rules.ts'
 import {
   normalize_preset_setting_lists,
   preset_form_setting_errors,
@@ -142,4 +143,49 @@ test('required path objects match the server rule in settings and row cells', ()
 test('required text uses the same Unicode whitespace as the server', () => {
   for (const value of ['\u001c', '\u0085', ' \t']) assert.equal(required_setting_empty(required_text, value), true)
   assert.equal(required_setting_empty(required_text, '\ufeff'), false)
+})
+
+
+test('preset panel protects all base rules on creation and only inherited rules when editing', () => {
+  const settings = {
+    can_edit: true, locked_keys: ['locked', 'hidden', 'own', 'own_hidden', '_preset'], hidden_keys: ['hidden', 'own_hidden'],
+    base_locked_keys: ['locked', 'hidden'], base_hidden_keys: ['hidden'],
+  }
+  const policy = setting_rules.preset_panel_policy
+  const flags = (key, options) => setting_rules.preset_panel_setting_flags(key, settings.locked_keys, settings.hidden_keys, false, options)
+  const creating = policy(null, settings, false)
+  assert.equal(flags('own', creating).value_disabled, true)
+  assert.equal(flags('own', creating).lock_disabled, true)
+  assert.equal(flags('_preset', creating).lock_disabled, true)
+  assert.equal(flags('own_hidden', creating).eye_disabled, true)
+  assert.equal(flags('own_hidden', creating).visible, false)
+  assert.equal(flags('new', creating).eye_disabled, false)
+
+  const editing = policy(settings, null, false)
+  assert.equal(flags('locked', editing).locked, true)
+  assert.equal(flags('locked', editing).lock_disabled, true)
+  assert.equal(flags('locked', editing).eye_disabled, false)
+  assert.equal(flags('hidden', editing).hidden, true)
+  assert.equal(flags('hidden', editing).eye_disabled, true)
+  assert.equal(flags('hidden', editing).visible, false)
+  assert.equal(flags('own', editing).value_disabled, false)
+  assert.equal(flags('own', editing).lock_disabled, false)
+  assert.equal(flags('own_hidden', editing).visible, true)
+  assert.equal(flags('own_hidden', editing).eye_disabled, false)
+
+  const admin = policy(settings, null, true)
+  assert.equal(flags('locked', admin).lock_disabled, false)
+  assert.equal(flags('hidden', admin).visible, true)
+  assert.equal(flags('hidden', admin).eye_disabled, false)
+})
+
+test('read-only preset settings omit hidden values and do not show rule controls', () => {
+  const preset = { can_edit: false, locked_keys: ['hidden'], hidden_keys: ['hidden'], base_locked_keys: [], base_hidden_keys: [] }
+  const policy = setting_rules.preset_panel_policy(preset, null, false)
+  const flags = key => setting_rules.preset_panel_setting_flags(key, preset.locked_keys, preset.hidden_keys, false, policy)
+  assert.equal(policy.can_edit, false)
+  assert.equal(flags('hidden').visible, false)
+  assert.equal(flags('visible').visible, true)
+  assert.equal(flags('visible').show_controls, false)
+  assert.equal(flags('visible').value_disabled, true)
 })

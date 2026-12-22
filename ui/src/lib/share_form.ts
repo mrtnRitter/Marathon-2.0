@@ -1,7 +1,10 @@
-import type { ObjectType, UserDirectoryEntry } from '../data/types'
+import type { AccessShare, AccessShares, ObjectType, UserDirectoryEntry } from '../data/types'
 
 export type ShareLevel = 'view' | 'use' | 'edit'
 export type ShareFilter = 'all' | ShareLevel
+
+type ShareDialogMode = 'manage' | 'reshare' | 'blocked'
+type ShareInput = Pick<AccessShare, 'user_id' | 'access'>
 
 const level_labels: Record<ShareLevel, string> = { view: 'Ansicht', use: 'Verwendung', edit: 'Bearbeitung' }
 
@@ -9,17 +12,36 @@ export function share_levels_for(object_type: ObjectType): ShareLevel[] {
   return object_type === 'workflow' ? ['view', 'use', 'edit'] : ['use']
 }
 
+/** Resolve the dialog mode for preset and profile responses. */
+export function share_dialog_mode(response: Pick<AccessShares, 'can_manage' | 'share_blocked'>, is_admin: boolean): ShareDialogMode {
+  if (response.share_blocked && response.can_manage && !is_admin) return 'blocked'
+  return response.can_manage ? 'manage' : 'reshare'
+}
+
+/** Build the PUT payload without sending an unset sharing policy. */
+export function build_share_body(shares: ShareInput[], options?: { can_reshare?: boolean }): { shares: ShareInput[]; can_reshare?: boolean } {
+  const can_reshare = options?.can_reshare
+  return can_reshare === undefined ? { shares } : { shares, can_reshare }
+}
+
+/** Format the grantor subtitle for an individual share. */
+export function granted_by_label(granted_by: AccessShare['granted_by']): string {
+  return granted_by ? `weitergegeben von ${granted_by.display_name || granted_by.email}` : ''
+}
+
+/** Build editable grants in list order, scoped to individual use grants when resharing. */
 export function build_shares(
   all_access: ShareLevel | '',
   user_order: readonly string[],
   user_access: Readonly<Record<string, ShareLevel>>,
   owner_id: string | null,
-): { user_id: string | null; access: ShareLevel }[] {
-  const shares: { user_id: string | null; access: ShareLevel }[] = []
-  if (all_access) shares.push({ user_id: null, access: all_access })
+  mode: Exclude<ShareDialogMode, 'blocked'> = 'manage',
+): ShareInput[] {
+  const shares: ShareInput[] = []
+  if (mode === 'manage' && all_access) shares.push({ user_id: null, access: all_access })
   for (const user_id of user_order) {
     const access = user_access[user_id]
-    if (user_id !== owner_id && access) shares.push({ user_id, access })
+    if (user_id !== owner_id && access) shares.push({ user_id, access: mode === 'reshare' ? 'use' : access })
   }
   return shares
 }

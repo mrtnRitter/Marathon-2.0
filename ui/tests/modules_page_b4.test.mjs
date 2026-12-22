@@ -5,11 +5,12 @@ import * as jsx_runtime from 'react/jsx-runtime'
 import { transformSync } from 'rolldown/utils'
 import * as module_filters from '../src/lib/module_filters.ts'
 import * as module_presets from '../src/lib/module_presets.ts'
-import { profile_share_label } from '../src/lib/profiles.ts'
+import * as preset_logic from '../src/lib/presets.ts'
+import { module_profile_refs, profile_share_label } from '../src/lib/profiles.ts'
 
 const module_type = { id: 'test', name: 'Modul', settings: [], profiles: [{ kind: 'test', label: 'Profil' }] }
-const preset = { id: 'preset', name: 'Testpreset', module_type_id: module_type.id, is_standard: false }
-const profile = { id: 'profile', name: 'Testprofil', kind: 'test', shared: null }
+const preset = { id: 'preset', name: 'Testpreset', module_type_id: module_type.id, is_standard: false, can_edit: true, can_share: true }
+const profile = { id: 'profile', name: 'Testprofil', kind: 'test', shared: null, can_edit: true, can_share: true }
 const path = new URL('../src/pages/ModulesPage.tsx', import.meta.url)
 const source = transformSync(path.pathname, readFileSync(path, 'utf8'), { jsx: { runtime: 'automatic' } }).code
   .replace(/^import "[^"\n]+";\n/gm, '')
@@ -18,31 +19,58 @@ const source = transformSync(path.pathname, readFileSync(path, 'utf8'), { jsx: {
   .replace('export function ModulesPage', 'function ModulesPage')
 const load_page = new Function('require', `${source}\nreturn ModulesPage`)
 
-function setup() {
+function setup({ role = 'admin', presets = [preset], profiles = [profile], get_preset_shares } = {}) {
   let cursor = 0
+  let unmounted = false
+  let late_updates = 0
   const state = []
-  const api = { get_module_types() {}, list_presets() {} }
-  const use_data = load => ({ data: load === api.get_module_types ? [module_type] : load === api.list_presets ? [preset] : { [module_type.id]: [profile] } })
+  const effects = []
+  const api = { get_module_types() {}, list_presets() {}, get_preset_shares }
+  const use_data = load => ({ data: load === api.get_module_types ? [module_type] : load === api.list_presets ? presets : { [module_type.id]: profiles } })
   const modules = {
     react: {
-      useEffect() {}, useRef: current => ({ current }),
+      useEffect(run, deps) {
+        const index = cursor++
+        if (!get_preset_shares || (state[index] && deps.every((dep, i) => Object.is(dep, state[index].deps[i])))) return
+        effects.push(() => {
+          state[index]?.cleanup?.()
+          state[index] = { deps, cleanup: run() }
+        })
+      },
+      useRef(current) { const index = cursor++; return state[index] ??= { current } },
       useState(initial) {
         const index = cursor++
         if (!(index in state)) state[index] = initial
-        return [state[index], value => { state[index] = value }]
+        return [state[index], value => {
+          if (unmounted) late_updates++
+          state[index] = typeof value === 'function' ? value(state[index]) : value
+        }]
       },
     },
     'react/jsx-runtime': jsx_runtime,
     '../data/api': api,
-    '../data/auth': { use_auth_user: () => ({ id: 'admin', role: 'admin' }) },
+    '../data/auth': { use_auth_user: () => ({ id: role, role }) },
+    '../data/live': { subscribe_live: () => () => {} },
     '../data/use_data': { use_data },
     '../lib/format': { format_datetime: () => '–' },
     '../lib/module_filters': module_filters,
     '../lib/module_presets': module_presets,
-    '../lib/profiles': { profile_share_label },
+    '../lib/presets': preset_logic,
+    '../lib/profiles': { module_profile_refs, profile_share_label },
   }
   const page = load_page(name => modules[name] ?? { [name.split('/').at(-1)]: name.split('/').at(-1) })
-  return () => { cursor = 0; return page() }
+  const render = () => {
+    cursor = 0
+    const tree = page()
+    effects.splice(0).forEach(run => run())
+    return tree
+  }
+  render.unmount = () => {
+    unmounted = true
+    state.forEach(slot => slot?.cleanup?.())
+  }
+  render.late_updates = () => late_updates
+  return render
 }
 
 function find(node, matches) {
@@ -55,27 +83,29 @@ function find(node, matches) {
 
 for (const [kind, entry, panel_type] of [['preset', preset, 'PresetPanel'], ['profile', profile, 'ProfilePanel']]) {
   test(`B4: ${kind} name click and row double-click open the same entry settings`, () => {
-    const render = setup()
-    const is_name = node => node.type === 'button' && node.props.children === entry.name
-    const row_for = tree => find(tree, node => node.type === 'tr' && find(node, is_name))
-    const panel_for = tree => find(tree, node => node.type === panel_type)
+    for (const role of ['admin', 'user']) {
+      const render = setup({ role })
+      const is_name = node => node.type === 'button' && node.props.children === entry.name
+      const row_for = tree => find(tree, node => node.type === 'tr' && find(node, is_name))
+      const panel_for = tree => find(tree, node => node.type === panel_type)
 
-    const row = row_for(render())
-    const name = find(row, is_name)
-    assert.equal(name.props.className, 'list-name')
-    let stopped = false
-    name.props.onClick({ stopPropagation() { stopped = true } })
-    assert.equal(stopped, true)
-    const opened = panel_for(render())
-    assert.equal(opened.props[kind], entry)
-    assert.equal(opened.props.module_type, module_type)
-    opened.props.on_close()
-    assert.equal(panel_for(render()), undefined)
+      const row = row_for(render())
+      const name = find(row, is_name)
+      assert.equal(name.props.className, 'list-name')
+      let stopped = false
+      name.props.onClick({ stopPropagation() { stopped = true } })
+      assert.equal(stopped, true)
+      const opened = panel_for(render())
+      assert.equal(opened.props[kind], entry)
+      assert.equal(opened.props.module_type, module_type)
+      opened.props.on_close()
+      assert.equal(panel_for(render()), undefined)
 
-    row_for(render()).props.onDoubleClick()
-    const reopened = panel_for(render())
-    assert.equal(reopened.props[kind], opened.props[kind])
-    assert.equal(reopened.props.module_type, opened.props.module_type)
+      row_for(render()).props.onDoubleClick()
+      const reopened = panel_for(render())
+      assert.equal(reopened.props[kind], opened.props[kind])
+      assert.equal(reopened.props.module_type, opened.props.module_type)
+    }
   })
 }
 
@@ -96,5 +126,111 @@ test('B4: Doppelklick auf Modulnamen, Teilen und Auswahl öffnet keine Zeile zus
       if (!stopped) row.props.onDoubleClick(event)
       assert.equal(stopped, true, `${entry.name}: Doppelklick muss vor der Zeile gestoppt werden`)
     }
+  }
+})
+
+
+test('Module: row actions and deletion use independent edit and share permissions', () => {
+  const own = { ...preset, can_share: false }
+  const shared = { ...preset, id: 'shared', name: 'Geteilt', can_edit: false }
+  const standard = { ...preset, id: 'standard', name: 'Standard', is_standard: true }
+  const granted_profile = { ...profile, can_edit: false }
+  const render = setup({ role: 'user', presets: [own, shared, standard], profiles: [granted_profile] })
+  const row_for = (tree, entry) => find(tree, node => node.type === 'tr' && find(node, child => child.type === 'button' && child.props.children === entry.name))
+  for (const [entry, selectable, shareable] of [[own, true, false], [shared, false, true], [standard, false, true], [granted_profile, false, true]]) {
+    const row = row_for(render(), entry)
+    assert.ok(row, entry.name)
+    assert.equal(Boolean(find(row, node => node.props.type === 'checkbox')), selectable, entry.name)
+    const share = find(row, node => node.props.label === 'Teilen')
+    assert.equal(Boolean(share), shareable, entry.name)
+    if (share) {
+      share.props.on_click()
+      const dialog = find(render(), node => node.type === 'ShareDialog')
+      assert.equal(dialog?.props.object_id, entry.id)
+      dialog.props.on_close()
+    }
+  }
+  const delete_action = () => find(render(), node => node.type === 'PageHeader').props.actions.find(action => action.label === 'Löschen')
+  row_for(render(), shared).props.onClick()
+  assert.equal(delete_action().disabled, true)
+  row_for(render(), own).props.onClick()
+  assert.equal(delete_action().disabled, false)
+})
+
+test('Module: new preset is visible but disabled without a basis, and can use a read-only row as its basis', () => {
+  const shared = { ...preset, can_edit: false }
+  const render = setup({ role: 'user', presets: [shared] })
+  const action = (render) => find(render(), node => node.type === 'PageHeader').props.actions.find(action => action.label === 'Neues Preset')
+  assert.equal(action(render)?.disabled, true)
+  const render_admin = setup()
+  const admin_row = find(render_admin(), node => node.type === 'tr' && find(node, child => child.type === 'button' && child.props.children === preset.name))
+  admin_row.props.onClick()
+  assert.equal(action(render_admin)?.disabled, false)
+  action(render_admin).on_click()
+  assert.equal(find(render_admin(), node => node.type === 'PresetPanel')?.props.base_preset, null)
+  const row = find(render(), node => node.type === 'tr' && find(node, child => child.type === 'button' && child.props.children === shared.name))
+  row.props.onClick()
+  assert.equal(action(render).disabled, false)
+  action(render).on_click()
+  const panel = find(render(), node => node.type === 'PresetPanel')
+  assert.equal(panel?.props.preset, null)
+  assert.equal(panel.props.base_preset, shared)
+})
+
+
+test('Module: a user sees share details and the sharing count only for their editable presets', async () => {
+  const own = { ...preset, owner: { id: 'user' } }
+  const foreign = { ...preset, id: 'foreign', name: 'Fremd', owner: { id: 'other' }, can_edit: false }
+  const queried = []
+  const pending = Promise.withResolvers()
+  const render = setup({ role: 'user', presets: [own, foreign], profiles: [], get_preset_shares: id => {
+    queried.push(id)
+    return pending.promise
+  } })
+  const share_cell = (tree, entry) => find(tree, node => node.type === 'tr' &&
+    find(node, child => child.type === 'button' && child.props.children === entry.name))?.props.children[3].props.children
+  const tree = render()
+  assert.deepEqual(queried, [own.id])
+  assert.equal(share_cell(tree, own), 'Lade')
+  assert.equal(share_cell(tree, foreign), '–')
+  pending.resolve({ shares: [{ user_id: 'recipient' }] })
+  await new Promise(resolve => setImmediate(resolve))
+  const updated = render()
+  assert.equal(share_cell(updated, own), '1 Nutzer')
+  assert.equal(share_cell(updated, foreign), '–')
+  const tabs = find(updated, node => node.type === 'StatusTabs')
+  assert.equal(tabs.props.items.find(item => item.id === 'shared_by_me').count, 1)
+  tabs.props.on_change('shared_by_me')
+  const filtered = render()
+  assert.equal(share_cell(filtered, own), '1 Nutzer')
+  assert.equal(share_cell(filtered, foreign), undefined)
+  assert.deepEqual(queried, [own.id])
+})
+
+
+test('Module: unmount aborts every pending share request and ignores late results', async () => {
+  for (const fail of [false, true]) {
+    const presets = [preset, { ...preset, id: 'second', name: 'Second preset' }]
+    const requests = new Map()
+    const render = setup({ presets, get_preset_shares: (id, signal) => {
+      const pending = Promise.withResolvers()
+      requests.set(id, { signal, pending })
+      return pending.promise
+    } })
+    render()
+    assert.deepEqual([...requests.keys()], presets.map(entry => entry.id))
+    for (const { signal } of requests.values()) {
+      assert.ok(signal instanceof AbortSignal)
+      assert.equal(signal.aborted, false)
+    }
+    render.unmount()
+    for (const { signal, pending } of requests.values()) {
+      assert.equal(signal.aborted, true)
+      // Simulate an endpoint that settles after cancellation.
+      if (fail) pending.reject(new Error('late failure'))
+      else pending.resolve({ shares: [] })
+    }
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(render.late_updates(), 0)
   }
 })

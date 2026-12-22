@@ -83,6 +83,13 @@ export function module_preset_options(
     .map(preset => ({ preset, label: preset.name }))
 }
 
+/** Choose a visible selected preset of the module, falling back to its visible standard. */
+export function preset_creation_basis(module_type_id: string, selected_ids: readonly string[], visible_presets: readonly Preset[]): Preset | null {
+  const module_presets = visible_presets.filter(preset => preset.module_type_id === module_type_id)
+  const selected = selected_ids.length === 1 ? module_presets.find(preset => preset.id === selected_ids[0]) : undefined
+  return selected ?? module_presets.find(preset => preset.is_standard) ?? null
+}
+
 type WorkflowPresetInfo = NonNullable<WorkflowModule['preset']> & { deleted?: boolean }
 
 export function changed_preset_module_names(modules: WorkflowModule[]): string[] {

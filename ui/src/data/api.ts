@@ -1,4 +1,5 @@
 import { get_local_presence_headers } from './local_worker'
+import { build_share_body } from '../lib/share_form'
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
 import { activity_query, default_activity_windows, type ActivityWindows } from '../lib/activity_rates'
@@ -204,11 +205,18 @@ export function stop_workflow(id: string): Promise<Workflow> {
 export const get_workflow = (id: string): Promise<Workflow | null> =>
   request<Workflow>(`/workflows/${encodeURIComponent(id)}`, { allow_404: true })
 
-export const get_access_shares = (type: ObjectType, id: string): Promise<AccessShares> =>
-  request<AccessShares>(`/access/${type}/${encodeURIComponent(id)}/shares`).then(data => data!)
+export const get_access_shares = (type: ObjectType, id: string, signal?: AbortSignal): Promise<AccessShares> =>
+  request<AccessShares>(`/access/${type}/${encodeURIComponent(id)}/shares`, { signal }).then(data => data!)
 
-export const set_access_shares = (type: ObjectType, id: string, shares: { user_id: string | null; access: ShareAccess }[]): Promise<AccessShares> =>
-  request<AccessShares>(`/access/${type}/${encodeURIComponent(id)}/shares`, { method: 'PUT', body: { shares } }).then(data => data!)
+export const set_access_shares = (
+  type: ObjectType, id: string, shares: { user_id: string | null; access: ShareAccess }[],
+  options?: { can_reshare?: boolean; signal?: AbortSignal },
+): Promise<AccessShares> => {
+  const signal = options?.signal
+  return request<AccessShares>(`/access/${type}/${encodeURIComponent(id)}/shares`, {
+    method: 'PUT', body: build_share_body(shares, options), signal, deadline_signal: signal,
+  }).then(data => data!)
+}
 
 export const set_access_owner = (type: ObjectType, id: string, user_id: string | null): Promise<AccessShares> =>
   request<AccessShares>(`/access/${type}/${encodeURIComponent(id)}/owner`, { method: 'PUT', body: { user_id } }).then(data => data!)
@@ -292,7 +300,7 @@ export const delete_profile = async (id: string): Promise<void> => {
 export const get_profile_revision = (id: string, revision: number, signal?: AbortSignal, quiet = false): Promise<{ profile_id: string; revision: number; name: string; values: Record<string, unknown> }> =>
   request<{ profile_id: string; revision: number; name: string; values: Record<string, unknown> }>(`/profiles/${encodeURIComponent(id)}/revisions/${revision}`, { deadline_signal: signal, quiet }).then(data => data!)
 
-export const get_preset_shares = (id: string): Promise<AccessShares> => get_access_shares('preset', id)
+export const get_preset_shares = (id: string, signal?: AbortSignal): Promise<AccessShares> => get_access_shares('preset', id, signal)
 
 export const set_preset_shares = (id: string, shares: { user_id: string | null; access: 'use' }[]): Promise<AccessShares> =>
   set_access_shares('preset', id, shares)
@@ -301,18 +309,19 @@ export type CreatePresetInput = {
   name: string
   description: string
   module_type_id?: string | null
+  base_preset_id?: string
   settings?: Record<string, FieldValue>
   locked_keys?: string[]
   hidden_keys?: string[]
 }
 
-export function create_preset(body: CreatePresetInput): Promise<Preset>
+export function create_preset(body: CreatePresetInput, signal?: AbortSignal): Promise<Preset>
 export function create_preset(name: string, description: string): Promise<Preset>
-export function create_preset(body_or_name: CreatePresetInput | string, description?: string): Promise<Preset> {
-  const body = typeof body_or_name === 'string'
-    ? { name: body_or_name, description: description ?? '' }
-    : body_or_name
-  return request<Preset>('/presets', { method: 'POST', body, quiet: true }).then(data => data!)
+export function create_preset(body_or_name: CreatePresetInput | string, description_or_signal?: string | AbortSignal): Promise<Preset> {
+  const description = typeof description_or_signal === 'string' ? description_or_signal : ''
+  const body = typeof body_or_name === 'string' ? { name: body_or_name, description } : body_or_name
+  const signal = typeof body_or_name !== 'string' && typeof description_or_signal !== 'string' ? description_or_signal : undefined
+  return request<Preset>('/presets', { method: 'POST', body, quiet: true, signal, deadline_signal: signal }).then(data => data!)
 }
 
 export const update_preset = (id: string, body: {
@@ -321,8 +330,8 @@ export const update_preset = (id: string, body: {
   settings: Record<string, FieldValue>
   locked_keys: string[]
   hidden_keys?: string[]
-}): Promise<Preset> =>
-  request<Preset>(`/presets/${encodeURIComponent(id)}`, { method: 'PUT', body, quiet: true }).then(data => data!)
+}, signal?: AbortSignal): Promise<Preset> =>
+  request<Preset>(`/presets/${encodeURIComponent(id)}`, { method: 'PUT', body, quiet: true, signal, deadline_signal: signal }).then(data => data!)
 
 export const delete_preset = async (id: string): Promise<void> => {
   await request<null>(`/presets/${encodeURIComponent(id)}`, { method: 'DELETE' })

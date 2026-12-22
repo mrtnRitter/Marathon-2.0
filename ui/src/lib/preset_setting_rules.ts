@@ -1,4 +1,4 @@
-import type { FieldValue, ModuleSetting, ModuleType, RowValue } from '../data/types'
+import type { FieldValue, ModuleSetting, ModuleType, Preset, RowValue } from '../data/types'
 // @ts-expect-error Native Node tests require the explicit TypeScript extension.
 import { setting_errors } from './module_settings.ts'
 
@@ -107,6 +107,51 @@ export function preset_setting_flags(
     hidden,
     lock_disabled: required_empty || hidden,
     eye_disabled: required_empty,
+  }
+}
+
+type PanelPreset = Pick<Preset, 'can_edit' | 'locked_keys' | 'hidden_keys' | 'base_locked_keys' | 'base_hidden_keys'>
+
+interface PresetPanelPolicy {
+  can_edit: boolean
+  protected_locks: ReadonlySet<string>
+  protected_hidden: ReadonlySet<string>
+  omitted_keys: ReadonlySet<string>
+}
+
+/** Derive what the panel may display or change for view, edit, and create. */
+export function preset_panel_policy(preset: PanelPreset | null, base: PanelPreset | null, is_admin: boolean): PresetPanelPolicy {
+  const can_edit = preset ? preset.can_edit : is_admin || base !== null
+  const inherited_hidden = preset ? preset.base_hidden_keys : base?.hidden_keys
+  const protected_hidden = new Set(is_admin ? [] : inherited_hidden)
+  const protected_locks = new Set(is_admin ? [] : preset ? preset.base_locked_keys : base?.locked_keys)
+  return {
+    can_edit,
+    protected_locks,
+    protected_hidden,
+    omitted_keys: new Set(can_edit ? protected_hidden : preset?.hidden_keys),
+  }
+}
+
+/** Apply the panel policy without changing the existing behaviour of local locks and eyes. */
+export function preset_panel_setting_flags(
+  key: string,
+  locked_keys: string[],
+  hidden_keys: string[],
+  required_empty: boolean,
+  policy: PresetPanelPolicy,
+): PresetSettingFlags & { visible: boolean; value_disabled: boolean } {
+  const flags = preset_setting_flags(key, locked_keys, hidden_keys, required_empty)
+  const protected_hidden = policy.protected_hidden.has(key)
+  const protected_value = protected_hidden || policy.protected_locks.has(key)
+  return {
+    show_controls: policy.can_edit,
+    visible: !policy.omitted_keys.has(key),
+    locked: flags.locked || protected_value,
+    hidden: flags.hidden || protected_hidden,
+    value_disabled: !policy.can_edit || protected_value,
+    lock_disabled: !policy.can_edit || protected_value || flags.lock_disabled,
+    eye_disabled: !policy.can_edit || protected_hidden || flags.eye_disabled,
   }
 }
 

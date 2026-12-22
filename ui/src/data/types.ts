@@ -106,11 +106,15 @@ export interface AccessShare {
   email: string
   display_name: string
   access: ShareAccess
+  granted_by?: WorkflowOwner | null
 }
 
 export interface AccessShares {
   owner: WorkflowOwner | null
   shares: AccessShare[]
+  can_reshare?: boolean
+  can_manage?: boolean
+  share_blocked?: boolean
 }
 
 export interface ObjectEvent {
@@ -269,6 +273,8 @@ export interface Profile {
   updated_at: string
   shared: string | null
   can_edit: boolean
+  can_reshare: boolean
+  can_share: boolean
 }
 
 export interface ModuleType {
@@ -296,7 +302,13 @@ export interface Preset {
   settings: Record<string, FieldValue>
   locked_keys: string[]
   hidden_keys: string[]
+  base_locked_keys: string[]
+  base_hidden_keys: string[]
+  can_reshare: boolean
+  share_blocked: boolean
   is_standard: boolean
+  can_edit: boolean
+  can_share: boolean
 }
 
 export interface PresetRevision {

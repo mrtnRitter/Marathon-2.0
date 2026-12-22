@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import * as preset_logic from '../src/lib/presets.ts'
 import { apply_preset, apply_preset_update, editable_presets, hidden_setting_keys, module_settings_for_save, preset_name_error, preset_ref, remove_preset, settings_for_save, validate_preset_input } from '../src/lib/presets.ts'
 
 test('preset name is required after trimming', () => {
@@ -124,19 +125,29 @@ test('preset name validation ignores module names and excludes the current prese
 })
 
 async function render_preset_panel(component_path, export_name, props, state_overrides = {}) {
+  const panel = await load_preset_panel(component_path, export_name, props, { state_overrides })
+  await panel.render().props.actions.find(action => action.primary).on_click()
+  assert.equal(panel.calls.length, 1)
+  return panel.calls[0]
+}
+
+async function load_preset_panel(component_path, export_name, props, { state_overrides = {}, api_overrides = {} } = {}) {
   const { rolldown } = await import('rolldown')
   const preset_helpers = await import('../src/lib/presets.ts')
   const setting_rules = await import('../src/lib/preset_setting_rules.ts')
+  const { with_timeout } = await import('../src/lib/with_timeout.ts')
   const calls = []
+  const state = []
   let state_index = 0
+  let cleanup
   const react = {
     useState(initial) {
       const index = state_index++
-      const value = Object.hasOwn(state_overrides, index) ? state_overrides[index] : typeof initial === 'function' ? initial() : initial
-      return [value, () => {}]
+      if (!(index in state)) state[index] = Object.hasOwn(state_overrides, index) ? state_overrides[index] : typeof initial === 'function' ? initial() : initial
+      return [state[index], value => { state[index] = typeof value === 'function' ? value(state[index]) : value }]
     },
-    useRef: value => ({ current: value }),
-    useLayoutEffect: effect => { effect() },
+    useRef(value) { const index = state_index++; return state[index] ??= { current: value } },
+    useLayoutEffect(effect) { cleanup ??= effect() },
   }
   const jsx = (type, element_props) => ({ type, props: element_props })
   const api = {
@@ -144,6 +155,7 @@ async function render_preset_panel(component_path, export_name, props, state_ove
     create_preset: async body => { calls.push({ method: 'create', body }); return { id: 'saved', revision: 1, ...body } },
     update_preset: async (id, body) => { calls.push({ method: 'update', id, body }); return { id, revision: 2, ...body } },
     get_module_types: () => [], list_presets: () => [], list_profiles: () => [], get_profile_refs: () => ({}),
+    ...api_overrides,
   }
   const dependencies = {
     react,
@@ -153,6 +165,7 @@ async function render_preset_panel(component_path, export_name, props, state_ove
     '../../data/use_data': { use_data: () => ({ data: [] }) },
     '../../lib/presets': preset_helpers,
     '../../lib/preset_setting_rules': setting_rules,
+    '../../lib/with_timeout': { with_timeout },
     '../../lib/path_ref': { to_path_ref: value => ({ path: value }), typed_path_ref: value => value },
     '../../lib/profiles': { module_profile_refs: () => [], profile_hints: () => [], choose_profile: () => ({}), accept_profile_update: () => ({}) },
   }
@@ -171,7 +184,6 @@ async function render_preset_panel(component_path, export_name, props, state_ove
   await build.close()
   const exports = {}
   new Function('require', 'exports', output)(local_require, exports)
-  const root = exports[export_name](props)
   const find = (element, type) => {
     if (!element || typeof element !== 'object') return null
     if (element.type === type) return element
@@ -181,11 +193,13 @@ async function render_preset_panel(component_path, export_name, props, state_ove
     }
     return null
   }
-  const controls = find(root, export_name === 'PresetPanel' ? 'SlidePanel' : 'Toolbar')
-  assert.ok(controls)
-  await controls.props.actions.find(action => action.primary).on_click()
-  assert.equal(calls.length, 1)
-  return calls[0]
+  const render = () => {
+    state_index = 0
+    const controls = find(exports[export_name](props), export_name === 'PresetPanel' ? 'SlidePanel' : 'Toolbar')
+    assert.ok(controls)
+    return controls
+  }
+  return { render, calls, unmount: () => cleanup?.() }
 }
 
 const legacy_transcode_type = {
@@ -197,22 +211,23 @@ const legacy_transcode_type = {
 const legacy_row = { name: 'HD', target: '/archive' }
 const legacy_transcode_settings = { target: 'obsolete', renditions: [legacy_row], encoder: 'CPU' }
 const legacy_transcode_preset = {
-  id: 'legacy', name: 'Legacy', description: '', module_type_id: 'transcode', revision: 1,
+  id: 'legacy', can_edit: true, name: 'Legacy', description: '', module_type_id: 'transcode', revision: 1,
   settings: legacy_transcode_settings, locked_keys: ['encoder', 'target', '_preset', 'renditions'], hidden_keys: ['encoder', '_preset', 'target', 'renditions'],
 }
 
 test('legacy preset payload: module panel removes obsolete top-level settings without changing row targets', async () => {
   const call = await render_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
-    module_type: legacy_transcode_type, preset: legacy_transcode_preset, on_close() {}, on_changed() {},
+    module_type: legacy_transcode_type, preset: legacy_transcode_preset, is_admin: true, on_close() {}, on_changed() {},
   })
   assert.equal(call.method, 'update')
   assert.deepEqual(call.body.settings, { renditions: [legacy_row], encoder: 'CPU' })
   assert.deepEqual(call.body.locked_keys, ['_preset', 'renditions', 'encoder'])
   assert.deepEqual(call.body.hidden_keys, ['renditions', 'encoder'])
   const created = await render_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
-    module_type: legacy_transcode_type, preset: null, on_close() {}, on_changed() {},
+    module_type: legacy_transcode_type, preset: null, is_admin: true, on_close() {}, on_changed() {},
   }, { 0: 'New preset' })
   assert.equal(created.method, 'create')
+  assert.equal(created.body.base_preset_id, undefined)
   assert.deepEqual(created.body.settings, { renditions: [], encoder: 'Automatisch' })
 })
 
@@ -243,4 +258,102 @@ test('legacy preset payload: editor creation and overwrite filter settings and p
     assert.deepEqual(overwritten.body.locked_keys, ['target'])
     assert.deepEqual(overwritten.body.hidden_keys, ['target'])
   }
+})
+
+
+test('preset creation uses exactly one visible selected preset of the module, otherwise its visible standard', () => {
+  const selected = { id: 'selected', module_type_id: 'test', is_standard: false }
+  const standard = { id: 'standard', module_type_id: 'test', is_standard: true }
+  const foreign = { id: 'foreign', module_type_id: 'other', is_standard: true }
+  const visible = [selected, standard, foreign]
+  const basis = preset_logic.preset_creation_basis
+  assert.equal(basis('test', ['selected'], visible), selected)
+  for (const ids of [[], ['selected', 'standard'], ['foreign'], ['unavailable']]) {
+    assert.equal(basis('test', ids, visible), standard)
+  }
+  assert.equal(basis('test', [], [selected, foreign]), null)
+})
+
+
+test('module panel creates from the selected basis without defaulting hidden values into the payload', async () => {
+  const base_preset = { ...legacy_transcode_preset, settings: { encoder: 'CPU' }, hidden_keys: ['renditions'] }
+  const created = await render_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
+    module_type: legacy_transcode_type, preset: null, base_preset, is_admin: false, on_close() {}, on_changed() {},
+  }, { 0: 'New preset' })
+  assert.equal(created.method, 'create')
+  assert.equal(created.body.base_preset_id, base_preset.id)
+  assert.deepEqual(created.body.settings, { encoder: 'CPU' })
+  assert.deepEqual(created.body.locked_keys, ['_preset', 'renditions', 'encoder'])
+  assert.deepEqual(created.body.hidden_keys, ['renditions'])
+})
+
+
+async function preset_save_fixture(create = false) {
+  const pending = Promise.withResolvers()
+  const history = []
+  const signals = []
+  const request = signal => {
+    signals.push(signal)
+    history.push('started')
+    return pending.promise
+  }
+  const panel = await load_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
+    module_type: legacy_transcode_type, preset: create ? null : legacy_transcode_preset, is_admin: true,
+    on_changed: () => history.push('changed'), on_close: () => history.push('closed'),
+  }, { state_overrides: create ? { 0: 'New preset' } : {}, api_overrides: {
+    create_preset: (_body, signal) => request(signal),
+    update_preset: (_id, _body, signal) => request(signal),
+  } })
+  const action = () => panel.render().props.actions.find(action => action.primary)
+  return { panel, pending, history, signals, action }
+}
+
+test('preset panel aborts the request and ignores a late answer after closing or unmounting', async () => {
+  for (const create of [false, true]) {
+    for (const unmount of [false, true]) {
+      const { panel, pending, history, signals, action } = await preset_save_fixture(create)
+      let completed = false
+      const saving = action().on_click().then(() => { completed = true })
+      await Promise.resolve()
+      assert.equal(action().disabled, true)
+      assert.equal(signals.length, 1)
+      assert.ok(signals[0] instanceof AbortSignal)
+      assert.equal(signals[0].aborted, false)
+      if (unmount) panel.unmount()
+      else panel.render().props.on_close()
+      assert.equal(signals[0].aborted, true)
+      const expected = unmount ? ['started'] : ['started', 'closed']
+      assert.deepEqual(history, expected)
+      if (!unmount) assert.equal(action().disabled, false)
+      await new Promise(resolve => setImmediate(resolve))
+      assert.equal(completed, true)
+      pending.resolve({ id: 'legacy', revision: 2 })
+      await saving
+      assert.deepEqual(history, expected)
+    }
+  }
+})
+
+test('preset panel aborts at 30 seconds even if the request does not settle', async t => {
+  const { panel, pending, history, signals, action } = await preset_save_fixture()
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let completed = false
+  const saving = action().on_click().then(() => { completed = true })
+  await Promise.resolve()
+  assert.equal(signals.length, 1)
+  assert.ok(signals[0] instanceof AbortSignal)
+  t.mock.timers.tick(29_999)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(action().disabled, true)
+  assert.equal(signals[0].aborted, false)
+  t.mock.timers.tick(1)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(signals[0].aborted, true)
+  assert.equal(completed, true)
+  assert.equal(action().disabled, false)
+  const alert = panel.render().props.children.find(child => child?.props?.role === 'alert')
+  assert.equal(alert?.props.children, 'Speichern dauert zu lange. Versuche es erneut.')
+  pending.resolve({ id: 'legacy', revision: 2 })
+  await saving
+  assert.deepEqual(history, ['started'])
 })
