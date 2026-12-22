@@ -78,11 +78,16 @@ Detailänderungen nach Martins Durchsicht von Transcoder 2, Runde 4, dazu die Pu
   - a) Warnzeichen am Modul bleibt bis zur Übernahme (wie F16); beim Öffnen der Moduleinstellungen kommt eine kurze Notifikation unten rechts; „Übernehmen“ steht als kleiner Knopf direkt beim Betroffenen: neben der Preset-Auswahl bzw. in der Zeile des Ausgangs mit dem geänderten Profil; keine Meldung oben in den Einstellungen (Vorschlag)
   - b) Wie a, aber „Übernehmen“ steht nur in der Notifikation; ist sie verschwunden, bleibt nur das Warnzeichen am Modul, beim nächsten Öffnen der Einstellungen kommt sie erneut
   - c) F16 bleibt, die Meldung oben lässt sich aber schließen; das Warnzeichen am Modul bleibt bis zur Übernahme
+  - nein, da mißverstehen wir uns. Es soll bei einem Update von Profil oder Preset eine Meldung ganz oben in den Moduleinstellungen geben mit Option, diese zu übernehmen. So wie besprochen. Dahingehend sehe ich auf dem aktuellen Stand hier und da Banner-Meldungen, im Sinne von "... wurde übernommen". Diese Meldungen tauchten auf, nachdem ich ein Profil aktualisiert und übernommen habe. Diese Art von Meldung soll in Zukunft nicht dauerhaft erscheinen, sondern einmal als Notifikation. Du musst also alle Stellen suchen, die diese Meldung anzeigen oder auslösen und das in die Notifkations umlenken und dafür sorgen, dass es nur einmal pro Übernahme kommt.
 - **C7** Gesperrte Einstellungen (Abschnitt 3): Welche Sperrhinweise entfallen?
   - Stand: „Gesperrte Einstellungen konnten nicht geladen werden.“ ist eine Fehlermeldung: Die Sperren des Presets ließen sich nicht laden, darum sind vorsorglich alle Einstellungen gesperrt, und unter jeder steht „Einstellungen konnten nicht geladen werden.“ (`ui/src/features/workflow-editor/ModuleSettingsPanel.tsx:148`, `:364`). Unter gesperrten Einstellungen steht außerdem „Im Preset gesperrt“ bzw. für Admins „Im Preset ausgeblendet“ mit Symbol (`ui/src/lib/presets.ts`, `preset_setting_display`)
   - a) Nur die Fehlermeldung wird eine kurze Notifikation, der Text unter jeder Einstellung entfällt; die Einstellungen bleiben vorsorglich gesperrt und ausgegraut (G3); „Im Preset gesperrt“/„Im Preset ausgeblendet“ bleiben (Vorschlag)
   - b) Wie a, zusätzlich entfällt der Text „Im Preset gesperrt“/„Im Preset ausgeblendet“, nur das Symbol bleibt
   - c) Wie a, zusätzlich entfallen Text und Symbol; die Sperre zeigt nur das Ausgrauen (G3)
+  - hmm, das müssen wir sortieren. 
+    - 1. eben kommt mal wieder die Meldung beim Speichern: "Unbekannte Einstellung: target"
+    - 2. Die Fehlermeldung verstehe ich nicht, das anzeigen oder nicht anzeigen von Preset-Einstellungen erscheint mir trivial, wiese geht das schief? Das System sollte hier so robust sein, dass eine solche Fehlermeldung nie erscheinen muss. Vielleicht liegt es am vorherigen Release, der erst mit diesem Release komplett abgeschlossen ist.
+    - 3. "Im Preset gesperrt" für User entfällt. Die User sollen nicht sehen, das sie etwas nicht sehen. Für den Admin braucht es diese Meldung ebenfalls nicht. Was User sehen und was sie bearbeiten können, ergibt sich in der Modul-Seite beim Preset. 
 
 **Abschluss dieses Release**
 
