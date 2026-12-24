@@ -127,6 +127,7 @@ export function OutputList({ setting, rows, read_only, expandable = true, profil
           <span className="module-output-heading">
             {expandable && <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size="sm" />}
             <span className={`module-output-name${name ? '' : ' dim'}`} title={name || 'Ohne Name'}>{name || 'Ohne Name'}</span>
+            <span className="module-output-separator" aria-hidden="true">·</span>
             <span className={`module-output-profile${profile_text.dim ? ' dim' : ''}`} title={profile_text.text}>{profile_text.text}</span>
           </span>
           <span className={`module-output-path${path_label ? '' : ' dim'}`} title={path_label || 'Kein Ordner'}>

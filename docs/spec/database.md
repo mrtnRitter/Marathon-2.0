@@ -1,6 +1,6 @@
 # Datenbank
 
-Der geltende Schema-Stand entsteht aus den Alembic-Migrationen `marathon/server/db/migrations/versions/0001_initial.py` bis `0012_user_presets.py`. Die Basis kann nicht zurückgenommen werden. Alle Datumsangaben sind `TIMESTAMPTZ`, sofern nicht anders angegeben. `PK`, `FK`, `UQ` und `CHECK` bezeichnen Primär-, Fremd- und Eindeutigkeitsbedingungen sowie Prüfbedingungen.
+Der geltende Schema-Stand entsteht aus den Alembic-Migrationen `marathon/server/db/migrations/versions/0001_initial.py` bis `0013_share_levels.py`. Die Basis kann nicht zurückgenommen werden. Alle Datumsangaben sind `TIMESTAMPTZ`, sofern nicht anders angegeben. `PK`, `FK`, `UQ` und `CHECK` bezeichnen Primär-, Fremd- und Eindeutigkeitsbedingungen sowie Prüfbedingungen.
 
 ## Tabellen
 
@@ -66,3 +66,7 @@ Das mitgelieferte PostgreSQL enthält nur `postgres`, `initdb` und `pg_ctl`; `pg
 - Format: ZIP (Deflate) mit `manifest.json` (`format = 1`, `kind = "marathon-db"`, `revision` (Alembic), `created_at` (UTC, `YYYY-MM-DDTHH:MM:SSZ`), `tables` nach Namen sortiert: `name`, `columns` (Reihenfolge der Tabelle), `rows`, `file` = `tables/<name>.copy`; `sequences` nach Namen sortiert: `name`, `last_value`, `is_called`) und je Tabelle `tables/<name>.copy` im Textformat von `COPY … TO STDOUT` (UTF-8).
 - Export: alle Tabellen und Sequenzen im Schema `public` außer `alembic_version`, in einer Transaktion `REPEATABLE READ, READ ONLY` (ein in sich stimmiger Stand im laufenden Betrieb). Daten fließen blockweise, nie eine ganze Tabelle im Speicher. Geschrieben wird nach `<datei>.part`, danach umbenannt. `should_stop` wird zwischen den Blöcken geprüft; dann Abbruch mit „Export abgebrochen“ und `.part` entfernt.
 - Import in einer einzigen Transaktion; bei jedem Fehler bleibt die Datenbank unverändert. Manifest prüfen (sonst „Keine Marathon-Datenbank-Datei“); `revision` muss in den Migrationen dieser Version vorkommen (sonst „Datenbankstand {revision} ist dieser Version unbekannt“); `DROP SCHEMA public CASCADE`, `CREATE SCHEMA public`; Migrationen bis `revision`; die Tabellen des Schemas (ohne `alembic_version`) müssen genau den Tabellen und Spalten des Exports entsprechen (sonst „Export passt nicht zum Datenbankstand {revision}: {tabelle}“); alle Tabellen leeren, `SET LOCAL session_replication_role = replica`, Daten per `COPY … FROM STDIN` mit Spaltenliste laden, Sequenzen mit `setval` setzen. Der Import migriert nicht weiter als `revision`; das übernimmt der Aufrufer (`marathon.server.db upgrade`).
+
+## Migration `0013_share_levels.py`
+
+Feinschliff Module ([presets.md](presets.md), „Weitergabe und Mehrfach-Teilen“): `object_shares.access` kennt für `preset` und `profile` zusätzlich `reshare`. Freigaben von Presets und Profilen mit `can_reshare = true` werden zu `reshare`; danach entfallen die Spalten `presets.can_reshare` und `profiles.can_reshare`. Downgrade: `can_reshare` wird wieder angelegt und ist `true`, wo eine Freigabe `reshare` hat; diese werden zu `use`.

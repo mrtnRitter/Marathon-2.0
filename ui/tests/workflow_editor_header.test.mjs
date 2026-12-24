@@ -243,6 +243,7 @@ test('F13: the whole workflow header, including tabs and the action portal, is i
   assert.equal(panel_calls.length, 2)
   for (const call of panel_calls) assert.match(call, forwards_mask)
   assert.match(panel.match(/<ModuleSettingsForm [^\n]+/)[0], forwards_mask)
+  assert.match(panel, /const profile_mask_open = sidebar && page_valid && page\.kind !== 'module'/)
   assert.equal(page.starts(), 0)
   assert.equal(page.navigations(), 0)
   page.set_mask_open(false)

@@ -398,7 +398,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     active_profile_page.current = page_valid && page.kind === 'profile' ? page : null
     return () => { active_profile_page.current = null }
   }, [page, page_valid])
-  const profile_mask_open = sidebar && page_valid && page.kind === 'profile'
+  const profile_mask_open = sidebar && page_valid && page.kind !== 'module'
   useLayoutEffect(() => {
     if (!profile_mask_open || !on_profile_mask_open_change) return
     on_profile_mask_open_change(true)

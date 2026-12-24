@@ -8,7 +8,7 @@ from sqlalchemy.engine import Connection
 from marathon.common.availability import AvailabilityError, default_availability, normalize_availability
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.object_access import access_filter_sql, access_level_sql
-from marathon.server.db.workflow_checks import workflow_issues
+from marathon.server.db.workflow_checks import workflow_issues, workflow_notices
 
 
 _asset_statuses = ("pending", "in_progress", "done", "failed", "on_hold", "cancelled")
@@ -92,6 +92,7 @@ def list_workflows(connection: Connection, user: AuthUser | None = None) -> list
     for workflow in workflows:
         workflow["asset_counts"] = counts_by_workflow[workflow["id"]]
         workflow["issues"] = workflow_issues(connection, workflow["id"])
+        workflow["notices"] = workflow_notices(connection, workflow["id"], user)
     return workflows
 
 
@@ -114,6 +115,7 @@ def get_workflow(
     workflow = _workflow_record(row)
     workflow["asset_counts"] = _asset_counts(connection, workflow_id, user)
     workflow["issues"] = workflow_issues(connection, workflow_id)
+    workflow["notices"] = workflow_notices(connection, workflow_id, user)
     return workflow
 
 

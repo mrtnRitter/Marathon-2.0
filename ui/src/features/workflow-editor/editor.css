@@ -135,7 +135,8 @@
   flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .module-output-name { max-width: 60%; font-weight: 700; }
-.module-output-profile { color: var(--text-muted); margin-inline-start: var(--space-2); }
+.module-output-separator { flex: none; margin-inline: var(--space-2); color: var(--text-muted); }
+.module-output-profile { color: var(--text-muted); }
 .module-output-path { font-size: var(--font-size-xs); color: color-mix(in srgb, var(--accent) 65%, var(--bg-panel)); }
 .module-output-profile.dim, .module-output-path.dim { color: var(--text-dim); }
 .module-output-actions { display: flex; gap: var(--space-1); }
@@ -186,6 +187,8 @@ span.module-node-lock { cursor: default; }
 .module-settings .module-settings-local-hint > span,
 .module-settings .form-field-help,
 .module-settings .form-field-error { overflow-wrap: anywhere; }
+.module-settings .module-settings-local-hint > span { align-items: flex-start; gap: var(--space-2); }
+.module-settings .module-settings-local-hint .issue-mark { margin-left: 0; }
 .module-settings .form-field-row > .form-field-path-row { flex: 1; min-width: 0; }
 .module-settings .form-field-path-chip { max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
 

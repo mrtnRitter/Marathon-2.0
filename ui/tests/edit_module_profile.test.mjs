@@ -64,7 +64,7 @@ function setup({ create_profile = () => assert.fail('unexpected creation'), upda
   const values = () => find(render(), 'ProfileForm')?.props
   const alert = () => find(render(), node => node.props?.role === 'alert')?.props.children
   const open_name = () => button('Neues Profil …').on_click()
-  return { state, button, field, values, alert, open_name }
+  return { state, render, button, field, values, alert, open_name }
 }
 
 test('the editor draft has no name field and the name mask checks duplicates and preserves values on cancel', () => {
@@ -203,3 +203,33 @@ test('Abbrechen bricht laufendes Anlegen still ab, erhält den Werteentwurf und 
   assert.equal(editor.alert(), undefined)
   assert.deepEqual(editor.values().values, { bitrate: '20' })
 })
+
+test('profile actions sit below the values and name masks in the required order', () => {
+  const editor = setup()
+  const values_tree = editor.render()
+  const header = find(values_tree, 'header')
+  const values_page = find(values_tree, node => node.props?.className === 'module-settings-preset-page')
+  const values_save = find(values_page, node => node.props?.className === 'module-settings-preset-save')
+  const values_toolbar = find(values_save, node => node.props?.className === 'toolbar')
+  const value_buttons = values_toolbar.props.children
+  assert.equal(find(header, node => node.type === 'Button')?.props.label, 'Zurück')
+  assert.deepEqual(value_buttons.map(button => button.props.label), ['Profil aktualisieren', 'Neues Profil …'])
+  for (const button of value_buttons) {
+    assert.equal(button.props.icon, undefined)
+    assert.equal(button.props.size, undefined)
+  }
+
+  editor.open_name()
+  const name_tree = editor.render()
+  const name_header = find(name_tree, 'header')
+  const name_page = find(name_tree, node => node.props?.className === 'module-settings-preset-page')
+  const name_toolbar = find(find(name_page, node => node.props?.className === 'module-settings-preset-save'),
+    node => node.props?.className === 'toolbar')
+  const name_buttons = name_toolbar.props.children
+  assert.ok(find(name_header, node => node.type === 'span' && node.props.children === 'Neues Profil'))
+  assert.deepEqual(name_buttons.map(button => button.props.label), ['Abbrechen', 'Anlegen'])
+  assert.deepEqual(name_buttons.map(button => button.props.icon), ['close', 'plus'])
+  assert.equal(name_buttons[1].props.variant, 'primary')
+  assert.equal(find(name_tree, node => node.props?.className === 'rows-field-profile-actions'), null)
+})
+

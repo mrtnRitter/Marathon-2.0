@@ -25,17 +25,22 @@ interface EditModuleProfileProps extends ProfileFormProps {
   reference: ProfileReference | null
 }
 
-function profile_header(on_cancel: () => void, show_update: boolean, can_update: boolean, can_create: boolean,
-  on_update?: () => void, on_create?: () => void) {
+function profile_header(on_cancel: () => void) {
   return <header className="module-settings-header">
     <Button label="Zurück" icon="arrow-left" size="md" on_click={on_cancel} />
     <span className="module-node-icon"><Icon name="settings" size="sm" /></span>
     <span>Profil bearbeiten</span>
-    <div className="toolbar">
-      {show_update && <Button label="Profil aktualisieren" icon="save" size="md" on_click={on_update} disabled={!can_update} />}
-      <Button label="Neues Profil …" icon="plus" size="md" on_click={on_create} disabled={!can_create} />
-    </div>
   </header>
+}
+
+function profile_save_actions(show_update: boolean, can_update: boolean, can_create: boolean,
+  on_update: () => void, on_create: () => void) {
+  return <div className="module-settings-preset-save">
+    <div className="toolbar">
+      {show_update && <Button label="Profil aktualisieren" on_click={on_update} disabled={!can_update} />}
+      <Button label="Neues Profil …" on_click={on_create} disabled={!can_create} />
+    </div>
+  </div>
 }
 
 /** Load the exact revision pinned by the output, or use defaults for an unassigned output. */
@@ -61,10 +66,13 @@ export function EditModuleProfile({ reference, ...props }: EditModuleProfileProp
     return <ModuleProfileForm {...props} initial_values={loaded && 'values' in loaded ? loaded.values : undefined} />
   }
   return <>
-    {profile_header(props.on_cancel, Boolean(props.update_target), false, false)}
+    {profile_header(props.on_cancel)}
     <div className="module-settings-viewport">
       <div className={`module-settings-body${props.direction ? ` page-${props.direction}` : ''}`}>
-        {!loaded ? <p role="status">Profil wird geladen …</p> : <div className="form-field-error" role="alert">{loaded.error}</div>}
+        <div className="module-settings-preset-page">
+          {!loaded ? <p role="status">Profil wird geladen …</p> : <div className="form-field-error" role="alert">{loaded.error}</div>}
+          {profile_save_actions(Boolean(props.update_target), false, false, () => {}, () => {})}
+        </div>
       </div>
     </div>
   </>
@@ -100,7 +108,8 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, update_targe
   const valid_values = !profile_save_blocked(kind.fields, values) && Object.keys(required_errors).length === 0
     && (validation.status === 'valid' || validation.status === 'unavailable')
   const can_update = Boolean(update_target) && !read_only && !saving && valid_values
-  const can_create = !read_only && !saving && valid_values && Boolean(trimmed_name) && !visible_name_error
+  const can_open_name = !read_only && !saving
+  const can_create = can_open_name && valid_values && Boolean(trimmed_name) && !visible_name_error
 
   const clear_errors = () => {
     set_server_errors({})
@@ -164,21 +173,27 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, update_targe
     {name_open ? <header className="module-settings-header">
       <span className="module-node-icon"><Icon name="settings" size="sm" /></span>
       <span>Neues Profil</span>
-    </header> : profile_header(leave, Boolean(update_target), can_update, !read_only && !saving,
-      () => save('update'), open_name)}
+    </header> : profile_header(leave)}
     <div className="module-settings-viewport">
       <div key={name_open ? 'name' : 'values'} className={`module-settings-body${name_open ? ' page-forward' : direction ? ` page-${direction}` : ''}`}>
-        {form_error && <div className="form-field-error" role="alert">{form_error}</div>}
-        {name_open ? <>
-          <FormField spec={{ key: 'editor-profile-name', label: 'Name', type: 'text' }} value={name} disabled={read_only || saving}
-            error={visible_name_error} on_change={value => { set_name(String(value)); clear_errors() }} />
-          {!valid_values && validation.status !== 'pending' && <div className="form-field-error">Prüfe die Werte im Profil.</div>}
-          <div className="rows-field-profile-actions">
-            <Button label="Anlegen" icon="plus" variant="primary" on_click={() => save('create')} disabled={!can_create} />
-            <Button label="Abbrechen" icon="close" on_click={close_name} />
-          </div>
-        </> : <ProfileForm kind_fields={kind.fields} values={values}
-          on_change={next => { set_values(next); clear_errors() }} errors={field_errors} read_only={read_only || saving} />}
+        <div className="module-settings-preset-page">
+          {form_error && <div className="form-field-error" role="alert">{form_error}</div>}
+          {name_open ? <>
+            <FormField spec={{ key: 'editor-profile-name', label: 'Name', type: 'text' }} value={name} disabled={read_only || saving}
+              error={visible_name_error} on_change={value => { set_name(String(value)); clear_errors() }} />
+            {!valid_values && validation.status !== 'pending' && <div className="form-field-error">Prüfe die Werte im Profil.</div>}
+            <div className="module-settings-preset-save">
+              <div className="toolbar">
+                <Button label="Abbrechen" icon="close" on_click={close_name} />
+                <Button label="Anlegen" icon="plus" variant="primary" on_click={() => save('create')} disabled={!can_create} />
+              </div>
+            </div>
+          </> : <>
+            <ProfileForm kind_fields={kind.fields} values={values}
+              on_change={next => { set_values(next); clear_errors() }} errors={field_errors} read_only={read_only || saving} />
+            {profile_save_actions(Boolean(update_target), can_update, can_open_name, () => save('update'), open_name)}
+          </>}
+        </div>
       </div>
     </div>
   </>

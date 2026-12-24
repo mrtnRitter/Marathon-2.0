@@ -60,6 +60,8 @@ Zur Ersteinrichtung meldet sich ein Admin per Admin-Code an, richtet Mailversand
 
 Freigebbar sind Workflows und ab Release B Presets (`share_object_types = ("workflow", "preset", "profile")`; Presets und Profile nur Stufe `use`, Rechte und Weiterteilen in [presets.md](presets.md) und [profiles.md](profiles.md)); andere Objekttypen unter `/api/v1/access/…` ergeben `404` „Unbekannter Objekttyp“. Besitzer, Verlauf und Bearbeitungssperren gelten weiterhin nur für Workflows (`object_types = ("workflow",)`). Eine Freigabe für einen Workflow umfasst sämtliche darin enthaltenen Module.
 
+Stufen, Weitergabe, Ableiten und Mehrfach-Teilen von Presets und Profilen: [presets.md](presets.md), „Weitergabe und Mehrfach-Teilen“ (gilt vor diesem Abschnitt).
+
 Admins haben immer Vollzugriff. Nutzer, die einen Workflow anlegen, werden dessen Besitzer; bei einer Anlage durch Admins ist `owner_user_id = NULL` und nur Admins haben Zugriff. Workflows ohne Zugriff sind unsichtbar und antworten direkt mit `404` „Workflow nicht gefunden“. Bei einer bekannten Workflow-ID mit zu niedriger Berechtigung antwortet die API mit `403` „Keine Berechtigung für diesen Workflow“.
 
 | Stufe | Rechte am Workflow |

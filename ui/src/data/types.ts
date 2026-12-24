@@ -404,6 +404,7 @@ export interface Workflow {
   paused: boolean
   shared: boolean
   issues: string[]
+  notices?: string[]
   version: number
   schedule?: WorkflowSchedule | null
   asset_counts: Record<AssetStatus, number>

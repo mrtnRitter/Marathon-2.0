@@ -37,8 +37,11 @@ test('the output name stays unadorned on hover and focus and keeps its hover col
   assert.match(editor_css, /\.module-output-toggle:focus \.module-output-name\s*\{[^}]*text-decoration:\s*none;/)
 })
 
-test('the output profile is spaced one space-2 token from its name', () => {
-  assert.match(editor_css, /\.module-output-profile\s*\{[^}]*margin-inline-start:\s*var\(--space-2\);/)
+test('the output separator spaces the name and profile by one space-2 token', () => {
+  const separator = editor_css.match(/\.module-output-separator\s*\{([^}]+)\}/)?.[1] ?? ''
+  const profile = editor_css.match(/\.module-output-profile\s*\{([^}]+)\}/)?.[1] ?? ''
+  assert.match(separator, /margin-inline:\s*var\(--space-2\);/)
+  assert.doesNotMatch(profile, /margin-inline-start\s*:/)
 })
 
 

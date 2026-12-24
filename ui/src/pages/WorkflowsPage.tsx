@@ -41,7 +41,7 @@ const empty_form: WorkflowInput = { name: '', description: '', schedule: null }
 export function WorkflowsPage() {
   const navigate = useNavigate()
   const [search_params] = useSearchParams()
-  const { data, reload } = use_data(get_workflows, [], { live: ['workflows', 'assets', 'jobs'] })
+  const { data, reload } = use_data(get_workflows, [], { live: ['workflows', 'assets', 'jobs', 'presets', 'profiles'] })
   const [selected, set_selected] = useState<string[]>([])
   const [filter, set_filter] = useState<WorkflowFilter>('all')
   const [panel_open, set_panel_open] = useState(false)
@@ -234,7 +234,7 @@ export function WorkflowsPage() {
       <strong>{can_edit_workflow(row)
         ? <button type="button" className="list-name" onClick={event => { event.stopPropagation(); open_properties(row) }}
             onDoubleClick={event => event.stopPropagation()}>{row.name}</button>
-        : row.name}</strong><IssueMark issues={row.issues} />
+        : row.name}</strong><IssueMark issues={row.issues} notices={row.notices ?? []} />
     </> },
     {
       key: 'active', label: 'Status',

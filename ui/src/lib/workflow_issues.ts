@@ -9,6 +9,9 @@ export function blocked_message(blocked: { name: string }[]): string | null {
   return `${blocked.length} Workflows können nicht gestartet werden: Einstellungen prüfen`
 }
 
-export function issue_title(issues: string[]): string {
-  return `Einstellungen prüfen: ${issues.join(', ')}`
+export function issue_title(issues: string[], notices: string[] = []): string {
+  return [
+    issues.length > 0 ? `Einstellungen prüfen: ${issues.join(', ')}` : null,
+    notices.length > 0 ? `Preset oder Profil geändert: ${notices.join(', ')}` : null,
+  ].filter((line): line is string => line !== null).join('\n')
 }

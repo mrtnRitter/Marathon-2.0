@@ -22,6 +22,7 @@ Release Profile & Presets. Ersetzt die TOML-Profile von Transcode ([transcode.md
 
 - Anlegen: jeder angemeldete Nutzer; Besitzer wird er selbst (Admins ebenso). Ändern, Löschen, Teilen und Wiederherstellen: Besitzer und Admins. Endgültig löschen: Papierkorb (Admins).
 - Teilen wie bei Presets: nur Stufe `use`, an Nutzer oder „Alle“; Empfänger können nicht ändern. Weiterteilen wie bei Presets (`can_reshare`, Standard aus, nur Besitzer und Admins setzen ihn; Weitergaben nur an einzelne Nutzer, mit Wegfall; [presets.md](presets.md)). Profile werden nie zur Bearbeitung geteilt (F18). `share_blocked` und geerbte Sperren gibt es bei Profilen nicht (E68).
+- Stufen, Weitergabe, Ableiten und Mehrfach-Teilen von Presets und Profilen: [presets.md](presets.md), „Weitergabe und Mehrfach-Teilen“ (gilt vor diesem Abschnitt).
 - Verwendbar (Liste, Auswahl im Modul): nicht gelöscht und Besitzer, freigegeben für den Nutzer oder „Alle“; Admins: alle nicht gelöschten.
 - Namen und Stände bestehender Profile sind für alle angemeldeten Nutzer lesbar (Anzeige in Presets und Workflows); die Werte eines Stands sind lesbar, wenn das Profil verwendbar ist oder ein Modul eines lesbaren Workflows bzw. ein sichtbares Preset genau diesen Stand trägt.
 

@@ -22,13 +22,13 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 
 ### Feinschliff Module – Teilen
 
-- [ ] Seite „Module“: „Teilen“ (`users`) in der Hauptmenüleiste zwischen „Neues Profil“ und „Löschen“; das Symbol in der Tabellenzeile entfällt; Mehrfachauswahl mit gemeinsamer Liste, Hinzufügen und Entfernen gilt für alle gewählten Einträge (Martin)
-- [ ] Auswahl-Checkbox auch am Standard-Preset; „Löschen“ löscht nie das Standard-Preset, ist nur das Standard-Preset gewählt, ist „Löschen“ gesperrt (Martin)
-- [ ] „Weiterteilen erlaubt“ als Checkbox statt Schalter, ohne Erklärtext (Martin)
-- [ ] Freigabestufen bleiben; „zur Bearbeitung“ entfällt als Name, weil Empfänger das Original nie ändern (Martin)
-- [ ] Ohne „Weiterteilen erlaubt“ können Empfänger weder teilen noch ein neues Preset bzw. Profil daraus anlegen; gilt für Presets und Profile (Martin)
-  - Vorschlag: Einschränkungen am Modul regeln nur Sperren und Ausblenden im Preset; kein eigener Teilen-Modus „ohne Bearbeiten“; Teilen bleibt ein eigener Dialog (CodeZilla, von Martin übernommen)
-  - Offen: „Weiterteilen erlaubt“ je Preset/Profil (für alle Empfänger) oder je Empfänger
+- [ ] Teilen von Presets und Profilen nach [presets.md](spec/presets.md), „Weitergabe und Mehrfach-Teilen“ (Martin)
+  - Stufen bleiben, „zur Bearbeitung“ entfällt als Name; „Weitergabe“ ist eine eigene Stufe je Empfänger und schließt „Verwendung“ ein; ohne sie weder teilen noch ableiten, für Presets und Profile (Martin)
+  - Seite „Module“: „Teilen“ in der Hauptmenüleiste zwischen „Neues Profil“ und „Löschen“, gemeinsame Liste bei Mehrfachauswahl, Standard-Preset auswählbar, nie löschbar (Martin)
+  - **E71** Weitergebende vergeben „Verwendung“ oder „Weitergabe“ – wie Bearbeiter in Google Drive; der Besitzer hat sich mit „Weitergabe“ für diese Person entschieden (CodeZilla)
+  - **E72** Aus dem Standard-Preset darf jeder ableiten, dem es freigegeben ist – sonst könnten Nutzer keine Presets mehr anlegen (CodeZilla)
+  - **E73** Profile: Sperre von „Neues Profil …“ nur in der Oberfläche – der Server kennt die Herkunft eines Profils nicht, sichtbare Werte sind ohnehin abschreibbar (CodeZilla)
+  - **E74** Mehrfach-Teilen über eine Batch-Route in einer Transaktion – keine halb gespeicherte Auswahl (CodeZilla)
 
 ### Module – übergreifende Entscheidungen
 
