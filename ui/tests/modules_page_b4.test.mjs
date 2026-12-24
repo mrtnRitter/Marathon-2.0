@@ -9,7 +9,7 @@ import * as preset_logic from '../src/lib/presets.ts'
 import { module_profile_refs, profile_share_label } from '../src/lib/profiles.ts'
 
 const module_type = { id: 'test', name: 'Modul', settings: [], profiles: [{ kind: 'test', label: 'Profil' }] }
-const preset = { id: 'preset', name: 'Testpreset', module_type_id: module_type.id, is_standard: false, can_edit: true, can_share: true }
+const preset = { id: 'preset', name: 'Testpreset', module_type_id: module_type.id, is_standard: false, can_edit: true, can_share: true, can_derive: true }
 const profile = { id: 'profile', name: 'Testprofil', kind: 'test', shared: null, can_edit: true, can_share: true }
 const path = new URL('../src/pages/ModulesPage.tsx', import.meta.url)
 const source = transformSync(path.pathname, readFileSync(path, 'utf8'), { jsx: { runtime: 'automatic' } }).code
@@ -26,7 +26,15 @@ function setup({ role = 'admin', module_types = [module_type], presets = [preset
   const state = []
   const effects = []
   const api = { get_module_types() {}, list_presets() {}, get_preset_shares }
-  const use_data = load => ({ data: load === api.get_module_types ? module_types : load === api.list_presets ? presets : { [module_type.id]: profiles } })
+  const reload_counts = { modules: 0, presets: 0, profiles: 0 }
+  const use_data = load => ({
+    data: load === api.get_module_types ? module_types : load === api.list_presets ? presets : { [module_type.id]: profiles },
+    reload() {
+      if (load === api.get_module_types) reload_counts.modules++
+      else if (load === api.list_presets) reload_counts.presets++
+      else reload_counts.profiles++
+    },
+  })
   const modules = {
     react: {
       useEffect(run, deps) {
@@ -70,6 +78,7 @@ function setup({ role = 'admin', module_types = [module_type], presets = [preset
     state.forEach(slot => slot?.cleanup?.())
   }
   render.late_updates = () => late_updates
+  render.reload_counts = reload_counts
   return render
 }
 
@@ -109,13 +118,12 @@ for (const [kind, entry, panel_type] of [['preset', preset, 'PresetPanel'], ['pr
   })
 }
 
-test('B4: Doppelklick auf Modulnamen, Teilen und Auswahl öffnet keine Zeile zusätzlich', () => {
+test('B4: Doppelklick auf Namen und Auswahl öffnet keine Zeile zusätzlich', () => {
   for (const entry of [preset, profile]) {
     const render = setup()
     const row = find(render(), node => node.type === 'tr' && find(node, child => child.type === 'button' && child.props.children === entry.name))
     const targets = [
       find(row, node => node.type === 'button' && node.props.children === entry.name),
-      find(row, node => node.type === 'span' && find(node, child => child.props?.label === 'Teilen')),
       find(row, node => node.type === 'td' && node.props.className === 'data-table-check'),
     ]
     for (const target of targets) {
@@ -129,38 +137,70 @@ test('B4: Doppelklick auf Modulnamen, Teilen und Auswahl öffnet keine Zeile zus
   }
 })
 
-
-test('Module: row actions and deletion use independent edit and share permissions', () => {
-  const own = { ...preset, can_share: false }
-  const shared = { ...preset, id: 'shared', name: 'Geteilt', can_edit: false }
-  const standard = { ...preset, id: 'standard', name: 'Standard', is_standard: true }
-  const granted_profile = { ...profile, can_edit: false }
-  const render = setup({ role: 'user', presets: [own, shared, standard], profiles: [granted_profile] })
+test('Module: multiple selection shares together and deletes only editable non-standard entries', () => {
+  const own = { ...preset, can_share: true }
+  const standard = { ...preset, id: 'standard', name: 'Standard', is_standard: true, can_edit: false, can_share: true }
+  const unshareable = { ...preset, id: 'unshareable', name: 'Nicht teilbar', can_share: false }
+  const inaccessible = { ...preset, id: 'inaccessible', name: 'Nicht auswählbar', can_edit: false, can_share: false }
+  const granted_profile = { ...profile, id: 'granted', name: 'Geteilt', can_edit: false, can_share: true }
+  const render = setup({ role: 'user', presets: [own, standard, unshareable, inaccessible], profiles: [granted_profile] })
   const row_for = (tree, entry) => find(tree, node => node.type === 'tr' && find(node, child => child.type === 'button' && child.props.children === entry.name))
-  for (const [entry, selectable, shareable] of [[own, true, false], [shared, false, true], [standard, false, true], [granted_profile, false, true]]) {
+  const checkbox_for = (tree, entry, kind) => find(row_for(tree, entry), node => node.props['aria-label'] === `${kind} ${entry.name} auswählen`)
+  const actions = () => find(render(), node => node.type === 'PageHeader').props.actions
+  const share_action = () => actions().find(action => action.label === 'Teilen')
+  const delete_action = () => actions().find(action => action.label === 'Löschen')
+
+  for (const entry of [own, standard, unshareable, inaccessible, granted_profile]) {
     const row = row_for(render(), entry)
     assert.ok(row, entry.name)
-    assert.equal(Boolean(find(row, node => node.props.type === 'checkbox')), selectable, entry.name)
-    const share = find(row, node => node.props.label === 'Teilen')
-    assert.equal(Boolean(share), shareable, entry.name)
-    if (share) {
-      share.props.on_click()
-      const dialog = find(render(), node => node.type === 'ShareDialog')
-      assert.equal(dialog?.props.object_id, entry.id)
-      dialog.props.on_close()
-    }
+    assert.equal(Boolean(find(row, node => node.props.type === 'checkbox')), entry !== inaccessible, entry.name)
+    assert.equal(find(row, node => node.props.label === 'Teilen'), undefined, `${entry.name}: kein Zeilen-Teilen`)
   }
-  const delete_action = () => find(render(), node => node.type === 'PageHeader').props.actions.find(action => action.label === 'Löschen')
-  row_for(render(), shared).props.onClick()
+  assert.deepEqual(actions().map(action => action.label), ['Neues Preset', 'Neues Profil', 'Teilen', 'Löschen'])
+  assert.equal(share_action().disabled, true)
   assert.equal(delete_action().disabled, true)
-  row_for(render(), own).props.onClick()
-  assert.equal(delete_action().disabled, false)
+
+  checkbox_for(render(), standard, 'Preset').props.onChange({ currentTarget: { checked: true } })
+  checkbox_for(render(), own, 'Preset').props.onChange({ currentTarget: { checked: true } })
+  assert.equal(share_action().disabled, true, 'gemischte can_edit-Werte sperren Teilen')
+  assert.equal(delete_action().disabled, false, 'ein eigenes Preset bleibt löschbar')
+  delete_action().on_click()
+  assert.equal(find(render(), node => node.type === 'ConfirmDialog')?.props.text,
+    'Preset „Testpreset“ in den Papierkorb legen? Workflows behalten ihre Werte.')
+  find(render(), node => node.type === 'ConfirmDialog').props.on_cancel()
+
+  checkbox_for(render(), standard, 'Preset').props.onChange({ currentTarget: { checked: false } })
+  checkbox_for(render(), own, 'Preset').props.onChange({ currentTarget: { checked: false } })
+  checkbox_for(render(), own, 'Preset').props.onChange({ currentTarget: { checked: true } })
+  assert.equal(share_action().disabled, false)
+  checkbox_for(render(), unshareable, 'Preset').props.onChange({ currentTarget: { checked: true } })
+  assert.equal(share_action().disabled, true, 'ein nicht teilbares Element sperrt Teilen')
+  checkbox_for(render(), unshareable, 'Preset').props.onChange({ currentTarget: { checked: false } })
+  checkbox_for(render(), own, 'Preset').props.onChange({ currentTarget: { checked: false } })
+  checkbox_for(render(), standard, 'Preset').props.onChange({ currentTarget: { checked: true } })
+  const profile_checkbox = checkbox_for(render(), granted_profile, 'Profil')
+  profile_checkbox.props.onChange({ currentTarget: { checked: true } })
+  assert.equal(share_action().disabled, false, 'nicht editierbare teilbare Auswahl kann geteilt werden')
+  share_action().on_click()
+  const dialog = find(render(), node => node.type === 'ShareDialog')
+  assert.deepEqual(dialog?.props.objects, [
+    { object_type: 'preset', object_id: standard.id },
+    { object_type: 'profile', object_id: granted_profile.id },
+  ])
+  dialog.props.on_changed()
+  assert.deepEqual(render.reload_counts, { modules: 0, presets: 1, profiles: 1 })
 })
 
 test('Module: new preset is visible but disabled without a basis, and can use a read-only row as its basis', () => {
   const shared = { ...preset, can_edit: false }
+  const blocked = { ...shared, id: 'blocked', name: 'Gesperrt', can_derive: false }
+  const blocked_render = setup({ role: 'user', presets: [blocked] })
   const render = setup({ role: 'user', presets: [shared] })
   const action = (render) => find(render(), node => node.type === 'PageHeader').props.actions.find(action => action.label === 'Neues Preset')
+  const blocked_row = find(blocked_render(), node => node.type === 'tr' && find(node, child => child.type === 'button' && child.props.children === blocked.name))
+  blocked_row.props.onClick()
+  assert.equal(action(blocked_render).disabled, true)
+  assert.equal(action(blocked_render).title, 'Aus diesem Preset darf kein neues Preset angelegt werden')
   assert.equal(action(render)?.disabled, true)
   const render_admin = setup()
   const admin_row = find(render_admin(), node => node.type === 'tr' && find(node, child => child.type === 'button' && child.props.children === preset.name))
@@ -187,7 +227,7 @@ test('H4: Neues Profil bleibt ohne Profilarten oder gewählten Baustein sichtbar
       const selected = find(tree, node => node.props.className === 'modules-details')
       assert.equal(selected?.props['aria-label'], module_types[0]?.name)
       const { actions } = find(tree, node => node.type === 'PageHeader').props
-      assert.deepEqual(actions.map(action => action.label), ['Neues Preset', 'Neues Profil', 'Löschen'])
+      assert.deepEqual(actions.map(action => action.label), ['Neues Preset', 'Neues Profil', 'Teilen', 'Löschen'])
       assert.equal(actions[1].disabled, true)
     }
   }

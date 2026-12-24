@@ -233,3 +233,21 @@ test('profile actions sit below the values and name masks in the required order'
   assert.equal(find(name_tree, node => node.props?.className === 'rows-field-profile-actions'), null)
 })
 
+
+test('new profile creation requires derive permission from the referenced profile', () => {
+  const blocked = setup({
+    reference: { id: 'restricted', revision: 1 },
+    profiles: [{ id: 'restricted', kind: 'transcode', name: 'Geteilt', can_derive: false }],
+  })
+  const button = blocked.button('Neues Profil …')
+  assert.equal(button.disabled, true)
+  assert.equal(button.title, 'Aus diesem Profil darf kein neues Profil angelegt werden')
+
+  const missing = setup({ reference: { id: 'missing', revision: 1 }, profiles: [] })
+  assert.equal(missing.button('Neues Profil …').disabled, true)
+  assert.equal(missing.button('Neues Profil …').title, 'Aus diesem Profil darf kein neues Profil angelegt werden')
+
+  const unassigned = setup({ reference: null })
+  assert.equal(unassigned.button('Neues Profil …').disabled, false)
+  assert.equal(unassigned.button('Neues Profil …').title, undefined)
+})

@@ -131,7 +131,7 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
           read_only={!can_edit || saving}
         />}
       </SlidePanel>
-      {profile && can_edit && share_open && <ShareDialog object_type="profile" object_id={profile.id} on_close={() => set_share_open(false)} on_changed={on_changed} />}
+      {profile && can_edit && share_open && <ShareDialog objects={[{ object_type: 'profile', object_id: profile.id }]} on_close={() => set_share_open(false)} on_changed={on_changed} />}
     </>
   )
 }

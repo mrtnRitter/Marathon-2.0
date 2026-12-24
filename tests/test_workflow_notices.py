@@ -50,17 +50,30 @@ def _save_module(
     assert response.status_code == 200, response.text
 
 
-def _create_watch_preset(client) -> dict:
+def _create_watch_preset(client, name: str = "Watch revision", hidden_keys: list[str] | None = None) -> dict:
     response = client.post("/api/v1/presets", json={
-        "name": "Watch revision",
+        "name": name,
         "module_type_id": "watchfolder",
         "settings": {
             "path": "\\\\server\\share", "include": ".mov", "exclude": ".tmp",
             "wait_s": 30, "recursive": False,
         },
+        "hidden_keys": hidden_keys or [],
     })
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def _update_watch_preset(client, preset: dict, hidden_keys: list[str] | None = None) -> None:
+    response = client.put(f"/api/v1/presets/{preset['id']}", json={
+        "name": preset["name"], "description": "",
+        "settings": {
+            "path": "\\\\server\\share", "include": ".mov", "exclude": ".tmp",
+            "wait_s": 90, "recursive": True,
+        },
+        "locked_keys": [], "hidden_keys": hidden_keys or [],
+    })
+    assert response.status_code == 200, response.text
 
 
 def _create_profile(client, name: str = "Quiet") -> dict:
@@ -99,15 +112,7 @@ def test_changed_preset_is_listed_and_does_not_block_activation(notices_api):
         "_preset": {"id": preset["id"], "revision": 1}, "path": "\\\\server\\share",
     })
 
-    updated = client.put(f"/api/v1/presets/{preset['id']}", json={
-        "name": preset["name"], "description": "",
-        "settings": {
-            "path": "\\\\server\\share", "include": ".mov", "exclude": ".tmp",
-            "wait_s": 90, "recursive": True,
-        },
-        "locked_keys": [], "hidden_keys": [],
-    })
-    assert updated.status_code == 200, updated.text
+    _update_watch_preset(client, preset)
     detail = client.get(f"/api/v1/workflows/{workflow['id']}")
     listing = client.get("/api/v1/workflows")
     listed = next(item for item in listing.json() if item["id"] == workflow["id"])
@@ -117,6 +122,60 @@ def test_changed_preset_is_listed_and_does_not_block_activation(notices_api):
     activated = client.put(f"/api/v1/workflows/{workflow['id']}/active", json={"active": True})
     assert activated.status_code == 200, activated.text
     assert activated.json()["issues"] == []
+
+
+def test_stale_modules_use_issues_name_order(notices_api):
+    _, client, _, _ = notices_api
+    presets = [_create_watch_preset(client, name) for name in ("a", "B")]
+    workflow, headers = _create_workflow(client, "Notice order")
+    response = client.put(
+        f"/api/v1/workflows/{workflow['id']}/graph",
+        headers=headers,
+        json={
+            "base_version": workflow["version"],
+            "modules": [
+                {
+                    "id": f"module-{preset['name']}",
+                    "type_id": "watchfolder",
+                    "name": preset["name"],
+                    "position": {"x": index, "y": 0},
+                    "settings": {
+                        "_preset": {"id": preset["id"], "revision": 1},
+                        "path": "\\\\server\\share",
+                    },
+                }
+                for index, preset in enumerate(presets)
+            ],
+            "connections": [],
+        },
+    )
+    assert response.status_code == 200, response.text
+    for preset in presets:
+        _update_watch_preset(client, preset)
+
+    detail = client.get(f"/api/v1/workflows/{workflow['id']}")
+
+    assert detail.json()["notices"] == sorted(["a", "B"])
+
+
+def test_hidden_preset_reference_notice_is_filtered_for_non_admin(notices_api):
+    app, client, db_engine, users = notices_api
+    preset = _create_watch_preset(client, name="Hidden preset reference", hidden_keys=["_preset"])
+    workflow, headers = _create_workflow(client, "Hidden preset reference")
+    _save_module(client, workflow, headers, "watchfolder", preset["name"], {
+        "_preset": {"id": preset["id"], "revision": 1}, "path": "\\\\server\\share",
+    })
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO object_shares (object_type, object_id, user_id, access) "
+            "VALUES ('workflow', :workflow_id, :user_id, 'view')"
+        ), {"workflow_id": workflow["id"], "user_id": users["guest"].id})
+    _update_watch_preset(client, preset, hidden_keys=["_preset"])
+
+    sign_in(app, users["guest"])
+    assert client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"] == []
+    sign_in(app, users["admin"])
+    assert client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"] == [preset["name"]]
 
 
 def test_deleted_preset_is_a_notice(notices_api):

@@ -14,6 +14,7 @@ from sqlalchemy.engine import Connection
 
 from marathon.modules import catalog_module, validate_module_profile_refs
 from marathon.server.auth.sessions import AuthUser
+from marathon.server.db.object_access import object_access_map, share_level
 from marathon.server.db.profile_writes import profile_lookup
 
 
@@ -203,10 +204,13 @@ def _visible_settings(
     return {key: value for key, value in values["settings"].items() if key not in hidden_keys}
 
 
-def _preset_entry(user: AuthUser, row: Mapping[str, Any]) -> dict[str, Any]:
+def _preset_entry(
+    user: AuthUser, row: Mapping[str, Any], effective_access: str | None = None,
+) -> dict[str, Any]:
     """Convert a visible database row into the public preset representation."""
     is_owner = row["owner_id"] == user.id
-    can_share = not row["share_blocked"] if is_owner else row["can_reshare"]
+    can_derive = user.is_admin or is_owner or row["is_standard"] or effective_access == "reshare"
+    can_share = user.is_admin or (is_owner and not row["share_blocked"]) or effective_access == "reshare"
     owner = None
     if row["owner_id"] is not None:
         owner = {
@@ -228,11 +232,11 @@ def _preset_entry(user: AuthUser, row: Mapping[str, Any]) -> dict[str, Any]:
         "hidden_keys": row["hidden_keys"],
         "base_locked_keys": row["base_locked_keys"],
         "base_hidden_keys": row["base_hidden_keys"],
-        "can_reshare": row["can_reshare"],
         "share_blocked": row["share_blocked"],
         "is_standard": row["is_standard"],
         "can_edit": user.is_admin or (is_owner and not row["is_standard"]),
-        "can_share": user.is_admin or can_share,
+        "can_derive": can_derive,
+        "can_share": can_share,
     }
 
 
@@ -258,7 +262,7 @@ def _preset_rows(
             "preset.module_type_id IS NOT NULL",
             "(preset.owner_user_id = :owner_user_id OR EXISTS ("
             "SELECT 1 FROM object_shares AS share WHERE share.object_type = 'preset' "
-            "AND share.object_id = preset.id AND share.access = 'use' "
+            "AND share.object_id = preset.id AND share.access IN ('use', 'reshare') "
             "AND (share.user_id = :owner_user_id OR share.user_id IS NULL)))",
         ))
         parameters["owner_user_id"] = user.id
@@ -269,7 +273,7 @@ def _preset_rows(
             "SELECT preset.id, preset.name, preset.description, preset.updated_at, "
             "preset.module_type_id, module_type.name AS module_type_name, preset.revision, "
             "preset.settings, preset.locked_keys, preset.hidden_keys, preset.is_standard, "
-            "preset.base_locked_keys, preset.base_hidden_keys, preset.can_reshare, preset.share_blocked, "
+            "preset.base_locked_keys, preset.base_hidden_keys, preset.share_blocked, "
             "owner.id AS owner_id, owner.email AS owner_email, owner.display_name AS owner_display_name "
             "FROM presets AS preset "
             "LEFT JOIN users AS owner ON owner.id = preset.owner_user_id "
@@ -281,13 +285,21 @@ def _preset_rows(
     return [dict(row) for row in rows]
 
 
+def _preset_entries(
+    connection: Connection, user: AuthUser, rows: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Convert rows with one batched lookup of effective share levels."""
+    access_by_id = object_access_map(connection, user, "preset", (row["id"] for row in rows))
+    return [_preset_entry(user, row, access_by_id[row["id"]]) for row in rows]
+
+
 def list_presets(
     connection: Connection,
     user: AuthUser,
     module_type_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """List active visible presets in the documented per-module order."""
-    entries = [_preset_entry(user, row) for row in _preset_rows(connection, user, module_type_id)]
+    entries = _preset_entries(connection, user, _preset_rows(connection, user, module_type_id))
     return sorted(
         entries,
         key=lambda entry: (
@@ -339,6 +351,13 @@ def create_preset(
 ) -> dict[str, Any]:
     """Create a preset and its first immutable revision in the current transaction."""
     base = _get_base_preset(connection, user, module_type_id, base_preset_id)
+    base_access = None
+    owns_base = False
+    if base is not None and not user.is_admin:
+        owns_base = base["owner_id"] == user.id
+        base_access = share_level(connection, user, "preset", base["id"])
+        if not owns_base and not base["is_standard"] and base_access != "reshare":
+            raise PresetForbidden("Aus diesem Preset darf kein neues Preset angelegt werden")
     cleaned_name, cleaned_description = _validate_metadata(name, description)
     if module_type_id is None:
         raise PresetValidationError("Baustein fehlt")
@@ -354,10 +373,9 @@ def create_preset(
         hidden_keys = [*(hidden_keys or []), *base["hidden_keys"]]
         share_blocked = base["share_blocked"]
         if not user.is_admin:
-            owns_base = base["owner_id"] == user.id
             base_locked_keys = base["base_locked_keys"] if owns_base else base["locked_keys"]
             base_hidden_keys = base["base_hidden_keys"] if owns_base else base["hidden_keys"]
-            share_blocked = share_blocked or (not owns_base and not base["can_reshare"])
+            share_blocked = share_blocked or (not owns_base and base_access != "reshare")
 
     complete_settings, ordered_locks, ordered_hidden = _normalize_module_values(
         connection, descriptor, settings, locked_keys, hidden_keys,
@@ -375,7 +393,7 @@ def create_preset(
             "CAST(:locked_keys AS jsonb), CAST(:hidden_keys AS jsonb), "
             "CAST(:base_locked_keys AS jsonb), CAST(:base_hidden_keys AS jsonb), :share_blocked, 1) "
             "RETURNING id, name, description, updated_at, module_type_id, revision, settings, locked_keys, "
-            "hidden_keys, is_standard, base_locked_keys, base_hidden_keys, can_reshare, share_blocked"
+            "hidden_keys, is_standard, base_locked_keys, base_hidden_keys, share_blocked"
         ),
         {
             "id": preset_id,
@@ -524,7 +542,7 @@ def update_preset(
             "base_locked_keys = CAST(:base_locked_keys AS jsonb), base_hidden_keys = CAST(:base_hidden_keys AS jsonb), "
             "revision = :revision, updated_at = now() WHERE id = :preset_id "
             "RETURNING id, name, description, updated_at, module_type_id, revision, settings, locked_keys, "
-            "hidden_keys, is_standard, base_locked_keys, base_hidden_keys, can_reshare, share_blocked"
+            "hidden_keys, is_standard, base_locked_keys, base_hidden_keys, share_blocked"
         ),
         {
             "preset_id": preset_id,

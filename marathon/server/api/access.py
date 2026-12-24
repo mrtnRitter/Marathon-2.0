@@ -1,10 +1,12 @@
 """Unified sharing, ownership, history, and edit-lock API."""
 
 # IMPORTS
+from time import monotonic
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
-from pydantic import BaseModel, SkipValidation
+from pydantic import BaseModel
+from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import OperationalError
 
@@ -14,7 +16,7 @@ from marathon.server.db.edit_locks import LockHeld, acquire_lock, break_lock, lo
 from marathon.server.db.object_access import (
     SharePolicy,
     ShareValidationError,
-    deny_resharing,
+    apply_resharing_changes,
     list_events,
     list_shares,
     log_event,
@@ -50,14 +52,27 @@ class SharesInput(BaseModel):
     """Replacement list of object access grants."""
 
     shares: list[ShareInput]
-    # Workflow requests continue to ignore this field.
-    can_reshare: SkipValidation[bool] = False
 
 
 class OwnerInput(BaseModel):
     """New user owner, or null for admin-only ownership."""
 
     user_id: str | None
+
+
+class BatchObjectInput(BaseModel):
+    """A preset or profile included in a batch sharing change."""
+
+    object_type: str
+    object_id: str
+
+
+class BatchSharesInput(BaseModel):
+    """Targeted share changes applied to multiple objects atomically."""
+
+    objects: list[BatchObjectInput]
+    set: list[ShareInput]
+    remove: list[str | None]
 
 
 # FUNC
@@ -92,7 +107,6 @@ def _resharing_response(
     result = {
         "owner": owner_record(connection, object_type, object_id),
         "shares": list_shares(connection, object_type, object_id, granted_by=grantor),
-        "can_reshare": policy.can_reshare,
         "can_manage": policy.can_manage,
     }
     if object_type == "preset":
@@ -105,18 +119,9 @@ def _put_resharing(
 ) -> dict[str, Any]:
     policy = prepare_resharing(connection, user, object_type, object_id, writing=True)
     grantor = None if policy.can_manage else user.id
-    can_reshare = None
-    if "can_reshare" in body.model_fields_set:
-        if not policy.can_manage:
-            deny_resharing(object_type)
-        if not isinstance(body.can_reshare, bool):
-            raise HTTPException(status_code=422, detail="Weiterteilen erlaubt: Wahrheitswert erwartet")
-        can_reshare = body.can_reshare
     replace_resharing(connection, object_type, object_id, [share.model_dump() for share in body.shares],
-                      policy, grantor, can_reshare)
+                      policy, grantor)
     log_intervention(connection, user, object_type, object_id, "Freigaben geändert")
-    if can_reshare is not None:
-        policy = SharePolicy(policy.owner_id, policy.can_manage, can_reshare, policy.share_blocked)
     return _resharing_response(connection, object_type, object_id, policy, grantor)
 
 
@@ -124,7 +129,84 @@ def _raise_share_validation(error: ShareValidationError) -> None:
     raise HTTPException(status_code=422, detail=str(error)) from error
 
 
+def _validate_batch_shares(body: BatchSharesInput) -> None:
+    """Reject invalid batch selections before opening a write transaction."""
+    keys = [(item.object_type, item.object_id) for item in body.objects]
+    if not 1 <= len(keys) <= 200 or any(kind not in reshare_object_types for kind, _ in keys):
+        raise HTTPException(status_code=422, detail="Ungültige Auswahl")
+    if len(set(keys)) != len(keys):
+        raise HTTPException(status_code=422, detail="Ungültige Auswahl")
+
+    seen: set[str | None] = set()
+    for share in body.set:
+        if share.user_id in seen:
+            raise HTTPException(status_code=422, detail=f"Nutzer doppelt: {share.user_id}")
+        seen.add(share.user_id)
+    for user_id in body.remove:
+        if user_id in seen:
+            raise HTTPException(status_code=422, detail=f"Nutzer doppelt: {user_id}")
+        seen.add(user_id)
+    for share in body.set:
+        if share.access not in {"use", "reshare"}:
+            raise HTTPException(status_code=422, detail=f"Ungültige Freigabestufe: {share.access}")
+
+
 # ROUTES
+@router.post("/access/shares/batch")
+def post_batch_shares(
+    body: BatchSharesInput,
+    user: AuthUser = Depends(current_user),
+    engine: Engine = Depends(get_engine),
+) -> dict[str, Any]:
+    _validate_batch_shares(body)
+    try:
+        with engine.begin() as connection:
+            deadline = monotonic() + 5.0
+            policies: dict[tuple[str, str], SharePolicy] = {}
+            for item in sorted(body.objects, key=lambda value: (value.object_type, value.object_id)):
+                remaining_ms = int((deadline - monotonic()) * 1000)
+                if remaining_ms <= 0:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Die Freigaben werden gerade geändert. Versuche es erneut.",
+                    )
+                policies[(item.object_type, item.object_id)] = prepare_resharing(
+                    connection,
+                    user,
+                    item.object_type,
+                    item.object_id,
+                    writing=True,
+                    lock_timeout=f"{remaining_ms}ms",
+                )
+
+            results = []
+            for item in body.objects:
+                policy = policies[(item.object_type, item.object_id)]
+                grantor = None if policy.can_manage else user.id
+                apply_resharing_changes(
+                    connection,
+                    item.object_type,
+                    item.object_id,
+                    [share.model_dump() for share in body.set],
+                    body.remove,
+                    policy,
+                    grantor,
+                )
+                log_intervention(connection, user, item.object_type, item.object_id, "Freigaben geändert")
+                results.append(_resharing_response(connection, item.object_type, item.object_id, policy, grantor))
+            connection.execute(text("SELECT pg_notify('marathon_changes', 'object_shares')"))
+        return {"objects": results}
+    except ShareValidationError as error:
+        _raise_share_validation(error)
+    except OperationalError as error:
+        if getattr(error.orig, "sqlstate", None) not in {"55P03", "40P01"}:
+            raise
+        raise HTTPException(
+            status_code=409,
+            detail="Die Freigaben werden gerade geändert. Versuche es erneut.",
+        ) from error
+
+
 @router.get("/access/{object_type}/{object_id}/shares")
 def get_shares(
     object_type: str,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { group_module_presets, preset_display_name, preset_share_label } from '../src/lib/module_presets.ts'
+import { deletable_entries, group_module_presets, preset_display_name, preset_share_label, share_selection_state } from '../src/lib/module_presets.ts'
 
 const module_types = [
   { id: 'media-z', name: 'Zoo', category: 'Media' },
@@ -32,4 +32,31 @@ test('preset share label distinguishes all, individual users, and no shares', ()
   assert.equal(preset_share_label([{ user_id: null, access: 'use' }]), 'Alle')
   assert.equal(preset_share_label([{ user_id: 'u1', access: 'use' }, { user_id: 'u2', access: 'use' }]), '2 Nutzer')
   assert.equal(preset_share_label([]), '–')
+})
+
+
+test('only deletable entries are returned for a standard preset alone', () => {
+  assert.deepEqual(deletable_entries([{ id: 'standard', can_edit: true, is_standard: true }]), [])
+})
+
+test('standard presets are excluded while editable entries remain deletable', () => {
+  const entries = [
+    { id: 'standard', can_edit: true, is_standard: true },
+    { id: 'own', can_edit: true, is_standard: false },
+  ]
+  assert.deepEqual(deletable_entries(entries).map(entry => entry.id), ['own'])
+})
+
+test('sharing is disabled for mixed editable and non-editable entries', () => {
+  assert.deepEqual(share_selection_state([
+    { can_edit: true, can_share: true },
+    { can_edit: false, can_share: true },
+  ]), { enabled: false })
+})
+
+test('sharing is disabled when any selected entry cannot be shared', () => {
+  assert.deepEqual(share_selection_state([
+    { can_edit: true, can_share: true },
+    { can_edit: true, can_share: false },
+  ]), { enabled: false })
 })

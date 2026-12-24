@@ -79,7 +79,8 @@ def test_user_creates_private_preset(preset_api):
     assert len(listed) == 1 and listed[0]["owner"] == visible[0]["owner"]
     assert listed[0]["base_locked_keys"] == []
     assert listed[0]["base_hidden_keys"] == []
-    assert listed[0]["can_reshare"] is False
+    assert "can_reshare" not in listed[0]
+    assert listed[0]["can_derive"] is True
     assert listed[0]["share_blocked"] is True
 def test_admin_preset_has_no_user_owner(preset_api):
     _, client, _, _, _, _ = preset_api
@@ -346,7 +347,7 @@ def test_preset_management_errors_and_response_fields(preset_api):
     assert set(entry) == {
         "id", "name", "description", "owner", "updated_at", "module_type_id",
         "module_type_name", "revision", "settings", "locked_keys", "hidden_keys", "is_standard",
-        "base_locked_keys", "base_hidden_keys", "can_reshare", "share_blocked", "can_edit", "can_share",
+        "base_locked_keys", "base_hidden_keys", "share_blocked", "can_edit", "can_derive", "can_share",
     }
     assert entry["owner"] is None
     assert entry["hidden_keys"] == []
@@ -834,7 +835,7 @@ def test_update_preset_returns_existing_inherited_and_sharing_fields(preset_api)
     with db_engine.begin() as connection:
         connection.execute(text(
             "UPDATE presets SET base_locked_keys = '[\"wait_s\"]', base_hidden_keys = '[\"recursive\"]', "
-            "can_reshare = true, share_blocked = true WHERE id = :id"
+            "share_blocked = true WHERE id = :id"
         ), {"id": preset_id})
 
     updated = client.put(f"/api/v1/presets/{preset_id}", json={
@@ -842,19 +843,20 @@ def test_update_preset_returns_existing_inherited_and_sharing_fields(preset_api)
     })
     assert updated.status_code == 200, updated.text
     assert {key: updated.json()[key] for key in (
-        "base_locked_keys", "base_hidden_keys", "can_reshare", "share_blocked",
+        "base_locked_keys", "base_hidden_keys", "share_blocked",
     )} == {
         "base_locked_keys": ["wait_s"], "base_hidden_keys": ["recursive"],
-        "can_reshare": True, "share_blocked": True,
+        "share_blocked": True,
     }
+    assert "can_reshare" not in updated.json()
 
 
-def _share_preset_for_test(db_engine, preset_id: str, user_id: str | None) -> None:
+def _share_preset_for_test(db_engine, preset_id: str, user_id: str | None, access: str = "use") -> None:
     with db_engine.begin() as connection:
         connection.execute(text(
             "INSERT INTO object_shares (object_type, object_id, user_id, access) "
-            "VALUES ('preset', :id, :user_id, 'use')"
-        ), {"id": preset_id, "user_id": user_id})
+            "VALUES ('preset', :id, :user_id, :access)"
+        ), {"id": preset_id, "user_id": user_id, "access": access})
 
 
 @pytest.mark.parametrize("case", ["missing", "unknown", "deleted", "private", "wrong_module"])
@@ -888,7 +890,7 @@ def locked_preset_base(preset_api):
     })
     assert response.status_code == 201, response.text
     base = response.json()
-    _share_preset_for_test(db_engine, base["id"], owner.id)
+    _share_preset_for_test(db_engine, base["id"], owner.id, access="reshare")
     return base
 
 
@@ -927,7 +929,8 @@ def test_preset_derivation_from_own_base_keeps_only_original_inherited_keys(pres
     assert child["base_locked_keys"] == ["wait_s"] and child["base_hidden_keys"] == ["recursive"]
     assert child["locked_keys"] == ["path", "wait_s"] and child["hidden_keys"] == ["exclude", "recursive"]
     assert child["settings"]["exclude"] == ".tmp"
-    assert child["share_blocked"] is True and child["can_reshare"] is False
+    assert child["share_blocked"] is False and child["can_derive"] is True
+    assert "can_reshare" not in child
 
 
 def test_admin_preset_with_base_stays_ownerless_and_has_no_inherited_restrictions(preset_api, locked_preset_base):
@@ -942,7 +945,8 @@ def test_admin_preset_with_base_stays_ownerless_and_has_no_inherited_restriction
     child = response.json()
     assert child["owner"] is None
     assert child["base_locked_keys"] == child["base_hidden_keys"] == []
-    assert child["share_blocked"] is True and child["can_reshare"] is False
+    assert child["share_blocked"] is True and child["can_derive"] is True
+    assert "can_reshare" not in child
     for field in ("settings", "locked_keys", "hidden_keys"):
         assert child[field] == locked_preset_base[field]
 
@@ -954,7 +958,11 @@ def test_preset_can_share_and_can_edit_follow_ownership_and_forwarding(preset_ap
     if audience == "all":
         _share_preset_for_test(db_engine, preset_id, None)
     with db_engine.begin() as connection:
-        connection.execute(text("UPDATE presets SET can_reshare = true WHERE id = :id"), {"id": preset_id})
+        connection.execute(text(
+            "UPDATE object_shares SET access = 'reshare' "
+            "WHERE object_type = 'preset' AND object_id = :id "
+            "AND user_id IS NOT DISTINCT FROM :user_id"
+        ), {"id": preset_id, "user_id": None if audience == "all" else owner.id})
     _as_user(app, owner if audience == "direct" else guest)
     visible = next(item for item in client.get("/api/v1/presets").json()["presets"] if item["id"] == preset_id)
     assert visible["can_edit"] is False and visible["can_share"] is True
@@ -964,7 +972,8 @@ def test_preset_can_share_and_can_edit_follow_ownership_and_forwarding(preset_ap
     assert child.status_code == 201, child.text
     entry = child.json()
     assert entry["can_edit"] is True and entry["can_share"] is True
-    assert entry["share_blocked"] is False and entry["can_reshare"] is False
+    assert entry["share_blocked"] is False and entry["can_derive"] is True
+    assert "can_reshare" not in entry
     with db_engine.begin() as connection:
         connection.execute(text("UPDATE presets SET share_blocked = true WHERE id = :id"), {"id": preset_id})
     blocked = client.post("/api/v1/presets", json={
@@ -1029,7 +1038,7 @@ def test_owner_cannot_remove_inherited_hidden_preset_selection(preset_api):
     })
     assert base.status_code == 201, base.text
     base_id = base.json()["id"]
-    _share_preset_for_test(db_engine, base_id, owner.id)
+    _share_preset_for_test(db_engine, base_id, owner.id, access="reshare")
     _as_user(app, owner)
     derived = client.post("/api/v1/presets", json={
         "name": "Hidden selector derived", "module_type_id": "wait", "base_preset_id": base_id,

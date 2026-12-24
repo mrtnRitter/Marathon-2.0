@@ -53,3 +53,20 @@ export function preset_share_label(shares: readonly Pick<AccessShare, 'user_id'>
   const user_count = new Set(shares.map(share => share.user_id).filter((user_id): user_id is string => user_id !== null)).size
   return user_count ? `${user_count} Nutzer` : '–'
 }
+
+
+export interface SelectionEntry {
+  can_edit: boolean
+  can_share: boolean
+  is_standard?: boolean
+}
+
+export function share_selection_state(entries: readonly SelectionEntry[]): { enabled: boolean } {
+  const all_editable = entries.length > 0 && entries.every(entry => entry.can_edit)
+  const none_editable = entries.every(entry => !entry.can_edit)
+  return { enabled: entries.length > 0 && entries.every(entry => entry.can_share) && (all_editable || none_editable) }
+}
+
+export function deletable_entries<T extends { can_edit: boolean; is_standard?: boolean }>(entries: readonly T[]): T[] {
+  return entries.filter(entry => entry.can_edit && !entry.is_standard)
+}

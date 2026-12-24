@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { get_access_shares, get_user_directory, set_access_owner, set_access_shares } from '../data/api'
-import type { AccessShares, ObjectType } from '../data/types'
+import { batch_access_shares, get_access_shares, get_user_directory, set_access_owner, set_access_shares } from '../data/api'
+import type { AccessShares, ObjectType, ShareAccess, UserDirectoryEntry } from '../data/types'
 import { use_auth_user } from '../data/auth'
 import { use_data } from '../data/use_data'
 import { share_options } from '../lib/access'
@@ -8,20 +8,26 @@ import {
   added_level,
   build_shares,
   cycle_index,
+  filter_merged_shares,
   granted_by_label,
+  merge_share_lists,
+  merged_share_filter_items,
+  remove_merged_share,
+  mixed_share_label,
   save_share_changes,
+  share_delta,
   share_dialog_mode,
   share_filter_items,
   share_filter_visible,
   share_levels_for,
   suggest_users,
   visible_share_users,
+  type MergedShare,
   type ShareFilter,
   type ShareLevel,
 } from '../lib/share_form'
 import { with_timeout } from '../lib/with_timeout'
 import { Button } from './Button'
-import { FormField } from './FormField'
 import { Icon } from './Icon'
 import { SlidePanel } from './SlidePanel'
 import { StatusTabs } from './StatusTabs'
@@ -29,16 +35,22 @@ import { notify } from './Toast'
 import './ShareDialog.css'
 
 const level_icons: Record<ShareLevel, string> = { view: 'eye', use: 'mouse-pointer-click', edit: 'pencil' }
+const ShareRemoveButton = Button
 
-type ShareDialogProps = { object_type: ObjectType; object_id: string; on_close: () => void; on_changed: () => void }
+export type ShareDialogProps =
+  | { object_type: 'workflow'; object_id: string; on_close: () => void; on_changed: () => void }
+  | { objects: { object_type: 'preset' | 'profile'; object_id: string }[]; on_close: () => void; on_changed: () => void }
 
-/** Edit shares for one workflow, preset or profile. */
+/** Edit workflow access or share presets and profiles in one batch. */
 export function ShareDialog(props: ShareDialogProps) {
-  const key = props.object_type === 'workflow' ? 'workflow' : `${props.object_type}:${props.object_id}`
-  return <ShareDialogForm key={key} {...props} />
+  if ('objects' in props) {
+    const key = props.objects.map(object => `${object.object_type}:${object.object_id}`).join('|')
+    return <BatchShareDialog key={key} {...props} />
+  }
+  return <ShareDialogForm key={`workflow:${props.object_id}`} {...props} />
 }
 
-function ShareDialogForm(props: ShareDialogProps) {
+function ShareDialogForm(props: { object_type: ObjectType; object_id: string; on_close: () => void; on_changed: () => void }) {
   const { object_type, object_id, on_close, on_changed } = props
   const { data, loading } = use_data(
     () => Promise.all([
@@ -57,7 +69,6 @@ function ShareDialogForm(props: ShareDialogProps) {
   const [marked_index, set_marked_index] = useState(-1)
   const [saving, set_saving] = useState(false)
   const [response, set_response] = useState<AccessShares>()
-  const [can_reshare, set_can_reshare] = useState(false)
   const mounted = useRef(false)
   const pending_save = useRef<AbortController | null>(null)
   const saved_owner_id = useRef<string | null>(null)
@@ -81,7 +92,6 @@ function ShareDialogForm(props: ShareDialogProps) {
 
   const apply_response = useCallback((next: AccessShares) => {
     set_response(next)
-    set_can_reshare(next.can_reshare ?? false)
     const shares = next.shares
     set_all_access(shares.find(share => share.user_id === null)?.access ?? '')
     set_user_order(shares.flatMap(share => share.user_id === null ? [] : [share.user_id]))
@@ -140,9 +150,7 @@ function ShareDialogForm(props: ShareDialogProps) {
     try {
       if (controller) {
         const shares = build_shares(all_access, user_order, user_access, owner_id || null, mode)
-        const next = await with_timeout(signal => set_access_shares(object_type, object_id, shares, {
-          can_reshare: mode === 'manage' ? can_reshare : undefined, signal,
-        }), 30_000, controller.signal)
+        const next = await with_timeout(signal => set_access_shares(object_type, object_id, shares, { signal }), 30_000, controller.signal)
         if (!mounted.current || controller.signal.aborted || pending_save.current !== controller) return
         apply_response(next)
         on_changed()
@@ -193,13 +201,6 @@ function ShareDialogForm(props: ShareDialogProps) {
       )}
 
       {blocked && <p role="status">Dieses Preset darf nicht geteilt werden</p>}
-      {!is_workflow && mode === 'manage' && (
-        <FormField
-          spec={{ key: 'share-can-reshare', type: 'boolean', label: 'Weiterteilen erlaubt' }}
-          value={can_reshare} disabled={disabled} on_change={value => set_can_reshare(Boolean(value))}
-        />
-      )}
-
       {show_filter && <StatusTabs items={share_filter_items(levels, user_order, user_access, owner_id || null)}
         active={filter} on_change={id => set_filter(id as ShareFilter)} compact />}
 
@@ -320,6 +321,263 @@ function ShareDialogForm(props: ShareDialogProps) {
             )}
           </div>
       </>
+    </SlidePanel>
+  )
+}
+
+
+type BatchShareDialogProps = Extract<ShareDialogProps, { objects: { object_type: 'preset' | 'profile'; object_id: string }[] }>
+
+interface LoadedBatchShares {
+  directory: UserDirectoryEntry[]
+  responses: AccessShares<ShareAccess>[]
+}
+
+function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogProps) {
+  const auth_user = use_auth_user()
+  const is_admin = auth_user?.role === 'admin'
+  const objects_key = JSON.stringify(objects)
+  const [loaded, set_loaded] = useState<LoadedBatchShares>()
+  const [initial, set_initial] = useState<MergedShare[]>([])
+  const [edited, set_edited] = useState<MergedShare[]>([])
+  const [selected_filter, set_filter] = useState<'all' | 'use' | 'reshare'>('all')
+  const [loading, set_loading] = useState(true)
+  const [saving, set_saving] = useState(false)
+  const [input_text, set_input_text] = useState('')
+  const [suggestions_open, set_suggestions_open] = useState(false)
+  const [marked_index, set_marked_index] = useState(-1)
+  const mounted = useRef(false)
+  const pending_request = useRef<AbortController | null>(null)
+  const levels = share_levels_for('preset')
+  const total = objects.length
+  const can_manage_all = Boolean(loaded && loaded.responses.every(response => response.can_manage))
+  const blocked = Boolean(loaded && can_manage_all && !is_admin && loaded.responses.some(response => response.share_blocked))
+  const disabled = loading || !loaded || saving || blocked
+  const delta = loaded ? share_delta(initial, edited) : { set: [], remove: [] }
+  const visible_shares = filter_merged_shares(edited, selected_filter)
+  const directory = loaded?.directory ?? []
+  const directory_by_id = new Map(directory.map(user => [user.id, user]))
+  const excluded_ids = new Set([
+    ...edited.flatMap(share => share.user_id === null ? [] : [share.user_id]),
+    ...(loaded?.responses.flatMap(response => response.owner?.id ? [response.owner.id] : []) ?? []),
+  ])
+  const suggestions = suggestions_open ? suggest_users(directory, input_text, excluded_ids) : []
+  const show_suggestions = suggestions_open && Boolean(input_text.trim())
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      pending_request.current?.abort()
+    }
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    pending_request.current = controller
+    set_loading(true)
+    set_loaded(undefined)
+    set_initial([])
+    set_edited([])
+    void with_timeout(async signal => {
+      const [next_directory, responses] = await Promise.all([
+        get_user_directory(signal),
+        Promise.all(objects.map(object => get_access_shares(object.object_type, object.object_id, signal))),
+      ])
+      return { directory: next_directory, responses }
+    }, 30_000, controller.signal)
+      .then(next => {
+        if (!mounted.current || controller.signal.aborted || pending_request.current !== controller) return
+        const lists = next.responses.every(response => response.can_manage)
+          ? next.responses
+          : next.responses.map(response => ({
+            ...response,
+            shares: response.shares.filter(share => share.granted_by?.id === auth_user?.id),
+          }))
+        const merged = merge_share_lists(lists)
+        set_loaded(next)
+        set_initial(merged)
+        set_edited(merged)
+      })
+      .catch(error => {
+        if (mounted.current && !controller.signal.aborted && error instanceof DOMException && error.name === 'TimeoutError') {
+          notify('Laden dauert zu lange. Versuche es erneut.')
+        }
+      })
+      .finally(() => {
+        if (pending_request.current === controller) pending_request.current = null
+        if (mounted.current && !controller.signal.aborted) set_loading(false)
+      })
+    return () => {
+      controller.abort()
+      if (pending_request.current === controller) pending_request.current = null
+    }
+  }, [objects_key, auth_user?.id])
+
+  const close = () => {
+    pending_request.current?.abort()
+    on_close()
+  }
+
+  const add_user = (user_id: string) => {
+    const user = directory_by_id.get(user_id)
+    if (!user || disabled || excluded_ids.has(user_id)) return
+    set_edited(current => [...current, {
+      user_id,
+      email: user.email,
+      display_name: user.display_name,
+      access: 'use',
+      count: 0,
+    }])
+    set_input_text('')
+    set_suggestions_open(false)
+    set_marked_index(-1)
+  }
+
+  const remove_user = (user_id: string | null) => {
+    set_edited(current => remove_merged_share(current, user_id))
+  }
+
+  const set_access = (user_id: string | null, access: 'use' | 'reshare') => {
+    set_edited(current => current.some(share => share.user_id === user_id)
+      ? current.map(share => share.user_id === user_id ? { ...share, access } : share)
+      : user_id === null ? [...current, { user_id, email: '', display_name: 'Alle', access, count: 0 }] : current)
+  }
+
+  const save = async () => {
+    if (disabled || !loaded || pending_request.current) return
+    if (!delta.set.length && !delta.remove.length) {
+      on_close()
+      return
+    }
+    const controller = new AbortController()
+    pending_request.current = controller
+    set_saving(true)
+    try {
+      await with_timeout(signal => batch_access_shares({ objects, ...delta }, signal), 30_000, controller.signal)
+      if (!mounted.current || controller.signal.aborted || pending_request.current !== controller) return
+      on_changed()
+      on_close()
+    } catch (error) {
+      if (mounted.current && !controller.signal.aborted && error instanceof DOMException && error.name === 'TimeoutError') {
+        notify('Speichern dauert zu lange. Versuche es erneut.')
+      }
+    } finally {
+      if (pending_request.current === controller) pending_request.current = null
+      if (mounted.current) set_saving(false)
+    }
+  }
+
+  return (
+    <SlidePanel
+      open
+      title={<span className="share-dialog-title"><span>Teilen</span>{total > 1 && <span className="share-dialog-title-count">{total} Einträge</span>}</span>}
+      icon="users"
+      on_close={close}
+      body_class_name="share-dialog"
+      actions={[
+        { label: 'Abbrechen', icon: 'close', on_click: close },
+        { label: 'Speichern', icon: 'save', primary: true, on_click: save, disabled },
+      ]}
+    >
+      {blocked && <p role="status">Dieses Preset darf nicht geteilt werden</p>}
+      <StatusTabs items={merged_share_filter_items(edited)} active={selected_filter}
+        on_change={id => set_filter(id as 'all' | 'use' | 'reshare')} compact />
+      <div className="share-dialog-users">
+        {can_manage_all && (selected_filter === 'all' || visible_shares.some(item => item.user_id === null)) && (() => {
+          const share = visible_shares.find(item => item.user_id === null)
+          const partial = share && mixed_share_label(share.count, total)
+          return (
+            <div className="share-dialog-user" key="all">
+              <div className="share-dialog-user-info"><strong>Alle</strong>
+                {partial && <span className="share-dialog-partial">{partial}</span>}
+              </div>
+              <div className="share-dialog-user-actions">
+                <div className="share-dialog-levels">
+                  {share?.access === 'mixed' && <button type="button" className="share-dialog-level share-dialog-level-text active" aria-label="Unterschiedlich" aria-pressed="true" disabled>Unterschiedlich</button>}
+                  {levels.map(level => (
+                    <button key={level} type="button" className={`share-dialog-level share-dialog-level-text${share?.access === level ? ' active' : ''}`}
+                      aria-label={level === 'use' ? 'Verwendung' : 'Weitergabe'} aria-pressed={share?.access === level}
+                      disabled={saving || blocked} onClick={() => set_access(null, level)}>
+                      {level === 'use' ? 'Verwendung' : 'Weitergabe'}
+                    </button>
+                  ))}
+                </div>
+                <ShareRemoveButton label="Alle Freigaben entfernen" icon="close" icon_only variant="danger" size="sm"
+                  disabled={saving || blocked || !share} on_click={() => remove_user(null)} />
+              </div>
+            </div>
+          )
+        })()}
+        {visible_shares.filter(share => share.user_id !== null).map(share => {
+          const user = directory_by_id.get(share.user_id!)
+          const display_name = user?.display_name || user?.email || share.display_name || share.email
+          const email = user?.email || share.email
+          const partial = mixed_share_label(share.count, total)
+          return (
+            <div className="share-dialog-user" key={share.user_id}>
+              <div className="share-dialog-user-info">
+                <strong>{display_name}</strong>
+                {email && <span>{email}</span>}
+                {partial && <span className="share-dialog-partial">{partial}</span>}
+              </div>
+              <div className="share-dialog-user-actions">
+                <div className="share-dialog-levels">
+                  {share.access === 'mixed' && <button type="button" className="share-dialog-level share-dialog-level-text active" aria-label="Unterschiedlich" aria-pressed="true" disabled>Unterschiedlich</button>}
+                  {levels.map(level => (
+                    <button key={level} type="button" className={`share-dialog-level share-dialog-level-text${share.access === level ? ' active' : ''}`}
+                      aria-label={level === 'use' ? 'Verwendung' : 'Weitergabe'} aria-pressed={share.access === level}
+                      disabled={saving || blocked} onClick={() => set_access(share.user_id, level)}>
+                      {level === 'use' ? 'Verwendung' : 'Weitergabe'}
+                    </button>
+                  ))}
+                </div>
+                <ShareRemoveButton label="Freigabe entfernen" icon="close" icon_only variant="danger" size="sm"
+                  disabled={saving || blocked} on_click={() => remove_user(share.user_id)} />
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      <div className="share-dialog-add">
+        <input
+          id="share-add-user"
+          className="input"
+          type="text"
+          placeholder="Name oder E-Mail hinzufügen"
+          aria-label="Name oder E-Mail hinzufügen"
+          aria-autocomplete="list"
+          aria-controls="share-user-suggestions"
+          aria-expanded={show_suggestions}
+          value={input_text}
+          disabled={disabled}
+          onChange={event => { set_input_text(event.target.value); set_suggestions_open(true); set_marked_index(-1) }}
+          onKeyDown={event => {
+            if (event.key === 'Tab' && show_suggestions && suggestions.length > 0) {
+              event.preventDefault()
+              set_marked_index(index => cycle_index(index, suggestions.length, event.shiftKey))
+            } else if (event.key === 'Enter' && show_suggestions && suggestions.length > 0) {
+              event.preventDefault()
+              add_user(suggestions[marked_index]?.id ?? suggestions[0].id)
+            } else if (event.key === 'Escape' && show_suggestions) {
+              event.stopPropagation()
+              set_suggestions_open(false)
+              set_marked_index(-1)
+            }
+          }}
+        />
+        {show_suggestions && (
+          <div id="share-user-suggestions" className="share-dialog-suggestions" role="listbox">
+            {suggestions.length > 0 ? suggestions.map((user, index) => (
+              <div key={user.id} className={`share-dialog-suggestion${marked_index === index ? ' active' : ''}`}
+                role="option" aria-selected={marked_index === index}
+                onMouseDown={event => { event.preventDefault(); add_user(user.id) }}>
+                <strong>{user.display_name || user.email}</strong><span>{user.email}</span>
+              </div>
+            )) : <div className="share-dialog-suggestion-empty" role="option" aria-selected={false}>Keine Treffer</div>}
+          </div>
+        )}
+      </div>
     </SlidePanel>
   )
 }

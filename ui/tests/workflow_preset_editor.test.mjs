@@ -1308,3 +1308,18 @@ test('an unknown preset selector lock still adopts the new settings', async () =
     assert.deepEqual(panel.state.notifications, ['Preset „Proxy“ übernommen'])
   } finally { panel.cleanup() }
 })
+
+test('a preset without derive permission disables new preset creation with an explanation', () => {
+  const module = {
+    ...make_workflow_module('derive-blocked', 'Eingeschränkt'),
+    settings: { quality: 1, _preset: { id: 'restricted', revision: 1 } },
+  }
+  const panel = lock_panel(() => assert.fail('the current preset list must be used'), module, 'user')
+  panel.props.sidebar = true
+  panel.state.preset_data = [{ id: 'restricted', module_type_id: 'transcode', can_edit: false, can_derive: false }]
+  const create = panel_nodes(panel.render(), node => node.type === 'Button' && node.props.label === 'Neues Preset …')[0]
+
+  assert.equal(create.props.disabled, true)
+  assert.equal(create.props.title, 'Aus diesem Preset darf kein neues Preset angelegt werden')
+  panel.cleanup()
+})

@@ -72,11 +72,11 @@ def workflow_notices(
             "LEFT JOIN presets AS preset ON preset.id = module.settings->'_preset'->>'id' "
             "LEFT JOIN preset_revisions AS preset_revision ON preset_revision.preset_id = preset.id "
             "AND preset_revision.revision::text = module.settings->'_preset'->>'revision' "
-            "WHERE workflow.id = :workflow_id "
-            "ORDER BY module.name, module.id"
+            "WHERE workflow.id = :workflow_id"
         ),
         {"workflow_id": workflow_id},
     ).mappings().all()
+    rows = sorted(rows, key=lambda row: (row["name"], row["id"]))
     if not rows:
         return []
 

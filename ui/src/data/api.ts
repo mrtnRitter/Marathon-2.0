@@ -1,5 +1,4 @@
 import { get_local_presence_headers } from './local_worker'
-import { build_share_body } from '../lib/share_form'
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
 import { activity_query, default_activity_windows, type ActivityWindows } from '../lib/activity_rates'
@@ -102,8 +101,8 @@ export const restore_trash_item = (type: TrashItem['type'], id: string): Promise
 export const purge_trash_item = (type: TrashItem['type'], id: string): Promise<{ id: string; name: string }> =>
   request<{ id: string; name: string }>(`/trash/${encodeURIComponent(type)}/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(data => data!)
 
-export const get_user_directory = (): Promise<UserDirectoryEntry[]> =>
-  request<UserDirectoryEntry[]>('/users/directory').then(data => data!)
+export const get_user_directory = (signal?: AbortSignal): Promise<UserDirectoryEntry[]> =>
+  request<UserDirectoryEntry[]>('/users/directory', { signal }).then(data => data!)
 
 export const update_user_role = async (id: string, role: UserRole): Promise<void> => {
   await request<unknown>(`/users/${encodeURIComponent(id)}`, { method: 'PUT', body: { role } })
@@ -205,18 +204,42 @@ export function stop_workflow(id: string): Promise<Workflow> {
 export const get_workflow = (id: string): Promise<Workflow | null> =>
   request<Workflow>(`/workflows/${encodeURIComponent(id)}`, { allow_404: true })
 
-export const get_access_shares = (type: ObjectType, id: string, signal?: AbortSignal): Promise<AccessShares> =>
-  request<AccessShares>(`/access/${type}/${encodeURIComponent(id)}/shares`, { signal }).then(data => data!)
+export function get_access_shares(type: 'preset' | 'profile', id: string, signal?: AbortSignal): Promise<AccessShares<ShareAccess>>
+export function get_access_shares(type: ObjectType, id: string, signal?: AbortSignal): Promise<AccessShares>
+export function get_access_shares(
+  type: ObjectType, id: string, signal?: AbortSignal,
+): Promise<AccessShares<ShareAccess> | AccessShares> {
+  return request<AccessShares<ShareAccess>>(`/access/${type}/${encodeURIComponent(id)}/shares`, { signal }).then(data => data!)
+}
 
-export const set_access_shares = (
+export function set_access_shares(
+  type: 'preset' | 'profile', id: string, shares: { user_id: string | null; access: ShareAccess }[],
+  options?: { signal?: AbortSignal },
+): Promise<AccessShares<ShareAccess>>
+export function set_access_shares(
   type: ObjectType, id: string, shares: { user_id: string | null; access: ShareAccess }[],
-  options?: { can_reshare?: boolean; signal?: AbortSignal },
-): Promise<AccessShares> => {
+  options?: { signal?: AbortSignal },
+): Promise<AccessShares>
+export function set_access_shares(
+  type: ObjectType, id: string, shares: { user_id: string | null; access: ShareAccess }[],
+  options?: { signal?: AbortSignal },
+): Promise<AccessShares<ShareAccess> | AccessShares> {
   const signal = options?.signal
-  return request<AccessShares>(`/access/${type}/${encodeURIComponent(id)}/shares`, {
-    method: 'PUT', body: build_share_body(shares, options), signal, deadline_signal: signal,
+  return request<AccessShares<ShareAccess>>(`/access/${type}/${encodeURIComponent(id)}/shares`, {
+    method: 'PUT', body: { shares }, signal, deadline_signal: signal,
   }).then(data => data!)
 }
+
+export const batch_access_shares = (
+  body: {
+    objects: { object_type: 'preset' | 'profile'; object_id: string }[]
+    set: { user_id: string | null; access: 'use' | 'reshare' }[]
+    remove: (string | null)[]
+  },
+  signal?: AbortSignal,
+): Promise<{ objects: AccessShares<ShareAccess>[] }> => request<{ objects: AccessShares<ShareAccess>[] }>('/access/shares/batch', {
+  method: 'POST', body, signal, deadline_signal: signal,
+}).then(data => data!)
 
 export const set_access_owner = (type: ObjectType, id: string, user_id: string | null): Promise<AccessShares> =>
   request<AccessShares>(`/access/${type}/${encodeURIComponent(id)}/owner`, { method: 'PUT', body: { user_id } }).then(data => data!)
@@ -303,10 +326,10 @@ export const delete_profile = async (id: string): Promise<void> => {
 export const get_profile_revision = (id: string, revision: number, signal?: AbortSignal, quiet = false): Promise<{ profile_id: string; revision: number; name: string; values: Record<string, unknown> }> =>
   request<{ profile_id: string; revision: number; name: string; values: Record<string, unknown> }>(`/profiles/${encodeURIComponent(id)}/revisions/${revision}`, { deadline_signal: signal, quiet }).then(data => data!)
 
-export const get_preset_shares = (id: string, signal?: AbortSignal): Promise<AccessShares> => get_access_shares('preset', id, signal)
+export const get_preset_shares = (id: string, signal?: AbortSignal): Promise<AccessShares> => get_access_shares('preset' as ObjectType, id, signal)
 
 export const set_preset_shares = (id: string, shares: { user_id: string | null; access: 'use' }[]): Promise<AccessShares> =>
-  set_access_shares('preset', id, shares)
+  set_access_shares('preset' as ObjectType, id, shares)
 
 export type CreatePresetInput = {
   name: string

@@ -12,7 +12,7 @@ from sqlalchemy.engine import Connection
 from marathon.modules import catalog_module, profile_kinds, validate_module_profile
 from marathon.modules._profile_fields import field_errors, prune_values
 from marathon.server.auth.sessions import AuthUser
-from marathon.server.db.object_access import access_filter_sql
+from marathon.server.db.object_access import access_filter_sql, object_access_map
 
 
 # CONFIG
@@ -42,7 +42,7 @@ class ProfileConflict(ValueError):
 
 
 # FUNC
-def _profile_entry(row: Mapping[str, Any]) -> dict[str, Any]:
+def _profile_entry(row: Mapping[str, Any], effective_access: str | None = None) -> dict[str, Any]:
     """Convert a profile row into the documented API entry."""
     owner = None
     if row["owner_id"] is not None:
@@ -51,7 +51,9 @@ def _profile_entry(row: Mapping[str, Any]) -> dict[str, Any]:
             "email": row["owner_email"],
             "display_name": row["owner_display_name"],
         }
-    can_edit = row["viewer_is_admin"] or (row["owner_id"] is not None and row["owner_id"] == row["viewer_id"])
+    is_owner = row["owner_id"] is not None and row["owner_id"] == row["viewer_id"]
+    can_edit = row["viewer_is_admin"] or is_owner
+    can_derive = row["viewer_is_admin"] or is_owner or effective_access == "reshare"
     return {
         "id": row["id"],
         "module_type_id": row["module_type_id"],
@@ -62,9 +64,9 @@ def _profile_entry(row: Mapping[str, Any]) -> dict[str, Any]:
         "values": row["values"],
         "updated_at": row["updated_at"].isoformat(),
         "shared": row["shared"],
-        "can_reshare": row["can_reshare"],
         "can_edit": can_edit,
-        "can_share": can_edit or row["can_reshare"],
+        "can_derive": can_derive,
+        "can_share": can_derive,
     }
 
 
@@ -89,14 +91,14 @@ def _profile_rows(
         conditions.append(
             "(profile.owner_user_id = :viewer_id OR EXISTS ("
             "SELECT 1 FROM object_shares AS share WHERE share.object_type = 'profile' "
-            "AND share.object_id = profile.id AND share.access = 'use' "
+            "AND share.object_id = profile.id AND share.access IN ('use', 'reshare') "
             "AND (share.user_id = :viewer_id OR share.user_id IS NULL)))"
         )
     where_sql = f"WHERE {' AND '.join(conditions)}" if conditions else ""
     rows = connection.execute(
         text(
             "SELECT profile.id, profile.module_type_id, profile.kind, profile.name, profile.revision, "
-            'profile."values", profile.updated_at, profile.can_reshare, profile.owner_user_id AS owner_id, '
+            'profile."values", profile.updated_at, profile.owner_user_id AS owner_id, '
             "owner.email AS owner_email, owner.display_name AS owner_display_name, :viewer_id AS viewer_id, "
             ":viewer_is_admin AS viewer_is_admin, "
             "CASE WHEN shares.all_users THEN 'Alle' "
@@ -212,13 +214,21 @@ def _notify_profiles(connection: Connection) -> None:
     connection.execute(text("SELECT pg_notify('marathon_changes', 'profiles')"))
 
 
+def _profile_entries(
+    connection: Connection, user: AuthUser, rows: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Convert rows with one batched lookup of effective share levels."""
+    access_by_id = object_access_map(connection, user, "profile", (row["id"] for row in rows))
+    return [_profile_entry(row, access_by_id[row["id"]]) for row in rows]
+
+
 def list_profiles(
     connection: Connection,
     user: AuthUser,
     module_type_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """List profiles the user may use, in kind, case-folded name, and ID order."""
-    entries = [_profile_entry(row) for row in _profile_rows(connection, user, module_type_id=module_type_id)]
+    entries = _profile_entries(connection, user, _profile_rows(connection, user, module_type_id=module_type_id))
     return sorted(entries, key=lambda entry: (entry["kind"], entry["name"].casefold(), entry["id"]))
 
 
@@ -227,7 +237,7 @@ def get_profile(connection: Connection, user: AuthUser, profile_id: str) -> dict
     rows = _profile_rows(connection, user, profile_id=profile_id)
     if not rows:
         raise ProfileNotFound("Profil nicht gefunden")
-    return _profile_entry(rows[0])
+    return _profile_entries(connection, user, rows)[0]
 
 
 def create_profile(
@@ -494,7 +504,7 @@ def can_use_profile(connection: Connection, user: AuthUser, profile_id: str) -> 
             "SELECT EXISTS (SELECT 1 FROM profiles AS profile WHERE profile.id = :profile_id "
             "AND profile.deleted_at IS NULL AND (:is_admin OR profile.owner_user_id = :user_id OR EXISTS ("
             "SELECT 1 FROM object_shares AS share WHERE share.object_type = 'profile' "
-            "AND share.object_id = profile.id AND share.access = 'use' "
+            "AND share.object_id = profile.id AND share.access IN ('use', 'reshare') "
             "AND (share.user_id = :user_id OR share.user_id IS NULL))))"
         ),
         {"profile_id": profile_id, "is_admin": user.is_admin, "user_id": user.id},

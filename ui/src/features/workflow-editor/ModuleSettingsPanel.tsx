@@ -316,7 +316,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     : undefined
   const update_target = listed_preset?.can_edit ? listed_preset : undefined
   const base_preset_id = is_admin ? undefined : current_preset_ref?.id
-  const can_create_preset = Boolean(is_admin || listed_preset)
+  const can_create_preset = Boolean(is_admin || listed_preset) && listed_preset?.can_derive !== false
   const saving_preset = creating_preset || updating_preset
   const update_blocked = !lock_keys_known || saving_preset || !current_preset_ref
     || (graph_preset?.current_revision ?? 0) > current_preset_ref.revision
@@ -551,7 +551,8 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     {show_preset_actions && <div className="module-settings-preset-save">
       <div className="toolbar">
         {update_target && <Button label="Preset aktualisieren" disabled={update_blocked} on_click={save_preset_update} />}
-        <Button label="Neues Preset …" disabled={saving_preset || !can_create_preset} on_click={() => {
+        <Button label="Neues Preset …" disabled={saving_preset || !can_create_preset}
+          title={listed_preset?.can_derive === false ? 'Aus diesem Preset darf kein neues Preset angelegt werden' : undefined} on_click={() => {
           set_preset_save_error(null)
           open_page({ kind: 'preset' })
         }} />

@@ -7,7 +7,7 @@ Laufendes Protokoll: Hier planen wir die Releases.
 - Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
 - Prüfpläne für Martin stehen in `docs/approval.md`; alle neuen Prüfpläne kommen dorthin (Martin)
 - Marathon 2.0 assimiliert alle bestehenden Tools (Searcher, Restorer, Transcoder, AQC u. a.) als eigene Module; die Tools und Marathon 1 sind nur Vorlagen, übernommen werden die Erkenntnisse, nicht der Code. Abweichende Ergebnisse sind zulässig, solange Marathon 1 produktiv läuft (Martin; Regel in `docs/spec/index.md`, 1.1)
-- Abgeglichen mit dem Code: 18.12.2026
+- Abgeglichen mit dem Code: 24.12.2026
 
 ---
 
@@ -20,22 +20,16 @@ Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht 
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt. Entscheidungen: F = Martin, E = CodeZilla.
 
-### Feinschliff Module – Teilen
-
-- [ ] Teilen von Presets und Profilen nach [presets.md](spec/presets.md), „Weitergabe und Mehrfach-Teilen“ (Martin)
-  - Stufen bleiben, „zur Bearbeitung“ entfällt als Name; „Weitergabe“ ist eine eigene Stufe je Empfänger und schließt „Verwendung“ ein; ohne sie weder teilen noch ableiten, für Presets und Profile (Martin)
-  - Seite „Module“: „Teilen“ in der Hauptmenüleiste zwischen „Neues Profil“ und „Löschen“, gemeinsame Liste bei Mehrfachauswahl, Standard-Preset auswählbar, nie löschbar (Martin)
-  - **E71** Weitergebende vergeben „Verwendung“ oder „Weitergabe“ – wie Bearbeiter in Google Drive; der Besitzer hat sich mit „Weitergabe“ für diese Person entschieden (CodeZilla)
-  - **E72** Aus dem Standard-Preset darf jeder ableiten, dem es freigegeben ist – sonst könnten Nutzer keine Presets mehr anlegen (CodeZilla)
-  - **E73** Profile: Sperre von „Neues Profil …“ nur in der Oberfläche – der Server kennt die Herkunft eines Profils nicht, sichtbare Werte sind ohnehin abschreibbar (CodeZilla)
-  - **E74** Mehrfach-Teilen über eine Batch-Route in einer Transaktion – keine halb gespeicherte Auswahl (CodeZilla)
-
 ### Module – übergreifende Entscheidungen
 
 - **E2** Metadaten – Schlüssel – `snake_case`: `clip_id`, `identifier`, `title`, `collection`, `veritone_id`, `masters`, `ffe_tafel`, `silence_expected`, `restore_master`
 - **E24** Zugangsdaten – Ort und Rechte – Einstellungen → neuer Abschnitt „Anbindungen“ (EditShare, Veritone, später ARK), nur für Admins wie SMTP, nur in der Datenbank; der Worker erhält sie nur mit dem Job, speichert sie nicht und schreibt sie nie ins Log
 - **F2** Bestand – kein Bestand aus Marathon 1; nichts darf den Stand von Marathon 1 überschreiben
 - **E31** Schutz – Marathon 2.0 schreibt nie in Felder, Dateien oder Aufträge, die Marathon 1 nutzt; schreibende Module gegen EditShare, Veritone und ARK laufen bis zur Inbetriebnahme nur gegen Testfelder oder bleiben ausgeschaltet
+- **E71** Teilen – Weitergebende vergeben „Verwendung“ oder „Weitergabe“, nie an „Alle“ – wie Bearbeiter in Google Drive; der Besitzer hat sich mit „Weitergabe“ für diese Person entschieden
+- **E72** Teilen – aus dem Standard-Preset darf jeder ableiten, dem es freigegeben ist – sonst könnten Nutzer keine Presets mehr anlegen
+- **E73** Teilen – Profile: Sperre von „Neues Profil …“ nur in der Oberfläche – der Server kennt die Herkunft eines Profils nicht, sichtbare Werte sind ohnehin abschreibbar
+- **E74** Teilen – Mehrfach-Teilen über eine Batch-Route in einer Transaktion – keine halb gespeicherte Auswahl
 - Entschieden: Die Fachlogik aus `TOOLBOX`, Searcher und `ES-ARK-API` wird als Marathon-Code nachgebaut, ohne Abhängigkeit auf diese Tools (Martin); neue Fremdpakete kommen mit Kern und Worker-Client oder als Zusatzprogramm (Entscheidung Dev & Prod: neue Abhängigkeiten = Kern-Update)
 
 ### Release Modul „Wenn“ (Weiche)

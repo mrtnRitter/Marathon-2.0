@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button } from '../components/Button'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { PresetPanel } from '../features/presets/PresetPanel'
 import { ProfilePanel } from '../features/profiles/ProfilePanel'
@@ -15,7 +14,7 @@ import { use_data } from '../data/use_data'
 import { subscribe_live } from '../data/live'
 import { format_datetime } from '../lib/format'
 import { module_entry_matches, module_filter_counts, module_has_visible_entries, owner_label, type ModuleEntryMatch, type ModuleFilter } from '../lib/module_filters'
-import { group_module_presets, preset_share_label } from '../lib/module_presets'
+import { deletable_entries, group_module_presets, preset_share_label, share_selection_state } from '../lib/module_presets'
 import { preset_creation_basis } from '../lib/presets'
 import { profile_share_label } from '../lib/profiles'
 import { notify } from '../components/Toast'
@@ -23,30 +22,25 @@ import '../components/DataTable.css'
 import './ModulesPage.css'
 
 type DeleteEntry = { type: 'preset'; entry: Preset } | { type: 'profile'; entry: Profile }
-type ShareTarget = { type: 'preset'; entry: Preset } | { type: 'profile'; entry: Profile }
+type ShareObject = { object_type: 'preset' | 'profile'; object_id: string }
 
 const error_message = (error: unknown): string =>
   error instanceof ApiError ? error.detail : error instanceof Error ? error.message : String(error)
 
-function can_delete_preset(preset: Preset): boolean {
-  return preset.can_edit && !preset.is_standard
-}
-
-function ProfilesSection({ module_type, profiles, selected, on_selection_change, on_open, on_share }: {
+function ProfilesSection({ module_type, profiles, selected, on_selection_change, on_open }: {
   module_type: ModuleType
   profiles: Profile[]
   selected: string[]
   on_selection_change: (ids: string[]) => void
   on_open: (profile: Profile) => void
-  on_share: (profile: Profile) => void
 }) {
   const profile_kinds = module_type.profiles ?? []
   if (profile_kinds.length === 0) return null
   const multiple_kinds = profile_kinds.length > 1
   const kind_labels = new Map(profile_kinds.map(kind => [kind.kind, kind.label]))
-  const selectable_profiles = profiles.filter(profile => profile.can_edit)
+  const selectable_profiles = profiles.filter(profile => profile.can_edit || profile.can_share)
   const selected_all = selectable_profiles.length > 0 && selectable_profiles.every(profile => selected.includes(profile.id))
-  const columns = ['Name', ...(multiple_kinds ? ['Art'] : []), 'Besitzer', 'Freigabe', 'Stand', 'Geändert', '']
+  const columns = ['Name', ...(multiple_kinds ? ['Art'] : []), 'Besitzer', 'Freigabe', 'Stand', 'Geändert']
 
   return (
     <section className="modules-section">
@@ -64,7 +58,7 @@ function ProfilesSection({ module_type, profiles, selected, on_selection_change,
             {columns.map((label, index) => <th key={`${label}-${index}`}>{label}</th>)}
           </tr></thead>
           <tbody>{profiles.map(profile => {
-            const can_select = profile.can_edit
+            const can_select = profile.can_edit || profile.can_share
             const is_selected = selected.includes(profile.id)
             return (
               <tr key={profile.id} className={is_selected ? 'selected' : undefined}
@@ -80,9 +74,6 @@ function ProfilesSection({ module_type, profiles, selected, on_selection_change,
                 <td>{profile_share_label(profile)}</td>
                 <td>{profile.revision}</td>
                 <td>{format_datetime(profile.updated_at)}</td>
-                <td>{profile.can_share && <span onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
-                  <Button label="Teilen" icon="users" icon_only size="sm" on_click={() => on_share(profile)} />
-                </span>}</td>
               </tr>
             )
           })}</tbody>
@@ -105,7 +96,7 @@ export function ModulesPage() {
   const [selected_profile_ids, set_selected_profile_ids] = useState<string[]>([])
   const [panel_state, set_panel_state] = useState<{ module_type: ModuleType; preset: Preset | null; base_preset?: Preset | null } | null>(null)
   const [profile_panel_state, set_profile_panel_state] = useState<{ module_type: ModuleType; profile: Profile | null } | null>(null)
-  const [share_target, set_share_target] = useState<ShareTarget | null>(null)
+  const [share_objects, set_share_objects] = useState<ShareObject[] | null>(null)
   const [delete_confirmation, set_delete_confirmation] = useState<DeleteEntry[] | null>(null)
   const [deleting, set_deleting] = useState(false)
 
@@ -182,16 +173,18 @@ export function ModulesPage() {
   const selected_module_entry = visible_modules.find(module => module.module_type.id === selected_module_id) ?? visible_modules[0] ?? null
   const selected_module = selected_module_entry?.module_type ?? null
   const selected_module_presets = selected_module_entry?.presets.filter(preset => matches_preset(preset)) ?? []
-  const selectable_preset_ids = selected_module_presets.filter(can_delete_preset).map(preset => preset.id)
+  const selectable_preset_ids = selected_module_presets.filter(preset => preset.can_edit || preset.can_share).map(preset => preset.id)
   const base_preset = !is_admin && selected_module ? preset_creation_basis(selected_module.id, selected_preset_ids, presets) : null
   const selected_module_profiles = (selected_module ? profiles_by_module[selected_module.id] ?? [] : []).filter(profile => matches_profile(profile))
   const selected_presets = selected_module_presets.filter(preset => selected_preset_ids.includes(preset.id))
   const selected_profiles = selected_module_profiles.filter(profile => selected_profile_ids.includes(profile.id))
-  const selected_count = selected_preset_ids.length + selected_profile_ids.length
-  const can_delete = selected_count > 0
-    && selected_presets.length + selected_profiles.length === selected_count
-    && selected_presets.every(can_delete_preset)
-    && selected_profiles.every(profile => profile.can_edit)
+  const selected_entries = [...selected_presets, ...selected_profiles]
+  const can_share = share_selection_state(selected_entries).enabled
+  const deletable_selection = deletable_entries(selected_entries)
+  const deletable_selected_entries: DeleteEntry[] = deletable_selection.map(entry =>
+    'is_standard' in entry ? { type: 'preset', entry } : { type: 'profile', entry },
+  )
+  const can_delete = deletable_selected_entries.length > 0
 
   const reload_shares = () => {
     share_generation.current += 1
@@ -208,11 +201,7 @@ export function ModulesPage() {
   }
   const open_delete_confirmation = () => {
     if (!can_delete) return
-    const entries: DeleteEntry[] = [
-      ...selected_presets.map(entry => ({ type: 'preset' as const, entry })),
-      ...selected_profiles.map(entry => ({ type: 'profile' as const, entry })),
-    ]
-    set_delete_confirmation(entries)
+    set_delete_confirmation(deletable_selected_entries)
   }
   const confirm_delete = async () => {
     const entries = delete_confirmation
@@ -246,9 +235,11 @@ export function ModulesPage() {
     || (presets_state.loading && !presets_state.data)
     || (profiles_state.loading && !profiles_state.data)
   const error = module_state.error ?? presets_state.error ?? profiles_state.error
-  const can_create_preset = selected_module !== null && (is_admin || base_preset !== null)
+  const blocked_preset_basis = selected_presets.length === 1 && !selected_presets[0].can_derive
+  const can_create_preset = selected_module !== null && (is_admin || base_preset !== null) && !blocked_preset_basis
   const actions: ToolbarAction[] = [
     { label: 'Neues Preset', icon: 'plus', primary: true, disabled: !can_create_preset,
+      title: blocked_preset_basis ? 'Aus diesem Preset darf kein neues Preset angelegt werden' : undefined,
       on_click: () => {
         if (selected_module && can_create_preset) set_panel_state({ module_type: selected_module, preset: null, base_preset })
       } },
@@ -256,6 +247,12 @@ export function ModulesPage() {
       on_click: () => {
         if (selected_module?.profiles?.length) set_profile_panel_state({ module_type: selected_module, profile: null })
       } },
+    { label: 'Teilen', icon: 'users', on_click: () => {
+      if (can_share) set_share_objects([
+        ...selected_presets.map(entry => ({ object_type: 'preset' as const, object_id: entry.id })),
+        ...selected_profiles.map(entry => ({ object_type: 'profile' as const, object_id: entry.id })),
+      ])
+    }, disabled: !can_share },
     { label: 'Löschen', icon: 'trash', on_click: open_delete_confirmation, disabled: !can_delete },
   ]
 
@@ -302,14 +299,14 @@ export function ModulesPage() {
                               set_selected_preset_ids(current => checked ? selectable_preset_ids : current.filter(id => !selectable_preset_ids.includes(id)))
                             }} />}
                         </th>
-                        <th>Name</th><th>Besitzer</th><th>Freigabe</th><th>Stand</th><th>Geändert</th><th></th>
+                        <th>Name</th><th>Besitzer</th><th>Freigabe</th><th>Stand</th><th>Geändert</th>
                       </tr></thead>
                       <tbody>{selected_module_presets.map(preset => {
-                        const selectable = can_delete_preset(preset)
+                        const selectable = preset.can_edit || preset.can_share
                         const selected = selected_preset_ids.includes(preset.id)
                         return (
                           <tr key={preset.id} className={selected ? 'selected' : undefined}
-                            onClick={() => (!is_admin || selectable) && set_selected_preset_ids([preset.id])}
+                            onClick={() => selectable && set_selected_preset_ids([preset.id])}
                             onDoubleClick={() => set_panel_state({ module_type: selected_module, preset })}>
                             <td className="data-table-check" onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
                               {selectable && <input type="checkbox" aria-label={`Preset ${preset.name} auswählen`} checked={selected}
@@ -320,9 +317,6 @@ export function ModulesPage() {
                             <td>{!preset.can_edit ? '–' : shares_loading ? 'Lade' : preset_share_label(shares_data[preset.id]?.shares)}</td>
                             <td>{preset.revision}</td>
                             <td>{format_datetime(preset.updated_at)}</td>
-                            <td>{preset.can_share && <span onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
-                              <Button label="Teilen" icon="users" icon_only size="sm" on_click={() => set_share_target({ type: 'preset', entry: preset })} />
-                            </span>}</td>
                           </tr>
                         )
                       })}</tbody>
@@ -332,8 +326,7 @@ export function ModulesPage() {
                 </section>
                 <ProfilesSection module_type={selected_module} profiles={selected_module_profiles}
                   selected={selected_profile_ids} on_selection_change={set_selected_profile_ids}
-                  on_open={profile => set_profile_panel_state({ module_type: selected_module, profile })}
-                  on_share={profile => set_share_target({ type: 'profile', entry: profile })} />
+                  on_open={profile => set_profile_panel_state({ module_type: selected_module, profile })} />
               </section>
             )}
             {!is_admin && visible_modules.length === 0 && <div className="data-table-empty">Keine passenden Presets oder Profile</div>}
@@ -346,8 +339,8 @@ export function ModulesPage() {
       {profile_panel_state && <ProfilePanel key={`${profile_panel_state.module_type.id}-${profile_panel_state.profile?.id ?? 'new'}`}
         module_type={profile_panel_state.module_type} profile={profile_panel_state.profile} profiles={profiles_by_module[profile_panel_state.module_type.id] ?? []}
         on_close={() => set_profile_panel_state(null)} on_changed={() => profiles_state.reload()} />}
-      {share_target?.entry.can_share && <ShareDialog object_type={share_target.type} object_id={share_target.entry.id}
-        on_close={() => set_share_target(null)} on_changed={share_target.type === 'preset' ? reload_shares : profiles_state.reload} />}
+      {share_objects && <ShareDialog objects={share_objects}
+        on_close={() => set_share_objects(null)} on_changed={() => { presets_state.reload(); reload_shares(); profiles_state.reload() }} />}
       {delete_confirmation && <ConfirmDialog open title="In den Papierkorb legen?"
         text={delete_confirmation.length > 1
           ? `${delete_confirmation.length} Einträge in den Papierkorb legen? Workflows behalten ihre Werte.`

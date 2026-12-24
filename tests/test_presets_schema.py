@@ -27,7 +27,7 @@ def test_presets_table_and_object_type_constraints(db_engine):
     assert set(columns) == {
         "id", "name", "description", "owner_user_id", "created_at", "updated_at",
         "module_type_id", "settings", "locked_keys", "revision", "hidden_keys", "is_standard", "deleted_at",
-        "base_locked_keys", "base_hidden_keys", "can_reshare", "share_blocked",
+        "base_locked_keys", "base_hidden_keys", "share_blocked",
     }
     assert columns["id"]["nullable"] is False
     assert columns["name"]["nullable"] is False
@@ -147,7 +147,7 @@ def test_presets_downgrade_and_upgrade(db_engine):
             "SELECT count(*) FROM object_events WHERE object_id = 'preset-migration'"
         )).scalar_one() == 1
 
-    assert upgrade_database(db_engine) == "0012"
+    assert upgrade_database(db_engine) == "0013"
     assert {"presets", "preset_revisions"} <= set(inspect(db_engine).get_table_names())
 
 

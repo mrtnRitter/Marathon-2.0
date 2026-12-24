@@ -25,6 +25,10 @@ interface EditModuleProfileProps extends ProfileFormProps {
   reference: ProfileReference | null
 }
 
+function can_derive_profile(reference: ProfileReference | null | undefined, profiles: readonly Profile[]): boolean {
+  return !reference || profiles.find(profile => profile.id === reference.id)?.can_derive === true
+}
+
 function profile_header(on_cancel: () => void) {
   return <header className="module-settings-header">
     <Button label="Zurück" icon="arrow-left" size="md" on_click={on_cancel} />
@@ -34,11 +38,11 @@ function profile_header(on_cancel: () => void) {
 }
 
 function profile_save_actions(show_update: boolean, can_update: boolean, can_create: boolean,
-  on_update: () => void, on_create: () => void) {
+  on_update: () => void, on_create: () => void, create_title?: string) {
   return <div className="module-settings-preset-save">
     <div className="toolbar">
       {show_update && <Button label="Profil aktualisieren" on_click={on_update} disabled={!can_update} />}
-      <Button label="Neues Profil …" on_click={on_create} disabled={!can_create} />
+      <Button label="Neues Profil …" on_click={on_create} disabled={!can_create} title={create_title} />
     </div>
   </div>
 }
@@ -47,6 +51,8 @@ function profile_save_actions(show_update: boolean, can_update: boolean, can_cre
 export function EditModuleProfile({ reference, ...props }: EditModuleProfileProps) {
   const id = reference?.id
   const revision = reference?.revision
+  const can_derive = can_derive_profile(reference, props.profiles)
+  const create_title = can_derive ? undefined : 'Aus diesem Profil darf kein neues Profil angelegt werden'
   const [loaded, set_loaded] = useState<{ values: Record<string, unknown> } | { error: string } | null>(null)
   useLayoutEffect(() => {
     if (id === undefined || revision === undefined) return
@@ -63,7 +69,7 @@ export function EditModuleProfile({ reference, ...props }: EditModuleProfileProp
   }, [id, revision])
 
   if (!reference || (loaded && 'values' in loaded)) {
-    return <ModuleProfileForm {...props} initial_values={loaded && 'values' in loaded ? loaded.values : undefined} />
+    return <ModuleProfileForm {...props} reference={reference} initial_values={loaded && 'values' in loaded ? loaded.values : undefined} />
   }
   return <>
     {profile_header(props.on_cancel)}
@@ -71,7 +77,7 @@ export function EditModuleProfile({ reference, ...props }: EditModuleProfileProp
       <div className={`module-settings-body${props.direction ? ` page-${props.direction}` : ''}`}>
         <div className="module-settings-preset-page">
           {!loaded ? <p role="status">Profil wird geladen …</p> : <div className="form-field-error" role="alert">{loaded.error}</div>}
-          {profile_save_actions(Boolean(props.update_target), false, false, () => {}, () => {})}
+          {profile_save_actions(Boolean(props.update_target), false, false, () => {}, () => {}, create_title)}
         </div>
       </div>
     </div>
@@ -79,11 +85,12 @@ export function EditModuleProfile({ reference, ...props }: EditModuleProfileProp
 }
 
 interface ModuleProfileFormProps extends ProfileFormProps {
+  reference?: ProfileReference | null
   initial_values?: Record<string, unknown>
 }
 
 /** Keep the value draft mounted while the separate creation name mask is open. */
-export function ModuleProfileForm({ kind, module_type_id, profiles, update_target, initial_values, read_only, direction,
+export function ModuleProfileForm({ kind, module_type_id, profiles, update_target, reference, initial_values, read_only, direction,
   on_cancel, on_saved, on_created }: ModuleProfileFormProps) {
   const [name_open, set_name_open] = useState(false)
   const [name, set_name] = useState('')
@@ -108,7 +115,8 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, update_targe
   const valid_values = !profile_save_blocked(kind.fields, values) && Object.keys(required_errors).length === 0
     && (validation.status === 'valid' || validation.status === 'unavailable')
   const can_update = Boolean(update_target) && !read_only && !saving && valid_values
-  const can_open_name = !read_only && !saving
+  const can_derive = can_derive_profile(reference, profiles)
+  const can_open_name = !read_only && !saving && can_derive
   const can_create = can_open_name && valid_values && Boolean(trimmed_name) && !visible_name_error
 
   const clear_errors = () => {
@@ -117,7 +125,7 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, update_targe
     set_form_error('')
   }
   const open_name = () => {
-    if (pending.current) return
+    if (pending.current || !can_open_name) return
     clear_errors()
     set_name('')
     set_name_open(true)
@@ -191,7 +199,8 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, update_targe
           </> : <>
             <ProfileForm kind_fields={kind.fields} values={values}
               on_change={next => { set_values(next); clear_errors() }} errors={field_errors} read_only={read_only || saving} />
-            {profile_save_actions(Boolean(update_target), can_update, can_open_name, () => save('update'), open_name)}
+            {profile_save_actions(Boolean(update_target), can_update, can_open_name, () => save('update'), open_name,
+              can_derive ? undefined : 'Aus diesem Profil darf kein neues Profil angelegt werden')}
           </>}
         </div>
       </div>

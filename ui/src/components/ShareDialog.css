@@ -25,3 +25,9 @@
   .share-dialog-user { grid-template-columns: 1fr; gap: var(--space-2); }
   .share-dialog-user-actions { justify-content: space-between; }
 }
+
+.share-dialog-title { display: flex; flex-direction: column; gap: var(--space-1); }
+.share-dialog-title-count { color: var(--text-muted); font-size: var(--font-size-sm); font-weight: 400; }
+.share-dialog-partial { color: var(--text-muted); font-size: var(--font-size-sm); }
+.share-dialog-level { font: inherit; }
+.share-dialog-level-text { min-width: 0; padding: var(--space-1) var(--space-2); font-size: var(--font-size-sm); white-space: nowrap; }

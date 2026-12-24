@@ -99,20 +99,19 @@ export interface TrashItem {
   purge_at: string
 }
 export type Access = 'view' | 'use' | 'edit' | 'owner'
-export type ShareAccess = 'view' | 'use' | 'edit'
+export type ShareAccess = 'view' | 'use' | 'edit' | 'reshare'
 
-export interface AccessShare {
+export interface AccessShare<TAccess extends ShareAccess = Exclude<ShareAccess, 'reshare'>> {
   user_id: string | null
   email: string
   display_name: string
-  access: ShareAccess
+  access: TAccess
   granted_by?: WorkflowOwner | null
 }
 
-export interface AccessShares {
+export interface AccessShares<TAccess extends ShareAccess = Exclude<ShareAccess, 'reshare'>> {
   owner: WorkflowOwner | null
-  shares: AccessShare[]
-  can_reshare?: boolean
+  shares: AccessShare<TAccess>[]
   can_manage?: boolean
   share_blocked?: boolean
 }
@@ -273,7 +272,7 @@ export interface Profile {
   updated_at: string
   shared: string | null
   can_edit: boolean
-  can_reshare: boolean
+  can_derive: boolean
   can_share: boolean
 }
 
@@ -304,7 +303,7 @@ export interface Preset {
   hidden_keys: string[]
   base_locked_keys: string[]
   base_hidden_keys: string[]
-  can_reshare: boolean
+  can_derive: boolean
   share_blocked: boolean
   is_standard: boolean
   can_edit: boolean

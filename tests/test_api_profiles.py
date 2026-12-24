@@ -173,7 +173,9 @@ def test_profile_sharing_list_refs_and_read_only_access(profile_api):
     assert listed.status_code == 200, listed.text
     assert [item["id"] for item in listed.json()["profiles"]] == [profile["id"]]
     assert listed.json()["profiles"][0]["can_edit"] is False
-    assert listed.json()["profiles"][0]["can_reshare"] is False
+    assert listed.json()["profiles"][0]["can_derive"] is False
+    assert listed.json()["profiles"][0]["can_share"] is False
+    assert "can_reshare" not in listed.json()["profiles"][0]
     denied = client.put(f"/api/v1/profiles/{profile['id']}", json={
         "name": "Changed", "values": _profile_values(),
     })

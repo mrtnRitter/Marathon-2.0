@@ -17,10 +17,11 @@ app_version = "1.0"
 object_types = ("workflow",)
 reshare_object_types = ("preset", "profile")
 share_object_types = (*object_types, *reshare_object_types)
-access_levels = ("view", "use", "edit", "owner")
+access_levels = ("view", "use", "reshare", "edit", "owner")
 share_levels = ("view", "use", "edit")
+reshare_share_levels = ("use", "reshare")
 _object_tables = {"workflow": "workflows", "preset": "presets", "profile": "profiles"}
-_access_ranks = {level: rank for rank, level in enumerate(access_levels, start=1)}
+_access_ranks = {"view": 1, "use": 2, "reshare": 2, "edit": 3, "owner": 4}
 _access_error_messages = {
     "workflow": ("Workflow nicht gefunden", "Keine Berechtigung für diesen Workflow"),
     "preset": ("Preset nicht gefunden", "Keine Berechtigung für dieses Preset"),
@@ -38,7 +39,6 @@ class SharePolicy:
 
     owner_id: str | None
     can_manage: bool
-    can_reshare: bool
     share_blocked: bool
 
 
@@ -71,7 +71,8 @@ def access_level_sql(user: AuthUser | None, object_type: str, alias: str) -> tup
         "SELECT share.access FROM object_shares AS share "
         f"WHERE share.object_type = :{type_parameter} AND share.object_id = {alias}.id "
         f"AND (share.user_id = :{user_parameter} OR share.user_id IS NULL) "
-        "ORDER BY CASE share.access WHEN 'view' THEN 1 WHEN 'use' THEN 2 WHEN 'edit' THEN 3 ELSE 0 END DESC "
+        "ORDER BY CASE share.access WHEN 'view' THEN 1 WHEN 'use' THEN 2 WHEN 'reshare' THEN 3 "
+        "WHEN 'edit' THEN 4 ELSE 0 END DESC "
         "LIMIT 1) END",
         {user_parameter: user.id, type_parameter: object_type},
     )
@@ -103,6 +104,29 @@ def object_access_map(
 def object_access(connection: Connection, user: AuthUser | None, object_type: str, object_id: str) -> str | None:
     """Return an object's effective access level, or None if it is hidden."""
     return object_access_map(connection, user, object_type, [object_id])[object_id]
+
+
+def share_level(connection: Connection, user: AuthUser, object_type: str, object_id: str) -> str | None:
+    """Return a user's effective use or reshare grant, excluding owners and admins."""
+    if user.is_admin:
+        return None
+    table = _object_table(object_type)
+    row = connection.execute(
+        text(f"""
+            SELECT object.owner_user_id,
+                   (SELECT share.access FROM object_shares AS share
+                    WHERE share.object_type = :object_type AND share.object_id = object.id
+                      AND (share.user_id = :user_id OR share.user_id IS NULL)
+                    ORDER BY CASE share.access WHEN 'use' THEN 1 WHEN 'reshare' THEN 2 ELSE 0 END DESC
+                    LIMIT 1) AS access
+            FROM {table} AS object
+            WHERE object.id = :object_id AND object.deleted_at IS NULL
+        """),
+        {"object_type": object_type, "object_id": object_id, "user_id": user.id},
+    ).mappings().one_or_none()
+    if row is None or row["owner_user_id"] == user.id:
+        return None
+    return row["access"] if row["access"] in reshare_share_levels else None
 
 
 def require_access(
@@ -138,7 +162,7 @@ def access_filter_sql(
         return deleted_filter, {}
     level_sql, parameters = access_level_sql(user, object_type, alias)
     predicate = (
-        f"(CASE ({level_sql}) WHEN 'view' THEN 1 WHEN 'use' THEN 2 "
+        f"(CASE ({level_sql}) WHEN 'view' THEN 1 WHEN 'use' THEN 2 WHEN 'reshare' THEN 2 "
         f"WHEN 'edit' THEN 3 WHEN 'owner' THEN 4 ELSE 0 END >= {minimum_rank})"
     )
     return f"({predicate}) AND {deleted_filter}", parameters
@@ -173,15 +197,22 @@ def actor_name(user: AuthUser) -> str:
 
 def prepare_resharing(
     connection: Connection, user: AuthUser, object_type: str, object_id: str, *, writing: bool = False,
+    lock_timeout: str | None = "5s",
 ) -> SharePolicy:
     """Check visibility and sharing privileges, locking the object first for writes."""
     table = _object_table(object_type)
     blocked_sql = "share_blocked" if object_type == "preset" else "FALSE AS share_blocked"
     lock_sql = " FOR UPDATE" if writing else ""
-    if writing:
-        connection.execute(text("SET LOCAL lock_timeout = '5s'"))
+    if writing and lock_timeout is not None:
+        if lock_timeout == "5s":
+            connection.execute(text("SET LOCAL lock_timeout = '5s'"))
+        else:
+            connection.execute(
+                text("SELECT set_config('lock_timeout', :lock_timeout, true)"),
+                {"lock_timeout": lock_timeout},
+            )
     row = connection.execute(
-        text(f"SELECT owner_user_id, can_reshare, {blocked_sql} FROM {table} "
+        text(f"SELECT owner_user_id, {blocked_sql} FROM {table} "
              f"WHERE id = :object_id AND deleted_at IS NULL{lock_sql}"),
         {"object_id": object_id},
     ).mappings().one_or_none()
@@ -190,11 +221,14 @@ def prepare_resharing(
         raise HTTPException(status_code=404, detail=not_found)
 
     is_owner = row["owner_user_id"] == user.id
-    if not (user.is_admin or is_owner):
-        require_access(connection, user, object_type, object_id, "view" if row["can_reshare"] else "owner")
+    can_manage = user.is_admin or is_owner
+    if not can_manage:
+        require_access(connection, user, object_type, object_id, "view")
+        if share_level(connection, user, object_type, object_id) != "reshare":
+            raise HTTPException(status_code=403, detail=_access_error_messages[object_type][1])
     if writing and row["share_blocked"] and is_owner and not user.is_admin:
         raise HTTPException(status_code=403, detail="Dieses Preset darf nicht geteilt werden")
-    return SharePolicy(row["owner_user_id"], user.is_admin or is_owner, row["can_reshare"], row["share_blocked"])
+    return SharePolicy(row["owner_user_id"], can_manage, row["share_blocked"])
 
 
 def deny_resharing(object_type: str) -> None:
@@ -268,7 +302,7 @@ def _validate_shares(
             raise ShareValidationError(f"Nutzer doppelt: {user_id}")
         seen.add(user_id)
 
-    allowed_levels = ("use",) if object_type in reshare_object_types else share_levels
+    allowed_levels = reshare_share_levels if object_type in reshare_object_types else share_levels
     for share in shares:
         access = share.get("access")
         if access not in allowed_levels:
@@ -331,27 +365,41 @@ def lock_user_resharing_objects(connection: Connection, user_id: str) -> list[tu
 
 
 def prune_reshares(connection: Connection, object_type: str, object_id: str) -> None:
-    """Delete delegations unreachable from direct grants or the owner of a locked object."""
+    """Delete delegations unreachable from direct reshare grants or the owner."""
     table = _object_table(object_type)
     connection.execute(
         text(f"""
             WITH RECURSIVE
-            target AS (SELECT owner_user_id, can_reshare FROM {table} WHERE id = :object_id),
-            shares AS (SELECT user_id, granted_by FROM object_shares
+            target AS (SELECT owner_user_id FROM {table} WHERE id = :object_id),
+            shares AS (SELECT user_id, granted_by, access FROM object_shares
                        WHERE object_type = :object_type AND object_id = :object_id),
-            reachable(user_id) AS (
-                (SELECT user_id FROM shares WHERE granted_by IS NULL
-                 UNION SELECT owner_user_id FROM target WHERE owner_user_id IS NOT NULL)
+            valid_resharers(user_id) AS (
+                SELECT share.user_id FROM shares AS share CROSS JOIN target
+                WHERE share.access = 'reshare' AND share.user_id IS NOT NULL
+                  AND (share.granted_by IS NULL OR share.granted_by = target.owner_user_id)
                 UNION
-                SELECT shares.user_id FROM shares
-                JOIN reachable ON reachable.user_id IS NULL OR reachable.user_id = shares.granted_by
-                WHERE shares.granted_by IS NOT NULL AND (SELECT can_reshare FROM target)
+                SELECT account.id FROM users AS account
+                WHERE EXISTS (
+                    SELECT 1 FROM shares AS global_share CROSS JOIN target
+                    WHERE global_share.user_id IS NULL AND global_share.access = 'reshare'
+                      AND (global_share.granted_by IS NULL OR global_share.granted_by = target.owner_user_id)
+                )
+                UNION
+                SELECT share.user_id FROM shares AS share
+                JOIN valid_resharers AS parent ON parent.user_id = share.granted_by
+                WHERE share.user_id IS NOT NULL AND share.access = 'reshare'
             )
             DELETE FROM object_shares AS share USING target
-            WHERE share.object_type = :object_type AND share.object_id = :object_id AND share.granted_by IS NOT NULL
-              AND (NOT target.can_reshare OR NOT EXISTS (
-                  SELECT 1 FROM reachable WHERE reachable.user_id IS NULL OR reachable.user_id = share.granted_by
-              ))
+            WHERE share.object_type = :object_type AND share.object_id = :object_id
+              AND share.granted_by IS NOT NULL AND share.granted_by IS DISTINCT FROM target.owner_user_id
+              AND NOT EXISTS (
+                  SELECT 1 FROM valid_resharers WHERE valid_resharers.user_id = share.granted_by
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM shares AS global_share
+                  WHERE global_share.user_id IS NULL AND global_share.access = 'reshare'
+                    AND (global_share.granted_by IS NULL OR global_share.granted_by = target.owner_user_id)
+              )
         """),
         {"object_type": object_type, "object_id": object_id},
     )
@@ -359,10 +407,15 @@ def prune_reshares(connection: Connection, object_type: str, object_id: str) -> 
 
 def replace_resharing(
     connection: Connection, object_type: str, object_id: str, shares: Sequence[Mapping[str, Any]],
-    policy: SharePolicy, grantor: str | None, can_reshare: bool | None,
+    policy: SharePolicy, grantor: str | None,
 ) -> None:
     """Replace the caller's scoped grants, then remove invalid delegations in the locked transaction."""
-    user_ids = _validate_shares(connection, object_type, policy.owner_id, shares, delegated=grantor is not None)
+    _validate_shares(connection, object_type, policy.owner_id, shares, delegated=grantor is not None)
+    validated = [
+        {"user_id": share.get("user_id"), "access": share.get("access")}
+        for share in shares
+    ]
+    user_ids = [share["user_id"] for share in validated]
     parameters = {"object_type": object_type, "object_id": object_id, "grantor": grantor, "user_ids": user_ids}
     grantor_filter = "AND share.granted_by = :grantor " if grantor is not None else ""
     connection.execute(
@@ -373,28 +426,53 @@ def replace_resharing(
         ),
         parameters,
     )
-    if user_ids:
+    if validated:
         conflict_action = (
             "DO UPDATE SET access = EXCLUDED.access, updated_at = now() "
             "WHERE object_shares.access IS DISTINCT FROM EXCLUDED.access"
-            if grantor is None else "DO NOTHING"
+            if grantor is None else
+            "DO UPDATE SET access = EXCLUDED.access, updated_at = now() "
+            "WHERE object_shares.granted_by = EXCLUDED.granted_by "
+            "AND object_shares.access IS DISTINCT FROM EXCLUDED.access"
         )
         connection.execute(
             text(
                 "INSERT INTO object_shares (object_type, object_id, user_id, access, granted_by) "
-                "SELECT :object_type, :object_id, user_id, 'use', :grantor FROM unnest(CAST(:user_ids AS text[])) AS ids(user_id) "
-                f"ON CONFLICT (object_type, object_id, (COALESCE(user_id, ''::text))) {conflict_action}"
+                "VALUES (:object_type, :object_id, :user_id, :access, :grantor) "
+                "ON CONFLICT (object_type, object_id, (COALESCE(user_id, ''::text))) "
+                f"{conflict_action}"
             ),
-            parameters,
-        )
-    if can_reshare is not None:
-        table = _object_table(object_type)
-        connection.execute(
-            text(f"UPDATE {table} SET can_reshare = :can_reshare "
-                 "WHERE id = :object_id AND can_reshare IS DISTINCT FROM :can_reshare"),
-            {"object_id": object_id, "can_reshare": can_reshare},
+            [{"object_type": object_type, "object_id": object_id, "grantor": grantor, **share} for share in validated],
         )
     prune_reshares(connection, object_type, object_id)
+
+
+def apply_resharing_changes(
+    connection: Connection,
+    object_type: str,
+    object_id: str,
+    shares_to_set: Sequence[Mapping[str, Any]],
+    user_ids_to_remove: Sequence[str | None],
+    policy: SharePolicy,
+    grantor: str | None,
+) -> None:
+    """Apply targeted changes while preserving grants outside the caller's scope."""
+    current = {
+        share["user_id"]: share["access"]
+        for share in list_shares(connection, object_type, object_id, granted_by=grantor)
+    }
+    for user_id in user_ids_to_remove:
+        current.pop(user_id, None)
+    for share in shares_to_set:
+        current[share.get("user_id")] = share.get("access")
+    replace_resharing(
+        connection,
+        object_type,
+        object_id,
+        [{"user_id": user_id, "access": access} for user_id, access in current.items()],
+        policy,
+        grantor,
+    )
 
 
 def set_owner(connection: Connection, object_type: str, object_id: str, user_id: str | None) -> None:

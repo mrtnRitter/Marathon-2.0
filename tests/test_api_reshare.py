@@ -50,7 +50,11 @@ def sharing(request, sharing_api):
 
     def put(actor, *recipients, access="use", **options):
         sign_in(app, users[actor])
-        shares = [{"user_id": users[name].id if name else None, "access": access} for name in recipients]
+        shares = [
+            {"user_id": users[name].id if name else None,
+             "access": access.get(name, "use") if isinstance(access, dict) else access}
+            for name in recipients
+        ]
         return client.put(path, json={"shares": shares, **options})
 
     return object_type, users, get, put
@@ -74,22 +78,33 @@ def _identity(user) -> dict:
 @pytest.mark.parametrize("initial_recipient", ["first", None])
 def test_reshare_from_individual_or_global_grant(sharing, initial_recipient):
     object_type, users, get, put = sharing
-    managed = _ok(put("owner", initial_recipient, can_reshare=True))
-    assert managed["can_manage"] is managed["can_reshare"] is True
+    managed = _ok(put("owner", initial_recipient, access="reshare"))
+    assert managed["can_manage"] is True
+    assert "can_reshare" not in managed
     if object_type == "preset":
         assert managed["share_blocked"] is False
     else:
         assert "share_blocked" not in managed
     delegated = _ok(put("first", "second"))
     assert delegated["can_manage"] is False
-    assert delegated["can_reshare"] is True
+    assert "can_reshare" not in delegated
     assert _grants(delegated) == {users["second"].id: _identity(users["first"])}
     assert _ok(get("admin"))["can_manage"] is True
 
 
+@pytest.mark.parametrize("actor", ["owner", "admin"])
+@pytest.mark.parametrize("level", ["use", "reshare"])
+def test_owner_and_admin_can_share_both_levels_with_all(sharing, actor, level):
+    _, _, get, put = sharing
+    response = _ok(put(actor, None, access=level))
+    assert {share["user_id"]: share["access"] for share in response["shares"]} == {None: level}
+    assert "can_reshare" not in response
+    assert {share["user_id"]: share["access"] for share in _ok(get(actor))["shares"]} == {None: level}
+
+
 def test_resharer_only_sees_and_replaces_own_grants(sharing):
     _, users, get, put = sharing
-    _ok(put("owner", "first", "second", can_reshare=True))
+    _ok(put("owner", "first", "second", access="reshare"))
     _ok(put("first", "third"))
     _ok(put("second", "fourth"))
     assert _grants(_ok(get("first"))) == {users["third"].id: _identity(users["first"])}
@@ -101,31 +116,35 @@ def test_resharer_only_sees_and_replaces_own_grants(sharing):
 
 def test_resharer_cannot_grant_to_all(sharing):
     _, _, _, put = sharing
-    _ok(put("owner", "first", can_reshare=True))
+    _ok(put("owner", "first", access="reshare"))
     response = put("first", None)
     assert (response.status_code, response.json()) == (422, {"detail": "Weitergabe nur an einzelne Nutzer"})
 
 
-def test_resharer_can_only_grant_use(sharing):
-    _, _, _, put = sharing
-    _ok(put("owner", "first", can_reshare=True))
-    response = put("first", "second", access="edit")
+def test_resharer_can_grant_use_and_reshare(sharing):
+    _, users, get, put = sharing
+    _ok(put("owner", "first", access="reshare"))
+    delegated = _ok(put("first", "second", "third", access={"second": "reshare", "third": "use"}))
+    assert _grants(delegated) == {users["second"].id: _identity(users["first"]), users["third"].id: _identity(users["first"])}
+    response = put("first", "fourth", access="edit")
     assert (response.status_code, response.json()) == (422, {"detail": "Ungültige Freigabestufe: edit"})
+    assert "can_reshare" not in _ok(get("first"))
 
 
 def test_resharer_cannot_grant_to_owner(sharing):
     _, _, _, put = sharing
-    _ok(put("owner", "first", can_reshare=True))
+    _ok(put("owner", "first", access="reshare"))
     response = put("first", "owner")
     assert (response.status_code, response.json()) == (422, {"detail": "Der Besitzer kann nicht freigegeben werden"})
 
 
-def test_resharer_cannot_change_can_reshare(sharing):
+def test_use_recipient_cannot_share(sharing):
     object_type, _, get, put = sharing
-    _ok(put("owner", "first", can_reshare=True))
-    response = put("first", "second", can_reshare=False)
+    owner_response = _ok(put("owner", "first", access="use", can_reshare=True))
+    assert "can_reshare" not in owner_response
+    response = put("first", "second", access="reshare", can_reshare=False)
     assert (response.status_code, response.json()) == (403, {"detail": _forbidden(object_type)})
-    assert _ok(get("first"))["shares"] == []
+    assert get("first").status_code == 403
 
 
 def _forbidden(object_type):
@@ -144,32 +163,38 @@ def test_hidden_or_not_allowed_to_reshare(sharing):
 
 def test_existing_grants_keep_provenance(sharing):
     _, users, get, put = sharing
-    _ok(put("owner", "first", "second", can_reshare=True))
+    _ok(put("owner", "first", "second", access="reshare"))
     _ok(put("first", "third"))
     assert _ok(put("second", "first", "third"))["shares"] == []
     expected = {users["first"].id: None, users["second"].id: None, users["third"].id: _identity(users["first"])}
     assert _grants(_ok(get("owner"))) == expected
-    assert _grants(_ok(put("admin", "first", "second", "third", "fourth"))) == expected | {users["fourth"].id: None}
+    assert _grants(_ok(put(
+        "admin", "first", "second", "third", "fourth",
+        access={"first": "reshare", "second": "reshare", "third": "use", "fourth": "use"},
+    ))) == expected | {users["fourth"].id: None}
 
 
-@pytest.mark.parametrize("disable", [False, True])
-def test_reshare_revocation_cascades_two_levels(sharing, disable):
+@pytest.mark.parametrize("lower_to_use", [False, True])
+def test_reshare_revocation_cascades_two_levels(sharing, lower_to_use):
     _, users, get, put = sharing
-    _ok(put("owner", "first", "fourth", can_reshare=True))
-    _ok(put("first", "second"))
+    _ok(put("owner", "first", "fourth", access="reshare"))
+    _ok(put("first", "second", access="reshare"))
     _ok(put("second", "third"))
-    remaining = ["first", "fourth"] if disable else ["fourth"]
-    submitted = [*remaining, "second", "third"]
-    options = {"can_reshare": False} if disable else {}
-    assert _grants(_ok(put("owner", *submitted, **options))) == {users[name].id: None for name in remaining}
+    if lower_to_use:
+        _ok(put("first", "second", access="use"))
+        expected = {users["first"].id: None, users["fourth"].id: None, users["second"].id: _identity(users["first"])}
+    else:
+        expected = {users["fourth"].id: None}
+        _ok(put("owner", "fourth", access="reshare"))
+    assert _grants(_ok(get("owner"))) == expected
     assert get("third").status_code == 404
 
 
 def test_mutual_reshares_expire_when_global_grant_is_removed(sharing):
     _, users, get, put = sharing
-    _ok(put("owner", None, "fourth", can_reshare=True))
-    _ok(put("first", "second"))
-    _ok(put("second", "first"))
+    _ok(put("owner", None, "fourth", access="reshare"))
+    _ok(put("first", "second", access="reshare"))
+    _ok(put("second", "first", access="reshare"))
     surviving_grants = {users["fourth"].id: None}
     assert _grants(_ok(get("owner"))) == surviving_grants | {
         None: None, users["first"].id: _identity(users["second"]), users["second"].id: _identity(users["first"]),
@@ -182,11 +207,14 @@ def test_delete_user_revokes_reshare_descendants_on_all_objects(sharing_api):
     app, client, _, users, ids = sharing_api
     paths = [f"/api/v1/access/{object_type}/{object_id}/shares" for object_type, object_id in ids.items()]
     for path in paths:
-        for actor, recipients in (("owner", ("first", "fourth")), ("first", ("second",)), ("second", ("third",))):
+        for actor, recipients, level in (
+            ("owner", ("first", "fourth"), "reshare"),
+            ("first", ("second",), "reshare"),
+            ("second", ("third",), "use"),
+        ):
             sign_in(app, users[actor])
-            shares = [{"user_id": users[name].id, "access": "use"} for name in recipients]
-            options = {"can_reshare": True} if actor == "owner" else {}
-            _ok(client.put(path, json={"shares": shares} | options))
+            shares = [{"user_id": users[name].id, "access": level} for name in recipients]
+            _ok(client.put(path, json={"shares": shares}))
 
     sign_in(app, users["admin"])
     response = client.delete(f"/api/v1/users/{users['first'].id}")
@@ -198,8 +226,8 @@ def test_delete_user_rolls_back_if_affected_object_is_locked(sharing_api):
     app, client, engine, users, ids = sharing_api
     sign_in(app, users["admin"])
     path = f"/api/v1/access/profile/{ids['profile']}/shares"
-    shares = [{"user_id": users["first"].id, "access": "use"}]
-    before = _ok(client.put(path, json={"shares": shares, "can_reshare": True}))
+    shares = [{"user_id": users["first"].id, "access": "reshare"}]
+    before = _ok(client.put(path, json={"shares": shares}))
     user_path = f"/api/v1/users/{users['first'].id}"
 
     def bound_test_query(connection):
@@ -233,22 +261,22 @@ def test_blocked_preset_owner_can_read_but_not_write(sharing_api):
         response = client.put(path, json=payload | options)
         assert (response.status_code, response.json()) == (403, {"detail": "Dieses Preset darf nicht geteilt werden"})
     sign_in(app, users["admin"])
-    assert _ok(client.put(path, json=payload | {"can_reshare": True}))["can_reshare"] is True
+    managed = _ok(client.put(path, json=payload | {"can_reshare": True}))
+    assert "can_reshare" not in managed
 
 
-def test_profile_entry_can_share(sharing_api):
+def test_profile_shares_use_reshare_level_and_hide_legacy_field(sharing_api):
     app, client, _, users, ids = sharing_api
     shares_path = f"/api/v1/access/profile/{ids['profile']}/shares"
-    profile_path = f"/api/v1/profiles/{ids['profile']}"
-    shares = [{"user_id": users["first"].id, "access": "use"}]
-    for actor in ("owner", "admin"):
-        sign_in(app, users[actor])
-        assert _ok(client.get(profile_path))["can_share"] is True
-    for allowed in (False, True):
-        sign_in(app, users["owner"])
-        _ok(client.put(shares_path, json={"shares": shares, "can_reshare": allowed}))
-        sign_in(app, users["first"])
-        assert _ok(client.get(profile_path))["can_share"] is allowed
+    sign_in(app, users["owner"])
+    response = _ok(client.put(shares_path, json={
+        "shares": [{"user_id": users["first"].id, "access": "reshare"}], "can_reshare": True,
+    }))
+    assert "can_reshare" not in response
+    sign_in(app, users["first"])
+    received = _ok(client.get(shares_path))
+    assert received["can_manage"] is False
+    assert "can_reshare" not in received
 
 
 def test_reshare_lock_timeout_is_atomic(sharing_api):
@@ -265,7 +293,7 @@ def test_reshare_lock_timeout_is_atomic(sharing_api):
         event.listen(engine, "begin", bound_test_query)
         try:
             response = client.put(path, json={
-                "shares": [{"user_id": users["first"].id, "access": "use"}], "can_reshare": True,
+                "shares": [{"user_id": users["first"].id, "access": "reshare"}],
             })
         finally:
             event.remove(engine, "begin", bound_test_query)
@@ -290,14 +318,17 @@ def test_workflow_shares_ignore_can_reshare_and_keep_response(sharing_api):
 
 def test_three_level_chain_survives_with_root(sharing):
     _, users, get, put = sharing
-    _ok(put("owner", "first", can_reshare=True))
-    _ok(put("first", "second"))
-    _ok(put("second", "third"))
+    _ok(put("owner", "first", access="reshare"))
+    _ok(put("first", "second", access="reshare"))
+    _ok(put("second", "third", access="reshare"))
     _ok(put("third", "fourth"))
     expected = {users["first"].id: None, users["second"].id: _identity(users["first"]),
                 users["third"].id: _identity(users["second"]), users["fourth"].id: _identity(users["third"])}
     assert _grants(_ok(get("owner"))) == expected
-    assert _grants(_ok(put("owner", "first", "second", "third", "fourth"))) == expected
+    assert _grants(_ok(put(
+        "owner", "first", "second", "third", "fourth",
+        access={"first": "reshare", "second": "reshare", "third": "reshare", "fourth": "use"},
+    ))) == expected
 
 
 def test_share_deadlock_rolls_back(sharing_api, monkeypatch):
