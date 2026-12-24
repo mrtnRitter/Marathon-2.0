@@ -14,6 +14,7 @@ import { use_data } from '../data/use_data'
 import { subscribe_live } from '../data/live'
 import { format_datetime } from '../lib/format'
 import { module_entry_matches, module_filter_counts, module_has_visible_entries, owner_label, type ModuleEntryMatch, type ModuleFilter } from '../lib/module_filters'
+import { module_column_widths, module_table_columns } from '../lib/module_tables'
 import { deletable_entries, group_module_presets, preset_share_label, share_selection_state } from '../lib/module_presets'
 import { preset_creation_basis } from '../lib/presets'
 import { profile_share_label } from '../lib/profiles'
@@ -27,9 +28,17 @@ type ShareObject = { object_type: 'preset' | 'profile'; object_id: string }
 const error_message = (error: unknown): string =>
   error instanceof ApiError ? error.detail : error instanceof Error ? error.message : String(error)
 
-function ProfilesSection({ module_type, profiles, selected, on_selection_change, on_open }: {
+const table_columns = (widths: string[], with_kind = false) => (
+  <colgroup>
+    <col /><col />{with_kind && <col />}
+    {widths.map((width, index) => <col key={module_table_columns[index + 1]} style={{ width }} />)}
+  </colgroup>
+)
+
+function ProfilesSection({ module_type, profiles, column_widths, selected, on_selection_change, on_open }: {
   module_type: ModuleType
   profiles: Profile[]
+  column_widths: string[]
   selected: string[]
   on_selection_change: (ids: string[]) => void
   on_open: (profile: Profile) => void
@@ -46,12 +55,8 @@ function ProfilesSection({ module_type, profiles, selected, on_selection_change,
     <section className="modules-section">
       <h3>Profile</h3>
       <div className="data-table-frame"><div className="data-table-wrap">
-        <table className="data-table modules-table">
-          <colgroup>
-            <col className="modules-column-selection" /><col className={multiple_kinds ? 'modules-column-name-profile' : 'modules-column-name'} />{multiple_kinds && <col className="modules-column-kind" />}
-            <col className="modules-column-owner" /><col className="modules-column-share" />
-            <col className="modules-column-revision" /><col className="modules-column-updated" />
-          </colgroup>
+        <table className="data-table">
+          {table_columns(column_widths, multiple_kinds)}
           <thead><tr>
             <th className="data-table-check">
               {selectable_profiles.length > 0 && <input type="checkbox" aria-label="Alle Profile auswählen" checked={selected_all}
@@ -65,7 +70,6 @@ function ProfilesSection({ module_type, profiles, selected, on_selection_change,
           <tbody>{profiles.map(profile => {
             const can_select = profile.can_edit || profile.can_share
             const is_selected = selected.includes(profile.id)
-            const updated_at = format_datetime(profile.updated_at)
             return (
               <tr key={profile.id} className={is_selected ? 'selected' : undefined}
                 onClick={() => can_select && on_selection_change([profile.id])}
@@ -74,12 +78,12 @@ function ProfilesSection({ module_type, profiles, selected, on_selection_change,
                   {can_select && <input type="checkbox" aria-label={`Profil ${profile.name} auswählen`} checked={is_selected}
                     onChange={event => on_selection_change(event.currentTarget.checked ? [...selected, profile.id] : selected.filter(id => id !== profile.id))} />}
                 </td>
-                <td className="modules-table-name" title={profile.name}><button type="button" className="list-name" onClick={event => { event.stopPropagation(); on_open(profile) }} onDoubleClick={event => event.stopPropagation()}>{profile.name}</button></td>
-                {multiple_kinds && <td title={kind_labels.get(profile.kind) ?? profile.kind}>{kind_labels.get(profile.kind) ?? profile.kind}</td>}
-                <td title={owner_label(profile.owner)}>{owner_label(profile.owner)}</td>
-                <td title={profile_share_label(profile)}>{profile_share_label(profile)}</td>
-                <td title={String(profile.revision)}>{profile.revision}</td>
-                <td title={updated_at}>{updated_at}</td>
+                <td><button type="button" className="list-name" onClick={event => { event.stopPropagation(); on_open(profile) }} onDoubleClick={event => event.stopPropagation()}>{profile.name}</button></td>
+                {multiple_kinds && <td>{kind_labels.get(profile.kind) ?? profile.kind}</td>}
+                <td>{owner_label(profile.owner)}</td>
+                <td>{profile_share_label(profile)}</td>
+                <td>{profile.revision}</td>
+                <td>{format_datetime(profile.updated_at)}</td>
               </tr>
             )
           })}</tbody>
@@ -185,6 +189,11 @@ export function ModulesPage() {
   const selected_presets = selected_module_presets.filter(preset => selected_preset_ids.includes(preset.id))
   const selected_profiles = selected_module_profiles.filter(profile => selected_profile_ids.includes(profile.id))
   const selected_entries = [...selected_presets, ...selected_profiles]
+  const preset_share_text = (preset: Preset) => !preset.can_edit ? '–' : shares_loading ? 'Lade' : preset_share_label(shares_data[preset.id]?.shares)
+  const column_widths = module_column_widths([
+    ...selected_module_presets.map(preset => [preset.name, owner_label(preset.owner), preset_share_text(preset), String(preset.revision), format_datetime(preset.updated_at)]),
+    ...selected_module_profiles.map(profile => [profile.name, owner_label(profile.owner), profile_share_label(profile), String(profile.revision), format_datetime(profile.updated_at)]),
+  ])
   const can_share = share_selection_state(selected_entries).enabled
   const deletable_selection = deletable_entries(selected_entries)
   const deletable_selected_entries: DeleteEntry[] = deletable_selection.map(entry =>
@@ -295,12 +304,8 @@ export function ModulesPage() {
                   <div className="modules-section-heading"><h3>Presets</h3></div>
                   {shares_state.key === preset_key && shares_state.error && <p className="modules-error" role="alert">{shares_state.error}</p>}
                   <div className="data-table-frame"><div className="data-table-wrap">
-                    <table className="data-table modules-table">
-                      <colgroup>
-                        <col className="modules-column-selection" /><col className="modules-column-name" />
-                        <col className="modules-column-owner" /><col className="modules-column-share" />
-                        <col className="modules-column-revision" /><col className="modules-column-updated" />
-                      </colgroup>
+                    <table className="data-table">
+                      {table_columns(column_widths)}
                       <thead><tr>
                         <th className="data-table-check">
                           {selectable_preset_ids.length > 0 && <input type="checkbox" aria-label="Alle Presets auswählen"
@@ -315,7 +320,6 @@ export function ModulesPage() {
                       <tbody>{selected_module_presets.map(preset => {
                         const selectable = preset.can_edit || preset.can_share
                         const selected = selected_preset_ids.includes(preset.id)
-                        const updated_at = format_datetime(preset.updated_at)
                         return (
                           <tr key={preset.id} className={selected ? 'selected' : undefined}
                             onClick={() => selectable && set_selected_preset_ids([preset.id])}
@@ -324,11 +328,11 @@ export function ModulesPage() {
                               {selectable && <input type="checkbox" aria-label={`Preset ${preset.name} auswählen`} checked={selected}
                                 onChange={event => set_selected_preset_ids(event.currentTarget.checked ? [...selected_preset_ids.filter(id => selectable_preset_ids.includes(id)), preset.id] : selected_preset_ids.filter(id => id !== preset.id))} />}
                             </td>
-                            <td className="modules-table-name" title={preset.name}><button type="button" className="list-name" onClick={event => { event.stopPropagation(); set_panel_state({ module_type: selected_module, preset }) }} onDoubleClick={event => event.stopPropagation()}>{preset.name}</button></td>
-                            <td title={owner_label(preset.owner)}>{owner_label(preset.owner)}</td>
-                            <td title={!preset.can_edit ? '–' : shares_loading ? 'Lade' : preset_share_label(shares_data[preset.id]?.shares)}>{!preset.can_edit ? '–' : shares_loading ? 'Lade' : preset_share_label(shares_data[preset.id]?.shares)}</td>
-                            <td title={String(preset.revision)}>{preset.revision}</td>
-                            <td title={updated_at}>{updated_at}</td>
+                            <td><button type="button" className="list-name" onClick={event => { event.stopPropagation(); set_panel_state({ module_type: selected_module, preset }) }} onDoubleClick={event => event.stopPropagation()}>{preset.name}</button></td>
+                            <td>{owner_label(preset.owner)}</td>
+                            <td>{preset_share_text(preset)}</td>
+                            <td>{preset.revision}</td>
+                            <td>{format_datetime(preset.updated_at)}</td>
                           </tr>
                         )
                       })}</tbody>
@@ -336,7 +340,7 @@ export function ModulesPage() {
                     {!presets_state.loading && selected_module_presets.length === 0 && <div className="data-table-empty">Keine passenden Presets</div>}
                   </div></div>
                 </section>
-                <ProfilesSection module_type={selected_module} profiles={selected_module_profiles}
+                <ProfilesSection module_type={selected_module} profiles={selected_module_profiles} column_widths={column_widths}
                   selected={selected_profile_ids} on_selection_change={set_selected_profile_ids}
                   on_open={profile => set_profile_panel_state({ module_type: selected_module, profile })} />
               </section>

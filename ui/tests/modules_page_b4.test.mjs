@@ -5,6 +5,7 @@ import * as jsx_runtime from 'react/jsx-runtime'
 import { transformSync } from 'rolldown/utils'
 import * as module_filters from '../src/lib/module_filters.ts'
 import * as module_presets from '../src/lib/module_presets.ts'
+import * as module_tables from '../src/lib/module_tables.ts'
 import * as preset_logic from '../src/lib/presets.ts'
 import { module_profile_refs, profile_share_label } from '../src/lib/profiles.ts'
 
@@ -63,6 +64,7 @@ function setup({ role = 'admin', module_types = [module_type], presets = [preset
     '../lib/format': { format_datetime: () => '–' },
     '../lib/module_filters': module_filters,
     '../lib/module_presets': module_presets,
+    '../lib/module_tables': module_tables,
     '../lib/presets': preset_logic,
     '../lib/profiles': { module_profile_refs, profile_share_label },
   }
@@ -324,58 +326,28 @@ test('Module: unmount aborts every pending share request and ignores late result
 })
 
 
-test('Module: Preset- und Profiltabellen teilen Prozentbreiten und Text-Tooltips', () => {
-  const multiple_profile_kinds = { ...module_type, profiles: [{ kind: 'a', label: 'Art A' }, { kind: 'b', label: 'Art B' }] }
-  const tables = find_all(setup({
-    module_types: [multiple_profile_kinds],
-    presets: [{ ...preset, revision: 3, updated_at: '2026-02-03T04:05:06Z' }],
-    profiles: [{ ...profile, kind: 'a', revision: 7, updated_at: '2026-03-04T05:06:07Z' }],
-  })(), node => node.type === 'table' && node.props.className === 'data-table modules-table')
-  const columns = table => find(table, node => node.type === 'colgroup').props.children.filter(Boolean).map(column => column.props.className ?? null)
-  const preset_columns = columns(tables[0])
-  const profile_columns = columns(tables[1])
-  const stylesheet = readFileSync(new URL('../src/pages/ModulesPage.css', import.meta.url), 'utf8')
-  const shared_stylesheet = readFileSync(new URL('../src/components/DataTable.css', import.meta.url), 'utf8')
-  const column_width = name => {
-    const width = stylesheet.match(new RegExp(`\\.${name}\\s*\\{[^}]*?width:\\s*([^;]+);`))
-    assert.ok(width, `${name} benötigt eine feste Breite im Stylesheet`)
-    return width[1]
+
+test('Module: Preset- und Profiltabellen teilen Spaltenbreiten nach dem längsten Inhalt', () => {
+  const table_widths = options => find_all(setup(options)(), node => node.type === 'table').map(table =>
+    find(table, node => node.type === 'colgroup').props.children.flat().filter(Boolean).map(column => column.props.style?.width ?? null))
+  const short_tables = table_widths({ presets: [{ ...preset, revision: 1 }], profiles: [{ ...profile, revision: 2 }] })
+  const long_tables = table_widths({ presets: [{ ...preset, revision: 1 }], profiles: [{ ...profile, revision: 1234567890123 }] })
+
+  for (const [preset_widths, profile_widths] of [short_tables, long_tables]) {
+    assert.deepEqual(profile_widths, preset_widths)
+    assert.deepEqual(preset_widths.slice(0, 2), [null, null])
+    assert.equal(preset_widths.length, 6)
+    assert.ok(preset_widths.slice(2).reduce((sum, width) => sum + parseFloat(width), 0) < 100)
   }
+  assert.ok(parseFloat(long_tables[0][4]) > parseFloat(short_tables[0][4]))
 
-  assert.equal(tables.length, 2)
-  assert.match(stylesheet, /\.modules-table\s*\{[^}]*table-layout:\s*fixed/)
-  assert.match(stylesheet, /\.modules-table\s*\{[^}]*width:\s*calc\(100% - var\(--space-6\)\)/)
-  assert.deepEqual(preset_columns, [
-    'modules-column-selection', 'modules-column-name', 'modules-column-owner', 'modules-column-share', 'modules-column-revision', 'modules-column-updated',
-  ])
-  assert.deepEqual(profile_columns, [
-    'modules-column-selection', 'modules-column-name-profile', 'modules-column-kind', 'modules-column-owner', 'modules-column-share', 'modules-column-revision', 'modules-column-updated',
-  ])
-  assert.equal(column_width('modules-column-selection'), 'var(--space-6)')
-  assert.equal(column_width('modules-column-name'), '34%')
-  assert.equal(column_width('modules-column-name-profile'), '20%')
-  assert.equal(column_width('modules-column-kind'), '14%')
-  assert.equal(column_width('modules-column-owner'), '18%')
-  assert.equal(column_width('modules-column-share'), '14%')
-  assert.equal(column_width('modules-column-revision'), '10%')
-  assert.equal(column_width('modules-column-updated'), '24%')
-  assert.match(stylesheet, /\.modules-table td\s*\{[^}]*text-overflow:\s*ellipsis/)
-  assert.match(shared_stylesheet, /\.data-table td\s*\{[^}]*white-space:\s*nowrap/)
-  assert.doesNotMatch(stylesheet, /overflow-wrap:\s*anywhere/)
-  assert.match(stylesheet, /\.modules-table-name\s*\{[^}]*white-space:\s*nowrap/)
-  assert.match(stylesheet, /\.modules-table-name \.list-name\s*\{[^}]*text-overflow:\s*ellipsis/)
+  // Headers set the minimum: 'Name' 4, 'Besitzer' 8, 'Freigabe' 8, 'Stand' 5; the date sets 16; plus padding per column.
+  const padding = 24 / (0.6 * 12)
+  assert.deepEqual(module_tables.module_column_widths([['Ab', 'Server', 'Alle', '1', '24.12.2026 10:00']]),
+    [8, 8, 5, 16].map(length => `${(100 * (length + padding) / (41 + 5 * padding)).toFixed(2)}%`))
 
-  const preset_cells = find_all(tables[0], node => node.type === 'td')
-  const profile_cells = find_all(tables[1], node => node.type === 'td')
-  assert.equal(preset_cells[1].props.title, preset.name)
-  assert.equal(preset_cells[2].props.title, preset_cells[2].props.children)
-  assert.equal(preset_cells[3].props.title, preset_cells[3].props.children)
-  assert.equal(profile_cells[1].props.title, profile.name)
-  assert.equal(profile_cells[2].props.title, 'Art A')
-  assert.equal(preset_cells[4].props.title, String(preset_cells[4].props.children))
-  assert.equal(preset_cells[5].props.title, preset_cells[5].props.children)
-  assert.equal(profile_cells[3].props.title, profile_cells[3].props.children)
-  assert.equal(profile_cells[4].props.title, profile_cells[4].props.children)
-  assert.equal(profile_cells[5].props.title, String(profile_cells[5].props.children))
-  assert.equal(profile_cells[6].props.title, profile_cells[6].props.children)
+  const stylesheet = readFileSync(new URL('../src/pages/ModulesPage.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(stylesheet, /\.list-name|table-layout|modules-column/)
+  const name_cell = find(setup()(), node => node.type === 'td' && node.props.children?.props?.className === 'list-name')
+  assert.equal(name_cell.props.className, undefined)
 })
