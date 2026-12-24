@@ -30,6 +30,8 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - **E72** Teilen – aus dem Standard-Preset darf jeder ableiten, dem es freigegeben ist – sonst könnten Nutzer keine Presets mehr anlegen
 - **E73** Teilen – Profile: Sperre von „Neues Profil …“ nur in der Oberfläche – der Server kennt die Herkunft eines Profils nicht, sichtbare Werte sind ohnehin abschreibbar
 - **E74** Teilen – Mehrfach-Teilen über eine Batch-Route in einer Transaktion – keine halb gespeicherte Auswahl
+- **E75** Hinweise auf neue Stände – der Server entscheidet für Workflow-Liste und Editor mit einer Regel (`POST …/notices`), der Editor blendet nur übernommene Verweise aus – zwei Umsetzungen derselben Regel waren auseinandergelaufen (Martin)
+- **E76** Hinweise auf neue Stände – ein ausgeblendetes `_preset` unterdrückt den Preset-Hinweis nicht, weder in der Liste noch im Editor (Martin)
 - Entschieden: Die Fachlogik aus `TOOLBOX`, Searcher und `ES-ARK-API` wird als Marathon-Code nachgebaut, ohne Abhängigkeit auf diese Tools (Martin); neue Fremdpakete kommen mit Kern und Worker-Client oder als Zusatzprogramm (Entscheidung Dev & Prod: neue Abhängigkeiten = Kern-Update)
 
 ### Release Modul „Wenn“ (Weiche)
