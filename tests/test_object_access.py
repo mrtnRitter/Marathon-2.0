@@ -260,7 +260,7 @@ def test_owner_records_display_names_and_actor_names(access_context):
             "display_name": "Owner Name",
         }
         assert owner_record(connection, "workflow", "wf-b") is None
-        assert owner_display(None) == "Admin"
+        assert owner_display(None) == "Server"
         assert owner_display({"display_name": "Owner Name", "email": "owner@access.test"}) == "Owner Name"
         assert owner_display({"display_name": "", "email": "owner@access.test"}) == "owner@access.test"
         assert actor_name(users["owner"]) == "Owner Name"

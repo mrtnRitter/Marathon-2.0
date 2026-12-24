@@ -91,7 +91,7 @@ export function share_delta(
 
 /** Format the number of entries that currently grant access. */
 export function mixed_share_label(count: number, total: number): string | null {
-  return count < total ? `bei ${count} von ${total}` : null
+  return count < total ? `in ${count} von ${total} Einträgen` : null
 }
 
 /** Resolve the dialog mode for preset and profile responses. */

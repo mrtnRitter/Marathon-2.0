@@ -90,6 +90,14 @@ function find(node, matches) {
   return find(node.props.children, matches)
 }
 
+function find_all(node, matches) {
+  if (Array.isArray(node)) return node.flatMap(child => find_all(child, matches))
+  if (!node?.props) return []
+  const found = matches(node) ? [node] : []
+  const children = typeof node.type === 'function' ? node.type(node.props) : node.props.children
+  return [...found, ...find_all(children, matches)]
+}
+
 for (const [kind, entry, panel_type] of [['preset', preset, 'PresetPanel'], ['profile', profile, 'ProfilePanel']]) {
   test(`B4: ${kind} name click and row double-click open the same entry settings`, () => {
     for (const role of ['admin', 'user']) {
@@ -313,4 +321,32 @@ test('Module: unmount aborts every pending share request and ignores late result
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(render.late_updates(), 0)
   }
+})
+
+
+test('Module: Preset- und Profiltabellen teilen feste Spaltenbreiten', () => {
+  const multiple_profile_kinds = { ...module_type, profiles: [{ kind: 'a', label: 'Art A' }, { kind: 'b', label: 'Art B' }] }
+  const tables = find_all(setup({ module_types: [multiple_profile_kinds] })(), node => node.type === 'table' && node.props.className === 'data-table modules-table')
+  const columns = table => find(table, node => node.type === 'colgroup').props.children.filter(Boolean).map(column => column.props.className ?? null)
+  const preset_columns = columns(tables[0])
+  const profile_columns = columns(tables[1])
+  const stylesheet = readFileSync(new URL('../src/pages/ModulesPage.css', import.meta.url), 'utf8')
+  const column_width = name => {
+    const width = stylesheet.match(new RegExp(`\\.${name}\\s*\\{[^}]*?width:\\s*([^;]+);`))
+    assert.ok(width, `${name} benötigt eine feste Breite im Stylesheet`)
+    return width[1]
+  }
+
+  assert.equal(tables.length, 2)
+  assert.match(stylesheet, /\.modules-table\s*\{[^}]*table-layout:\s*fixed/)
+  assert.deepEqual(preset_columns, [
+    'modules-column-selection', null, 'modules-column-owner', 'modules-column-share', 'modules-column-revision', 'modules-column-updated',
+  ])
+  assert.deepEqual(profile_columns, [
+    'modules-column-selection', null, 'modules-column-kind', 'modules-column-owner', 'modules-column-share', 'modules-column-revision', 'modules-column-updated',
+  ])
+  for (const [preset_index, profile_index] of [[0, 0], [2, 3], [3, 4], [4, 5], [5, 6]]) {
+    assert.equal(column_width(preset_columns[preset_index]), column_width(profile_columns[profile_index]))
+  }
+  assert.equal(column_width('modules-column-kind'), '12ch')
 })

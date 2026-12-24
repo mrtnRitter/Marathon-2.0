@@ -282,10 +282,14 @@ export function WorkflowDetailPage() {
       </SlidePanel>
       <SlidePanel open={start_prompt !== null} title="Auf welchem Rechner starten?" icon="play"
         on_close={() => { if (!binding && !busy) set_start_prompt(null) }} actions={[
-          ...(start_prompt?.bound ? [{ label: start_prompt.bound.label, icon: 'play', on_click: () => { set_start_prompt(null); void run_start() }, disabled: binding || busy }] : []),
           { label: 'Abbrechen', icon: 'close', on_click: () => set_start_prompt(null), disabled: binding || busy },
+          ...(start_prompt?.here ? [{ label: start_prompt.here.label, icon: 'play', primary: !start_prompt.bound,
+            on_click: () => { void choose_here() }, disabled: !can_edit || dirty || binding || busy,
+            title: dirty ? 'Erst speichern oder verwerfen' : undefined }] : []),
+          ...(start_prompt?.bound ? [{ label: start_prompt.bound.label, icon: 'play', primary: true,
+            on_click: () => { set_start_prompt(null); void run_start() }, disabled: binding || busy }] : []),
         ]}>
-        {start_prompt?.here && <span title={dirty ? 'Erst speichern oder verwerfen' : undefined}><Button label={start_prompt.here.label} variant="primary" on_click={() => { void choose_here() }} disabled={!can_edit || dirty || binding || busy} /></span>}
+        {null}
       </SlidePanel>
     </>
   )

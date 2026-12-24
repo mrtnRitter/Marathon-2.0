@@ -112,7 +112,7 @@ Auf der Seite „Nutzer“ kann ein Admin die Rolle „Nutzer“ oder „Admin�
 
 ### Teilen und Besitz
 
-Workflows gehören dem Nutzer, der sie anlegt oder dupliziert. Legt ein Admin einen Workflow an, ist der Besitzer „Admin“ (nur Admins). Admins haben immer vollen Zugriff. Neue Workflows sind privat.
+Workflows gehören dem Nutzer, der sie anlegt oder dupliziert. Legt ein Admin einen Workflow an, ist der Besitzer „Server“ (nur Admins). Admins haben immer vollen Zugriff. Neue Workflows sind privat.
 
 Besitzer und Admins öffnen „Teilen“ in der Workflow-Liste. Geteilt ist ein Workflow, sobald jemand eine Stufe hat. Die Zeile „Alle“ und jeder Nutzer bekommen per Icon „Zur Ansicht“, „Zur Verwendung“ oder „Zur Bearbeitung“; „×“ entfernt die Freigabe eines Nutzers, bei „Alle“ sämtliche Freigaben. Weitere Nutzer fügst Du über „Name oder E-Mail hinzufügen“ hinzu (Tab wechselt zwischen den Vorschlägen, Enter übernimmt). Die Filterleiste zeigt alle Nutzer oder die Nutzer je Stufe. Nur Admins wählen den „Besitzer“. Änderungen gelten mit „Speichern“. Die Liste zeigt die Spalten „Besitzer“ und „Zugriff“. Ein freigegebener Workflow gibt alle darin enthaltenen Bausteine mit frei.
 

@@ -86,6 +86,22 @@ function render_page({ active = false, loading = false, missing = false, tab = '
   return { set_dirty, set_mask_open, action, header, header_wrapper, starts: () => starts, navigations: () => navigations }
 }
 
+test('H1 start prompt puts cancel left and every start action in the footer', () => {
+  const source = read('pages/WorkflowDetailPage.tsx')
+  const title_index = source.indexOf('title="Auf welchem Rechner starten?"')
+  const actions_index = source.indexOf('actions={[', title_index)
+  const actions_end = source.indexOf(']}>', actions_index)
+  const body_end = source.indexOf('</SlidePanel>', actions_end)
+  const actions = source.slice(actions_index, actions_end)
+  const panel = source.slice(title_index, body_end)
+  assert.ok(title_index >= 0 && actions_index > title_index && actions_end > actions_index && body_end > actions_end)
+  const cancel_index = actions.indexOf("{ label: 'Abbrechen'")
+  const here_index = actions.indexOf('start_prompt?.here')
+  const bound_index = actions.indexOf('start_prompt?.bound')
+  assert.ok(cancel_index >= 0 && here_index > cancel_index && bound_index > here_index)
+  assert.doesNotMatch(panel, /<Button label={start_prompt\.here\.label}/)
+})
+
 function render_editor({ mode = 'edit', can_edit = true, actions_slot = {} } = {}) {
   const state = []
   let cursor = 0

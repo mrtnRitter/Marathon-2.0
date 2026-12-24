@@ -21,7 +21,7 @@ test('IconSize uses a class without forwarding size or strokeWidth', () => {
   assert.match(source, /<svg className=\{className\} width=\{size\} height=\{size\}[^\n]*strokeWidth=\{strokeWidth\}/)
   assert.match(source, /class_name[^\n]*'text-error'/)
   for (const [name, symbol] of [['stop-red', 'Square'], ['jobs-cancel-red', 'X'], ['delete-forever', 'Trash2']]) {
-    assert.match(source, new RegExp(`'${name}': ${symbol}\\b`))
+    assert.match(source, new RegExp(`(?:'${name}'|${name}): ${symbol}\\b`))
   }
   assert.match(source, /<Component[^\n]*className=\{class_name\}/)
 })
@@ -36,6 +36,14 @@ for (const [name, symbol] of [
     assert.match(component('Icon.tsx'), new RegExp(`(?:^|[,{]\\s*)(?:'${name}'|${name}): ${symbol}\\b`, 'm'))
   })
 }
+
+test('share levels use the requested Lucide icons', () => {
+  const source = component('Icon.tsx')
+  for (const [name, symbol] of [['forward', 'Forward'], ['circle-dashed', 'CircleDashed']]) {
+    assert.match(source, new RegExp(`\\b${symbol}\\b`))
+    assert.match(source, new RegExp(`(?:'${name}'|${name}): ${symbol}\\b`))
+  }
+})
 
 test('reprocess and restore use different icons', () => {
   const source = component('Icon.tsx')

@@ -104,7 +104,7 @@ test('share_delta returns only new or changed choices and removed rows', () => {
 })
 
 test('mixed_share_label shows the covered entry count only for partial access', () => {
-  assert.equal(share_form.mixed_share_label(2, 3), 'bei 2 von 3')
+  assert.equal(share_form.mixed_share_label(2, 3), 'in 2 von 3 Einträgen')
   assert.equal(share_form.mixed_share_label(3, 3), null)
 })
 

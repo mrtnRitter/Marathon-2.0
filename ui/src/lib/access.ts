@@ -24,7 +24,7 @@ export const share_options: { value: ShareAccess | ''; label: string }[] = [
 ]
 
 export function owner_label(owner: WorkflowOwner | null): string {
-  return owner === null ? 'Admin' : owner.display_name || owner.email
+  return owner === null ? 'Server' : owner.display_name || owner.email
 }
 
 export function is_lock_conflict(detail: string): boolean {

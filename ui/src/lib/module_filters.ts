@@ -14,9 +14,9 @@ export type ModuleFilterCounts = Record<ModuleFilter, number>
 
 const filters: ModuleFilter[] = ['all', 'own', 'shared_with_me', 'shared_by_me']
 
-/** Prefer the owner's display name, then email, then the Admin label. */
+/** Prefer the owner's display name, then email, then the Server label. */
 export function owner_label(owner: { display_name?: string | null; email?: string | null } | null | undefined): string {
-  return owner?.display_name || owner?.email || 'Admin'
+  return owner?.display_name || owner?.email || 'Server'
 }
 
 /** Match a preset or profile against one of the module page filters. */

@@ -182,9 +182,9 @@ def owner_record(connection: Connection, object_type: str, object_id: str) -> di
 
 
 def owner_display(owner: Mapping[str, Any] | None) -> str:
-    """Format a user's owner label, using Admin for ownerless objects."""
+    """Format a user's owner label, using Server for ownerless objects."""
     if owner is None:
-        return "Admin"
+        return "Server"
     return str(owner.get("display_name") or owner.get("email") or "")
 
 

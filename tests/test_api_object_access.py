@@ -159,7 +159,7 @@ def test_admin_share_intervention_events_and_owner_change(access_api, db_engine)
     ownerless = client.put("/api/v1/access/workflow/wf-a/owner", json={"user_id": None})
     assert ownerless.status_code == 200
     assert ownerless.json()["owner"] is None
-    assert _event_rows(db_engine)[-1]["text"] == "Besitzer geändert: " + (second_user.display_name or second_user.email) + " → Admin"
+    assert _event_rows(db_engine)[-1]["text"] == "Besitzer geändert: " + (second_user.display_name or second_user.email) + " → Server"
 
 
 

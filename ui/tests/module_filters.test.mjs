@@ -61,8 +61,8 @@ test('admins exclude modules with no own entries from the own filter', () => {
   assert.equal(module_has_visible_entries([foreign_entry], [], 'own', admin), false)
 })
 
-test('owner label prefers the display name, then email, then Admin', () => {
+test('owner label prefers the display name, then email, then Server', () => {
   assert.equal(owner_label({ display_name: 'Eva', email: 'e@x' }), 'Eva')
   assert.equal(owner_label({ display_name: '', email: 'e@x' }), 'e@x')
-  assert.equal(owner_label(null), 'Admin')
+  assert.equal(owner_label(null), 'Server')
 })

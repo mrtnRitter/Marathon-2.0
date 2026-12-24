@@ -288,7 +288,7 @@ def test_admin_trash_lists_and_restores_presets_but_users_cannot_restore(trash_c
     entry = next(item for item in listed.json() if item["id"] == preset["id"])
     assert entry["type"] == "preset"
     assert entry["name"] == "Warten im Papierkorb"
-    assert entry["owner"] == "Admin"
+    assert entry["owner"] == "Server"
     assert datetime.fromisoformat(entry["purge_at"]) == (
         datetime.fromisoformat(entry["deleted_at"]) + timedelta(days=trash_retention_days)
     )

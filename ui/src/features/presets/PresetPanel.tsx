@@ -47,9 +47,17 @@ export function PresetPanel({ module_type, preset, base_preset = null, is_admin,
   const initial_lists = normalize_preset_setting_lists(setting_order, source?.locked_keys ?? [], source?.hidden_keys ?? [])
   const [name, set_name] = useState(preset?.name ?? '')
   const [description, set_description] = useState(preset?.description ?? '')
-  const [settings, set_settings] = useState<Record<string, FieldValue>>(() => Object.fromEntries(
+  const initial_settings = Object.fromEntries(
     Object.entries({ ...default_settings(module_type), ...source?.settings }).filter(([key]) => !policy.omitted_keys.has(key)),
-  ))
+  )
+  const [settings, set_settings] = useState<Record<string, FieldValue>>(() => initial_settings)
+  const initial_preset = useRef(preset ? {
+    name: preset.name,
+    description: preset.description,
+    settings: initial_settings,
+    locked_keys: initial_lists.locked_keys,
+    hidden_keys: initial_lists.hidden_keys,
+  } : null).current
   const [locked_keys, set_locked_keys] = useState(initial_lists.locked_keys)
   const [hidden_keys, set_hidden_keys] = useState(initial_lists.hidden_keys)
   const [name_error, set_name_error] = useState('')
@@ -113,6 +121,20 @@ export function PresetPanel({ module_type, preset, base_preset = null, is_admin,
   const preset_flags = flags_for('_preset')
   const preset_icon_variants = preset_rule_icon_variants(preset_flags)
   const form_setting_errors = preset_form_setting_errors(module_type, settings)
+  const comparable_preset = (preset_name: string, preset_description: string, preset_settings: Record<string, FieldValue>,
+    preset_locked_keys: string[], preset_hidden_keys: string[]) => module_preset_update_body(
+      preset_name,
+      preset_description,
+      current_profile_settings(preset_settings, module_type, profile_data?.refs ?? {}, skip_profile_keys),
+      { locked_keys: preset_locked_keys, hidden_keys: preset_hidden_keys },
+      module_type,
+    )
+  const unchanged = Boolean(preset && initial_preset && JSON.stringify(comparable_preset(
+    name, description, settings, locked_keys, hidden_keys,
+  )) === JSON.stringify(comparable_preset(
+    initial_preset.name, initial_preset.description, initial_preset.settings,
+    initial_preset.locked_keys, initial_preset.hidden_keys,
+  )))
 
   const close = () => {
     const pending = pending_save.current
@@ -216,8 +238,9 @@ export function PresetPanel({ module_type, preset, base_preset = null, is_admin,
   return (
     <>
       <SlidePanel open title={preset?.name ?? 'Neues Preset'} icon="presets" on_close={close} actions={[
-        ...(can_edit ? [{ label: preset ? 'Speichern' : 'Anlegen', icon: preset ? 'save' : 'plus', primary: true, on_click: save, disabled: saving || !name_check_ready || Boolean(name_conflict) }] : []),
         { label: 'Abbrechen', icon: 'close', on_click: close },
+        ...(can_edit ? [{ label: preset ? 'Speichern' : 'Anlegen', icon: preset ? 'save' : 'plus', primary: true, on_click: save,
+          disabled: saving || !name_check_ready || Boolean(name_conflict) || Boolean(preset && unchanged) }] : []),
       ]}>
         {form_error && <p className="modules-error" role="alert">{form_error}</p>}
         {can_edit && name_check_error && <p className="modules-error" role="alert">{name_check_error}</p>}

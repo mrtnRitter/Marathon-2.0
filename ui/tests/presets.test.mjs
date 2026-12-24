@@ -126,7 +126,11 @@ test('preset name validation ignores module names and excludes the current prese
 
 async function render_preset_panel(component_path, export_name, props, state_overrides = {}) {
   const panel = await load_preset_panel(component_path, export_name, props, { state_overrides })
-  const controls = panel.render()
+  let controls = panel.render()
+  if (props.preset) {
+    panel.find(controls, 'textarea', field => field.id === 'module-preset-description').props.onChange({ target: { value: 'Geändert' } })
+    controls = panel.render()
+  }
   const action = controls.props.actions?.find(item => item.primary) ?? panel.find(controls, 'Button', props => props.label === 'Anlegen')?.props
   assert.ok(action, 'Anlegen fehlt')
   await action.on_click()
@@ -214,6 +218,55 @@ async function load_preset_panel(component_path, export_name, props, { state_ove
   return { render, find, calls, unmount: () => cleanup?.() }
 }
 
+function change_panel_description(panel, value = 'Geändert') {
+  panel.find(panel.render(), 'textarea', props => props.id === 'module-preset-description').props.onChange({ target: { value } })
+}
+
+test('preset panel saves only changed values and rules and keeps H1 footer order', async () => {
+  const module_type = { id: 'module', settings: [{ key: 'quality', label: 'Qualität', type: 'text', default: 'hoch' }] }
+  const preset = {
+    id: 'preset', can_edit: true, name: 'Original', description: 'Kurz', module_type_id: 'module', revision: 1,
+    settings: { quality: 'hoch' }, locked_keys: [], hidden_keys: [], base_locked_keys: [], base_hidden_keys: [],
+  }
+  const panel = await load_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
+    module_type, preset, is_admin: true, on_close() {}, on_changed() {},
+  })
+  const actions = () => panel.render().props.actions
+  const save = () => actions().find(action => action.label === 'Speichern')
+  assert.deepEqual(actions().map(action => action.label), ['Abbrechen', 'Speichern'])
+  assert.equal(save().disabled, true)
+
+  const name = () => panel.find(panel.render(), 'input', props => props.id === 'module-preset-name').props
+  name().onChange({ target: { value: 'Anders' } })
+  assert.equal(save().disabled, false)
+  name().onChange({ target: { value: 'Original' } })
+  assert.equal(save().disabled, true)
+
+  const description = () => panel.find(panel.render(), 'textarea', props => props.id === 'module-preset-description').props
+  description().onChange({ target: { value: 'Anders' } })
+  assert.equal(save().disabled, false)
+  description().onChange({ target: { value: 'Kurz' } })
+  assert.equal(save().disabled, true)
+
+  const quality = () => panel.find(panel.render(), 'FormField', props => props.spec.key === 'quality').props
+  quality().on_change('niedrig')
+  assert.equal(save().disabled, false)
+  quality().on_change('hoch')
+  assert.equal(save().disabled, true)
+
+  const rule = label => panel.find(panel.render(), 'Button', props => props.label === label).props
+  rule('Qualität: Frei').on_click()
+  assert.equal(save().disabled, false)
+  rule('Qualität: Gesperrt').on_click()
+  assert.equal(save().disabled, true)
+  rule('Qualität: Sichtbar').on_click()
+  assert.equal(save().disabled, false)
+  rule('Qualität: Ausgeblendet').on_click()
+  assert.equal(save().disabled, false)
+  rule('Qualität: Gesperrt').on_click()
+  assert.equal(save().disabled, true)
+})
+
 const legacy_transcode_type = {
   id: 'transcode', settings: [
     { key: 'renditions', label: 'Ausgänge', type: 'rows', default: [] },
@@ -255,6 +308,7 @@ test('module preset panel displays and saves all current profile revisions for a
   const panel = await load_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
     module_type: panel_profile_type, preset: panel_profile_preset, is_admin: true, on_close() {}, on_changed() {},
   }, profile_panel_options())
+  change_panel_description(panel)
   const controls = panel.render()
   assert.equal(panel.find(controls, 'div', props => props.role === 'status'), null)
   assert.equal(panel.find(controls, 'Button', props => props.label === 'Übernehmen'), null)
@@ -273,6 +327,7 @@ test('non-admin preset edit refreshes own locked and hidden settings, not inheri
   const panel = await load_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
     module_type: panel_profile_type, preset: panel_profile_preset, is_admin: false, on_close() {}, on_changed() {},
   }, profile_panel_options())
+  change_panel_description(panel)
   const controls = panel.render()
   await controls.props.actions.find(action => action.primary).on_click()
   assert.deepEqual(panel.calls[0].body.settings, {
@@ -348,6 +403,7 @@ test('module preset panel shares a 30 second deadline between profile lookup and
     },
   })
   const action = () => panel.render().props.actions.find(item => item.primary)
+  panel.find(panel.render(), 'textarea', props => props.id === 'module-preset-description').props.onChange({ target: { value: 'Geändert' } })
   const saving = action().on_click()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(action().disabled, true)
@@ -376,6 +432,7 @@ test('review: blank lookup errors must be visible and allow retry', async () => 
     api_overrides: { async get_profile_refs() { if (++attempts === 1) throw new Error(''); return panel_profile_info } },
   })
   const action = () => panel.render().props.actions.find(item => item.primary)
+  change_panel_description(panel)
   await action().on_click()
   assert.equal(panel.calls.length, 0)
   assert.equal(panel.find(panel.render(), 'p', props => props.role === 'alert')?.props.children, 'Profilstände konnten nicht geladen werden.')
@@ -390,6 +447,7 @@ test('review: blank save errors must be visible and allow retry', async () => {
     module_type: panel_profile_type, preset: panel_profile_preset, is_admin: true, on_close() {}, on_changed() {},
   }, profile_panel_options({ async update_preset() { if (++attempts === 1) throw new Error(''); return {} } }))
   const action = () => panel.render().props.actions.find(item => item.primary)
+  change_panel_description(panel)
   await action().on_click()
   assert.equal(panel.find(panel.render(), 'p', props => props.role === 'alert')?.props.children, 'Speichern fehlgeschlagen. Versuche es erneut.')
   assert.equal(action().disabled, false)
@@ -402,6 +460,7 @@ test('review: closing during save aborts silently and ignores late failure', asy
   const panel = await load_preset_panel('../src/features/presets/PresetPanel.tsx', 'PresetPanel', {
     module_type: panel_profile_type, preset: panel_profile_preset, is_admin: true, on_close() { closes++ }, on_changed() { changes++ },
   }, profile_panel_options({ update_preset(_id, _body, value) { signal = value; return new Promise((_, reject) => { reject_save = reject }) } }))
+  change_panel_description(panel)
   const saving = panel.render().props.actions.find(item => item.primary).on_click()
   await new Promise(resolve => setImmediate(resolve))
   panel.render().props.actions.find(item => item.label === 'Abbrechen').on_click()
@@ -430,6 +489,7 @@ test('review: stuck profile lookup times out without stale save, retries and clo
     } },
   })
   const action = () => panel.render().props.actions.find(item => item.primary)
+  change_panel_description(panel)
   const first = action().on_click()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(panel.calls.length, 0)
@@ -459,6 +519,7 @@ test('review: stuck profile lookup times out without stale save, retries and clo
       return new Promise((resolve, reject) => { pending.push({ resolve, reject, signal: options.signal }) })
     } },
   })
+  change_panel_description(closing_panel)
   const closing = closing_panel.render().props.actions.find(item => item.primary).on_click()
   await new Promise(resolve => setImmediate(resolve))
   closing_panel.render().props.actions.find(item => item.label === 'Abbrechen').on_click()
@@ -554,6 +615,7 @@ async function preset_save_fixture(create = false) {
     create_preset: (_body, signal) => request(signal),
     update_preset: (_id, _body, signal) => request(signal),
   } })
+  if (!create) change_panel_description(panel)
   const action = () => panel.render().props.actions.find(action => action.primary)
   return { panel, pending, history, signals, action }
 }

@@ -26,6 +26,10 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
     if (!current_kind) return profile?.values ?? {}
     return profile ? normalize_profile_values(current_kind.fields, profile.values, 'load') : default_profile_values(current_kind)
   })
+  const initial_profile = useRef(profile ? {
+    name: profile.name,
+    values: current_kind ? prune_profile_values(current_kind.fields, values) : profile.values,
+  } : null).current
   const [server_field_errors, set_server_field_errors] = useState<Record<string, string>>({})
   const [name_error, set_name_error] = useState('')
   const [form_error, set_form_error] = useState('')
@@ -38,6 +42,9 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
   const required_errors = profile_required_errors(current_kind?.fields ?? [], values)
   const field_errors = { ...validation.errors, ...required_errors, ...server_field_errors }
   const save_blocked = current_kind ? profile_save_blocked(current_kind.fields, values) : false
+  const saved_values = current_kind ? prune_profile_values(current_kind.fields, values) : values
+  const unchanged = Boolean(profile && initial_profile && name === initial_profile.name
+    && JSON.stringify(saved_values) === JSON.stringify(initial_profile.values))
   const duplicate_name = profile_name_taken(profiles, kind_name, name, profile?.id)
   const trimmed_name = name.trim()
   const local_name_error = Array.from(trimmed_name).length > 100 ? 'Name ist zu lang (max. 100 Zeichen)'
@@ -45,6 +52,7 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
   const visible_name_error = name_error || local_name_error
   const can_save = can_edit && !saving && Boolean(trimmed_name) && !visible_name_error && !save_blocked
     && Object.keys(required_errors).length === 0 && (validation.status === 'valid' || validation.status === 'unavailable')
+    && !unchanged
 
   const close = () => {
     if (saving) return

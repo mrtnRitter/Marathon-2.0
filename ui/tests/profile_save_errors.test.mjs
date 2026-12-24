@@ -53,6 +53,23 @@ function find(node, type) {
   return null
 }
 
+test('profile panel saves only changed normalized values and keeps H1 footer order', () => {
+  const state = { cursor: 0, values: [] }
+  const kind = { kind: 'transcode', fields: [{ key: 'bitrate', type: 'text', label: 'Bitrate' }] }
+  const profile = { id: 'p', name: 'Name', kind: 'transcode', values: { bitrate: '10' }, can_edit: true }
+  const { ProfilePanel } = load_form('../src/features/profiles/ProfilePanel.tsx', state)
+  const props = { module_type: { id: 'transcode', profiles: [kind] }, profile, profiles: [], on_close() {}, on_changed() {} }
+  const render = () => { state.cursor = 0; return ProfilePanel(props) }
+  const actions = () => find(render(), 'SlidePanel').props.actions
+  assert.deepEqual(actions().map(action => action.label), ['Abbrechen', 'Speichern'])
+  assert.equal(actions()[1].disabled, true)
+
+  find(render(), 'ProfileForm').props.on_change({ bitrate: '11' })
+  assert.equal(actions()[1].disabled, false)
+  find(render(), 'ProfileForm').props.on_change({ bitrate: '10' })
+  assert.equal(actions()[1].disabled, true)
+})
+
 test('changing the name clears field errors from the last save in the modules profile panel', async () => {
   const kind = { kind: 'transcode', fields: [{ key: 'bitrate', type: 'text', label: 'Bitrate' }] }
   const profile = { id: 'p', name: 'Name', kind: 'transcode', values: { bitrate: '10' }, can_edit: true }
@@ -64,7 +81,7 @@ test('changing the name clears field errors from the last save in the modules pr
     const props = { module_type: { id: 'transcode', profiles: [kind] }, profile: editing ? profile : null, profiles: [], on_close: noop, on_changed: noop }
     const render = () => { state.cursor = 0; return ProfilePanel(props) }
     let tree = render()
-    if (!editing) { find(tree, 'FormField').props.on_change('Name'); tree = render() }
+    find(tree, 'FormField').props.on_change(editing ? 'Geändert' : 'Name'); tree = render()
     const action = find(tree, 'SlidePanel').props.actions.find(item => item.label === (editing ? 'Speichern' : 'Anlegen'))
     assert.equal(action.disabled, false, mode)
     await action.on_click()
@@ -117,7 +134,10 @@ test('unmount aborts an in-flight panel save and discards its late result', asyn
   const props = { module_type: { id: 'transcode', profiles: [kind] }, profiles: [],
     profile: { id: 'p', name: 'Name', kind: 'transcode', values: {}, can_edit: true },
     on_changed: () => changed++, on_close: () => closed++ }
-  const panel = ProfilePanel(props)
+  let panel = ProfilePanel(props)
+  find(panel, 'FormField').props.on_change('Geändert')
+  state.cursor = 0
+  panel = ProfilePanel(props)
   const save = find(panel, 'SlidePanel').props.actions.find(action => action.label === 'Speichern').on_click()
   await Promise.resolve()
   for (const cleanup of state.cleanups ?? []) cleanup()

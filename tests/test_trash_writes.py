@@ -89,7 +89,7 @@ def test_list_trash_includes_workflows_with_owners_and_order(db_engine):
         ("workflow", "wf-sort-z"),
     ]
     assert entries[0] == {
-        "type": "workflow", "id": "wf-admin", "name": "Admin workflow", "owner": "Admin",
+        "type": "workflow", "id": "wf-admin", "name": "Admin workflow", "owner": "Server",
         "deleted_at": (now - timedelta(days=1)).isoformat(),
         "purge_at": (now - timedelta(days=1) + timedelta(days=30)).isoformat(),
     }

@@ -24,6 +24,7 @@ import {
   visible_share_users,
   type MergedShare,
   type ShareFilter,
+  type ShareAccessLevel,
   type ShareLevel,
 } from '../lib/share_form'
 import { with_timeout } from '../lib/with_timeout'
@@ -34,7 +35,7 @@ import { StatusTabs } from './StatusTabs'
 import { notify } from './Toast'
 import './ShareDialog.css'
 
-const level_icons: Record<ShareLevel, string> = { view: 'eye', use: 'mouse-pointer-click', edit: 'pencil' }
+const level_icons: Record<ShareAccessLevel, string> = { view: 'eye', use: 'mouse-pointer-click', edit: 'pencil', reshare: 'forward' }
 const ShareRemoveButton = Button
 
 export type ShareDialogProps =
@@ -193,7 +194,7 @@ function ShareDialogForm(props: { object_type: ObjectType; object_id: string; on
           <label htmlFor="share-owner" className="form-field-label">Besitzer</label>
           <div className="form-field-control">
             <select id="share-owner" className="input" value={owner_id} disabled={loading || !data || saving} onChange={event => set_owner_id(event.target.value)}>
-              <option value="">Admin</option>
+              <option value="">Server</option>
               {directory.map(user => <option key={user.id} value={user.id}>{user.display_name || user.email}</option>)}
             </select>
           </div>
@@ -494,14 +495,15 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
               </div>
               <div className="share-dialog-user-actions">
                 <div className="share-dialog-levels">
-                  {share?.access === 'mixed' && <button type="button" className="share-dialog-level share-dialog-level-text active" aria-label="Unterschiedlich" aria-pressed="true" disabled>Unterschiedlich</button>}
-                  {levels.map(level => (
-                    <button key={level} type="button" className={`share-dialog-level share-dialog-level-text${share?.access === level ? ' active' : ''}`}
-                      aria-label={level === 'use' ? 'Verwendung' : 'Weitergabe'} aria-pressed={share?.access === level}
-                      disabled={saving || blocked} onClick={() => set_access(null, level)}>
-                      {level === 'use' ? 'Verwendung' : 'Weitergabe'}
-                    </button>
-                  ))}
+                  {share?.access === 'mixed' && <button type="button" className="share-dialog-level active" title="Unterschiedlich" aria-label="Unterschiedlich" aria-pressed="true" disabled><Icon name="circle-dashed" /></button>}
+                  {levels.map(level => {
+                    const label = level === 'use' ? 'Verwendung' : 'Weitergabe'
+                    return (
+                      <button key={level} type="button" className={`share-dialog-level${share?.access === level ? ' active' : ''}`}
+                        title={label} aria-label={label} aria-pressed={share?.access === level}
+                        disabled={saving || blocked} onClick={() => set_access(null, level)}><Icon name={level_icons[level]} /></button>
+                    )
+                  })}
                 </div>
                 <ShareRemoveButton label="Alle Freigaben entfernen" icon="close" icon_only variant="danger" size="sm"
                   disabled={saving || blocked || !share} on_click={() => remove_user(null)} />
@@ -523,14 +525,15 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
               </div>
               <div className="share-dialog-user-actions">
                 <div className="share-dialog-levels">
-                  {share.access === 'mixed' && <button type="button" className="share-dialog-level share-dialog-level-text active" aria-label="Unterschiedlich" aria-pressed="true" disabled>Unterschiedlich</button>}
-                  {levels.map(level => (
-                    <button key={level} type="button" className={`share-dialog-level share-dialog-level-text${share.access === level ? ' active' : ''}`}
-                      aria-label={level === 'use' ? 'Verwendung' : 'Weitergabe'} aria-pressed={share.access === level}
-                      disabled={saving || blocked} onClick={() => set_access(share.user_id, level)}>
-                      {level === 'use' ? 'Verwendung' : 'Weitergabe'}
-                    </button>
-                  ))}
+                  {share.access === 'mixed' && <button type="button" className="share-dialog-level active" title="Unterschiedlich" aria-label="Unterschiedlich" aria-pressed="true" disabled><Icon name="circle-dashed" /></button>}
+                  {levels.map(level => {
+                    const label = level === 'use' ? 'Verwendung' : 'Weitergabe'
+                    return (
+                      <button key={level} type="button" className={`share-dialog-level${share.access === level ? ' active' : ''}`}
+                        title={label} aria-label={label} aria-pressed={share.access === level}
+                        disabled={saving || blocked} onClick={() => set_access(share.user_id, level)}><Icon name={level_icons[level]} /></button>
+                    )
+                  })}
                 </div>
                 <ShareRemoveButton label="Freigabe entfernen" icon="close" icon_only variant="danger" size="sm"
                   disabled={saving || blocked} on_click={() => remove_user(share.user_id)} />
