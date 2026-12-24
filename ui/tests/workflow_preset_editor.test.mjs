@@ -208,6 +208,7 @@ function lock_panel(request, module = { id: 'module', type_id: 'transcode', sett
     if (name.endsWith('/api')) return {
       ApiError: MockApiError,
       update_preset: (...args) => state.update_preset(...args),
+      create_preset: (...args) => state.create_preset(...args),
       find_preset_revision: api_call,
       async get_preset_revision(id, revision, options) {
         state.requests.push({ id, revision, options })
@@ -218,8 +219,8 @@ function lock_panel(request, module = { id: 'module', type_id: 'transcode', sett
     }
     if (name.endsWith('/Toast')) return { notify: message => state.notifications.push(message) }
     if (name.endsWith('/auth')) return { use_auth_user: () => ({ role: state.role ?? role }) }
-    if (name.endsWith('/use_data')) return { use_data: () => { const index = state.data_index++; return { data: index === 0 ? state.preset_data : index === 1 ? state.profiles : index === 2 ? state.profile_refs ?? {} : [], reload() {} } } }
-    if (name.endsWith('/module_settings')) return { ordered_module_settings, rename_block_for_profile, setting_errors: () => ({}) }
+    if (name.endsWith('/use_data')) return { use_data: () => { const index = state.data_index++; return { data: index === 0 ? state.preset_data : index === 1 ? state.profiles : index === 2 ? state.profile_refs ?? {} : index === 3 ? state.all_presets ?? [] : [], error: index === 3 ? state.all_presets_error : undefined, reload() {} } } }
+    if (name.endsWith('/module_settings')) return { ordered_module_settings, rename_block_for_profile, setting_errors: () => state.setting_errors ?? {} }
     if (name.endsWith('/profiles')) return profile_rules
     if (name.endsWith('/current_profile_refs')) return current_profile_refs
     if (name.endsWith('/output_list')) return { open_output_after_change }
@@ -1080,18 +1081,21 @@ test('block settings use a read-only static output list in monitoring and remain
   } finally { panel.cleanup() }
 })
 
-function preset_action_panel(role = 'user') {
-  const preset = { id: 'owned', revision: 1, current_revision: 1, module_type_id: 'transcode', name: 'Proxy', description: 'Unverändert', locked_keys: ['quality'], hidden_keys: ['_preset'], can_edit: true }
-  const module = { id: 'first', type_id: 'transcode', name: 'Modul', settings: { quality: 7, _layout: { x: 5 }, _preset: { id: preset.id, revision: 1 } }, preset }
+function preset_action_panel(role = 'user', { hidden_keys = ['_preset'], name = 'Proxy' } = {}) {
+  const preset = { id: 'owned', revision: 1, current_revision: 1, module_type_id: 'transcode', name: 'Proxy', description: 'Unverändert', settings: { quality: 5 }, locked_keys: ['quality'], hidden_keys, can_edit: true, can_derive: true }
+  const module = { id: 'first', type_id: 'transcode', name, description: 'Unverändert', settings: { quality: 7, _layout: { x: 5 }, _preset: { id: preset.id, revision: 1 } }, preset }
   const panel = lock_panel(async () => preset, module, role)
   panel.props.sidebar = true
   panel.state.preset_data = [preset]
   panel.render()
   const button = label => panel_nodes(panel.render(), node => node.type === 'Button' && node.props.label === label)[0]?.props
   const update = () => button('Preset aktualisieren')
-  const create = () => button('Neues Preset …')
+  const create = () => button('Neues Preset anlegen')
+  const field = id => panel_nodes(panel.render(), node => node.props?.id === id)[0]?.props
+  const name_field = () => field('editor-preset-name')
+  const description_field = () => field('editor-preset-description')
   const alert = text => panel_nodes(panel.render(), node => node.props?.role === 'alert' && node.props.children === text).length
-  return { panel, preset, module, update, create, alert }
+  return { panel, preset, module, update, create, name_field, description_field, alert }
 }
 
 test('own preset updates the associated preset and notifies exactly once', async () => {
@@ -1107,59 +1111,224 @@ test('own preset updates the associated preset and notifies exactly once', async
       return pending.promise
     }
     assert.ok(update(), 'Preset aktualisieren fehlt')
+    assert.equal(create(), undefined, 'es gibt nur einen Speichern-Knopf')
     const saving = update().on_click()
     assert.equal(update().disabled, true)
-    assert.equal(create().disabled, true)
     await panel_flush()
-    pending.resolve({ ...preset, revision: 4 })
+    pending.resolve({ ...preset, revision: 4, description: 'Neu' })
     await saving
     assert.equal(calls, 1)
     assert.deepEqual(panel.props.data.module.settings._preset, { id: preset.id, revision: 4 })
-    assert.equal(panel.props.data.module.name, 'Modul')
-    assert.equal(create().disabled, false)
+    assert.equal(panel.props.data.module.name, 'Proxy')
+    assert.equal(panel.props.data.module.description, 'Neu')
     assert.deepEqual(panel.state.notifications, ['Preset „Proxy“ aktualisiert'])
   } finally { panel.cleanup() }
 })
 
-test('preset buttons respect edit mode, visible bases, deletion and known locks', () => {
-  const { panel, preset, module, update, create } = preset_action_panel()
+test('R1: one save action updates the preset with the same name and creates one with another name', async () => {
+  for (const role of ['user', 'admin']) {
+    const { panel, preset, module, update, create, name_field, description_field } = preset_action_panel(role, { hidden_keys: [] })
+    try {
+      assert.equal(name_field().value, 'Proxy')
+      assert.equal(name_field().disabled, false)
+      assert.equal(description_field().value, 'Unverändert')
+      assert.equal(update().disabled, false, 'geänderte Einstellungen')
+      panel.props.data.module = { ...module, settings: { ...module.settings, quality: 5, obsolete: 'alt' } }
+      assert.equal(update().disabled, true, 'keine Änderung gegenüber dem Stand des Moduls')
+      description_field().onChange({ target: { value: 'Andere Beschreibung' } })
+      assert.equal(update().disabled, false, 'geänderte Beschreibung')
+      description_field().onChange({ target: { value: 'Unverändert' } })
+      assert.equal(update().disabled, true)
+      assert.equal(panel.state.changes, 0, 'Name und Beschreibung ändern den Workflow nicht')
+
+      name_field().onChange({ target: { value: '  Proxy 2 ' } })
+      assert.equal(update(), undefined)
+      assert.equal(create().disabled, false)
+      let body
+      panel.state.create_preset = async (request, signal) => {
+        assert.ok(signal instanceof AbortSignal)
+        body = request
+        return { id: 'new', revision: 1, name: 'Proxy 2', description: 'Unverändert' }
+      }
+      await create().on_click()
+      assert.deepEqual(body, {
+        name: 'Proxy 2', description: 'Unverändert', module_type_id: 'transcode', settings: { quality: 5 }, locked_keys: [], hidden_keys: [],
+        ...(role === 'admin' ? {} : { base_preset_id: preset.id }),
+      }, role)
+      assert.deepEqual(panel.props.data.module.settings._preset, { id: 'new', revision: 1 })
+      assert.equal(panel.props.data.module.name, 'Proxy 2')
+      assert.equal(panel.props.data.module.description, 'Unverändert')
+      assert.deepEqual(panel.state.notifications, [])
+      panel.render()
+      await panel_flush()
+      assert.equal(name_field().value, 'Proxy 2', 'der Entwurf folgt dem neuen Preset')
+    } finally { panel.cleanup() }
+  }
+})
+
+test('R1: without edit rights only another name creates a preset; a locked selection keeps the name', () => {
+  const { panel, preset, update, create, name_field } = preset_action_panel('user', { hidden_keys: [] })
   try {
     panel.state.preset_data = [{ ...preset, can_edit: false }]
-    assert.equal(update(), undefined)
-    assert.ok(create(), 'Neues Preset … fehlt')
+    assert.equal(update().disabled, true)
+    assert.equal(update().title, 'Du darfst dieses Preset nicht ändern. Ändere den Namen, um ein neues anzulegen.')
+    name_field().onChange({ target: { value: 'Eigene Kopie' } })
     assert.equal(create().disabled, false)
-    create().on_click()
-    const form = panel_nodes(panel.render(), node => node.type === 'SavePresetPanel')[0]?.props
-    assert.equal(form.base_preset_id, preset.id)
-    form.on_saved({ id: 'new', revision: 1, name: 'Neu', description: 'Neu beschrieben' })
-    assert.deepEqual(panel.props.data.module.settings._preset, { id: 'new', revision: 1 })
-    assert.equal(panel.props.data.module.name, 'Neu')
-    assert.equal(panel.props.data.module.description, 'Neu beschrieben')
-    assert.deepEqual(panel.state.notifications, [])
-    panel.props.data.module = module
+    assert.equal(create().title, undefined)
+  } finally { panel.cleanup() }
+
+  const locked = preset_action_panel('user')
+  try {
+    locked.panel.state.preset_data = [{ ...locked.preset, can_edit: false }]
+    assert.equal(locked.name_field().disabled, true, 'gesperrte Preset-Auswahl sperrt den Presetnamen')
+    assert.equal(locked.update().disabled, true)
+    assert.equal(locked.update().title, 'Du darfst dieses Preset nicht ändern.')
+    assert.equal(locked.create(), undefined)
+  } finally { locked.panel.cleanup() }
+})
+
+test('R1: new preset names are checked locally and invalid values block saving', async () => {
+  const { panel, update, create, name_field } = preset_action_panel('user', { hidden_keys: [] })
+  try {
+    panel.state.all_presets = [{ id: 'existing', name: 'Vergeben' }]
+    panel.state.create_preset = () => assert.fail('no request for invalid names')
+    for (const [name, message] of [['  ', 'Name fehlt'], ['x'.repeat(101), 'Name ist zu lang (max. 100 Zeichen)'], [' vErGeBeN ', 'Name bereits vergeben: vErGeBeN']]) {
+      name_field().onChange({ target: { value: name } })
+      assert.equal(create().disabled, true, name)
+      assert.equal(panel_nodes(panel.render(), node => node.props?.id === 'editor-preset-name-error')[0]?.props.children, message)
+      await create().on_click()
+    }
+    name_field().onChange({ target: { value: 'Gültig' } })
+    assert.equal(create().disabled, false)
+    panel.state.setting_errors = { quality: 'Pflichtfeld' }
+    assert.equal(create().disabled, true, 'ungültige Werte')
+    name_field().onChange({ target: { value: 'Proxy' } })
+    assert.equal(update().disabled, true, 'ungültige Werte')
+    panel.state.setting_errors = {}
+    panel.state.all_presets = undefined
+    panel.state.all_presets_error = 'Ladefehler'
+    name_field().onChange({ target: { value: 'Gültig' } })
+    assert.equal(create().disabled, false, 'ohne Liste prüft der Server')
+    assert.equal(panel_nodes(panel.render(), node => node.props?.children === 'Namensprüfung konnte nicht geladen werden.').length, 1)
+  } finally { panel.cleanup() }
+})
+
+test('R1: creation keeps the draft on API errors and timeout and ignores late answers', async ({ mock }) => {
+  const { panel, module, create, name_field, description_field, alert } = preset_action_panel('user', { hidden_keys: [] })
+  try {
+    name_field().onChange({ target: { value: 'Neu' } })
+    description_field().onChange({ target: { value: 'Entwurf' } })
+    panel.state.create_preset = async () => { throw new Error('Name bereits vergeben: Neu') }
+    await create().on_click()
+    assert.equal(panel_nodes(panel.render(), node => node.props?.id === 'editor-preset-name-error')[0]?.props.children, 'Name bereits vergeben: Neu')
+    assert.equal(description_field().value, 'Entwurf')
+    name_field().onChange({ target: { value: 'Neu 2' } })
+    assert.equal(panel_nodes(panel.render(), node => node.props?.id === 'editor-preset-name-error').length, 0)
+    mock.timers.enable({ apis: ['setTimeout'] })
+    for (const end of ['timeout', 'switch']) {
+      const pending = Promise.withResolvers()
+      let request_signal
+      panel.state.create_preset = (_body, signal) => { request_signal = signal; return pending.promise }
+      const saving = create().on_click()
+      await panel_flush()
+      assert.equal(create().disabled, true)
+      assert.equal(name_field().disabled, true)
+      if (end === 'timeout') mock.timers.tick(30_000)
+      else {
+        panel.props.data.module = { ...module, id: 'second' }
+        panel.render()
+      }
+      await panel_flush()
+      assert.equal(request_signal.aborted, true)
+      await saving
+      assert.equal(alert('Speichern dauert zu lange. Versuche es erneut.'), end === 'timeout' ? 1 : 0)
+      pending.resolve({ id: 'late', revision: 1, name: 'Neu 2', description: '' })
+      await panel_flush()
+      assert.equal(panel.state.changes, 0)
+      if (end === 'timeout') assert.equal(description_field().value, 'Entwurf')
+    }
+  } finally { panel.cleanup() }
+})
+
+test('R1: switching the preset takes over its name and description and discards the draft', async () => {
+  const { panel, module, preset, name_field, description_field } = preset_action_panel('user', { hidden_keys: [] })
+  try {
+    const other = { ...preset, id: 'other', name: 'Anderes', description: 'Andere Beschreibung', settings: { quality: 3 } }
+    panel.state.preset_data = [preset, other]
+    name_field().onChange({ target: { value: 'Entwurf' } })
+    const select = panel_nodes(panel.render(), node => node.type === 'select' && node.props.id === 'module-preset')[0].props
+    select.onChange({ target: { value: 'other' } })
+    panel.render()
+    await panel_flush()
+    assert.equal(panel.props.data.module.name, 'Anderes')
+    assert.equal(panel.props.data.module.description, 'Andere Beschreibung')
+    assert.deepEqual(panel.props.data.module.settings, { quality: 3, _preset: { id: 'other', revision: 1 } })
+    assert.equal(name_field().value, 'Anderes')
+    assert.equal(description_field().value, 'Andere Beschreibung')
+    assert.notDeepEqual(panel.props.data.module, module)
+  } finally { panel.cleanup() }
+})
+
+test('R2/R4: preset, name and description sit above the settings and the header dims the module type', () => {
+  const { panel } = preset_action_panel('user', { hidden_keys: [] })
+  try {
+    const tree = panel.render()
+    const fields = panel_nodes(tree, node => node.props?.className === 'module-settings-fields')[0]
+    const children = fields.props.children.flat().filter(Boolean)
+    const block_index = children.findIndex(child => child.props?.className === 'form-name-block')
+    const section_index = children.findIndex(child => child.type === 'FormSection')
+    assert.ok(block_index >= 0 && block_index < section_index)
+    assert.equal(children[section_index].props.title, 'Einstellungen')
+    const block = children[block_index]
+    assert.deepEqual(panel_nodes(block, node => ['select', 'input', 'textarea'].includes(node.type)).map(node => node.props.id),
+      ['module-preset', 'editor-preset-name', 'editor-preset-description'])
+    assert.deepEqual(panel_nodes(block, node => node.type === 'label').map(node => node.props.children), ['Preset', 'Presetname', 'Beschreibung'])
+    const type = panel_nodes(tree, node => node.props?.className === 'module-settings-header-type')[0]
+    assert.deepEqual([type.props.children].flat(), [' · ', 'Transcode'])
+    assert.equal(panel_nodes(tree, node => node.type === 'EditModuleProfile' || node.type === 'SavePresetPanel').length, 0)
+  } finally { panel.cleanup() }
+})
+
+test('R3/R4: name blocks use the section gap and the module type is dimmed like on the canvas', () => {
+  const form_css = fs.readFileSync(new URL('../src/components/FormField.css', import.meta.url), 'utf8')
+  const editor_css = fs.readFileSync(new URL('../src/features/workflow-editor/editor.css', import.meta.url), 'utf8')
+  const section_gap = form_css.match(/\.form-section \{ margin-bottom: ([^;]+); \}/)?.[1]
+  assert.ok(section_gap)
+  assert.match(form_css, new RegExp(`\\.form-name-block \\{ margin-bottom: ${section_gap.replace(/[()]/g, '\\$&')}; \\}`))
+  assert.match(editor_css, /\.module-settings-header-type \{ font-size: var\(--font-size-xs\); color: var\(--text-dim\); \}/)
+  assert.match(editor_css, /\.module-node-type \{ font-size: var\(--font-size-xs\); color: var\(--text-dim\); \}/)
+  assert.doesNotMatch(fs.readFileSync(new URL('../src/features/workflow-editor/ModuleSettingsPanel.tsx', import.meta.url), 'utf8'), /SavePresetPanel/)
+})
+
+test('preset buttons respect edit mode, visible bases, deletion and known locks', () => {
+  const { panel, preset, module, update, create } = preset_action_panel('user', { hidden_keys: [] })
+  try {
     panel.state.preset_data = []
-    assert.equal(create().disabled, true)
+    assert.equal(update(), undefined)
+    assert.equal(create().disabled, true, 'ohne sichtbares Preset keine Basis')
     panel.state.preset_data = [preset]
     panel.props.data.module = { ...module, preset: { ...preset, deleted: true } }
     assert.equal(update(), undefined)
     assert.equal(create().disabled, true)
     panel.props.data.module = { ...module, preset: { ...preset, hidden_keys: undefined } }
-    assert.ok(update(), 'Preset aktualisieren bleibt bei unbekannten Sperren sichtbar')
-    assert.equal(update().disabled, true)
+    assert.equal(update().disabled, true, 'unbekannte Sperren')
     panel.props.data.module = { ...module, settings: { quality: 7 }, preset: null }
     assert.equal(update(), undefined)
     assert.equal(create().disabled, true)
+    panel.props.data.module = module
     panel.props.read_only = true
+    assert.equal(update(), undefined)
     assert.equal(create(), undefined)
     panel.props.read_only = false
     panel.props.data.module_type.settings = []
+    assert.equal(update(), undefined)
     assert.equal(create(), undefined)
   } finally { panel.cleanup() }
 })
 
 test('preset update unlocks on errors and timeout and ignores replies after switching or closing', async ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] })
-  const { panel, module, update, create, alert } = preset_action_panel()
+  const { panel, module, update, alert } = preset_action_panel()
   try {
     assert.ok(update(), 'Preset aktualisieren fehlt')
     panel.state.update_preset = async () => { throw new Error('Schreibfehler') }
@@ -1175,7 +1344,7 @@ test('preset update unlocks on errors and timeout and ignores replies after swit
       assert.equal(request_signal.aborted, false)
       if (end === 'timeout') {
         mock.timers.tick(29_999)
-        assert.equal(create().disabled, true)
+        assert.equal(update().disabled, true)
         mock.timers.tick(1)
       } else if (end === 'switch') {
         await panel_flush()
@@ -1186,7 +1355,7 @@ test('preset update unlocks on errors and timeout and ignores replies after swit
       assert.equal(request_signal.aborted, true)
       await saving
       assert.equal(alert('Speichern dauert zu lange. Versuche es erneut.'), end === 'timeout' ? 1 : 0)
-      if (end !== 'close') assert.equal(create().disabled, false)
+      if (end !== 'close') assert.equal(update().disabled, false)
       pending.resolve({ id: 'owned', revision: 4 })
       await panel_flush()
       assert.equal(panel.state.changes, 0)
@@ -1414,7 +1583,7 @@ test('a preset without derive permission disables new preset creation with an ex
   const panel = lock_panel(() => assert.fail('the current preset list must be used'), module, 'user')
   panel.props.sidebar = true
   panel.state.preset_data = [{ id: 'restricted', module_type_id: 'transcode', can_edit: false, can_derive: false }]
-  const create = panel_nodes(panel.render(), node => node.type === 'Button' && node.props.label === 'Neues Preset …')[0]
+  const create = panel_nodes(panel.render(), node => node.type === 'Button' && node.props.label === 'Neues Preset anlegen')[0]
 
   assert.equal(create.props.disabled, true)
   assert.equal(create.props.title, 'Aus diesem Preset darf kein neues Preset angelegt werden')

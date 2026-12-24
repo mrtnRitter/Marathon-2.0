@@ -1,4 +1,5 @@
 .form-section { margin-bottom: var(--space-5); }
+.form-name-block { margin-bottom: var(--space-5); }
 .form-section h3 { margin: 0 0 var(--space-3); padding-bottom: var(--space-2); border-bottom: 1px solid var(--border); font-size: var(--font-size-sm); font-weight: 500; color: var(--accent); text-transform: uppercase; letter-spacing: var(--letter-spacing-caps); }
 .form-field { display: grid; grid-template-columns: var(--width-label-md) 1fr; gap: var(--space-3); align-items: start; padding: var(--space-2) 0; }
 .form-field-label { padding-top: var(--space-1-5); color: var(--text-muted); font-size: var(--font-size-sm); }

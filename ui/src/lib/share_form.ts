@@ -1,31 +1,31 @@
-import type { AccessShare, AccessShares, ObjectType, ShareAccess, UserDirectoryEntry } from '../data/types'
+import type { AccessShare, AccessShares, ObjectType, UserDirectoryEntry, WorkflowOwner } from '../data/types'
 
 export type ShareLevel = 'view' | 'use' | 'edit'
-export type ShareAccessLevel = ShareLevel | 'reshare'
+export type ShareAccessLevel = ShareLevel
 export type ShareFilter = 'all' | ShareAccessLevel
 
-type ShareDialogMode = 'manage' | 'reshare' | 'blocked'
+type ShareDialogMode = 'manage' | 'blocked'
 type ShareInput = { user_id: string | null; access: ShareAccessLevel }
 
-const level_labels: Record<ShareAccessLevel, string> = { view: 'Ansicht', use: 'Verwendung', edit: 'Bearbeitung', reshare: 'Weitergabe' }
+const level_labels: Record<ShareAccessLevel, string> = { view: 'Ansicht', use: 'Verwendung', edit: 'Bearbeitung' }
 
-export function share_levels_for(object_type: 'preset' | 'profile'): ('use' | 'reshare')[]
+export function share_levels_for(object_type: 'preset' | 'profile'): 'use'[]
 export function share_levels_for(object_type: 'workflow'): ShareLevel[]
 export function share_levels_for(object_type: ObjectType): ShareLevel[]
 export function share_levels_for(object_type: ObjectType): ShareAccessLevel[] {
-  return object_type === 'workflow' ? ['view', 'use', 'edit'] : ['use', 'reshare']
+  return object_type === 'workflow' ? ['view', 'use', 'edit'] : ['use']
 }
 
 export interface MergedShare {
   user_id: string | null
   email: string
   display_name: string
-  access: 'use' | 'reshare' | 'mixed'
+  access: 'use' | 'mixed'
 }
 
 /** Combine grants by recipient, marking partial or differing access as mixed. */
-export function merge_share_lists(lists: AccessShares<ShareAccess>[]): MergedShare[] {
-  const merged = new Map<string | null, { share: AccessShare<ShareAccess>; accesses: ShareAccess[] }>()
+export function merge_share_lists(lists: AccessShares[]): MergedShare[] {
+  const merged = new Map<string | null, { share: AccessShare; accesses: AccessShare['access'][] }>()
   for (const list of lists) {
     const seen = new Set<string | null>()
     for (const share of list.shares) {
@@ -41,7 +41,7 @@ export function merge_share_lists(lists: AccessShares<ShareAccess>[]): MergedSha
     email: share.email,
     display_name: share.display_name,
     access: (accesses.length === lists.length && accesses.every(access => access === accesses[0])
-      ? accesses[0] as 'use' | 'reshare'
+      ? accesses[0] as 'use'
       : 'mixed') as MergedShare['access'],
   })).sort((left, right) => left.user_id === null ? -1 : right.user_id === null ? 1 : left.email.localeCompare(right.email))
 }
@@ -51,30 +51,11 @@ export function remove_merged_share(shares: readonly MergedShare[], user_id: str
   return shares.filter(share => share.user_id !== user_id)
 }
 
-/** Build the preset/profile filter tabs from the currently edited recipient rows. */
-export function merged_share_filter_items(
-  shares: readonly MergedShare[],
-): { id: 'all' | 'use' | 'reshare'; label: string; color: string; count: number }[] {
-  return [
-    { id: 'all', label: 'Alle', color: 'var(--text-muted)', count: shares.length },
-    { id: 'use', label: 'Verwendung', color: 'var(--accent)', count: shares.filter(share => share.access === 'use').length },
-    { id: 'reshare', label: 'Weitergabe', color: 'var(--accent)', count: shares.filter(share => share.access === 'reshare').length },
-  ]
-}
-
-/** Filter merged shares; mixed access is visible only in the all tab. */
-export function filter_merged_shares(
-  shares: readonly MergedShare[],
-  filter: 'all' | 'use' | 'reshare',
-): MergedShare[] {
-  return filter === 'all' ? [...shares] : shares.filter(share => share.access === filter)
-}
-
 /** Return only the batched grant changes represented by the edited rows. */
 export function share_delta(
   initial: MergedShare[],
-  edited: { user_id: string | null; access: 'use' | 'reshare' | 'mixed' }[],
-): { set: { user_id: string | null; access: 'use' | 'reshare' }[]; remove: (string | null)[] } {
+  edited: { user_id: string | null; access: 'use' | 'mixed' }[],
+): { set: { user_id: string | null; access: 'use' }[]; remove: (string | null)[] } {
   const original = new Map(initial.map(share => [share.user_id, share]))
   const current_ids = new Set(edited.map(share => share.user_id))
   const set = edited.flatMap(share => {
@@ -87,30 +68,37 @@ export function share_delta(
   return { set, remove }
 }
 
-/** Resolve the dialog mode for preset and profile responses. */
-export function share_dialog_mode(response: Pick<AccessShares, 'can_manage' | 'share_blocked'>, is_admin: boolean): ShareDialogMode {
-  if (response.share_blocked && response.can_manage && !is_admin) return 'blocked'
-  return response.can_manage ? 'manage' : 'reshare'
+/** Resolve the dialog mode for preset and profile responses; only owners and admins reach the dialog. */
+export function share_dialog_mode(response: Pick<AccessShares, 'share_blocked'>, is_admin: boolean): ShareDialogMode {
+  return response.share_blocked && !is_admin ? 'blocked' : 'manage'
 }
 
-/** Format the grantor subtitle for an individual share. */
-export function granted_by_label(granted_by: AccessShare['granted_by']): string {
-  return granted_by ? `weitergegeben von ${granted_by.display_name || granted_by.email}` : ''
+export interface OwnerChoice {
+  /** Common owner ID, or '' when the entries belong to different users or to "Server". */
+  owner_id: string
+  mixed: boolean
+  /** At least one entry belongs to "Server"; such owners never change. */
+  locked: boolean
 }
 
-/** Build editable grants in list order, scoped to individual use grants when resharing. */
+/** Describe the owner selection for one or more presets and profiles. */
+export function owner_choice(owners: readonly (WorkflowOwner | null)[]): OwnerChoice {
+  const ids = [...new Set(owners.map(owner => owner?.id ?? null))]
+  return { owner_id: ids.length === 1 && ids[0] ? ids[0] : '', mixed: ids.length > 1, locked: ids.includes(null) }
+}
+
+/** Build editable grants in list order. */
 export function build_shares(
   all_access: ShareAccessLevel | '',
   user_order: readonly string[],
   user_access: Readonly<Record<string, ShareAccessLevel>>,
   owner_id: string | null,
-  mode: Exclude<ShareDialogMode, 'blocked'> = 'manage',
 ): ShareInput[] {
   const shares: ShareInput[] = []
-  if (mode === 'manage' && all_access) shares.push({ user_id: null, access: all_access })
+  if (all_access) shares.push({ user_id: null, access: all_access })
   for (const user_id of user_order) {
     const access = user_access[user_id]
-    if (user_id !== owner_id && access) shares.push({ user_id, access: mode === 'reshare' ? 'use' : access })
+    if (user_id !== owner_id && access) shares.push({ user_id, access })
   }
   return shares
 }

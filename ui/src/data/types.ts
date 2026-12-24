@@ -100,20 +100,18 @@ export interface TrashItem {
   purge_at: string
 }
 export type Access = 'view' | 'use' | 'edit' | 'owner'
-export type ShareAccess = 'view' | 'use' | 'edit' | 'reshare'
+export type ShareAccess = 'view' | 'use' | 'edit'
 
-export interface AccessShare<TAccess extends ShareAccess = Exclude<ShareAccess, 'reshare'>> {
+export interface AccessShare {
   user_id: string | null
   email: string
   display_name: string
-  access: TAccess
-  granted_by?: WorkflowOwner | null
+  access: ShareAccess
 }
 
-export interface AccessShares<TAccess extends ShareAccess = Exclude<ShareAccess, 'reshare'>> {
+export interface AccessShares {
   owner: WorkflowOwner | null
-  shares: AccessShare<TAccess>[]
-  can_manage?: boolean
+  shares: AccessShare[]
   share_blocked?: boolean
 }
 

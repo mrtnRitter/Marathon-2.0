@@ -47,11 +47,12 @@ test('standard presets are excluded while editable entries remain deletable', ()
   assert.deepEqual(deletable_entries(entries).map(entry => entry.id), ['own'])
 })
 
-test('sharing is disabled for mixed editable and non-editable entries', () => {
+test('sharing follows only the share right of every selected entry', () => {
   assert.deepEqual(share_selection_state([
     { can_edit: true, can_share: true },
     { can_edit: false, can_share: true },
-  ]), { enabled: false })
+  ]), { enabled: true })
+  assert.deepEqual(share_selection_state([]), { enabled: false })
 })
 
 test('sharing is disabled when any selected entry cannot be shared', () => {

@@ -204,28 +204,16 @@ export function stop_workflow(id: string): Promise<Workflow> {
 export const get_workflow = (id: string): Promise<Workflow | null> =>
   request<Workflow>(`/workflows/${encodeURIComponent(id)}`, { allow_404: true })
 
-export function get_access_shares(type: 'preset' | 'profile', id: string, signal?: AbortSignal): Promise<AccessShares<ShareAccess>>
-export function get_access_shares(type: ObjectType, id: string, signal?: AbortSignal): Promise<AccessShares>
-export function get_access_shares(
-  type: ObjectType, id: string, signal?: AbortSignal,
-): Promise<AccessShares<ShareAccess> | AccessShares> {
-  return request<AccessShares<ShareAccess>>(`/access/${type}/${encodeURIComponent(id)}/shares`, { signal }).then(data => data!)
+export function get_access_shares(type: ObjectType, id: string, signal?: AbortSignal): Promise<AccessShares> {
+  return request<AccessShares>(`/access/${type}/${encodeURIComponent(id)}/shares`, { signal }).then(data => data!)
 }
 
 export function set_access_shares(
-  type: 'preset' | 'profile', id: string, shares: { user_id: string | null; access: ShareAccess }[],
-  options?: { signal?: AbortSignal },
-): Promise<AccessShares<ShareAccess>>
-export function set_access_shares(
   type: ObjectType, id: string, shares: { user_id: string | null; access: ShareAccess }[],
   options?: { signal?: AbortSignal },
-): Promise<AccessShares>
-export function set_access_shares(
-  type: ObjectType, id: string, shares: { user_id: string | null; access: ShareAccess }[],
-  options?: { signal?: AbortSignal },
-): Promise<AccessShares<ShareAccess> | AccessShares> {
+): Promise<AccessShares> {
   const signal = options?.signal
-  return request<AccessShares<ShareAccess>>(`/access/${type}/${encodeURIComponent(id)}/shares`, {
+  return request<AccessShares>(`/access/${type}/${encodeURIComponent(id)}/shares`, {
     method: 'PUT', body: { shares }, signal, deadline_signal: signal,
   }).then(data => data!)
 }
@@ -233,16 +221,18 @@ export function set_access_shares(
 export const batch_access_shares = (
   body: {
     objects: { object_type: 'preset' | 'profile'; object_id: string }[]
-    set: { user_id: string | null; access: 'use' | 'reshare' }[]
+    set: { user_id: string | null; access: 'use' }[]
     remove: (string | null)[]
   },
   signal?: AbortSignal,
-): Promise<{ objects: AccessShares<ShareAccess>[] }> => request<{ objects: AccessShares<ShareAccess>[] }>('/access/shares/batch', {
+): Promise<{ objects: AccessShares[] }> => request<{ objects: AccessShares[] }>('/access/shares/batch', {
   method: 'POST', body, signal, deadline_signal: signal,
 }).then(data => data!)
 
-export const set_access_owner = (type: ObjectType, id: string, user_id: string | null): Promise<AccessShares> =>
-  request<AccessShares>(`/access/${type}/${encodeURIComponent(id)}/owner`, { method: 'PUT', body: { user_id } }).then(data => data!)
+export const set_access_owner = (type: ObjectType, id: string, user_id: string | null, signal?: AbortSignal): Promise<AccessShares> =>
+  request<AccessShares>(`/access/${type}/${encodeURIComponent(id)}/owner`, {
+    method: 'PUT', body: { user_id }, signal, deadline_signal: signal,
+  }).then(data => data!)
 
 export const get_access_events = (type: ObjectType, id: string): Promise<ObjectEvent[]> =>
   request<{ events: ObjectEvent[] }>(`/access/${type}/${encodeURIComponent(id)}/events`).then(data => data!.events)

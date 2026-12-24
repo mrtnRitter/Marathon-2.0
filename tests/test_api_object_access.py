@@ -217,7 +217,7 @@ def test_create_app_uses_default_edit_lock_ttl():
 
 
 
-def test_profiles_allow_shares_but_not_owner_events_or_locks(access_api, db_engine):
+def test_profiles_allow_shares_and_owner_changes_but_not_events_or_locks(access_api, db_engine):
     _, client, _, owner, guest, _ = access_api
     with db_engine.begin() as connection:
         connection.execute(
@@ -238,8 +238,8 @@ def test_profiles_allow_shares_but_not_owner_events_or_locks(access_api, db_engi
 
     unsupported = {"detail": "Unbekannter Objekttyp"}
     owner_change = client.put("/api/v1/access/profile/pf-access/owner", json={"user_id": guest.id})
-    assert owner_change.status_code == 404
-    assert owner_change.json() == unsupported
+    assert owner_change.status_code == 200, owner_change.text
+    assert owner_change.json()["owner"]["id"] == guest.id
     events = client.get("/api/v1/access/profile/pf-access/events")
     assert events.status_code == 404
     assert events.json() == unsupported

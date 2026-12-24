@@ -26,8 +26,10 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - **E24** Zugangsdaten – Ort und Rechte – Einstellungen → neuer Abschnitt „Anbindungen“ (EditShare, Veritone, später ARK), nur für Admins wie SMTP, nur in der Datenbank; der Worker erhält sie nur mit dem Job, speichert sie nicht und schreibt sie nie ins Log
 - **F2** Bestand – kein Bestand aus Marathon 1; nichts darf den Stand von Marathon 1 überschreiben
 - **E31** Schutz – Marathon 2.0 schreibt nie in Felder, Dateien oder Aufträge, die Marathon 1 nutzt; schreibende Module gegen EditShare, Veritone und ARK laufen bis zur Inbetriebnahme nur gegen Testfelder oder bleiben ausgeschaltet
-- **E71** Teilen – Weitergebende vergeben „Verwendung“ oder „Weitergabe“, nie an „Alle“ – wie Bearbeiter in Google Drive; der Besitzer hat sich mit „Weitergabe“ für diese Person entschieden
+- **F71** Teilen – Presets und Profile teilen nur Besitzer und Admins, nur „Verwendung“; Weiterteilen entfällt ohne Abwärtskompatibilität; ein Workflow geht nur an Empfänger, die alle seine Presets und Profile verwenden dürfen (Regel W); Duplizieren ab „Bearbeitung“ (Martin)
 - **E72** Teilen – aus dem Standard-Preset darf jeder ableiten, dem es freigegeben ist – sonst könnten Nutzer keine Presets mehr anlegen
+- **E77** Regel W – geprüft werden nur neu hinzukommende Empfänger und neu eingefügte Presets und Profile; nimmt jemand später eine Preset- oder Profil-Freigabe zurück, bleiben Workflow-Freigaben und Werte – sonst könnte das Zurücknehmen fremde Workflows brechen
+- **E78** Editor – „Presetname“ und „Beschreibung“ sind ein Entwurf und ändern den Workflow nicht – der Server setzt Name und Beschreibung eines Moduls ohnehin aus dem Preset
 - **E73** Teilen – Profile: Sperre von „Neues Profil …“ nur in der Oberfläche – der Server kennt die Herkunft eines Profils nicht, sichtbare Werte sind ohnehin abschreibbar
 - **E74** Teilen – Mehrfach-Teilen über eine Batch-Route in einer Transaktion – keine halb gespeicherte Auswahl
 - **E75** Hinweise auf neue Stände – der Server entscheidet für Workflow-Liste und Editor mit einer Regel (`POST …/notices`), der Editor blendet nur übernommene Verweise aus – zwei Umsetzungen derselben Regel waren auseinandergelaufen (Martin)

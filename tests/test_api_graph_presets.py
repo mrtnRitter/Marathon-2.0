@@ -377,6 +377,10 @@ def test_non_admin_may_move_only_preset_original_block_layout(preset_api):
         "shares": [{"user_id": guest.id, "access": "use"}],
     })
     assert preset_share.status_code == 200, preset_share.text
+    profile_share = client.put(f"/api/v1/access/profile/{profile_id}/shares", json={
+        "shares": [{"user_id": guest.id, "access": "use"}],
+    })
+    assert profile_share.status_code == 200, profile_share.text
 
     workflow, admin_headers = _create_workflow(client, "Original-Layout mit Preset")
     original_layout = {"original": {"x": 300, "y": -40}}

@@ -70,36 +70,28 @@ def _share_map(response_or_body):
 
 
 # TESTS
-def test_batch_set_remove_and_change_level_preserves_untouched_shares(batch_api):
+def test_batch_set_and_remove_preserve_untouched_shares(batch_api):
     app, client, _, _, users, ids = batch_api
     objects = [_object("preset", ids["preset_one"]), _object("preset", ids["preset_two"])]
     sign_in(app, users["owner"])
     for object_id in (ids["preset_one"], ids["preset_two"]):
         response = client.put(f"/api/v1/access/preset/{object_id}/shares", json={"shares": [
-            {"user_id": users["second"].id, "access": "reshare"},
+            {"user_id": users["second"].id, "access": "use"},
             {"user_id": None, "access": "use"},
         ]})
         assert response.status_code == 200, response.text
 
-    sign_in(app, users["owner"])
     response = _batch(client, objects, [{"user_id": users["first"].id, "access": "use"}])
     assert response.status_code == 200, response.text
     assert len(response.json()["objects"]) == 2
     for result in response.json()["objects"]:
-        grants = {share["user_id"]: share["access"] for share in result["shares"]}
-        assert grants == {users["first"].id: "use", users["second"].id: "reshare", None: "use"}
+        assert _share_map(result) == {users["first"].id: "use", users["second"].id: "use", None: "use"}
 
-    sign_in(app, users["owner"])
-    changed = _batch(client, objects, [{"user_id": users["first"].id, "access": "reshare"}])
-    assert changed.status_code == 200, changed.text
-    assert all(_share_map(body)[users["first"].id] == "reshare" for body in changed.json()["objects"])
-
-    sign_in(app, users["owner"])
     removed = _batch(client, objects, remove=[users["first"].id])
     assert removed.status_code == 200, removed.text
     for object_id in (ids["preset_one"], ids["preset_two"]):
         response = _get(client, app, users["owner"], "preset", object_id)
-        assert _share_map(response) == {users["second"].id: "reshare", None: "use"}
+        assert _share_map(response) == {users["second"].id: "use", None: "use"}
 
 
 def test_batch_mixes_presets_and_profiles_in_input_order(batch_api):
@@ -118,14 +110,12 @@ def test_batch_mixes_presets_and_profiles_in_input_order(batch_api):
     assert _share_map(results[1]) == {users["first"].id: "use"}
 
 
-def test_batch_resharer_failure_rolls_back_other_objects(batch_api):
+def test_batch_by_recipient_is_forbidden_and_changes_nothing(batch_api):
     app, client, _, _, users, ids = batch_api
     sign_in(app, users["owner"])
-    for object_type, object_id, access in (
-        ("preset", ids["preset_one"], "reshare"), ("profile", ids["profile"], "use"),
-    ):
+    for object_type, object_id in (("preset", ids["preset_one"]), ("profile", ids["profile"])):
         response = client.put(f"/api/v1/access/{object_type}/{object_id}/shares", json={
-            "shares": [{"user_id": users["first"].id, "access": access}],
+            "shares": [{"user_id": users["first"].id, "access": "use"}],
         })
         assert response.status_code == 200, response.text
     before = {
@@ -137,51 +127,9 @@ def test_batch_resharer_failure_rolls_back_other_objects(batch_api):
     response = _batch(client, [
         _object("preset", ids["preset_one"]), _object("profile", ids["profile"]),
     ], [{"user_id": users["second"].id, "access": "use"}])
-    assert response.status_code == 403
-    assert response.json() == {"detail": "Keine Berechtigung für dieses Profil"}
-    assert _get(client, app, users["owner"], "preset", ids["preset_one"]).json() == before[("preset", ids["preset_one"])]
-    assert _get(client, app, users["owner"], "profile", ids["profile"]).json() == before[("profile", ids["profile"])]
-
-
-def test_batch_resharer_does_not_change_foreign_grants(batch_api):
-    app, client, _, _, users, ids = batch_api
-    sign_in(app, users["owner"])
-    response = client.put(f"/api/v1/access/preset/{ids['preset_one']}/shares", json={"shares": [
-        {"user_id": users["first"].id, "access": "reshare"},
-        {"user_id": users["second"].id, "access": "use"},
-    ]})
-    assert response.status_code == 200, response.text
-
-    sign_in(app, users["first"])
-    obj = [_object("preset", ids["preset_one"])]
-    response = _batch(client, obj, [{"user_id": users["second"].id, "access": "reshare"}])
-    assert response.status_code == 200, response.text
-    assert response.json()["objects"][0]["shares"] == []
-    response = _batch(client, obj, remove=[users["second"].id])
-    assert response.status_code == 200, response.text
-    assert response.json()["objects"][0]["shares"] == []
-
-    owner_response = _get(client, app, users["owner"], "preset", ids["preset_one"])
-    assert _share_map(owner_response) == {users["first"].id: "reshare", users["second"].id: "use"}
-    rows = owner_response.json()["shares"]
-    assert next(row for row in rows if row["user_id"] == users["second"].id)["granted_by"] is None
-
-
-def test_batch_resharer_cannot_share_with_all(batch_api):
-    app, client, _, _, users, ids = batch_api
-    sign_in(app, users["owner"])
-    response = client.put(f"/api/v1/access/preset/{ids['preset_one']}/shares", json={
-        "shares": [{"user_id": users["first"].id, "access": "reshare"}],
-    })
-    assert response.status_code == 200, response.text
-    before = _get(client, app, users["owner"], "preset", ids["preset_one"]).json()
-
-    sign_in(app, users["first"])
-    response = _batch(client, [_object("preset", ids["preset_one"])], [
-        {"user_id": None, "access": "use"},
-    ])
-    assert (response.status_code, response.json()) == (422, {"detail": "Weitergabe nur an einzelne Nutzer"})
-    assert _get(client, app, users["owner"], "preset", ids["preset_one"]).json() == before
+    assert (response.status_code, response.json()) == (403, {"detail": "Keine Berechtigung für dieses Preset"})
+    for (object_type, object_id), body in before.items():
+        assert _get(client, app, users["owner"], object_type, object_id).json() == body
 
 
 @pytest.mark.parametrize("payload, detail", [
@@ -198,6 +146,8 @@ def test_batch_resharer_cannot_share_with_all(batch_api):
      "Nutzer doppelt: duplicate"),
     ({"objects": [_object("preset", "p")], "set": [{"user_id": "recipient", "access": "edit"}], "remove": []},
      "Ungültige Freigabestufe: edit"),
+    ({"objects": [_object("preset", "p")], "set": [{"user_id": "recipient", "access": "reshare"}], "remove": []},
+     "Ungültige Freigabestufe: reshare"),
 ])
 def test_batch_rejects_invalid_selection_before_writes(batch_api, payload, detail):
     app, client, _, _, users, ids = batch_api
@@ -229,14 +179,14 @@ def test_batch_locks_objects_in_fixed_order(batch_api, monkeypatch):
     app, client, _, _, users, ids = batch_api
     objects = [_object("preset", ids["preset_two"]), _object("profile", ids["profile"]),
                _object("preset", ids["preset_one"])]
-    original = access_api.prepare_resharing
+    original = access_api.prepare_entry_sharing
     locked = []
 
     def track_lock(connection, user, object_type, object_id, **kwargs):
         locked.append((object_type, object_id))
         return original(connection, user, object_type, object_id, **kwargs)
 
-    monkeypatch.setattr(access_api, "prepare_resharing", track_lock)
+    monkeypatch.setattr(access_api, "prepare_entry_sharing", track_lock)
     sign_in(app, users["owner"])
     response = _batch(client, objects, [{"user_id": users["first"].id, "access": "use"}])
     assert response.status_code == 200, response.text

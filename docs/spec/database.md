@@ -69,4 +69,8 @@ Das mitgelieferte PostgreSQL enthält nur `postgres`, `initdb` und `pg_ctl`; `pg
 
 ## Migration `0013_share_levels.py`
 
-Feinschliff Module ([presets.md](presets.md), „Weitergabe und Mehrfach-Teilen“): `object_shares.access` kennt für `preset` und `profile` zusätzlich `reshare`. Freigaben von Presets und Profilen mit `can_reshare = true` werden zu `reshare`; danach entfallen die Spalten `presets.can_reshare` und `profiles.can_reshare`. Downgrade: `can_reshare` wird wieder angelegt und ist `true`, wo eine Freigabe `reshare` hat; diese werden zu `use`.
+Feinschliff Module (abgelöst durch Migration `0014`): `object_shares.access` kennt für `preset` und `profile` zusätzlich `reshare`. Freigaben von Presets und Profilen mit `can_reshare = true` werden zu `reshare`; danach entfallen die Spalten `presets.can_reshare` und `profiles.can_reshare`. Downgrade: `can_reshare` wird wieder angelegt und ist `true`, wo eine Freigabe `reshare` hat; diese werden zu `use`.
+
+## Migration `0014_owner_sharing.py`
+
+Feinschliff Module ([presets.md](presets.md), „Teilen, Besitz und Mehrfach-Teilen“): Weitergaben von Presets und Profilen (`granted_by` gesetzt) werden gelöscht, Freigaben mit `reshare` werden `use`; danach entfallen `object_shares.granted_by` und die Stufe `reshare` (`ck_object_shares_access`: `view`, `use`, `edit`). Freigaben von Standard-Presets werden durch genau eine Freigabe für „Alle“ mit `use` ersetzt. Downgrade: Stufe `reshare` und Spalte `granted_by` (leer) kommen zurück, gelöschte Weitergaben nicht.

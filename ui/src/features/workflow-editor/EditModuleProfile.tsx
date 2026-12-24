@@ -5,6 +5,7 @@ import { Icon } from '../../components/Icon'
 import { ApiError, create_profile, get_profile_revision, update_profile } from '../../data/api'
 import type { Profile, ProfileKind, ProfileReference } from '../../data/types'
 import { default_profile_values, normalize_profile_values, profile_name_taken, profile_required_errors, profile_save_blocked, prune_profile_values, visible_profile_fields } from '../../lib/profiles'
+import { settings_equal_without_layout } from '../../lib/presets'
 import { with_timeout } from '../../lib/with_timeout'
 import { ProfileForm } from '../profiles/ProfileForm'
 import { use_profile_validation } from '../profiles/use_profile_validation'
@@ -14,6 +15,10 @@ interface ProfileFormProps {
   module_type_id: string
   profiles: readonly Profile[]
   update_target?: Pick<Profile, 'id' | 'name'>
+  /** Name of the output's profile; the same name updates it, another name creates a profile. */
+  reference_name?: string
+  /** Prefilled profile name; empty for "Neues Profil". */
+  initial_name?: string
   read_only: boolean
   direction: string | null
   on_cancel: () => void
@@ -24,6 +29,8 @@ interface ProfileFormProps {
 interface EditModuleProfileProps extends ProfileFormProps {
   reference: ProfileReference | null
 }
+
+const derive_title = 'Aus diesem Profil darf kein neues Profil angelegt werden'
 
 function can_derive_profile(reference: ProfileReference | null | undefined, profiles: readonly Profile[]): boolean {
   return !reference || profiles.find(profile => profile.id === reference.id)?.can_derive === true
@@ -37,12 +44,10 @@ function profile_header(on_cancel: () => void) {
   </header>
 }
 
-function profile_save_actions(show_update: boolean, can_update: boolean, can_create: boolean,
-  on_update: () => void, on_create: () => void, create_title?: string) {
+function profile_save_action(updating: boolean, disabled: boolean, on_click: () => void, title?: string) {
   return <div className="module-settings-preset-save">
     <div className="toolbar">
-      {show_update && <Button label="Profil aktualisieren" on_click={on_update} disabled={!can_update} />}
-      <Button label="Neues Profil …" on_click={on_create} disabled={!can_create} title={create_title} />
+      <Button label={updating ? 'Profil aktualisieren' : 'Neues Profil anlegen'} on_click={on_click} disabled={disabled} title={title} />
     </div>
   </div>
 }
@@ -51,8 +56,6 @@ function profile_save_actions(show_update: boolean, can_update: boolean, can_cre
 export function EditModuleProfile({ reference, ...props }: EditModuleProfileProps) {
   const id = reference?.id
   const revision = reference?.revision
-  const can_derive = can_derive_profile(reference, props.profiles)
-  const create_title = can_derive ? undefined : 'Aus diesem Profil darf kein neues Profil angelegt werden'
   const [loaded, set_loaded] = useState<{ values: Record<string, unknown> } | { error: string } | null>(null)
   useLayoutEffect(() => {
     if (id === undefined || revision === undefined) return
@@ -71,13 +74,15 @@ export function EditModuleProfile({ reference, ...props }: EditModuleProfileProp
   if (!reference || (loaded && 'values' in loaded)) {
     return <ModuleProfileForm {...props} reference={reference} initial_values={loaded && 'values' in loaded ? loaded.values : undefined} />
   }
+  const selected_name = props.reference_name ?? props.update_target?.name ?? ''
+  const updating = Boolean(selected_name) && (props.initial_name ?? selected_name).trim() === selected_name.trim()
   return <>
     {profile_header(props.on_cancel)}
     <div className="module-settings-viewport">
       <div className={`module-settings-body${props.direction ? ` page-${props.direction}` : ''}`}>
         <div className="module-settings-preset-page">
           {!loaded ? <p role="status">Profil wird geladen …</p> : <div className="form-field-error" role="alert">{loaded.error}</div>}
-          {profile_save_actions(Boolean(props.update_target), false, false, () => {}, () => {}, create_title)}
+          {profile_save_action(updating, true, () => {})}
         </div>
       </div>
     </div>
@@ -89,12 +94,13 @@ interface ModuleProfileFormProps extends ProfileFormProps {
   initial_values?: Record<string, unknown>
 }
 
-/** Keep the value draft mounted while the separate creation name mask is open. */
-export function ModuleProfileForm({ kind, module_type_id, profiles, update_target, reference, initial_values, read_only, direction,
-  on_cancel, on_saved, on_created }: ModuleProfileFormProps) {
-  const [name_open, set_name_open] = useState(false)
-  const [name, set_name] = useState('')
-  const [values, set_values] = useState(() => normalize_profile_values(kind.fields, initial_values ?? default_profile_values(kind), 'load'))
+/** Edit the profile name and values; one action updates the output's profile or creates a new one. */
+export function ModuleProfileForm({ kind, module_type_id, profiles, update_target, reference_name, initial_name, reference, initial_values,
+  read_only, direction, on_cancel, on_saved, on_created }: ModuleProfileFormProps) {
+  const selected_name = reference_name ?? update_target?.name ?? ''
+  const [name, set_name] = useState(initial_name ?? selected_name)
+  const [initial] = useState(() => normalize_profile_values(kind.fields, initial_values ?? default_profile_values(kind), 'load'))
+  const [values, set_values] = useState(initial)
   const [server_errors, set_server_errors] = useState<Record<string, string>>({})
   const [name_error, set_name_error] = useState('')
   const [form_error, set_form_error] = useState('')
@@ -108,42 +114,32 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, update_targe
   const required_errors = read_only ? {} : profile_required_errors(kind.fields, values)
   const field_errors = read_only ? {} : { ...validation.errors, ...required_errors, ...server_errors }
   const trimmed_name = name.trim()
-  const name_too_long = Array.from(trimmed_name).length > 100
-  const name_taken = profile_name_taken(profiles, kind.kind, name)
+  const updating = Boolean(selected_name) && trimmed_name === selected_name.trim()
+  const name_taken = !updating && profile_name_taken(profiles, kind.kind, name)
   const visible_name_error = name_taken ? `Name bereits vergeben: ${trimmed_name}`
-    : name_error || (name_too_long ? 'Name ist zu lang (max. 100 Zeichen)' : '')
+    : name_error || (!updating && Array.from(trimmed_name).length > 100 ? 'Name ist zu lang (max. 100 Zeichen)' : '')
   const valid_values = !profile_save_blocked(kind.fields, values) && Object.keys(required_errors).length === 0
     && (validation.status === 'valid' || validation.status === 'unavailable')
-  const can_update = Boolean(update_target) && !read_only && !saving && valid_values
+  const changed = !updating || !settings_equal_without_layout(prune_profile_values(kind.fields, values), prune_profile_values(kind.fields, initial))
   const can_derive = can_derive_profile(reference, profiles)
-  const can_open_name = !read_only && !saving && can_derive
-  const can_create = can_open_name && valid_values && Boolean(trimmed_name) && !visible_name_error
+  const allowed = updating ? Boolean(update_target) : can_derive && Boolean(trimmed_name) && !visible_name_error
+  const can_save = !read_only && !saving && valid_values && changed && allowed
+  const title = updating && !update_target ? 'Du darfst dieses Profil nicht ändern. Ändere den Namen, um ein neues anzulegen.'
+    : !updating && !can_derive ? derive_title : undefined
 
   const clear_errors = () => {
     set_server_errors({})
     set_name_error('')
     set_form_error('')
   }
-  const open_name = () => {
-    if (pending.current || !can_open_name) return
-    clear_errors()
-    set_name('')
-    set_name_open(true)
-  }
-  const close_name = () => {
-    pending.current?.abort()
-    pending.current = null
-    set_saving(false)
-    clear_errors()
-    set_name_open(false)
-  }
   const leave = () => {
     pending.current?.abort()
     on_cancel()
   }
 
-  const save = async (mode: 'update' | 'create') => {
-    if (pending.current || (mode === 'update' ? !can_update || !update_target : !can_create)) return
+  const save = async () => {
+    if (pending.current || !can_save) return
+    const mode = updating ? 'update' : 'create'
     const controller = new AbortController()
     pending.current = controller
     clear_errors()
@@ -162,7 +158,7 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, update_targe
       const errors = error instanceof ApiError ? error.errors : {}
       if (mode === 'create' && (errors.name || detail.startsWith('Name ') || detail === 'Name fehlt')) {
         set_name_error(errors.name || detail)
-      } else if (mode === 'update' && visible_profile_fields(kind.fields, values).some(field => field.type !== 'info' && errors[field.key])) {
+      } else if (visible_profile_fields(kind.fields, values).some(field => field.type !== 'info' && errors[field.key])) {
         set_server_errors(errors)
       } else {
         set_form_error(detail)
@@ -178,30 +174,18 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, update_targe
   }
 
   return <>
-    {name_open ? <header className="module-settings-header">
-      <span className="module-node-icon"><Icon name="settings" size="sm" /></span>
-      <span>Neues Profil</span>
-    </header> : profile_header(leave)}
+    {profile_header(leave)}
     <div className="module-settings-viewport">
-      <div key={name_open ? 'name' : 'values'} className={`module-settings-body${name_open ? ' page-forward' : direction ? ` page-${direction}` : ''}`}>
+      <div className={`module-settings-body${direction ? ` page-${direction}` : ''}`}>
         <div className="module-settings-preset-page">
           {form_error && <div className="form-field-error" role="alert">{form_error}</div>}
-          {name_open ? <>
-            <FormField spec={{ key: 'editor-profile-name', label: 'Name', type: 'text' }} value={name} disabled={read_only || saving}
+          <div className="form-name-block">
+            <FormField spec={{ key: 'editor-profile-name', label: 'Profilname', type: 'text' }} value={name} disabled={read_only || saving}
               error={visible_name_error} on_change={value => { set_name(String(value)); clear_errors() }} />
-            {!valid_values && validation.status !== 'pending' && <div className="form-field-error">Prüfe die Werte im Profil.</div>}
-            <div className="module-settings-preset-save">
-              <div className="toolbar">
-                <Button label="Abbrechen" icon="close" on_click={close_name} />
-                <Button label="Anlegen" icon="plus" variant="primary" on_click={() => save('create')} disabled={!can_create} />
-              </div>
-            </div>
-          </> : <>
-            <ProfileForm kind_fields={kind.fields} values={values}
-              on_change={next => { set_values(next); clear_errors() }} errors={field_errors} read_only={read_only || saving} />
-            {profile_save_actions(Boolean(update_target), can_update, can_open_name, () => save('update'), open_name,
-              can_derive ? undefined : 'Aus diesem Profil darf kein neues Profil angelegt werden')}
-          </>}
+          </div>
+          <ProfileForm kind_fields={kind.fields} values={values}
+            on_change={next => { set_values(next); clear_errors() }} errors={field_errors} read_only={read_only || saving} />
+          {profile_save_action(updating, !can_save, save, title)}
         </div>
       </div>
     </div>

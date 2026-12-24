@@ -70,7 +70,7 @@ Der Wechsel in „Bearbeiten“ erwirbt eine Bearbeitungssperre, sendet Lebensze
 
 ### Teilen-Dialog (Release UI-Überarbeitung 3)
 
-Workflows (Workflow-Liste) sowie Presets und Profile (Seite „Module“, „Teilen“ in der Hauptmenüleiste, auch für mehrere Einträge; [presets.md](presets.md), „Weitergabe und Mehrfach-Teilen“) nutzen denselben Dialog `ShareDialog`: Seitenpanel „Teilen“ mit „Abbrechen“ und „Speichern“. Änderungen gelten erst mit „Speichern“ (`PUT …/shares`; nur bei Workflows für Admins vorher `PUT …/owner`, wenn der Besitzer geändert wurde). Ob geteilt ist, ergibt sich allein aus den Freigaben; einen Schalter „Teilen“ gibt es nicht. Der Dialog lädt keine Verlaufseinträge.
+Workflows (Workflow-Liste) sowie Presets und Profile (Seite „Module“, „Teilen“ in der Hauptmenüleiste, auch für mehrere Einträge; [presets.md](presets.md), „Teilen, Besitz und Mehrfach-Teilen“) nutzen denselben Dialog `ShareDialog`: Seitenpanel „Teilen“ mit „Abbrechen“ und „Speichern“. Änderungen gelten erst mit „Speichern“ (`PUT …/shares` bzw. die Batch-Route; für Admins vorher `PUT …/owner`, wenn der Besitzer geändert wurde). Ob geteilt ist, ergibt sich allein aus den Freigaben; einen Schalter „Teilen“ gibt es nicht. Der Dialog lädt keine Verlaufseinträge.
 
 - **Stufen:** Workflow „Zur Ansicht“ (`view`, Icon `eye`), „Zur Verwendung“ (`use`, Icon `mouse-pointer-click`, Martin), „Zur Bearbeitung“ (`edit`, Icon `pencil`); Presets und Profile nur „Zur Verwendung“.
 - **Besitzer:** nur bei Workflows und nur für Admins die Zeile „Besitzer“ über der Filterleiste mit „Server“ (ohne Nutzer-Besitzer) und den Nutzern des Verzeichnisses.

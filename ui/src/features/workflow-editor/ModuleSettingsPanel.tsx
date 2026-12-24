@@ -5,7 +5,7 @@ import { Icon } from '../../components/Icon'
 import { IssueMark } from '../../components/IssueMark'
 import { RowsField } from '../../components/RowsField'
 import { notify } from '../../components/Toast'
-import { ApiError, get_profile_refs, find_preset_revision, get_preset_revision, list_presets, list_profiles, update_preset } from '../../data/api'
+import { ApiError, create_preset, get_profile_refs, find_preset_revision, get_preset_revision, list_presets, list_profiles, update_preset } from '../../data/api'
 import { use_auth_user } from '../../data/auth'
 import { use_data } from '../../data/use_data'
 import type { FieldSpec, FieldValue, ModuleSettingColumn, Preset, PresetRevision, Profile, ProfileRef, RowValue, WorkflowModule } from '../../data/types'
@@ -18,12 +18,11 @@ import { check_messages, local_path_hint, local_paths, row_path_key, visible_loc
 import { to_path_ref } from '../../lib/path_ref'
 import { LocalHintsContext, use_module_notices } from './ModuleNode'
 import type { ModuleNodeData } from './editor_types'
-import { apply_preset, apply_preset_update, module_settings_for_save, preset_ref, preset_setting_display, settings_equal_without_layout } from '../../lib/presets'
+import { apply_preset, apply_preset_update, module_settings_for_save, preset_name_error, preset_ref, preset_setting_display, settings_equal_without_layout, validate_preset_input } from '../../lib/presets'
 import { module_preset_options } from '../../lib/presets'
 import { current_profile_settings } from '../../lib/current_profile_refs'
 import { notice_hints } from '../../lib/module_notices'
 import { OutputList } from './OutputList'
-import { SavePresetPanel } from './SavePresetPanel'
 import { EditModuleProfile } from './EditModuleProfile'
 
 interface Props {
@@ -101,10 +100,11 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const [focus_key, set_focus_key] = useState<string | null>(null)
   const [navigation, set_navigation] = useState(initial_navigation)
   const [open_output, set_open_output] = useState<string | null>(null)
-  const [creating_preset, set_creating_preset] = useState(false)
-  const [updating_preset, set_updating_preset] = useState(false)
+  const [saving_preset, set_saving_preset] = useState(false)
   const [preset_save_error, set_preset_save_error] = useState<string | null>(null)
-  const pending_preset_update = useRef<AbortController | null>(null)
+  const [preset_field_errors, set_preset_field_errors] = useState<{ name?: string; description?: string }>({})
+  const [meta_draft, set_meta_draft] = useState<{ key: string; name?: string; description?: string } | null>(null)
+  const pending_preset_save = useRef<AbortController | null>(null)
   const navigate = (update: (stack: readonly PanelPage[]) => readonly PanelPage[]) => {
     set_navigation(current => {
       const stack = update(current.stack)
@@ -117,7 +117,6 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     active_profile_page.current = null
     navigate(pop_page)
   }
-  const return_to_module = () => navigate(() => initial_navigation.stack)
   const pending_adoption = useRef<AbortController | null>(null)
   const [applying_update, set_applying_update] = useState(false)
   const [preset_update_error, set_preset_update_error] = useState<string | null>(null)
@@ -145,6 +144,8 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const needs_profile_refs = !shared_profile_refs && has_profiles && profile_reference_ids.length > 0
   const { data: fallback_profile_refs } = use_data<Record<string, ProfileRef>>(() => needs_profile_refs ? get_profile_refs(profile_reference_ids) : Promise.resolve({}), [needs_profile_refs, needs_profile_refs ? profile_reference_key : null], { live: ['profiles', 'object_shares'] })
   const profile_ref_info = shared_profile_refs ?? fallback_profile_refs
+  const show_preset_actions = Boolean(sidebar && on_change && !read_only && data.module_type.settings.length > 0)
+  const { data: all_presets, error: all_presets_error } = use_data(() => show_preset_actions ? list_presets() : Promise.resolve([]), [show_preset_actions], { live: ['presets', 'object_shares'] })
   const current_preset_ref = preset_ref(data.module.settings)
   const invalid_preset_ref = !current_preset_ref && Object.hasOwn(data.module.settings, '_preset')
   const graph_preset = data.module.preset as GraphPresetInfo | null | undefined
@@ -315,67 +316,102 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     on_change({ ...module, settings: { ...settings, [spec.key]: updated.map((item, index) =>
       index === row_index ? rename_block_for_profile(row, item, profile, previous_name) : item) } })
   }
-  const show_preset_actions = Boolean(sidebar && on_change && !read_only && data.module_type.settings.length > 0)
   const listed_preset = !missing_current && !graph_preset_deleted
     ? presets?.find(preset => preset.id === current_preset_ref?.id && preset.module_type_id === data.module.type_id)
     : undefined
   const update_target = listed_preset?.can_edit ? listed_preset : undefined
   const base_preset_id = is_admin ? undefined : current_preset_ref?.id
   const can_create_preset = Boolean(is_admin || listed_preset) && listed_preset?.can_derive !== false
-  const saving_preset = creating_preset || updating_preset
+  const show_preset_select = Boolean(on_change && data.module_type.settings.length > 0 && (lock_keys_known || is_admin) && !preset_display.hidden)
+  const show_preset_meta = Boolean(sidebar && on_change && data.module_type.settings.length > 0 && (lock_keys_known || is_admin))
+  const name_locked = Boolean(current_preset_ref) && preset_display.locked
+  const meta_key = JSON.stringify([data.module.id, current_preset_ref?.id ?? null, current_preset_ref?.revision ?? null])
+  const meta = meta_draft?.key === meta_key ? meta_draft : null
+  const preset_name = meta?.name ?? listed_preset?.name ?? data.module.name ?? ''
+  const preset_description = meta?.description ?? listed_preset?.description ?? data.module.description ?? ''
+  const trimmed_preset_name = preset_name.trim()
+  const updating = name_locked || (listed_preset !== undefined && trimmed_preset_name === (listed_preset.name ?? '').trim())
+  const meta_errors = validate_preset_input(preset_name, preset_description)
+  const name_conflict = updating || meta_errors.name ? null : preset_name_error(preset_name, all_presets ?? [])
+  const preset_name_message = updating ? preset_field_errors.name : meta_errors.name ?? name_conflict ?? preset_field_errors.name
+  const preset_description_message = meta_errors.description ?? preset_field_errors.description
   const update_blocked = !lock_keys_known || saving_preset || !current_preset_ref
     || (graph_preset?.current_revision ?? 0) > current_preset_ref.revision
     || update_target?.revision !== current_preset_ref.revision
+  const preset_changed = !updating || !update_target || preset_description !== (update_target.description ?? '')
+    || !settings_equal_without_layout(module_settings_for_save(data.module.settings, data.module_type), module_settings_for_save(update_target.settings ?? {}, data.module_type))
+  const save_preset_disabled = saving_preset || !lock_keys_known || Object.keys(errors).length > 0 || Boolean(preset_description_message)
+    || (updating ? !update_target || update_blocked || !preset_changed : !can_create_preset || Boolean(preset_name_message))
+  const save_preset_title = updating && !update_target
+    ? name_locked ? 'Du darfst dieses Preset nicht ändern.' : 'Du darfst dieses Preset nicht ändern. Ändere den Namen, um ein neues anzulegen.'
+    : !updating && listed_preset?.can_derive === false ? 'Aus diesem Preset darf kein neues Preset angelegt werden' : undefined
+  const change_meta = (patch: { name?: string; description?: string }) => {
+    set_meta_draft(current => ({ ...(current?.key === meta_key ? current : {}), ...patch, key: meta_key }))
+    set_preset_field_errors({})
+    set_preset_save_error(null)
+  }
 
   useLayoutEffect(() => {
-    set_updating_preset(false)
+    set_saving_preset(false)
     set_preset_save_error(null)
+    set_preset_field_errors({})
     return () => {
-      const controller = pending_preset_update.current
-      pending_preset_update.current = null
+      const controller = pending_preset_save.current
+      pending_preset_save.current = null
       controller?.abort()
     }
   }, [data.module.id, show_preset_actions])
 
-  const save_preset_update = async () => {
-    if (!show_preset_actions || !on_change || !update_target || !current_preset_ref || update_blocked || pending_preset_update.current) return
+  const save_preset = async () => {
+    if (!show_preset_actions || !on_change || save_preset_disabled || pending_preset_save.current) return
     const module_id = data.module.id
+    const reference = current_preset_ref
+    const target = updating ? update_target : undefined
     const is_current = () => {
       const current = module_ref.current
-      const reference = preset_ref(current.settings)
-      return current.id === module_id && reference?.id === current_preset_ref.id && reference.revision === current_preset_ref.revision
+      const current_reference = preset_ref(current.settings)
+      return current.id === module_id && current_reference?.id === reference?.id && current_reference?.revision === reference?.revision
     }
+    const settings = module_settings_for_save(data.module.settings, data.module_type)
     const controller = new AbortController()
-    pending_preset_update.current = controller
-    set_updating_preset(true)
+    pending_preset_save.current = controller
+    set_saving_preset(true)
     set_preset_save_error(null)
+    set_preset_field_errors({})
     let saved: Preset
     try {
-      const body = {
-        name: update_target.name,
-        description: update_target.description,
-        settings: module_settings_for_save(data.module.settings, data.module_type),
-        locked_keys: update_target.locked_keys,
-        hidden_keys: update_target.hidden_keys,
-      }
-      saved = await with_timeout(signal => update_preset(update_target.id, body, signal), 30_000, controller.signal)
-      if (pending_preset_update.current !== controller || !is_current()) return
+      saved = await with_timeout(signal => target
+        ? update_preset(target.id, {
+          name: target.name, description: preset_description, settings, locked_keys: target.locked_keys, hidden_keys: target.hidden_keys,
+        }, signal)
+        : create_preset({
+          name: trimmed_preset_name, description: preset_description, module_type_id: data.module_type.id, settings,
+          locked_keys: [], hidden_keys: [], ...(base_preset_id ? { base_preset_id } : {}),
+        }, signal), 30_000, controller.signal)
+      if (pending_preset_save.current !== controller || !is_current()) return
     } catch (error) {
-      if (pending_preset_update.current !== controller || !is_current()) return
+      if (pending_preset_save.current !== controller || !is_current()) return
       const detail = error instanceof DOMException && error.name === 'TimeoutError'
         ? 'Speichern dauert zu lange. Versuche es erneut.'
         : error instanceof ApiError ? error.detail : error instanceof Error ? error.message : String(error)
-      set_preset_save_error(detail)
+      if (!target && detail.startsWith('Name ')) set_preset_field_errors({ name: detail })
+      else if (detail.startsWith('Beschreibung ')) set_preset_field_errors({ description: detail })
+      else set_preset_save_error(detail)
       return
     } finally {
-      if (pending_preset_update.current === controller) {
-        pending_preset_update.current = null
-        set_updating_preset(false)
+      if (pending_preset_save.current === controller) {
+        pending_preset_save.current = null
+        set_saving_preset(false)
       }
     }
     const current = module_ref.current
-    on_change({ ...current, settings: { ...current.settings, _preset: { id: update_target.id, revision: saved.revision } } })
-    notify(`Preset „${saved.name}“ aktualisiert`)
+    on_change({
+      ...current,
+      name: saved.name,
+      description: saved.description,
+      settings: { ...current.settings, _preset: { id: saved.id, revision: saved.revision } },
+    })
+    if (target) notify(`Preset „${saved.name}“ aktualisiert`)
   }
 
   const page = current_page(navigation.stack)
@@ -392,10 +428,10 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const editable_page = Boolean(on_change && !read_only && page_setting && !locked_keys.includes(page_setting.key))
   const listed_profile = profiles?.find(profile => profile.id === profile_reference?.id)
   const profile_update_target = editable_page && listed_profile?.can_edit ? listed_profile : undefined
-  const page_valid = page.kind === 'module' || (page.kind === 'preset' ? show_preset_actions
-    : Boolean(page_setting && page_row && (lock_keys_known || is_admin)
-      && !preset_setting_display(page_setting.key, locked_keys, lock_keys_known ? stored_hidden_keys : [], Boolean(is_admin)).hidden
-      && (page.mode === 'edit' || (profile_kind && editable_page))))
+  const profile_reference_name = profile_reference ? listed_profile?.name ?? profile_ref_info?.[profile_reference.id]?.name ?? '' : ''
+  const page_valid = page.kind === 'module' || Boolean(page_setting && page_row && (lock_keys_known || is_admin)
+    && !preset_setting_display(page_setting.key, locked_keys, lock_keys_known ? stored_hidden_keys : [], Boolean(is_admin)).hidden
+    && (page.mode === 'edit' || (profile_kind && editable_page)))
   useLayoutEffect(() => {
     if (!page_valid) {
       set_navigation(current => ({ stack: initial_navigation.stack, direction: page_direction(current.stack.length, 1) }))
@@ -487,17 +523,42 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
           </div>
         })}
       </div>}
-      <FormSection title={`Einstellungen · ${data.module_type.name}`}>
-        {on_change && data.module_type.settings.length > 0 && (lock_keys_known || is_admin) && !preset_display.hidden && <div className="form-field">
+      {(show_preset_meta || show_preset_select) && <div className="form-name-block">
+        {show_preset_select && <div className="form-field">
           <label htmlFor="module-preset" className="form-field-label">Preset</label>
           <div className="form-field-control">
-            <select id="module-preset" className="input" value={selected_preset_id} disabled={read_only || !presets || !lock_keys_known || preset_display.locked}
+            <select id="module-preset" className="input" value={selected_preset_id} disabled={read_only || saving_preset || !presets || !lock_keys_known || preset_display.locked}
               onChange={event => apply_selected_preset(event.target.value)}>
               {!selected_preset_id && <option value="" disabled>Preset wählen</option>}
               {preset_options.map(option => <option key={option.preset.id} value={option.preset.id}>{option.label}</option>)}
             </select>
           </div>
         </div>}
+        {show_preset_meta && <>
+          <div className="form-field">
+            <label htmlFor="editor-preset-name" className="form-field-label">Presetname</label>
+            <div className="form-field-control">
+              <input id="editor-preset-name" className={`input${preset_name_message ? ' input-error' : ''}`} value={preset_name}
+                disabled={read_only || saving_preset || name_locked} aria-invalid={Boolean(preset_name_message) || undefined}
+                aria-describedby={preset_name_message ? 'editor-preset-name-error' : undefined}
+                onChange={event => change_meta({ name: event.target.value })} />
+              {preset_name_message && <div id="editor-preset-name-error" className="form-field-error" role="alert">{preset_name_message}</div>}
+              {!updating && all_presets_error && <div className="form-field-error" role="alert">Namensprüfung konnte nicht geladen werden.</div>}
+            </div>
+          </div>
+          <div className="form-field">
+            <label htmlFor="editor-preset-description" className="form-field-label">Beschreibung</label>
+            <div className="form-field-control">
+              <textarea id="editor-preset-description" className={`input${preset_description_message ? ' input-error' : ''}`} rows={4}
+                value={preset_description} disabled={read_only || saving_preset} aria-invalid={Boolean(preset_description_message) || undefined}
+                aria-describedby={preset_description_message ? 'editor-preset-description-error' : undefined}
+                onChange={event => change_meta({ description: event.target.value })} />
+              {preset_description_message && <div id="editor-preset-description-error" className="form-field-error" role="alert">{preset_description_message}</div>}
+            </div>
+          </div>
+        </>}
+      </div>}
+      <FormSection title="Einstellungen">
         {(lock_keys_known || is_admin) && settings.map(spec => {
           const display = preset_setting_display(spec.key, locked_keys, lock_keys_known ? stored_hidden_keys : [], Boolean(is_admin))
           if (display.hidden) return null
@@ -555,12 +616,8 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     </div>
     {show_preset_actions && <div className="module-settings-preset-save">
       <div className="toolbar">
-        {update_target && <Button label="Preset aktualisieren" disabled={update_blocked} on_click={save_preset_update} />}
-        <Button label="Neues Preset …" disabled={saving_preset || !can_create_preset}
-          title={listed_preset?.can_derive === false ? 'Aus diesem Preset darf kein neues Preset angelegt werden' : undefined} on_click={() => {
-          set_preset_save_error(null)
-          open_page({ kind: 'preset' })
-        }} />
+        <Button label={updating ? 'Preset aktualisieren' : 'Neues Preset anlegen'} disabled={save_preset_disabled} title={save_preset_title}
+          on_click={save_preset} />
       </div>
     </div>}
   </div>
@@ -572,12 +629,13 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   if (displayed_page.kind === 'profile' && profile_kind) {
     return <EditModuleProfile key={JSON.stringify([displayed_page, profile_reference?.id, profile_reference?.revision])}
       reference={profile_reference} kind={profile_kind} module_type_id={data.module_type.id} profiles={profiles ?? []}
-      update_target={profile_update_target} read_only={!editable_page} direction={direction}
+      update_target={profile_update_target} reference_name={profile_reference_name} initial_name={displayed_page.mode === 'new' ? '' : profile_reference_name}
+      read_only={!editable_page} direction={direction}
       on_cancel={back} on_saved={accept_edited_profile} on_created={accept_created_profile} />
   }
   const root = displayed_page.kind === 'module'
-  const heading = root ? { icon: data.module_type.icon, title: `${data.module.name} · ${data.module_type.name}` }
-    : displayed_page.kind === 'preset' ? { icon: 'presets', title: 'Neues Preset …' }
+  const heading = root
+    ? { icon: data.module_type.icon, title: <>{data.module.name}<span className="module-settings-header-type"> · {data.module_type.name}</span></> }
     : { icon: 'settings', title: 'Profil bearbeiten' }
   return <>
     <header className="module-settings-header">
@@ -590,20 +648,6 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
       <div key={JSON.stringify(displayed_page)} className={`module-settings-body${direction ? ` page-${direction}` : ''}`}>
         {root && module_content}
         {displayed_page.kind === 'profile' && <div className="form-field-error" role="alert">Profil-Stand nicht gefunden</div>}
-        {displayed_page.kind === 'preset' && <SavePresetPanel
-          key={data.module.id} module={data.module} module_type={data.module_type}
-          base_preset_id={base_preset_id}
-          on_close={back} on_saving_change={set_creating_preset}
-          on_saved={preset => {
-            if (module_ref.current.id !== data.module.id) return
-            on_change?.({
-              ...module_ref.current,
-              name: preset.name,
-              description: preset.description,
-              settings: { ...module_ref.current.settings, _preset: { id: preset.id, revision: preset.revision } },
-            })
-            return_to_module()
-          }} />}
       </div>
     </div>
   </>

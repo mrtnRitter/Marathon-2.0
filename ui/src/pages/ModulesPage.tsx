@@ -35,12 +35,13 @@ const table_columns = (widths: string[], with_kind = false) => (
   </colgroup>
 )
 
-function ProfilesSection({ module_type, profiles, column_widths, selected, on_selection_change, on_open }: {
+function ProfilesSection({ module_type, profiles, column_widths, selected, on_selection_change, on_row_select, on_open }: {
   module_type: ModuleType
   profiles: Profile[]
   column_widths: string[]
   selected: string[]
   on_selection_change: (ids: string[]) => void
+  on_row_select: (id: string | null) => void
   on_open: (profile: Profile) => void
 }) {
   const profile_kinds = module_type.profiles ?? []
@@ -72,8 +73,8 @@ function ProfilesSection({ module_type, profiles, column_widths, selected, on_se
             const is_selected = selected.includes(profile.id)
             return (
               <tr key={profile.id} className={is_selected ? 'selected' : undefined}
-                onClick={() => can_select && on_selection_change([profile.id])}
-                onDoubleClick={() => on_open(profile)}>
+                onClick={() => on_row_select(can_select ? profile.id : null)}
+                onDoubleClick={() => { on_row_select(can_select ? profile.id : null); on_open(profile) }}>
                 <td className="data-table-check" onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
                   {can_select && <input type="checkbox" aria-label={`Profil ${profile.name} auswählen`} checked={is_selected}
                     onChange={event => on_selection_change(event.currentTarget.checked ? [...selected, profile.id] : selected.filter(id => id !== profile.id))} />}
@@ -210,6 +211,10 @@ export function ModulesPage() {
     set_selected_preset_ids([])
     set_selected_profile_ids([])
   }
+  const select_only = (kind: 'preset' | 'profile', id: string | null) => {
+    set_selected_preset_ids(kind === 'preset' && id ? [id] : [])
+    set_selected_profile_ids(kind === 'profile' && id ? [id] : [])
+  }
   const select_module = (module_id: string) => {
     set_selected_module_id(module_id)
     clear_selection()
@@ -322,8 +327,8 @@ export function ModulesPage() {
                         const selected = selected_preset_ids.includes(preset.id)
                         return (
                           <tr key={preset.id} className={selected ? 'selected' : undefined}
-                            onClick={() => selectable && set_selected_preset_ids([preset.id])}
-                            onDoubleClick={() => set_panel_state({ module_type: selected_module, preset })}>
+                            onClick={() => select_only('preset', selectable ? preset.id : null)}
+                            onDoubleClick={() => { select_only('preset', selectable ? preset.id : null); set_panel_state({ module_type: selected_module, preset }) }}>
                             <td className="data-table-check" onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
                               {selectable && <input type="checkbox" aria-label={`Preset ${preset.name} auswählen`} checked={selected}
                                 onChange={event => set_selected_preset_ids(event.currentTarget.checked ? [...selected_preset_ids.filter(id => selectable_preset_ids.includes(id)), preset.id] : selected_preset_ids.filter(id => id !== preset.id))} />}
@@ -341,7 +346,7 @@ export function ModulesPage() {
                   </div></div>
                 </section>
                 <ProfilesSection module_type={selected_module} profiles={selected_module_profiles} column_widths={column_widths}
-                  selected={selected_profile_ids} on_selection_change={set_selected_profile_ids}
+                  selected={selected_profile_ids} on_selection_change={set_selected_profile_ids} on_row_select={id => select_only('profile', id)}
                   on_open={profile => set_profile_panel_state({ module_type: selected_module, profile })} />
               </section>
             )}

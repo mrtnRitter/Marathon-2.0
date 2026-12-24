@@ -15,7 +15,10 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
   - Bekannte Grenzen: Eine fehlende Freigabe meldet „nicht lesbar“ statt „nicht gefunden“. Die Windows-Anmeldung im Datei-Dialog liegt außerhalb der 10-s-Frist (Backlog).
 
 - [ ] **Feinschliff Module**
-  - Teilen: ein Preset und ein Profil als Test-Dummy nur zur „Verwendung“ teilen – der Empfänger kann weder teilen noch „Neues Preset …“/„Neues Profil …“ nutzen; mit „Weitergabe“ geht beides. Mehrere Einträge auf der Seite „Module“ gemeinsam teilen, „Unterschiedlich“ und „bei {k} von {n}“ ansehen, Filterleiste nutzen.
+  - Teilen: eigene Presets und Profile teilen nur zur „Verwendung“; als Test-Dummy lassen sich geteilte Einträge weder teilen noch als Basis für ein neues Preset nutzen (Standard-Presets schon). Als Admin im Teilen-Dialog den Besitzer wechseln; bei Einträgen von „Server“ ist das Feld gesperrt. Mehrere Einträge gemeinsam teilen und „Unterschiedlich“ ansehen.
+  - Regel W: einen Workflow mit einem nicht freigegebenen Preset teilen, duplizieren oder ein solches Preset in einen geteilten Workflow einfügen – die Meldung nennt das Preset; ist die Meldung verständlich?
+  - Editor: Preset-Auswahl, „Presetname“ und „Beschreibung“ oben; der eine Knopf wechselt beim Umbenennen zwischen „Preset aktualisieren“ und „Neues Preset anlegen“; ebenso „Profil bearbeiten“ mit „Profilname“. Kopfzeile mit gedimmter Modulart, Abstände zur ersten Überschrift.
+  - Seite „Module“: Klick auf eine Zeile wählt nur diese, auch über Preset- und Profiltabelle hinweg; Checkboxen erweitern die Auswahl.
 
 - [ ] **Release Profile & Presets**
   - Profile: Auf der Seite „Module“ bei „Transcode“ und den Analyse-Bausteinen die Tabelle „Profile“ mit „Neues Profil“ nutzen; als Test-Dummy ein eigenes Profil anlegen und „Zur Verwendung“ teilen. Ein Profil ändern, im Workflow „Übernehmen“ wählen; ein Profil löschen, der Workflow läuft weiter. Bestehende Workflows mit den alten Profilen zeigen „Profil fehlt“, bis ein Profil gewählt ist.

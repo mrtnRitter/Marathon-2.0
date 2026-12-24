@@ -74,6 +74,7 @@ def test_user_presets_migration_upgrade_downgrade_round_trip(db_engine: Engine) 
 def test_user_presets_migration_cascades_share_when_grantor_is_deleted(db_engine: Engine) -> None:
     """Deleting the grantor removes the onward share but not the recipient or a direct share."""
     with db_engine.begin() as connection:
+        command.downgrade(_alembic_config(connection), "0013")
         connection.execute(text(
             "INSERT INTO users (id, email, role) VALUES "
             "('grantor-0012', 'grantor-0012@example.test', 'user'), "

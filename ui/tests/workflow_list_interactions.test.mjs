@@ -126,7 +126,7 @@ test('H0–H4 Workflow-Liste: Hauptmenü behält Reihenfolge und sperrt unpassen
 
   select(read_only)
   assert.deepEqual(label_icons(), expected)
-  assert.deepEqual(disabled_labels(), ['Eigenschaften', 'Teilen', 'Starten', 'Abbrechen', 'Löschen'])
+  assert.deepEqual(disabled_labels(), ['Eigenschaften', 'Duplizieren', 'Teilen', 'Starten', 'Abbrechen', 'Löschen'])
 })
 
 test('B4 Workflow-Liste: Name öffnet die Eigenschaften der angeklickten statt der ausgewählten Zeile', async () => {

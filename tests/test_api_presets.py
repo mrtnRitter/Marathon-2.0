@@ -859,6 +859,17 @@ def _share_preset_for_test(db_engine, preset_id: str, user_id: str | None, acces
         ), {"id": preset_id, "user_id": user_id, "access": access})
 
 
+def _make_standard_for_test(db_engine, preset_id: str) -> None:
+    """Promote a preset to the standard preset of its module, the only foreign base a user may derive from."""
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "UPDATE presets SET is_standard = false WHERE is_standard AND module_type_id = "
+            "(SELECT module_type_id FROM presets WHERE id = :id)"
+        ), {"id": preset_id})
+        connection.execute(text("UPDATE presets SET is_standard = true WHERE id = :id"), {"id": preset_id})
+    _share_preset_for_test(db_engine, preset_id, None)
+
+
 @pytest.mark.parametrize("case", ["missing", "unknown", "deleted", "private", "wrong_module"])
 def test_preset_base_validation_precedes_metadata(preset_api, case):
     app, client, db_engine, _, owner, _ = preset_api
@@ -890,7 +901,7 @@ def locked_preset_base(preset_api):
     })
     assert response.status_code == 201, response.text
     base = response.json()
-    _share_preset_for_test(db_engine, base["id"], owner.id, access="reshare")
+    _make_standard_for_test(db_engine, base["id"])
     return base
 
 
@@ -929,8 +940,7 @@ def test_preset_derivation_from_own_base_keeps_only_original_inherited_keys(pres
     assert child["base_locked_keys"] == ["wait_s"] and child["base_hidden_keys"] == ["recursive"]
     assert child["locked_keys"] == ["path", "wait_s"] and child["hidden_keys"] == ["exclude", "recursive"]
     assert child["settings"]["exclude"] == ".tmp"
-    assert child["share_blocked"] is False and child["can_derive"] is True
-    assert "can_reshare" not in child
+    assert child["share_blocked"] is True and child["can_derive"] is True
 
 
 def test_admin_preset_with_base_stays_ownerless_and_has_no_inherited_restrictions(preset_api, locked_preset_base):
@@ -952,38 +962,22 @@ def test_admin_preset_with_base_stays_ownerless_and_has_no_inherited_restriction
 
 
 @pytest.mark.parametrize("audience", ["direct", "all"])
-def test_preset_can_share_and_can_edit_follow_ownership_and_forwarding(preset_api, locked_preset_base, audience):
+def test_preset_recipients_neither_share_nor_derive(preset_api, audience):
     app, client, db_engine, admin, owner, guest = preset_api
-    preset_id = locked_preset_base["id"]
-    if audience == "all":
-        _share_preset_for_test(db_engine, preset_id, None)
-    with db_engine.begin() as connection:
-        connection.execute(text(
-            "UPDATE object_shares SET access = 'reshare' "
-            "WHERE object_type = 'preset' AND object_id = :id "
-            "AND user_id IS NOT DISTINCT FROM :user_id"
-        ), {"id": preset_id, "user_id": None if audience == "all" else owner.id})
+    created = client.post("/api/v1/presets", json={"name": "Foreign base", "module_type_id": "wait"})
+    assert created.status_code == 201, created.text
+    preset_id = created.json()["id"]
+    _share_preset_for_test(db_engine, preset_id, None if audience == "all" else owner.id)
     _as_user(app, owner if audience == "direct" else guest)
     visible = next(item for item in client.get("/api/v1/presets").json()["presets"] if item["id"] == preset_id)
-    assert visible["can_edit"] is False and visible["can_share"] is True
+    assert visible["can_edit"] is False and visible["can_share"] is False and visible["can_derive"] is False
     child = client.post("/api/v1/presets", json={
-        "name": "Shareable child", "module_type_id": "watchfolder", "base_preset_id": preset_id,
+        "name": "Forbidden child", "module_type_id": "wait", "base_preset_id": preset_id,
     })
-    assert child.status_code == 201, child.text
-    entry = child.json()
-    assert entry["can_edit"] is True and entry["can_share"] is True
-    assert entry["share_blocked"] is False and entry["can_derive"] is True
-    assert "can_reshare" not in entry
-    with db_engine.begin() as connection:
-        connection.execute(text("UPDATE presets SET share_blocked = true WHERE id = :id"), {"id": preset_id})
-    blocked = client.post("/api/v1/presets", json={
-        "name": "Blocked child", "module_type_id": "watchfolder", "base_preset_id": preset_id,
-    })
-    assert blocked.status_code == 201, blocked.text
-    assert blocked.json()["share_blocked"] is True and blocked.json()["can_share"] is False
+    assert (child.status_code, child.json()) == (403, {"detail": "Aus diesem Preset darf kein neues Preset angelegt werden"})
     _as_user(app, admin)
     entries = {item["id"]: item for item in client.get("/api/v1/presets").json()["presets"]}
-    assert entries[blocked.json()["id"]]["can_share"] is True
+    assert entries[preset_id]["can_share"] is True
 
 
 @pytest.fixture
@@ -1038,7 +1032,7 @@ def test_owner_cannot_remove_inherited_hidden_preset_selection(preset_api):
     })
     assert base.status_code == 201, base.text
     base_id = base.json()["id"]
-    _share_preset_for_test(db_engine, base_id, owner.id, access="reshare")
+    _make_standard_for_test(db_engine, base_id)
     _as_user(app, owner)
     derived = client.post("/api/v1/presets", json={
         "name": "Hidden selector derived", "module_type_id": "wait", "base_preset_id": base_id,

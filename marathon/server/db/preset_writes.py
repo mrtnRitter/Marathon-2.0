@@ -14,7 +14,6 @@ from sqlalchemy.engine import Connection
 
 from marathon.modules import catalog_module, validate_module_profile_refs
 from marathon.server.auth.sessions import AuthUser
-from marathon.server.db.object_access import object_access_map, share_level
 from marathon.server.db.profile_writes import profile_lookup
 
 
@@ -204,13 +203,11 @@ def _visible_settings(
     return {key: value for key, value in values["settings"].items() if key not in hidden_keys}
 
 
-def _preset_entry(
-    user: AuthUser, row: Mapping[str, Any], effective_access: str | None = None,
-) -> dict[str, Any]:
+def _preset_entry(user: AuthUser, row: Mapping[str, Any]) -> dict[str, Any]:
     """Convert a visible database row into the public preset representation."""
     is_owner = row["owner_id"] == user.id
-    can_derive = user.is_admin or is_owner or row["is_standard"] or effective_access == "reshare"
-    can_share = user.is_admin or (is_owner and not row["share_blocked"]) or effective_access == "reshare"
+    can_derive = user.is_admin or is_owner or row["is_standard"]
+    can_share = user.is_admin or (is_owner and not row["share_blocked"])
     owner = None
     if row["owner_id"] is not None:
         owner = {
@@ -262,7 +259,7 @@ def _preset_rows(
             "preset.module_type_id IS NOT NULL",
             "(preset.owner_user_id = :owner_user_id OR EXISTS ("
             "SELECT 1 FROM object_shares AS share WHERE share.object_type = 'preset' "
-            "AND share.object_id = preset.id AND share.access IN ('use', 'reshare') "
+            "AND share.object_id = preset.id AND share.access = 'use' "
             "AND (share.user_id = :owner_user_id OR share.user_id IS NULL)))",
         ))
         parameters["owner_user_id"] = user.id
@@ -288,9 +285,8 @@ def _preset_rows(
 def _preset_entries(
     connection: Connection, user: AuthUser, rows: Sequence[Mapping[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Convert rows with one batched lookup of effective share levels."""
-    access_by_id = object_access_map(connection, user, "preset", (row["id"] for row in rows))
-    return [_preset_entry(user, row, access_by_id[row["id"]]) for row in rows]
+    """Convert visible rows into public preset entries."""
+    return [_preset_entry(user, row) for row in rows]
 
 
 def list_presets(
@@ -351,12 +347,10 @@ def create_preset(
 ) -> dict[str, Any]:
     """Create a preset and its first immutable revision in the current transaction."""
     base = _get_base_preset(connection, user, module_type_id, base_preset_id)
-    base_access = None
     owns_base = False
     if base is not None and not user.is_admin:
         owns_base = base["owner_id"] == user.id
-        base_access = share_level(connection, user, "preset", base["id"])
-        if not owns_base and not base["is_standard"] and base_access != "reshare":
+        if not owns_base and not base["is_standard"]:
             raise PresetForbidden("Aus diesem Preset darf kein neues Preset angelegt werden")
     cleaned_name, cleaned_description = _validate_metadata(name, description)
     if module_type_id is None:
@@ -375,7 +369,7 @@ def create_preset(
         if not user.is_admin:
             base_locked_keys = base["base_locked_keys"] if owns_base else base["locked_keys"]
             base_hidden_keys = base["base_hidden_keys"] if owns_base else base["hidden_keys"]
-            share_blocked = share_blocked or (not owns_base and base_access != "reshare")
+            share_blocked = share_blocked or not owns_base
 
     complete_settings, ordered_locks, ordered_hidden = _normalize_module_values(
         connection, descriptor, settings, locked_keys, hidden_keys,

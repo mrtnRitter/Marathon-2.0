@@ -180,7 +180,7 @@ export function WorkflowsPage() {
   }
 
   const duplicate_selected = async () => {
-    if (selected.length !== 1 || duplicating || selected_workflows.length !== 1 || !selected_workflows.every(workflow => has_access(workflow.access, 'view'))) return
+    if (selected.length !== 1 || duplicating || selected_workflows.length !== 1 || !selected_workflows.every(can_edit_workflow)) return
     set_duplicating(true)
     try {
       const created = await duplicate_workflow(selected[0])
@@ -263,7 +263,7 @@ export function WorkflowsPage() {
     { label: 'Öffnen', icon: 'external-link', on_click: open, disabled: selected.length !== 1 },
     { label: 'Eigenschaften', icon: 'settings', on_click: () => open_properties(selected_workflows[0]),
       disabled: selected_workflows.length !== 1 || !can_edit_workflow(selected_workflows[0]) },
-    { label: 'Duplizieren', icon: 'copy', on_click: duplicate_selected, disabled: selected.length !== 1 || selected_workflows.length !== 1 || !selected_workflows.every(workflow => has_access(workflow.access, 'view')) || duplicating },
+    { label: 'Duplizieren', icon: 'copy', on_click: duplicate_selected, disabled: selected.length !== 1 || selected_workflows.length !== 1 || !selected_workflows.every(can_edit_workflow) || duplicating },
     { label: 'Teilen', icon: 'users', on_click: () => set_sharing_workflow(selected_workflows[0]),
       disabled: selected_workflows.length !== 1 || !can_manage_workflow(selected_workflows[0]) },
     { label: activate ? 'Starten' : 'Pause', icon: activate ? 'play' : 'pause', on_click: toggle_selected, disabled: !selected.length || selected_workflows.length !== selected.length || !selected_workflows.every(can_run_workflow) || toggling || stopping },

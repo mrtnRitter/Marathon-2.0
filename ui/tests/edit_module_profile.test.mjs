@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
 import { transformSync } from 'rolldown/utils'
+import * as preset_rules from '../src/lib/presets.ts'
 import * as profile_rules from '../src/lib/profiles.ts'
 import { with_timeout } from '../src/lib/with_timeout.ts'
 
@@ -24,6 +25,7 @@ function load_form(state, api) {
     if (name.endsWith('/api')) return { ApiError, ...api }
     if (name.endsWith('/with_timeout')) return { with_timeout }
     if (name.endsWith('/profiles')) return profile_rules
+    if (name.endsWith('/presets')) return preset_rules
     if (name.endsWith('/use_profile_validation')) return { use_profile_validation: () => ({ status: 'valid', errors: {} }) }
     const key = name.split('/').at(-1)
     return { [key]: key }
@@ -63,26 +65,48 @@ function setup({ create_profile = () => assert.fail('unexpected creation'), upda
   const field = () => find(render(), 'FormField')?.props
   const values = () => find(render(), 'ProfileForm')?.props
   const alert = () => find(render(), node => node.props?.role === 'alert')?.props.children
-  const open_name = () => button('Neues Profil …').on_click()
-  return { state, render, button, field, values, alert, open_name }
+  return { state, props, render, button, field, values, alert }
 }
 
-test('the editor draft has no name field and the name mask checks duplicates and preserves values on cancel', () => {
+test('R1: the profile name sits above the values and one action follows the name', () => {
   const editor = setup()
-  assert.equal(editor.field(), undefined)
-  assert.ok(editor.button('Profil aktualisieren'))
-  assert.equal(editor.button('Speichern'), undefined)
-  assert.equal(editor.button('Abbrechen'), undefined)
+  assert.equal(editor.field().spec.label, 'Profilname')
+  assert.equal(editor.field().value, 'Eigen')
+  assert.equal(editor.button('Profil aktualisieren').disabled, true, 'keine Änderung')
   editor.values().on_change({ bitrate: '20' })
-  editor.open_name()
-  assert.equal(editor.values(), undefined)
-  assert.equal(editor.field().spec.label, 'Name')
+  assert.equal(editor.button('Profil aktualisieren').disabled, false)
+  editor.values().on_change({ bitrate: '10' })
+  assert.equal(editor.button('Profil aktualisieren').disabled, true, 'zurück zum Ausgangsstand')
   editor.field().on_change('  Eigen  ')
-  assert.equal(editor.field().error, 'Name bereits vergeben: Eigen')
-  assert.equal(editor.button('Anlegen').disabled, true)
-  editor.button('Abbrechen').on_click()
-  assert.equal(editor.field(), undefined)
-  assert.deepEqual(editor.values().values, { bitrate: '20' })
+  assert.equal(editor.button('Profil aktualisieren').disabled, true)
+  editor.field().on_change('Belegt')
+  assert.equal(editor.button('Profil aktualisieren'), undefined)
+  assert.equal(editor.field().error, 'Name bereits vergeben: Belegt')
+  assert.equal(editor.button('Neues Profil anlegen').disabled, true)
+  editor.field().on_change('x'.repeat(101))
+  assert.equal(editor.field().error, 'Name ist zu lang (max. 100 Zeichen)')
+  assert.equal(editor.button('Neues Profil anlegen').disabled, true)
+  editor.field().on_change('Neu')
+  assert.equal(editor.field().error, '')
+  assert.equal(editor.button('Neues Profil anlegen').disabled, false)
+  editor.field().on_change('   ')
+  assert.equal(editor.button('Neues Profil anlegen').disabled, true, 'leerer Name')
+  for (const label of ['Neues Profil …', 'Anlegen', 'Abbrechen', 'Speichern']) assert.equal(editor.button(label), undefined, label)
+})
+
+test('R2: profile name, values and the save action appear in this order', () => {
+  const tree = setup().render()
+  const header = find(tree, 'header')
+  assert.equal(find(header, node => node.type === 'Button')?.props.label, 'Zurück')
+  assert.ok(find(header, node => node.type === 'span' && node.props.children === 'Profil bearbeiten'))
+  const page = find(tree, node => node.props?.className === 'module-settings-preset-page')
+  const children = [page.props.children].flat().filter(Boolean)
+  assert.deepEqual(children.map(child => child.props?.className ?? child.type), ['form-name-block', 'ProfileForm', 'module-settings-preset-save'])
+  const toolbar = find(children[2], node => node.props?.className === 'toolbar')
+  const buttons = [toolbar.props.children].flat()
+  assert.deepEqual(buttons.map(item => item.props.label), ['Profil aktualisieren'])
+  assert.equal(buttons[0].props.icon, undefined)
+  assert.equal(buttons[0].props.size, undefined)
 })
 
 test('update keeps the current profile name and creation also works without edit permission or a reference', async () => {
@@ -91,40 +115,54 @@ test('update keeps the current profile name and creation also works without edit
   own.values().on_change({ bitrate: '20' })
   await own.button('Profil aktualisieren').on_click()
   assert.deepEqual(body, [['own', { name: 'Eigen', values: { bitrate: '20' } }]])
-  for (const mode of ['foreign', 'unassigned']) {
-    let created
-    const editor = setup({ update_target: undefined, create_profile: async draft => { created = draft; return { id: 'new' } } })
-    assert.equal(editor.button('Profil aktualisieren'), undefined, mode)
-    editor.open_name()
-    editor.field().on_change('  Neu  ')
-    await editor.button('Anlegen').on_click()
-    assert.deepEqual(created, { name: 'Neu', values: { bitrate: '10' }, kind: 'transcode', module_type_id: 'transcode' }, mode)
-  }
+
+  let created
+  const create_profile = async draft => { created = draft; return { id: 'new' } }
+  const foreign = setup({ update_target: undefined, reference_name: 'Eigen', create_profile })
+  assert.equal(foreign.button('Profil aktualisieren').disabled, true)
+  assert.equal(foreign.button('Profil aktualisieren').title, 'Du darfst dieses Profil nicht ändern. Ändere den Namen, um ein neues anzulegen.')
+  foreign.field().on_change('  Neu  ')
+  await foreign.button('Neues Profil anlegen').on_click()
+  assert.deepEqual(created, { name: 'Neu', values: { bitrate: '10' }, kind: 'transcode', module_type_id: 'transcode' })
+
+  created = undefined
+  const unassigned = setup({ update_target: undefined, reference: null, create_profile })
+  assert.equal(unassigned.field().value, '')
+  assert.equal(unassigned.button('Neues Profil anlegen').disabled, true)
+  unassigned.field().on_change('Neu')
+  await unassigned.button('Neues Profil anlegen').on_click()
+  assert.deepEqual(created, { name: 'Neu', values: { bitrate: '10' }, kind: 'transcode', module_type_id: 'transcode' })
+})
+
+test('"Neues Profil" starts with an empty name even for an output with a profile', () => {
+  const editor = setup({ reference_name: 'Eigen', initial_name: '' })
+  assert.equal(editor.field().value, '')
+  assert.equal(editor.button('Neues Profil anlegen').disabled, true)
+  editor.field().on_change('Eigen')
+  assert.ok(editor.button('Profil aktualisieren'))
 })
 
 for (const mode of ['update', 'create']) {
   const is_update = mode === 'update'
-  const save_label = is_update ? 'Profil aktualisieren' : 'Anlegen'
+  const save_label = is_update ? 'Profil aktualisieren' : 'Neues Profil anlegen'
   const request_key = `${mode}_profile`
   const setup_save = options => {
     const editor = setup(options)
-    if (!is_update) { editor.open_name(); editor.field().on_change('Neu') }
+    if (is_update) editor.values().on_change({ bitrate: '20' })
+    else editor.field().on_change('Neu')
     return editor
   }
 
-  test(`${mode}: saving locks the actions; unmount aborts and ignores late completion`, async () => {
+  test(`${mode}: saving locks the action; unmount aborts and ignores late completion`, async () => {
     const deferred = Promise.withResolvers()
     let signal, completed = 0
     const editor = setup_save({ [request_key]: (...args) => { signal = args.at(-1); return deferred.promise },
       on_saved: () => completed++, on_created: () => completed++ })
     const saving = editor.button(save_label).on_click()
     await Promise.resolve()
-    for (const label of is_update ? [save_label, 'Neues Profil …'] : [save_label]) {
-      assert.equal(editor.button(label).disabled, true, label)
-    }
-    const cancel_disabled = !is_update && editor.button('Abbrechen').disabled
+    assert.equal(editor.button(save_label).disabled, true)
+    assert.equal(editor.field().disabled, true)
     editor.state.cleanups.forEach(cleanup => cleanup?.())
-    assert.notEqual(cancel_disabled, true)
     await saving
     assert.equal(signal.aborted, true)
     assert.equal(editor.alert(), undefined)
@@ -148,106 +186,56 @@ for (const mode of ['update', 'create']) {
     assert.equal(signal.aborted, true)
     assert.equal(editor.alert(), 'Speichern dauert zu lange. Versuche es erneut.')
     assert.equal(editor.button(save_label).disabled, false)
-    assert.equal(is_update ? editor.values().values.bitrate : editor.field().value, is_update ? '10' : 'Neu')
+    assert.equal(is_update ? editor.values().values.bitrate : editor.field().value, is_update ? '20' : 'Neu')
     deferred.resolve({ id: 'own' })
+    await ready()
+    assert.equal(completed, 0)
+  })
+
+  test(`${mode}: Zurück bricht das Speichern sofort ab und ignoriert die verspätete Antwort`, async () => {
+    const deferred = Promise.withResolvers()
+    let signal, closed = 0, completed = 0
+    const editor = setup_save({ [request_key]: (...args) => { signal = args.at(-1); return deferred.promise },
+      on_cancel: () => closed++, on_saved: () => completed++, on_created: () => completed++ })
+    const saving = editor.button(save_label).on_click()
+    await Promise.resolve()
+    const back = editor.button('Zurück')
+    assert.notEqual(back.disabled, true)
+    back.on_click()
+    await saving
+    assert.equal(signal.aborted, true)
+    assert.equal(closed, 1)
+    assert.equal(editor.alert(), undefined)
+    deferred.resolve({ id: 'own', name: 'Eigen', revision: 2 })
     await ready()
     assert.equal(completed, 0)
   })
 }
 
-test('Zurück bricht ein laufendes Update sofort ab und ignoriert die verspätete Antwort', async () => {
-  const deferred = Promise.withResolvers()
-  let signal, closed = 0, completed = 0
-  const editor = setup({ update_profile: (...args) => { signal = args.at(-1); return deferred.promise },
-    on_cancel: () => closed++, on_saved: () => completed++ })
-  const saving = editor.button('Profil aktualisieren').on_click()
-  await Promise.resolve()
-  const back = editor.button('Zurück')
-  if (back.disabled) editor.state.cleanups.forEach(cleanup => cleanup?.())
-  assert.notEqual(back.disabled, true)
-  back.on_click()
-  await saving
-  assert.equal(signal.aborted, true)
-  assert.equal(closed, 1)
-  assert.equal(editor.alert(), undefined)
-  deferred.resolve({ id: 'own', name: 'Eigen', revision: 2 })
-  await ready()
-  assert.equal(completed, 0)
-})
-
-
-test('Abbrechen bricht laufendes Anlegen still ab, erhält den Werteentwurf und verwirft die verspätete Antwort', async t => {
-  const deferred = Promise.withResolvers()
-  let signal, created = 0
-  const editor = setup({ create_profile: (_draft, request_signal) => { signal = request_signal; return deferred.promise },
-    on_created: () => created++ })
-  t.after(() => editor.state.cleanups.forEach(cleanup => cleanup?.()))
-  editor.values().on_change({ bitrate: '20' })
-  editor.open_name()
-  editor.field().on_change('Neu')
-  const saving = editor.button('Anlegen').on_click()
-  await Promise.resolve()
-  assert.equal(editor.button('Anlegen').disabled, true)
-  const cancel = editor.button('Abbrechen')
-  assert.notEqual(cancel.disabled, true)
-  cancel.on_click()
-  assert.equal(signal.aborted, true)
-  assert.equal(editor.field(), undefined)
-  assert.equal(editor.button('Neues Profil …').disabled, false)
-  assert.deepEqual(editor.values().values, { bitrate: '20' })
-  assert.equal(editor.alert(), undefined)
-  await saving
-  deferred.resolve({ id: 'new', name: 'Neu', revision: 1 })
-  await ready()
-  assert.equal(created, 0)
-  assert.equal(editor.alert(), undefined)
-  assert.deepEqual(editor.values().values, { bitrate: '20' })
-})
-
-test('profile actions sit below the values and name masks in the required order', () => {
-  const editor = setup()
-  const values_tree = editor.render()
-  const header = find(values_tree, 'header')
-  const values_page = find(values_tree, node => node.props?.className === 'module-settings-preset-page')
-  const values_save = find(values_page, node => node.props?.className === 'module-settings-preset-save')
-  const values_toolbar = find(values_save, node => node.props?.className === 'toolbar')
-  const value_buttons = values_toolbar.props.children
-  assert.equal(find(header, node => node.type === 'Button')?.props.label, 'Zurück')
-  assert.deepEqual(value_buttons.map(button => button.props.label), ['Profil aktualisieren', 'Neues Profil …'])
-  for (const button of value_buttons) {
-    assert.equal(button.props.icon, undefined)
-    assert.equal(button.props.size, undefined)
-  }
-
-  editor.open_name()
-  const name_tree = editor.render()
-  const name_header = find(name_tree, 'header')
-  const name_page = find(name_tree, node => node.props?.className === 'module-settings-preset-page')
-  const name_toolbar = find(find(name_page, node => node.props?.className === 'module-settings-preset-save'),
-    node => node.props?.className === 'toolbar')
-  const name_buttons = name_toolbar.props.children
-  assert.ok(find(name_header, node => node.type === 'span' && node.props.children === 'Neues Profil'))
-  assert.deepEqual(name_buttons.map(button => button.props.label), ['Abbrechen', 'Anlegen'])
-  assert.deepEqual(name_buttons.map(button => button.props.icon), ['close', 'plus'])
-  assert.equal(name_buttons[1].props.variant, 'primary')
-  assert.equal(find(name_tree, node => node.props?.className === 'rows-field-profile-actions'), null)
-})
-
-
 test('new profile creation requires derive permission from the referenced profile', () => {
+  const title = 'Aus diesem Profil darf kein neues Profil angelegt werden'
   const blocked = setup({
-    reference: { id: 'restricted', revision: 1 },
+    reference: { id: 'restricted', revision: 1 }, update_target: undefined, reference_name: 'Geteilt',
     profiles: [{ id: 'restricted', kind: 'transcode', name: 'Geteilt', can_derive: false }],
   })
-  const button = blocked.button('Neues Profil …')
-  assert.equal(button.disabled, true)
-  assert.equal(button.title, 'Aus diesem Profil darf kein neues Profil angelegt werden')
+  blocked.field().on_change('Neu')
+  assert.equal(blocked.button('Neues Profil anlegen').disabled, true)
+  assert.equal(blocked.button('Neues Profil anlegen').title, title)
 
   const missing = setup({ reference: { id: 'missing', revision: 1 }, profiles: [] })
-  assert.equal(missing.button('Neues Profil …').disabled, true)
-  assert.equal(missing.button('Neues Profil …').title, 'Aus diesem Profil darf kein neues Profil angelegt werden')
+  missing.field().on_change('Neu')
+  assert.equal(missing.button('Neues Profil anlegen').disabled, true)
+  assert.equal(missing.button('Neues Profil anlegen').title, title)
 
   const unassigned = setup({ reference: null })
-  assert.equal(unassigned.button('Neues Profil …').disabled, false)
-  assert.equal(unassigned.button('Neues Profil …').title, undefined)
+  unassigned.field().on_change('Neu')
+  assert.equal(unassigned.button('Neues Profil anlegen').disabled, false)
+  assert.equal(unassigned.button('Neues Profil anlegen').title, undefined)
+})
+
+test('a read-only profile shows its name and values without a usable save action', () => {
+  const editor = setup({ read_only: true })
+  assert.equal(editor.field().disabled, true)
+  assert.equal(editor.values().read_only, true)
+  assert.equal(editor.button('Profil aktualisieren').disabled, true)
 })

@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import test from 'node:test'
 import { transformSync } from 'rolldown/utils'
 import { with_timeout } from '../src/lib/with_timeout.ts'
+import * as preset_rules from '../src/lib/presets.ts'
 import * as profile_rules from '../src/lib/profiles.ts'
 
 class ApiError extends Error {
@@ -33,6 +34,7 @@ function load_form(path, state, api = {}) {
     if (name.endsWith('/api')) return { ApiError, create_profile: async () => { throw new ApiError() }, update_profile: async () => { throw new ApiError() }, ...api }
     if (name.endsWith('/with_timeout')) return { with_timeout }
     if (name.endsWith('/profiles')) return profile_rules
+    if (name.endsWith('/presets')) return preset_rules
     if (name.endsWith('/use_profile_validation')) return { use_profile_validation: () => ({ status: 'valid', errors: {} }) }
     const key = name.split('/').at(-1)
     return { [key]: key }
@@ -61,6 +63,8 @@ test('profile panel saves only changed normalized values and keeps H1 footer ord
   const props = { module_type: { id: 'transcode', profiles: [kind] }, profile, profiles: [], on_close() {}, on_changed() {} }
   const render = () => { state.cursor = 0; return ProfilePanel(props) }
   const actions = () => find(render(), 'SlidePanel').props.actions
+  const name_block = find(render(), node => node.props?.className === 'form-name-block')
+  assert.equal(find(name_block, 'FormField').props.spec.label, 'Profilname')
   assert.deepEqual(actions().map(action => action.label), ['Abbrechen', 'Speichern'])
   assert.equal(actions()[1].disabled, true)
 
@@ -93,7 +97,7 @@ test('changing the name clears field errors from the last save in the modules pr
   }
 })
 
-test('editor name errors stay in the create name mask, update errors stay above the draft', async () => {
+test('editor name errors stay at the name field, update errors stay above the draft', async () => {
   const state = { cursor: 0, values: [] }
   const duplicate = new ApiError()
   duplicate.detail = 'Name bereits vergeben: Neu'
@@ -105,20 +109,19 @@ test('editor name errors stay in the create name mask, update errors stay above 
     initial_values: { bitrate: '10' }, on_cancel() {}, on_saved() {}, on_created() {} }
   const render = () => { state.cursor = 0; return ModuleProfileForm(props) }
   const button = label => find(render(), node => node.type === 'Button' && node.props.label === label).props
+  find(render(), 'ProfileForm').props.on_change({ bitrate: '20' })
   await button('Profil aktualisieren').on_click()
   assert.equal(find(render(), node => node.props?.role === 'alert').props.children, duplicate.detail)
-  assert.equal(find(render(), 'FormField'), null)
-  assert.deepEqual(find(render(), 'ProfileForm').props.values, { bitrate: '10' })
-  button('Neues Profil …').on_click()
+  assert.equal(find(render(), 'FormField').props.error, '')
+  assert.deepEqual(find(render(), 'ProfileForm').props.values, { bitrate: '20' })
   find(render(), 'FormField').props.on_change('Neu')
-  await button('Anlegen').on_click()
+  await button('Neues Profil anlegen').on_click()
   assert.equal(find(render(), 'FormField').props.error, duplicate.detail)
   assert.equal(find(render(), 'FormField').props.value, 'Neu')
   assert.equal(find(render(), node => node.props?.role === 'alert'), null)
   find(render(), 'FormField').props.on_change('Anderer Name')
   assert.equal(find(render(), 'FormField').props.error, '')
-  button('Abbrechen').on_click()
-  assert.deepEqual(find(render(), 'ProfileForm').props.values, { bitrate: '10' })
+  assert.deepEqual(find(render(), 'ProfileForm').props.values, { bitrate: '20' })
 })
 
 

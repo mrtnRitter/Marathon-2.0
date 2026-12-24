@@ -1,6 +1,5 @@
 export type PanelPage = { kind: 'module' }
   | { kind: 'profile'; setting_key: string; row_id: string; column_key: string; profile_kind: string; mode: 'new' | 'edit' }
-  | { kind: 'preset' }
 
 /** Push a page without modifying the current stack. */
 export function push_page(stack: readonly PanelPage[], page: PanelPage): PanelPage[] {

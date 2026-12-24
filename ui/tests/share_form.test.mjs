@@ -5,8 +5,6 @@ import {
   added_level,
   build_shares,
   cycle_index,
-  filter_merged_shares,
-  merged_share_filter_items,
   share_filter_items,
   share_filter_visible,
   share_levels_for,
@@ -25,19 +23,19 @@ const directory = Array.from({ length: 10 }, (_, index) => ({
 
 test('share_levels_for offers workflow and preset/profile levels', () => {
   assert.deepEqual(share_levels_for('workflow'), ['view', 'use', 'edit'])
-  assert.deepEqual(share_levels_for('preset'), ['use', 'reshare'])
-  assert.deepEqual(share_levels_for('profile'), ['use', 'reshare'])
+  assert.deepEqual(share_levels_for('preset'), ['use'])
+  assert.deepEqual(share_levels_for('profile'), ['use'])
 })
 
 test('merge_share_lists combines access across entries and sorts All then by email', () => {
   const lists = [
     { shares: [
       { user_id: 'user_b', email: 'b@example.com', display_name: 'Bee', access: 'use' },
-      { user_id: null, email: '', display_name: 'Alle', access: 'reshare' },
+      { user_id: null, email: '', display_name: 'Alle', access: 'use' },
       { user_id: 'user_a', email: 'a@example.com', display_name: 'Aye', access: 'use' },
     ] },
     { shares: [
-      { user_id: 'user_b', email: 'b@example.com', display_name: 'Bee', access: 'reshare' },
+      { user_id: 'user_b', email: 'b@example.com', display_name: 'Bee', access: 'use' },
       { user_id: 'user_a', email: 'a@example.com', display_name: 'Aye', access: 'use' },
     ] },
     { shares: [
@@ -51,51 +49,24 @@ test('merge_share_lists combines access across entries and sorts All then by ema
   ])
 })
 
-test('merged share filters count use, reshare, mixed, and the All row', () => {
-  const shares = [
-    { user_id: null, email: '', display_name: 'Alle', access: 'use' },
-    { user_id: 'use', email: 'use@example.com', display_name: 'Use', access: 'use' },
-    { user_id: 'reshare', email: 'reshare@example.com', display_name: 'Reshare', access: 'reshare' },
-    { user_id: 'mixed', email: 'mixed@example.com', display_name: 'Mixed', access: 'mixed' },
-  ]
-  assert.deepEqual(merged_share_filter_items(shares), [
-    { id: 'all', label: 'Alle', color: 'var(--text-muted)', count: 4 },
-    { id: 'use', label: 'Verwendung', color: 'var(--accent)', count: 2 },
-    { id: 'reshare', label: 'Weitergabe', color: 'var(--accent)', count: 1 },
-  ])
-})
-
-test('merged share filters show mixed only under All without changing rows', () => {
-  const shares = [
-    { user_id: null, email: '', display_name: 'Alle', access: 'use' },
-    { user_id: 'use', email: 'use@example.com', display_name: 'Use', access: 'use' },
-    { user_id: 'reshare', email: 'reshare@example.com', display_name: 'Reshare', access: 'reshare' },
-    { user_id: 'mixed', email: 'mixed@example.com', display_name: 'Mixed', access: 'mixed' },
-  ]
-  assert.deepEqual(filter_merged_shares(shares, 'all'), shares)
-  assert.deepEqual(filter_merged_shares(shares, 'use'), shares.filter(share => share.access === 'use'))
-  assert.deepEqual(filter_merged_shares(shares, 'reshare'), shares.filter(share => share.access === 'reshare'))
-  assert.deepEqual(shares.map(share => share.access), ['use', 'use', 'reshare', 'mixed'])
-})
-
 test('share_delta returns only new or changed choices and removed rows', () => {
   const initial = [
     { user_id: null, email: '', display_name: 'Alle', access: 'use' },
     { user_id: 'unchanged', email: 'a@example.com', display_name: 'A', access: 'use' },
-    { user_id: 'changed', email: 'b@example.com', display_name: 'B', access: 'use' },
-    { user_id: 'removed', email: 'c@example.com', display_name: 'C', access: 'reshare' },
+    { user_id: 'changed', email: 'b@example.com', display_name: 'B', access: 'mixed' },
+    { user_id: 'removed', email: 'c@example.com', display_name: 'C', access: 'use' },
     { user_id: 'mixed', email: 'd@example.com', display_name: 'D', access: 'mixed' },
   ]
   const edited = [
     { user_id: null, access: 'use' },
     { user_id: 'unchanged', access: 'use' },
-    { user_id: 'changed', access: 'reshare' },
+    { user_id: 'changed', access: 'use' },
     { user_id: 'mixed', access: 'mixed' },
     { user_id: 'added', access: 'use' },
   ]
   assert.deepEqual(share_form.share_delta(initial, edited), {
     set: [
-      { user_id: 'changed', access: 'reshare' },
+      { user_id: 'changed', access: 'use' },
       { user_id: 'added', access: 'use' },
     ],
     remove: ['removed'],
@@ -244,30 +215,25 @@ test('preset panel contains no unreachable share dialog', () => {
 })
 
 
-test('share_dialog_mode follows management rights and blocks only non-admins', () => {
-  assert.equal(share_form.share_dialog_mode({ can_manage: true }, false), 'manage')
-  assert.equal(share_form.share_dialog_mode({ can_manage: false }, false), 'reshare')
-  assert.equal(share_form.share_dialog_mode({ can_manage: true, share_blocked: true }, false), 'blocked')
-  assert.equal(share_form.share_dialog_mode({ can_manage: true, share_blocked: true }, true), 'manage')
+test('share_dialog_mode blocks a blocked preset only for non-admins', () => {
+  assert.equal(share_form.share_dialog_mode({}, false), 'manage')
+  assert.equal(share_form.share_dialog_mode({ share_blocked: true }, false), 'blocked')
+  assert.equal(share_form.share_dialog_mode({ share_blocked: true }, true), 'manage')
 })
 
-test('share_dialog_mode allows recipients to reshare a blocked preset when permitted', () => {
-  const response = { can_manage: false, share_blocked: true }
-  assert.equal(share_form.share_dialog_mode(response, false), 'reshare')
+test('owner_choice returns a common owner and locks entries owned by Server', () => {
+  const alice = { id: 'alice', email: 'a@example.com', display_name: 'Alice' }
+  const bob = { id: 'bob', email: 'b@example.com', display_name: 'Bob' }
+  assert.deepEqual(share_form.owner_choice([alice, { ...alice }]), { owner_id: 'alice', mixed: false, locked: false })
+  assert.deepEqual(share_form.owner_choice([alice, bob]), { owner_id: '', mixed: true, locked: false })
+  assert.deepEqual(share_form.owner_choice([null]), { owner_id: '', mixed: false, locked: true })
+  assert.deepEqual(share_form.owner_choice([alice, null]), { owner_id: '', mixed: true, locked: true })
+  assert.deepEqual(share_form.owner_choice([]), { owner_id: '', mixed: false, locked: false })
 })
 
-test('build_shares sends only individual use grants in reshare mode', () => {
-  assert.deepEqual(build_shares('use', ['owner', 'user_a', 'user_b'], {
-    owner: 'use', user_a: 'edit',
-  }, 'owner', 'reshare'), [{ user_id: 'user_a', access: 'use' }])
-})
-
-test('granted_by_label prefers the display name, then the email', () => {
-  const grantor = { id: 'user_a', email: 'a@example.com', display_name: 'Alice' }
-  assert.equal(share_form.granted_by_label(grantor), 'weitergegeben von Alice')
-  assert.equal(share_form.granted_by_label({ ...grantor, display_name: '' }), 'weitergegeben von a@example.com')
-  assert.equal(share_form.granted_by_label(null), '')
-  assert.equal(share_form.granted_by_label(undefined), '')
+test('share form exposes no reshare or grantor helpers', () => {
+  const form = readFileSync(new URL('../src/lib/share_form.ts', import.meta.url), 'utf8')
+  assert.doesNotMatch(form, /reshare|granted_by|merged_share_filter_items|filter_merged_shares/)
 })
 
 async function share_panel(set_access_shares) {
@@ -298,12 +264,12 @@ async function share_panel(set_access_shares) {
     useEffect: effect, useLayoutEffect: effect,
   }
   const jsx = (type, props) => ({ type, props })
-  const data = [directory, { owner: null, shares: [], can_manage: true, can_reshare: false }]
+  const data = [directory, { owner: null, shares: [] }]
   const modules = {
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
     '../data/api': { set_access_shares }, '../data/auth': { use_auth_user: () => ({ role: 'admin' }) },
     '../data/use_data': { use_data: () => ({ data, loading: false }) },
-    '../lib/access': { share_options: [{ value: 'use', label: 'Verwendung' }, { value: 'reshare', label: 'Weitergabe' }] },
+    '../lib/access': { share_options: [{ value: 'use', label: 'Verwendung' }] },
     '../lib/share_form': share_form, '../lib/with_timeout': { with_timeout }, './Toast': { notify: text => state.notifications.push(text) },
   }
   const resolve = name => modules[name] ?? { [name.slice(2)]: name.slice(2) }
@@ -340,7 +306,7 @@ test('share dialog resets saving after 30 seconds even if the PUT ignores abort'
     assert.equal(signal.reason.name, 'TimeoutError')
     assert.deepEqual(panel.state.notifications, ['Speichern dauert zu lange. Versuche es erneut.'])
   } finally {
-    pending.resolve({ owner: null, shares: [], can_manage: true })
+    pending.resolve({ owner: null, shares: [] })
     await saving
   }
   assert.equal(panel.state.changed, 0)
@@ -360,7 +326,7 @@ test('closing or unmounting aborts the share PUT and ignores its late answer', a
       assert.equal(signal.aborted, true)
       if (panel.state.closed) assert.equal(panel.save_action().disabled, false)
     } finally {
-      pending.resolve({ owner: null, shares: [], can_manage: true })
+      pending.resolve({ owner: null, shares: [] })
       await saving
     }
     assert.equal(panel.state.changed, 0)
@@ -374,10 +340,10 @@ test('batch_access_shares posts the requested payload and forwards its deadline 
     const { batch_access_shares, get_user_directory, set_access_shares } = await server.ssrLoadModule('/src/data/api.ts')
     const body = {
       objects: [{ object_type: 'preset', object_id: 'preset_a' }, { object_type: 'profile', object_id: 'profile_b' }],
-      set: [{ user_id: null, access: 'reshare' }],
+      set: [{ user_id: null, access: 'use' }],
       remove: ['user_c'],
     }
-    const result = { objects: [{ owner: null, shares: [], can_manage: true }] }
+    const result = { objects: [{ owner: null, shares: [] }] }
     const controller = new AbortController()
     let request
     const fetch_mock = mock.method(globalThis, 'fetch', async (url, options) => {
@@ -448,7 +414,7 @@ test('closing the share dialog aborts fetch without a network error notification
 test('removing only the All grant preserves individual grants', () => {
   const shares = [
     { user_id: null, email: '', display_name: 'Alle', access: 'use' },
-    { user_id: 'user_a', email: 'a@example.com', display_name: 'A', access: 'reshare' },
+    { user_id: 'user_a', email: 'a@example.com', display_name: 'A', access: 'use' },
   ]
   assert.deepEqual(share_form.remove_merged_share(shares, null), [shares[1]])
 })
@@ -546,14 +512,14 @@ test('batch share save times out after 30 seconds and ignores a late result', as
   const signals = []
   const panel = await batch_share_panel({
     get_user_directory: async () => directory,
-    get_access_shares: async () => ({ owner: null, shares: [], can_manage: true }),
+    get_access_shares: async () => ({ owner: null, shares: [] }),
     batch_access_shares: (_body, signal) => { signals.push(signal); return never.promise },
   })
   await flush_share_panel()
   const loaded = panel.render()
-  const reshare = find_child({ props: { children: loaded.children } }, node => node.props?.['aria-label'] === 'Weitergabe')
-  assert.ok(reshare)
-  reshare.props.onClick()
+  const use_all = find_child({ props: { children: loaded.children } }, node => node.props?.['aria-label'] === 'Verwendung')
+  assert.ok(use_all)
+  use_all.props.onClick()
   const saving = panel.render().actions.find(action => action.label === 'Speichern').on_click()
   await flush_share_panel()
   mock.timers.tick(30_000)
@@ -564,5 +530,40 @@ test('batch share save times out after 30 seconds and ignores a late result', as
   assert.deepEqual(panel.state.notifications, ['Speichern dauert zu lange. Versuche es erneut.'])
   assert.equal(panel.state.changed, 0)
   never.resolve({ objects: [] })
+  panel.unmount()
+})
+
+test('batch share dialog lets admins change the owner of every entry before saving shares', async () => {
+  const alice = { id: 'user_1', email: 'person1@example.com', display_name: 'Person 1' }
+  const calls = []
+  const panel = await batch_share_panel({
+    get_user_directory: async () => directory,
+    get_access_shares: async () => ({ owner: alice, shares: [] }),
+    set_access_owner: async (type, id, user_id) => { calls.push(['owner', type, id, user_id]) },
+    batch_access_shares: async body => { calls.push(['batch', body]); return { objects: [] } },
+  })
+  await flush_share_panel()
+  const owner = () => find_child({ props: { children: panel.render().children } }, node => node.props?.id === 'share-owner')
+  assert.equal(owner().props.value, 'user_1')
+  assert.equal(owner().props.disabled, false)
+  owner().props.onChange({ target: { value: 'user_2' } })
+  await panel.render().actions.find(action => action.label === 'Speichern').on_click()
+  assert.deepEqual(calls, [['owner', 'preset', 'preset', 'user_2']])
+  assert.equal(panel.state.changed, 1)
+  assert.equal(panel.state.closed, 1)
+  panel.unmount()
+})
+
+test('batch share dialog keeps the owner of entries owned by Server', async () => {
+  const panel = await batch_share_panel({
+    get_user_directory: async () => directory,
+    get_access_shares: async () => ({ owner: null, shares: [] }),
+  })
+  await flush_share_panel()
+  const loaded = panel.render()
+  const field = find_child({ props: { children: loaded.children } }, node => node.props?.className === 'form-field share-dialog-owner')
+  const owner = find_child({ props: { children: loaded.children } }, node => node.props?.id === 'share-owner')
+  assert.equal(field.props.title, 'Einträge von „Server“ behalten ihren Besitzer')
+  assert.equal(owner.props.disabled, true)
   panel.unmount()
 })

@@ -50,8 +50,8 @@ def test_initial_upgrade_creates_exact_tables(db_engine):
 
 
 def test_upgrade_is_idempotent(db_engine):
-    assert upgrade_database(db_engine) == "0013"
-    assert upgrade_database(db_engine) == "0013"
+    assert upgrade_database(db_engine) == "0014"
+    assert upgrade_database(db_engine) == "0014"
 
 
 def test_engine_columns_exist(db_engine):
@@ -292,7 +292,7 @@ def test_access_schema(db_engine):
     assert "workflow_shares" not in tables
 
     share_columns = {column["name"]: column for column in inspector.get_columns("object_shares")}
-    assert {"object_type", "object_id", "user_id", "access", "updated_at", "granted_by"} == set(share_columns)
+    assert {"object_type", "object_id", "user_id", "access", "updated_at"} == set(share_columns)
     assert share_columns["user_id"]["nullable"] is True
     assert {item["name"] for item in inspector.get_check_constraints("object_shares")} == {
         "ck_object_shares_object_type", "ck_object_shares_access",
@@ -463,7 +463,7 @@ def test_cli_upgrades_test_database(tmp_path, pg_server, capsys):
     captured = capsys.readouterr()
 
     assert result == 0
-    assert "Revision 0013" in captured.out
+    assert "Revision 0014" in captured.out
     assert captured.err == ""
     assert password not in captured.out + captured.err
 

@@ -120,17 +120,19 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
     <>
       <SlidePanel open title={profile?.name ?? 'Neues Profil'} icon="settings" on_close={close} actions={actions}>
         {form_error && <p className="modules-error" role="alert">{form_error}</p>}
-        <FormField spec={{ key: 'profile-name', label: 'Name', type: 'text' }} value={name} disabled={!can_edit || saving} error={visible_name_error} on_change={value => { set_name(String(value)); set_name_error(''); set_server_field_errors({}); set_form_error('') }} />
-        {profile_kinds.length > 1 && (
-          <div className="form-field">
-            <label htmlFor="profile-kind" className="form-field-label">Art</label>
-            <div className="form-field-control">
-              <select id="profile-kind" className="input" value={kind_name} disabled={!can_edit || Boolean(profile) || saving} onChange={event => change_kind(event.target.value)}>
-                {profile_kinds.map(item => <option key={item.kind} value={item.kind}>{item.label}</option>)}
-              </select>
+        <div className="form-name-block">
+          <FormField spec={{ key: 'profile-name', label: 'Profilname', type: 'text' }} value={name} disabled={!can_edit || saving} error={visible_name_error} on_change={value => { set_name(String(value)); set_name_error(''); set_server_field_errors({}); set_form_error('') }} />
+          {profile_kinds.length > 1 && (
+            <div className="form-field">
+              <label htmlFor="profile-kind" className="form-field-label">Art</label>
+              <div className="form-field-control">
+                <select id="profile-kind" className="input" value={kind_name} disabled={!can_edit || Boolean(profile) || saving} onChange={event => change_kind(event.target.value)}>
+                  {profile_kinds.map(item => <option key={item.kind} value={item.kind}>{item.label}</option>)}
+                </select>
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
         {current_kind && <ProfileForm
           kind_fields={current_kind.fields}
           values={values}

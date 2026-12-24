@@ -245,7 +245,7 @@ export function PresetPanel({ module_type, preset, base_preset = null, is_admin,
         {form_error && <p className="modules-error" role="alert">{form_error}</p>}
         {can_edit && name_check_error && <p className="modules-error" role="alert">{name_check_error}</p>}
         <div className="form-field">
-          <label htmlFor="module-preset-name" className="form-field-label">Name</label>
+          <label htmlFor="module-preset-name" className="form-field-label">Presetname</label>
           <div className="form-field-control">
             <input id="module-preset-name" className={`input${displayed_name_error ? ' input-error' : ''}`} value={name}
               disabled={!can_edit || saving} aria-invalid={Boolean(displayed_name_error) || undefined}

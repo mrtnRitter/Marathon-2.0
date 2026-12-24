@@ -8,7 +8,6 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.exc import OperationalError
 
 from marathon.server.auth.codes import emergency_user_id, unlock
-from marathon.server.db.object_access import lock_user_resharing_objects, prune_reshares
 
 
 class UserShareConflict(Exception):
@@ -126,11 +125,7 @@ def _delete_user(connection: Connection, user_id: str) -> None:
         ).scalar_one()
         if admin_count <= 1:
             raise LastAdmin
-    # The user row lock prevents new foreign-key references before the cascade.
-    affected = lock_user_resharing_objects(connection, user_id)
     connection.execute(text("DELETE FROM users WHERE id = :id"), {"id": user_id})
-    for object_type, object_id in affected:
-        prune_reshares(connection, object_type, object_id)
 
 
 def unlock_user(connection: Connection, user_id: str) -> bool:

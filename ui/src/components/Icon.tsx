@@ -38,24 +38,10 @@ function CatWhiskers({ className, size, strokeWidth }: { className?: string; siz
   )
 }
 
-function UsersPlus({ className, size, strokeWidth }: { className?: string; size?: number; strokeWidth?: number }) {
-  return (
-    <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M15 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-      <circle cx="9" cy="7" r="4" />
-      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-      <path d="M16 14h2" />
-      <path d="M20.5 17.5v5" />
-      <path d="M18 20h5" />
-    </svg>
-  )
-}
-
 /** Renders a named icon with token sizing or a legacy pixel size. */
 export function Icon({ name, size = 'sm' }: { name: string; size?: IconSize | number }) {
   const icon_props = typeof size === 'number' ? { size, strokeWidth: 1.75 } : { className: `icon icon-${size}` }
   if (name === 'cat') return <CatWhiskers {...icon_props} />
-  if (name === 'users-plus') return <UsersPlus {...icon_props} />
   const red_icon = red_icons[name]
   const Component = red_icon ?? icons[name] ?? CircleHelp
   const class_name = red_icon ? [icon_props.className, 'text-error'].filter(Boolean).join(' ') : icon_props.className

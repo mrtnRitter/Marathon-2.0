@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { batch_access_shares, get_access_shares, get_user_directory, set_access_owner, set_access_shares } from '../data/api'
-import type { AccessShares, ObjectType, ShareAccess, UserDirectoryEntry } from '../data/types'
+import type { AccessShares, ObjectType, UserDirectoryEntry } from '../data/types'
 import { use_auth_user } from '../data/auth'
 import { use_data } from '../data/use_data'
 import { share_options } from '../lib/access'
@@ -8,10 +8,8 @@ import {
   added_level,
   build_shares,
   cycle_index,
-  filter_merged_shares,
-  granted_by_label,
   merge_share_lists,
-  merged_share_filter_items,
+  owner_choice,
   remove_merged_share,
   save_share_changes,
   share_delta,
@@ -34,7 +32,8 @@ import { StatusTabs } from './StatusTabs'
 import { notify } from './Toast'
 import './ShareDialog.css'
 
-const level_icons: Record<ShareAccessLevel, string> = { view: 'eye', use: 'mouse-pointer-click', edit: 'pencil', reshare: 'users-plus' }
+const level_icons: Record<ShareAccessLevel, string> = { view: 'eye', use: 'mouse-pointer-click', edit: 'pencil' }
+const server_owner_title = 'Einträge von „Server“ behalten ihren Besitzer'
 const ShareRemoveButton = Button
 
 export type ShareDialogProps =
@@ -149,7 +148,7 @@ function ShareDialogForm(props: { object_type: ObjectType; object_id: string; on
     set_saving(true)
     try {
       if (controller) {
-        const shares = build_shares(all_access, user_order, user_access, owner_id || null, mode)
+        const shares = build_shares(all_access, user_order, user_access, owner_id || null)
         const next = await with_timeout(signal => set_access_shares(object_type, object_id, shares, { signal }), 30_000, controller.signal)
         if (!mounted.current || controller.signal.aborted || pending_save.current !== controller) return
         apply_response(next)
@@ -239,13 +238,11 @@ function ShareDialogForm(props: { object_type: ObjectType; object_id: string; on
               const email = user?.email || share?.email || ''
               const display_name = user?.display_name || user?.email || share?.display_name || share?.email || ''
               const access = user_access[user_id]
-              const grantor = !is_workflow && mode === 'manage' && granted_by_label(share?.granted_by)
               return (
                 <div className="share-dialog-user" key={user_id}>
                   <div className="share-dialog-user-info">
                     <strong>{display_name}</strong>
                     {email && <span>{email}</span>}
-                    {grantor && <span>{grantor}</span>}
                   </div>
                   <div className="share-dialog-user-actions">
                     <div className="share-dialog-levels">
@@ -330,7 +327,7 @@ type BatchShareDialogProps = Extract<ShareDialogProps, { objects: { object_type:
 
 interface LoadedBatchShares {
   directory: UserDirectoryEntry[]
-  responses: AccessShares<ShareAccess>[]
+  responses: AccessShares[]
 }
 
 function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogProps) {
@@ -340,7 +337,7 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
   const [loaded, set_loaded] = useState<LoadedBatchShares>()
   const [initial, set_initial] = useState<MergedShare[]>([])
   const [edited, set_edited] = useState<MergedShare[]>([])
-  const [selected_filter, set_filter] = useState<'all' | 'use' | 'reshare'>('all')
+  const [owner_id, set_owner_id] = useState('')
   const [loading, set_loading] = useState(true)
   const [saving, set_saving] = useState(false)
   const [input_text, set_input_text] = useState('')
@@ -350,16 +347,17 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
   const pending_request = useRef<AbortController | null>(null)
   const levels = share_levels_for('preset')
   const total = objects.length
-  const can_manage_all = Boolean(loaded && loaded.responses.every(response => response.can_manage))
-  const blocked = Boolean(loaded && can_manage_all && !is_admin && loaded.responses.some(response => response.share_blocked))
+  const blocked = Boolean(loaded && !is_admin && loaded.responses.some(response => response.share_blocked))
   const disabled = loading || !loaded || saving || blocked
+  const owners = owner_choice(loaded?.responses.map(response => response.owner) ?? [])
+  const owner_changed = Boolean(owner_id) && owner_id !== owners.owner_id
   const delta = loaded ? share_delta(initial, edited) : { set: [], remove: [] }
-  const visible_shares = filter_merged_shares(edited, selected_filter)
+  const changes = { set: delta.set.filter(share => !owner_changed || share.user_id !== owner_id), remove: delta.remove }
   const directory = loaded?.directory ?? []
   const directory_by_id = new Map(directory.map(user => [user.id, user]))
   const excluded_ids = new Set([
     ...edited.flatMap(share => share.user_id === null ? [] : [share.user_id]),
-    ...(loaded?.responses.flatMap(response => response.owner?.id ? [response.owner.id] : []) ?? []),
+    ...(owner_changed ? [owner_id] : loaded?.responses.flatMap(response => response.owner?.id ? [response.owner.id] : []) ?? []),
   ])
   const suggestions = suggestions_open ? suggest_users(directory, input_text, excluded_ids) : []
   const show_suggestions = suggestions_open && Boolean(input_text.trim())
@@ -388,14 +386,9 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
     }, 30_000, controller.signal)
       .then(next => {
         if (!mounted.current || controller.signal.aborted || pending_request.current !== controller) return
-        const lists = next.responses.every(response => response.can_manage)
-          ? next.responses
-          : next.responses.map(response => ({
-            ...response,
-            shares: response.shares.filter(share => share.granted_by?.id === auth_user?.id),
-          }))
-        const merged = merge_share_lists(lists)
+        const merged = merge_share_lists(next.responses)
         set_loaded(next)
+        set_owner_id(owner_choice(next.responses.map(response => response.owner)).owner_id)
         set_initial(merged)
         set_edited(merged)
       })
@@ -437,7 +430,7 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
     set_edited(current => remove_merged_share(current, user_id))
   }
 
-  const set_access = (user_id: string | null, access: 'use' | 'reshare') => {
+  const set_access = (user_id: string | null, access: 'use') => {
     set_edited(current => current.some(share => share.user_id === user_id)
       ? current.map(share => share.user_id === user_id ? { ...share, access } : share)
       : user_id === null ? [...current, { user_id, email: '', display_name: 'Alle', access }] : current)
@@ -445,7 +438,7 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
 
   const save = async () => {
     if (disabled || !loaded || pending_request.current) return
-    if (!delta.set.length && !delta.remove.length) {
+    if (!owner_changed && !changes.set.length && !changes.remove.length) {
       on_close()
       return
     }
@@ -453,7 +446,12 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
     pending_request.current = controller
     set_saving(true)
     try {
-      await with_timeout(signal => batch_access_shares({ objects, ...delta }, signal), 30_000, controller.signal)
+      await with_timeout(async signal => {
+        if (owner_changed) {
+          for (const object of objects) await set_access_owner(object.object_type, object.object_id, owner_id, signal)
+        }
+        if (changes.set.length || changes.remove.length) await batch_access_shares({ objects, ...changes }, signal)
+      }, 30_000, controller.signal)
       if (!mounted.current || controller.signal.aborted || pending_request.current !== controller) return
       on_changed()
       on_close()
@@ -479,12 +477,23 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
         { label: 'Speichern', icon: 'save', primary: true, on_click: save, disabled },
       ]}
     >
+      {is_admin && (
+        <div className="form-field share-dialog-owner" title={owners.locked ? server_owner_title : undefined}>
+          <label htmlFor="share-owner" className="form-field-label">Besitzer</label>
+          <div className="form-field-control">
+            <select id="share-owner" className="input" value={owners.locked ? '' : owner_id}
+              disabled={disabled || owners.locked} onChange={event => set_owner_id(event.target.value)}>
+              {owners.locked ? <option value="">{owners.mixed ? 'Unterschiedlich' : 'Server'}</option>
+                : !owner_id && <option value="" disabled>Unterschiedlich</option>}
+              {!owners.locked && directory.map(user => <option key={user.id} value={user.id}>{user.display_name || user.email}</option>)}
+            </select>
+          </div>
+        </div>
+      )}
       {blocked && <p role="status">Dieses Preset darf nicht geteilt werden</p>}
-      <StatusTabs items={merged_share_filter_items(edited)} active={selected_filter}
-        on_change={id => set_filter(id as 'all' | 'use' | 'reshare')} compact />
       <div className="share-dialog-users">
-        {can_manage_all && (selected_filter === 'all' || visible_shares.some(item => item.user_id === null)) && (() => {
-          const share = visible_shares.find(item => item.user_id === null)
+        {(() => {
+          const share = edited.find(item => item.user_id === null)
           return (
             <div className="share-dialog-user" key="all">
               <div className="share-dialog-user-info"><strong>Alle</strong>
@@ -493,7 +502,7 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
                 <div className="share-dialog-levels">
                   {share?.access === 'mixed' && <button type="button" className="share-dialog-level active" title="Unterschiedlich" aria-label="Unterschiedlich" aria-pressed="true" disabled><Icon name="circle-dashed" /></button>}
                   {levels.map(level => {
-                    const label = level === 'use' ? 'Verwendung' : 'Weitergabe'
+                    const label = 'Verwendung'
                     return (
                       <button key={level} type="button" className={`share-dialog-level${share?.access === level ? ' active' : ''}`}
                         title={label} aria-label={label} aria-pressed={share?.access === level}
@@ -507,7 +516,7 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
             </div>
           )
         })()}
-        {visible_shares.filter(share => share.user_id !== null).map(share => {
+        {edited.filter(share => share.user_id !== null).map(share => {
           const user = directory_by_id.get(share.user_id!)
           const display_name = user?.display_name || user?.email || share.display_name || share.email
           const email = user?.email || share.email
@@ -521,7 +530,7 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
                 <div className="share-dialog-levels">
                   {share.access === 'mixed' && <button type="button" className="share-dialog-level active" title="Unterschiedlich" aria-label="Unterschiedlich" aria-pressed="true" disabled><Icon name="circle-dashed" /></button>}
                   {levels.map(level => {
-                    const label = level === 'use' ? 'Verwendung' : 'Weitergabe'
+                    const label = 'Verwendung'
                     return (
                       <button key={level} type="button" className={`share-dialog-level${share.access === level ? ' active' : ''}`}
                         title={label} aria-label={label} aria-pressed={share.access === level}

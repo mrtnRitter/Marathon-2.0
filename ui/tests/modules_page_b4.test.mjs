@@ -172,7 +172,7 @@ test('Module: multiple selection shares together and deletes only editable non-s
 
   checkbox_for(render(), standard, 'Preset').props.onChange({ currentTarget: { checked: true } })
   checkbox_for(render(), own, 'Preset').props.onChange({ currentTarget: { checked: true } })
-  assert.equal(share_action().disabled, true, 'gemischte can_edit-Werte sperren Teilen')
+  assert.equal(share_action().disabled, false, 'teilbare Einträge werden unabhängig von can_edit gemeinsam geteilt')
   assert.equal(delete_action().disabled, false, 'ein eigenes Preset bleibt löschbar')
   delete_action().on_click()
   assert.equal(find(render(), node => node.type === 'ConfirmDialog')?.props.text,
@@ -199,6 +199,43 @@ test('Module: multiple selection shares together and deletes only editable non-s
   ])
   dialog.props.on_changed()
   assert.deepEqual(render.reload_counts, { modules: 0, presets: 1, profiles: 1 })
+})
+
+test('R5: Klick und Doppelklick auf eine Zeile wählen seitenweit genau diese Zeile', () => {
+  const second = { ...preset, id: 'second', name: 'Zweites Preset' }
+  const inaccessible = { ...preset, id: 'inaccessible', name: 'Nicht auswählbar', can_edit: false, can_share: false }
+  const render = setup({ role: 'user', presets: [preset, second, inaccessible], profiles: [profile] })
+  const row_for = (tree, entry) => find(tree, node => node.type === 'tr' && find(node, child => child.type === 'button' && child.props.children === entry.name))
+  const checkbox_for = (entry, kind) => find(row_for(render(), entry), node => node.props['aria-label'] === `${kind} ${entry.name} auswählen`)
+  const selected_names = () => {
+    const tree = render()
+    return [preset, second, inaccessible, profile].filter(entry => row_for(tree, entry).props.className === 'selected').map(entry => entry.name)
+  }
+
+  checkbox_for(preset, 'Preset').props.onChange({ currentTarget: { checked: true } })
+  checkbox_for(second, 'Preset').props.onChange({ currentTarget: { checked: true } })
+  checkbox_for(profile, 'Profil').props.onChange({ currentTarget: { checked: true } })
+  assert.deepEqual(selected_names(), [preset.name, second.name, profile.name], 'Checkboxen erweitern die Auswahl')
+
+  row_for(render(), second).props.onClick()
+  assert.deepEqual(selected_names(), [second.name])
+
+  checkbox_for(preset, 'Preset').props.onChange({ currentTarget: { checked: true } })
+  row_for(render(), profile).props.onClick()
+  assert.deepEqual(selected_names(), [profile.name])
+
+  row_for(render(), preset).props.onDoubleClick()
+  assert.deepEqual(selected_names(), [preset.name])
+  assert.equal(find(render(), node => node.type === 'PresetPanel')?.props.preset, preset)
+  find(render(), node => node.type === 'PresetPanel').props.on_close()
+
+  checkbox_for(profile, 'Profil').props.onChange({ currentTarget: { checked: true } })
+  row_for(render(), inaccessible).props.onClick()
+  assert.deepEqual(selected_names(), [], 'nicht auswählbare Zeile leert die Auswahl')
+
+  row_for(render(), profile).props.onDoubleClick()
+  assert.deepEqual(selected_names(), [profile.name])
+  assert.equal(find(render(), node => node.type === 'ProfilePanel')?.props.profile, profile)
 })
 
 test('Module: new preset is visible but disabled without a basis, and can use a read-only row as its basis', () => {

@@ -18,6 +18,7 @@ from marathon.server.db.object_access import log_intervention, require_access
 from marathon.server.db.queries import get_workflow
 from marathon.server.db.trash_writes import trash_workflow
 from marathon.server.db.workflow_checks import module_notices
+from marathon.server.db.workflow_reach import WorkflowReachError, current_modules, require_usable_entries, workflow_entry_ids
 from marathon.server.db.workflow_writes import (
     resolve_graph,
     WorkflowConflict,
@@ -139,7 +140,9 @@ def post_duplicate_workflow(
     """Duplicate a workflow and return its metadata in the same transaction."""
     try:
         with engine.begin() as connection:
-            require_access(connection, user, "workflow", workflow_id, "view")
+            require_access(connection, user, "workflow", workflow_id, "edit")
+            if not user.is_admin:
+                require_usable_entries(connection, [user.id], workflow_entry_ids(current_modules(connection, workflow_id)))
             duplicate_id = duplicate_workflow(
                 connection,
                 workflow_id,
@@ -149,7 +152,7 @@ def post_duplicate_workflow(
             if duplicate_id is None:
                 raise HTTPException(status_code=404, detail="Workflow nicht gefunden")
             workflow = get_workflow(connection, duplicate_id, user)
-    except WorkflowValidationError as exc:
+    except (WorkflowValidationError, WorkflowReachError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return workflow
 

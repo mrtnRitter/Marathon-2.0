@@ -12,7 +12,7 @@ from sqlalchemy.engine import Connection
 from marathon.modules import catalog_module, profile_kinds, validate_module_profile
 from marathon.modules._profile_fields import field_errors, prune_values
 from marathon.server.auth.sessions import AuthUser
-from marathon.server.db.object_access import access_filter_sql, object_access_map
+from marathon.server.db.object_access import access_filter_sql
 
 
 # CONFIG
@@ -42,7 +42,7 @@ class ProfileConflict(ValueError):
 
 
 # FUNC
-def _profile_entry(row: Mapping[str, Any], effective_access: str | None = None) -> dict[str, Any]:
+def _profile_entry(row: Mapping[str, Any]) -> dict[str, Any]:
     """Convert a profile row into the documented API entry."""
     owner = None
     if row["owner_id"] is not None:
@@ -53,7 +53,6 @@ def _profile_entry(row: Mapping[str, Any], effective_access: str | None = None) 
         }
     is_owner = row["owner_id"] is not None and row["owner_id"] == row["viewer_id"]
     can_edit = row["viewer_is_admin"] or is_owner
-    can_derive = row["viewer_is_admin"] or is_owner or effective_access == "reshare"
     return {
         "id": row["id"],
         "module_type_id": row["module_type_id"],
@@ -65,8 +64,8 @@ def _profile_entry(row: Mapping[str, Any], effective_access: str | None = None) 
         "updated_at": row["updated_at"].isoformat(),
         "shared": row["shared"],
         "can_edit": can_edit,
-        "can_derive": can_derive,
-        "can_share": can_derive,
+        "can_derive": can_edit,
+        "can_share": can_edit,
     }
 
 
@@ -91,7 +90,7 @@ def _profile_rows(
         conditions.append(
             "(profile.owner_user_id = :viewer_id OR EXISTS ("
             "SELECT 1 FROM object_shares AS share WHERE share.object_type = 'profile' "
-            "AND share.object_id = profile.id AND share.access IN ('use', 'reshare') "
+            "AND share.object_id = profile.id AND share.access = 'use' "
             "AND (share.user_id = :viewer_id OR share.user_id IS NULL)))"
         )
     where_sql = f"WHERE {' AND '.join(conditions)}" if conditions else ""
@@ -217,9 +216,8 @@ def _notify_profiles(connection: Connection) -> None:
 def _profile_entries(
     connection: Connection, user: AuthUser, rows: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Convert rows with one batched lookup of effective share levels."""
-    access_by_id = object_access_map(connection, user, "profile", (row["id"] for row in rows))
-    return [_profile_entry(row, access_by_id[row["id"]]) for row in rows]
+    """Convert visible rows into public profile entries."""
+    return [_profile_entry(row) for row in rows]
 
 
 def list_profiles(
@@ -504,7 +502,7 @@ def can_use_profile(connection: Connection, user: AuthUser, profile_id: str) -> 
             "SELECT EXISTS (SELECT 1 FROM profiles AS profile WHERE profile.id = :profile_id "
             "AND profile.deleted_at IS NULL AND (:is_admin OR profile.owner_user_id = :user_id OR EXISTS ("
             "SELECT 1 FROM object_shares AS share WHERE share.object_type = 'profile' "
-            "AND share.object_id = profile.id AND share.access IN ('use', 'reshare') "
+            "AND share.object_id = profile.id AND share.access = 'use' "
             "AND (share.user_id = :user_id OR share.user_id IS NULL))))"
         ),
         {"profile_id": profile_id, "is_admin": user.is_admin, "user_id": user.id},

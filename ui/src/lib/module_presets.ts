@@ -62,9 +62,7 @@ export interface SelectionEntry {
 }
 
 export function share_selection_state(entries: readonly SelectionEntry[]): { enabled: boolean } {
-  const all_editable = entries.length > 0 && entries.every(entry => entry.can_edit)
-  const none_editable = entries.every(entry => !entry.can_edit)
-  return { enabled: entries.length > 0 && entries.every(entry => entry.can_share) && (all_editable || none_editable) }
+  return { enabled: entries.length > 0 && entries.every(entry => entry.can_share) }
 }
 
 export function deletable_entries<T extends { can_edit: boolean; is_standard?: boolean }>(entries: readonly T[]): T[] {

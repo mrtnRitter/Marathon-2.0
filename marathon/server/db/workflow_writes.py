@@ -18,6 +18,9 @@ from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.preset_writes import list_presets
 from marathon.server.db.profile_writes import can_use_profile, profile_lookup
 from marathon.server.db.workflow_checks import invalid_modules, workflow_issues
+from marathon.server.db.workflow_reach import (
+    WorkflowReachError, current_modules, require_usable_entries, workflow_entry_ids, workflow_recipients,
+)
 from marathon.server.engine.jobs import remove_missing_modules, request_pause
 from marathon.server.schedule import ScheduleError, next_occurrence, normalize_interval
 
@@ -746,6 +749,16 @@ def delete_workflow(connection: Connection, workflow_id: str) -> bool:
     return deleted is not None
 
 
+def _require_reach_for_added_entries(connection: Connection, workflow_id: str, modules: list[dict[str, Any]]) -> None:
+    """Apply rule W to presets and profiles that the new graph adds."""
+    previous = workflow_entry_ids(current_modules(connection, workflow_id))
+    added = {kind: ids - previous[kind] for kind, ids in workflow_entry_ids(modules).items()}
+    try:
+        require_usable_entries(connection, workflow_recipients(connection, workflow_id), added)
+    except WorkflowReachError as error:
+        raise WorkflowValidationError(str(error)) from error
+
+
 def save_graph(
     connection: Connection,
     workflow_id: str,
@@ -776,6 +789,7 @@ def save_graph(
     _require_presets_for_changed_user_modules(
         connection, workflow_id, current_version, modules, stale_module_ids, user
     )
+    _require_reach_for_added_entries(connection, workflow_id, modules)
     modules, connections = resolve_graph(connection, modules, connections)
     new_version = current_version + 1
     connection.execute(
