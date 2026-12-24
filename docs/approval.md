@@ -14,6 +14,10 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
   - [ ] Build unter Windows mit gesperrtem Ordner wiederholen und die Wiederholung prüfen.
   - Bekannte Grenzen: Eine fehlende Freigabe meldet „nicht lesbar“ statt „nicht gefunden“. Die Windows-Anmeldung im Datei-Dialog liegt außerhalb der 10-s-Frist (Backlog).
 
+- [ ] **Feinschliff Module**
+  - Preset oder Profil ändern, das ein Workflow nutzt: Die Workflow-Liste zeigt am Workflow das Warnzeichen, der Tooltip nennt die Module; der Workflow lässt sich starten.
+  - Moduleinstellungen: Abstand zwischen Warnzeichen und Meldung, Trennpunkt zwischen Ausgangsname und Profil, Knöpfe von „Profil bearbeiten“ und „Neues Profil“ unten; bei „Neues Preset …“ ist die Hauptmenüleiste gesperrt.
+
 - [ ] **Release Profile & Presets**
   - Profile: Auf der Seite „Module“ bei „Transcode“ und den Analyse-Bausteinen die Tabelle „Profile“ mit „Neues Profil“ nutzen; als Test-Dummy ein eigenes Profil anlegen und „Zur Verwendung“ teilen. Ein Profil ändern, im Workflow „Übernehmen“ wählen; ein Profil löschen, der Workflow läuft weiter. Bestehende Workflows mit den alten Profilen zeigen „Profil fehlt“, bis ein Profil gewählt ist.
 

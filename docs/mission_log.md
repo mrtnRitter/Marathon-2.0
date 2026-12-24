@@ -20,6 +20,16 @@ Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht 
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt. Entscheidungen: F = Martin, E = CodeZilla.
 
+### Feinschliff Module – Teilen
+
+- [ ] Seite „Module“: „Teilen“ (`users`) in der Hauptmenüleiste zwischen „Neues Profil“ und „Löschen“; das Symbol in der Tabellenzeile entfällt; Mehrfachauswahl mit gemeinsamer Liste, Hinzufügen und Entfernen gilt für alle gewählten Einträge (Martin)
+- [ ] Auswahl-Checkbox auch am Standard-Preset; „Löschen“ löscht nie das Standard-Preset, ist nur das Standard-Preset gewählt, ist „Löschen“ gesperrt (Martin)
+- [ ] „Weiterteilen erlaubt“ als Checkbox statt Schalter, ohne Erklärtext (Martin)
+- [ ] Freigabestufen bleiben; „zur Bearbeitung“ entfällt als Name, weil Empfänger das Original nie ändern (Martin)
+- [ ] Ohne „Weiterteilen erlaubt“ können Empfänger weder teilen noch ein neues Preset bzw. Profil daraus anlegen; gilt für Presets und Profile (Martin)
+  - Vorschlag: Einschränkungen am Modul regeln nur Sperren und Ausblenden im Preset; kein eigener Teilen-Modus „ohne Bearbeiten“; Teilen bleibt ein eigener Dialog (CodeZilla, von Martin übernommen)
+  - Offen: „Weiterteilen erlaubt“ je Preset/Profil (für alle Empfänger) oder je Empfänger
+
 ### Module – übergreifende Entscheidungen
 
 - **E2** Metadaten – Schlüssel – `snake_case`: `clip_id`, `identifier`, `title`, `collection`, `veritone_id`, `masters`, `ffe_tafel`, `silence_expected`, `restore_master`
