@@ -13,7 +13,6 @@ import {
   merge_share_lists,
   merged_share_filter_items,
   remove_merged_share,
-  mixed_share_label,
   save_share_changes,
   share_delta,
   share_dialog_mode,
@@ -35,7 +34,7 @@ import { StatusTabs } from './StatusTabs'
 import { notify } from './Toast'
 import './ShareDialog.css'
 
-const level_icons: Record<ShareAccessLevel, string> = { view: 'eye', use: 'mouse-pointer-click', edit: 'pencil', reshare: 'forward' }
+const level_icons: Record<ShareAccessLevel, string> = { view: 'eye', use: 'mouse-pointer-click', edit: 'pencil', reshare: 'users-plus' }
 const ShareRemoveButton = Button
 
 export type ShareDialogProps =
@@ -428,7 +427,6 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
       email: user.email,
       display_name: user.display_name,
       access: 'use',
-      count: 0,
     }])
     set_input_text('')
     set_suggestions_open(false)
@@ -442,7 +440,7 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
   const set_access = (user_id: string | null, access: 'use' | 'reshare') => {
     set_edited(current => current.some(share => share.user_id === user_id)
       ? current.map(share => share.user_id === user_id ? { ...share, access } : share)
-      : user_id === null ? [...current, { user_id, email: '', display_name: 'Alle', access, count: 0 }] : current)
+      : user_id === null ? [...current, { user_id, email: '', display_name: 'Alle', access }] : current)
   }
 
   const save = async () => {
@@ -487,11 +485,9 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
       <div className="share-dialog-users">
         {can_manage_all && (selected_filter === 'all' || visible_shares.some(item => item.user_id === null)) && (() => {
           const share = visible_shares.find(item => item.user_id === null)
-          const partial = share && mixed_share_label(share.count, total)
           return (
             <div className="share-dialog-user" key="all">
               <div className="share-dialog-user-info"><strong>Alle</strong>
-                {partial && <span className="share-dialog-partial">{partial}</span>}
               </div>
               <div className="share-dialog-user-actions">
                 <div className="share-dialog-levels">
@@ -515,13 +511,11 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
           const user = directory_by_id.get(share.user_id!)
           const display_name = user?.display_name || user?.email || share.display_name || share.email
           const email = user?.email || share.email
-          const partial = mixed_share_label(share.count, total)
           return (
             <div className="share-dialog-user" key={share.user_id}>
               <div className="share-dialog-user-info">
                 <strong>{display_name}</strong>
                 {email && <span>{email}</span>}
-                {partial && <span className="share-dialog-partial">{partial}</span>}
               </div>
               <div className="share-dialog-user-actions">
                 <div className="share-dialog-levels">

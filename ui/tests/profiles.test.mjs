@@ -277,6 +277,18 @@ test('accept_profile_update advances every matching reference without mutating s
   assert.deepEqual(settings.checks[0].profile, { id: 'p1', revision: 1 })
 })
 
+test('module_revision_hints allows accepting visible locked profiles but omits hidden profiles', () => {
+  const module = { settings: { renditions: [{ profile: { id: 'p1', revision: 2 } }], checks: [] }, preset: null }
+  const refs = { p1: { name: 'Proxy', current_revision: 5, deleted: false } }
+  const locked = profile_rules.module_revision_hints(module, module_type, refs, {
+    profile_setting: () => ({ hidden: false, locked: true }),
+  })
+  assert.deepEqual(locked, [{ kind: 'profile', id: 'p1', text: 'Profil „Proxy“ wurde geändert.', accept_revision: 5 }])
+  assert.deepEqual(profile_rules.module_revision_hints(module, module_type, refs, {
+    profile_setting: () => ({ hidden: true, locked: true }),
+  }), [])
+})
+
 test('profile_hints distinguishes changed and deleted profile references', () => {
   const refs = [{ id: 'p1', revision: 2 }, { id: 'p2', revision: 4 }, { id: 'p3', revision: 1 }]
   const info = {

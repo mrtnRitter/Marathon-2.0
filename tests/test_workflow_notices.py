@@ -116,8 +116,11 @@ def test_changed_preset_is_listed_and_does_not_block_activation(notices_api):
     detail = client.get(f"/api/v1/workflows/{workflow['id']}")
     listing = client.get("/api/v1/workflows")
     listed = next(item for item in listing.json() if item["id"] == workflow["id"])
-    assert detail.json()["notices"] == [preset["name"]]
-    assert listed["notices"] == [preset["name"]]
+    expected_notice = [{
+        "module": preset["name"], "kind": "preset", "id": preset["id"], "name": preset["name"],
+    }]
+    assert detail.json()["notices"] == expected_notice
+    assert listed["notices"] == expected_notice
 
     activated = client.put(f"/api/v1/workflows/{workflow['id']}/active", json={"active": True})
     assert activated.status_code == 200, activated.text
@@ -155,7 +158,10 @@ def test_stale_modules_use_issues_name_order(notices_api):
 
     detail = client.get(f"/api/v1/workflows/{workflow['id']}")
 
-    assert detail.json()["notices"] == sorted(["a", "B"])
+    assert detail.json()["notices"] == [
+        {"module": preset["name"], "kind": "preset", "id": preset["id"], "name": preset["name"]}
+        for preset in sorted(presets, key=lambda item: item["name"])
+    ]
 
 
 def test_hidden_preset_reference_notice_is_filtered_for_non_admin(notices_api):
@@ -175,7 +181,9 @@ def test_hidden_preset_reference_notice_is_filtered_for_non_admin(notices_api):
     sign_in(app, users["guest"])
     assert client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"] == []
     sign_in(app, users["admin"])
-    assert client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"] == [preset["name"]]
+    assert client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"] == [{
+        "module": preset["name"], "kind": "preset", "id": preset["id"], "name": preset["name"],
+    }]
 
 
 def test_deleted_preset_is_a_notice(notices_api):
@@ -189,7 +197,9 @@ def test_deleted_preset_is_a_notice(notices_api):
     deleted = client.delete(f"/api/v1/presets/{preset['id']}")
     assert deleted.status_code == 204, deleted.text
 
-    assert client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"] == [preset["name"]]
+    assert client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"] == [{
+        "module": preset["name"], "kind": "preset", "id": preset["id"], "name": preset["name"],
+    }]
 
 
 def test_changed_profile_is_a_notice(notices_api):
@@ -204,7 +214,9 @@ def test_changed_profile_is_a_notice(notices_api):
     })
     assert updated.status_code == 200, updated.text
 
-    assert client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"] == ["Analyse"]
+    assert client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"] == [{
+        "module": "Analyse", "kind": "profile", "id": profile["id"], "name": profile["name"],
+    }]
 
 
 def test_deleted_profile_is_a_notice(notices_api):
@@ -216,7 +228,9 @@ def test_deleted_profile_is_a_notice(notices_api):
     deleted = client.delete(f"/api/v1/profiles/{profile['id']}")
     assert deleted.status_code == 204, deleted.text
 
-    assert client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"] == ["Analyse"]
+    assert client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"] == [{
+        "module": "Analyse", "kind": "profile", "id": profile["id"], "name": profile["name"],
+    }]
 
 
 def test_hidden_profile_notice_is_filtered_only_for_non_admin(notices_api):
@@ -246,6 +260,52 @@ def test_hidden_profile_notice_is_filtered_only_for_non_admin(notices_api):
     })
     assert updated.status_code == 200, updated.text
 
-    assert client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"] == [preset["name"]]
+    assert client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"] == [{
+        "module": preset["name"], "kind": "profile", "id": profile["id"], "name": profile["name"],
+    }]
     sign_in(app, users["guest"])
     assert client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"] == []
+
+
+
+def test_changed_preset_and_profile_have_ordered_named_notices(notices_api):
+    _, client, _, _ = notices_api
+    profile = _create_profile(client, name="Quiet profile")
+    profile_settings = _profile_settings(profile["id"])
+    preset_response = client.post("/api/v1/presets", json={
+        "name": "Analyse preset",
+        "module_type_id": "analyse",
+        "settings": profile_settings,
+        "hidden_keys": [],
+    })
+    assert preset_response.status_code == 201, preset_response.text
+    preset = preset_response.json()
+
+    workflow, headers = _create_workflow(client, "Changed preset and profile")
+    _save_module(client, workflow, headers, "analyse", "Analyse", {
+        **profile_settings, "_preset": {"id": preset["id"], "revision": 1},
+    })
+
+    preset_update = client.put(f"/api/v1/presets/{preset['id']}", json={
+        "name": preset["name"], "description": "",
+        "settings": {
+            "plan": [{
+                "id": "check_1", "tool": "digital_silence",
+                "profile": {"id": profile["id"], "revision": 1}, "must_fail": "Ja",
+            }],
+        },
+        "locked_keys": [], "hidden_keys": [],
+    })
+    assert preset_update.status_code == 200, preset_update.text
+    profile_update = client.put(f"/api/v1/profiles/{profile['id']}", json={
+        "name": profile["name"],
+        "values": {"threshold": "-50dB", "min_active": "1%", "window": "1s"},
+    })
+    assert profile_update.status_code == 200, profile_update.text
+
+    notices = client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"]
+
+    assert notices == [
+        {"module": preset["name"], "kind": "preset", "id": preset["id"], "name": preset["name"]},
+        {"module": preset["name"], "kind": "profile", "id": profile["id"], "name": profile["name"]},
+    ]

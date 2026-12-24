@@ -28,5 +28,4 @@
 
 .share-dialog-title { display: flex; flex-direction: column; gap: var(--space-1); }
 .share-dialog-title-count { color: var(--text-muted); font-size: var(--font-size-sm); font-weight: 400; }
-.share-dialog-partial { color: var(--text-muted); font-size: var(--font-size-sm); }
 .share-dialog-level { font: inherit; }

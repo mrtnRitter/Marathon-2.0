@@ -18,8 +18,9 @@ import { check_messages, local_path_hint, local_paths, row_path_key, visible_loc
 import { to_path_ref } from '../../lib/path_ref'
 import { LocalHintsContext } from './ModuleNode'
 import type { ModuleNodeData } from './editor_types'
-import { apply_preset, apply_preset_update, module_settings_for_save, preset_ref, preset_setting_display } from '../../lib/presets'
+import { apply_preset, apply_preset_update, module_settings_for_save, preset_ref, preset_setting_display, settings_equal_without_layout } from '../../lib/presets'
 import { module_preset_options } from '../../lib/presets'
+import { current_profile_settings } from '../../lib/current_profile_refs'
 import { OutputList } from './OutputList'
 import { SavePresetPanel } from './SavePresetPanel'
 import { EditModuleProfile } from './EditModuleProfile'
@@ -264,10 +265,16 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
       if (!is_current()) return
       const current_module = module_ref.current
       const updated_preset = presets?.find(preset => preset.id === reference.id)
+      const hidden_keys = new_revision.hidden_keys ?? []
+      const settings = apply_preset_update(current_module.settings, old_revision.settings, new_revision.settings, new_revision.locked_keys, new_revision.revision, hidden_keys)
+      const adopted_keys = new Set(Object.keys(new_revision.settings).filter(key => key !== '_preset' && key !== '_layout' && !hidden_keys.includes(key)
+        && (new_revision.locked_keys.includes(key)
+          || settings_equal_without_layout({ value: current_module.settings[key] }, { value: old_revision.settings[key] }))))
+      const skipped_profile_keys = new Set(data.module_type.settings.filter(setting => !adopted_keys.has(setting.key)).map(setting => setting.key))
       on_change({
         ...current_module,
         ...(updated_preset ? { name: updated_preset.name, description: updated_preset.description } : {}),
-        settings: apply_preset_update(current_module.settings, old_revision.settings, new_revision.settings, new_revision.locked_keys, new_revision.revision, new_revision.hidden_keys ?? []),
+        settings: current_profile_settings(settings, data.module_type, profile_ref_info ?? {}, skipped_profile_keys),
       })
       notify(`Preset „${updated_preset?.name ?? graph_preset.name}“ übernommen`)
     } catch (error) {

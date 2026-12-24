@@ -188,6 +188,7 @@ const { local_paths, path_hint, visible_local_path_settings } = await import('..
 const { with_timeout } = await import('../src/lib/with_timeout.ts')
 const panel_pages = await import('../src/lib/panel_pages.ts')
 const profile_rules = await import('../src/lib/profiles.ts')
+const current_profile_refs = await import('../src/lib/current_profile_refs.ts')
 
 function lock_panel(request, module = { id: 'module', type_id: 'transcode', settings: { quality: 7, _preset: { id: 'missing', revision: 1 } }, preset: null }, role = 'admin') {
   const state = { cursor: 0, values: [], effects: [], layout_effects: [], data_index: 0, requests: [], preset_data: [], profiles: [], changes: 0, notifications: [], local_hints: null, local_paths: [] }
@@ -229,6 +230,7 @@ function lock_panel(request, module = { id: 'module', type_id: 'transcode', sett
     if (name.endsWith('/use_data')) return { use_data: () => { const index = state.data_index++; return { data: index === 0 ? state.preset_data : index === 1 ? state.profiles : index === 2 ? state.profile_refs ?? {} : [], reload() {} } } }
     if (name.endsWith('/module_settings')) return { ordered_module_settings, rename_block_for_profile, setting_errors: () => ({}) }
     if (name.endsWith('/profiles')) return profile_rules
+    if (name.endsWith('/current_profile_refs')) return current_profile_refs
     if (name.endsWith('/output_list')) return { open_output_after_change }
     if (name.endsWith('/panel_pages')) return panel_pages
     if (name.endsWith('/path_ref')) return { to_path_ref }
@@ -794,6 +796,62 @@ test('adopting a preset changes the draft, clears the warning and notifies once'
   } finally { panel.cleanup() }
 })
 
+test('preset and locked-profile adoption stay separate and preset adoption refreshes only adopted visible profile references', async () => {
+  const preset = { id: 'adopt', revision: 1, current_revision: 2, name: 'Proxy', locked_keys: ['outputs'], hidden_keys: ['hidden_outputs'] }
+  const module = {
+    id: 'profile-adoption', type_id: 'transcode', name: 'Proxy', description: 'Proxy description',
+    settings: {
+      outputs: [{ profile: { id: 'visible-profile', revision: 1 } }],
+      hidden_outputs: [{ profile: { id: 'hidden-profile', revision: 1 } }],
+      quality: 5, edited: 9, _preset: { id: 'adopt', revision: 1 },
+    }, preset,
+  }
+  const panel = lock_panel(async (_id, revision) => revision === 1
+    ? { revision, settings: { outputs: [{ profile: { id: 'visible-profile', revision: 1 } }], hidden_outputs: [{ profile: { id: 'hidden-profile', revision: 1 } }], quality: 5, edited: 3 }, locked_keys: [], hidden_keys: [] }
+    : { revision, settings: { outputs: [{ profile: { id: 'visible-profile', revision: 2 } }], hidden_outputs: [{ profile: { id: 'hidden-profile', revision: 2 } }], quality: 8, edited: 8 }, locked_keys: ['outputs'], hidden_keys: ['hidden_outputs'] }, module)
+  panel.props.data.module_type.settings = [
+    { key: 'outputs', type: 'rows', columns: [{ key: 'profile', type: 'profile', profile_kind: 'transcode' }] },
+    { key: 'hidden_outputs', type: 'rows', columns: [{ key: 'profile', type: 'profile', profile_kind: 'transcode' }] },
+    { key: 'quality', type: 'number' }, { key: 'edited', type: 'number' },
+  ]
+  panel.props.data.module_type.profiles = [{ kind: 'transcode' }]
+  panel.state.role = 'user'
+  panel.state.profile_refs = {
+    'visible-profile': { name: 'Visible', current_revision: 4, deleted: false },
+    'hidden-profile': { name: 'Hidden', current_revision: 7, deleted: false },
+  }
+  try {
+    panel.render()
+    let tree = panel.render()
+    assert.ok(JSON.stringify(tree).includes('Preset „Proxy“ wurde geändert.'))
+    assert.ok(JSON.stringify(tree).includes('Profil „Visible“ wurde geändert.'))
+    assert.equal(JSON.stringify(tree).includes('Profil „Hidden“ wurde geändert.'), false)
+    let buttons = panel_nodes(tree, node => node.type === 'Button' && node.props.label === 'Übernehmen')
+    assert.equal(buttons.length, 2, 'preset and locked profile each have their own acceptance button')
+    buttons[1].props.on_click()
+    assert.equal(panel.props.data.module.settings.outputs[0].profile.revision, 4)
+    assert.equal(panel.props.data.module.settings._preset.revision, 1)
+    assert.ok(JSON.stringify(panel.render()).includes('Preset „Proxy“ wurde geändert.'), 'profile acceptance leaves the preset hint')
+    assert.deepEqual(panel.state.notifications, ['Profil „Visible“ übernommen'])
+
+    panel.props.data.module = module
+    panel.state.notifications = []
+    tree = panel.render()
+    buttons = panel_nodes(tree, node => node.type === 'Button' && node.props.label === 'Übernehmen')
+    assert.equal(buttons.length, 2)
+    buttons[0].props.on_click()
+    await panel_flush()
+    const updated = panel.props.data.module.settings
+    assert.deepEqual(updated.outputs, [{ profile: { id: 'visible-profile', revision: 4 } }])
+    assert.deepEqual(updated.hidden_outputs, [{ profile: { id: 'hidden-profile', revision: 2 } }])
+    assert.equal(updated.quality, 8, 'unchanged setting adopts the new preset value')
+    assert.equal(updated.edited, 9, 'user-edited unlocked setting is preserved')
+    tree = panel.render()
+    assert.equal(JSON.stringify(tree).includes('wurde geändert.'), false)
+    assert.deepEqual(panel.state.notifications, ['Preset „Proxy“ übernommen'])
+  } finally { panel.cleanup() }
+})
+
 test('a locked or hidden preset selector adopts values and preserves its updated reference', async () => {
   for (const key of ['locked_keys', 'hidden_keys']) {
     const { panel, module } = preset_adoption_panel(async (_id, revision) => ({
@@ -1217,7 +1275,7 @@ test('module settings start with one visible warning row per changed or deleted 
       const fields = panel_nodes(tree, node => node.props?.className === 'module-settings-fields')[0]
       const marks = panel_nodes(fields.props.children[0], node => node.type === 'IssueMark')
       assert.deepEqual(marks.map(mark => mark.props.issues), [['Preset „Transcode“ wurde geändert.'], ['Profil „Proxy“ wurde geändert.']])
-      assert.equal(panel_nodes(tree, node => node.props?.label === 'Übernehmen').length, read_only ? 0 : 1)
+      assert.equal(panel_nodes(tree, node => node.props?.label === 'Übernehmen').length, read_only ? 0 : 2)
       assert.ok(!JSON.stringify(tree).includes('Profil „Archiv“ wurde gelöscht.'))
     }
     panel.state.role = 'admin'

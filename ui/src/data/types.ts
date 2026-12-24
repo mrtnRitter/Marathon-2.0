@@ -1,5 +1,6 @@
 import type { BrowserEntry } from '../lib/file_browser'
 import type { PathRef } from '../lib/path_ref'
+import type { WorkflowNotice } from '../lib/workflow_issues'
 // Data contract between UI and the server API (/api/v1). Field names match the Python side.
 
 export type AssetStatus = 'pending' | 'in_progress' | 'done' | 'failed' | 'on_hold' | 'cancelled'
@@ -403,7 +404,7 @@ export interface Workflow {
   paused: boolean
   shared: boolean
   issues: string[]
-  notices?: string[]
+  notices?: WorkflowNotice[]
   version: number
   schedule?: WorkflowSchedule | null
   asset_counts: Record<AssetStatus, number>

@@ -59,13 +59,13 @@ def workflow_issues(connection: Connection, workflow_id: str) -> list[str]:
 
 def workflow_notices(
     connection: Connection, workflow_id: str, user: AuthUser | None = None,
-) -> list[str]:
-    """Return distinct modules with stale or deleted preset and profile references."""
+) -> list[dict[str, str]]:
+    """Return stale or deleted preset and profile references in module order."""
     rows = connection.execute(
         text(
             "SELECT module.id, module.name, module.type_id, module.settings, "
             "preset.id AS found_preset_id, preset.revision AS current_preset_revision, "
-            "preset.deleted_at AS preset_deleted_at, preset_revision.hidden_keys "
+            "preset.deleted_at AS preset_deleted_at, preset.name AS preset_name, preset_revision.hidden_keys "
             "FROM workflows AS workflow "
             "JOIN workflow_modules AS module ON module.workflow_id = workflow.id "
             "AND module.version = workflow.current_version "
@@ -99,8 +99,8 @@ def workflow_notices(
         all_profile_ids.extend(ref["id"] for ref in refs)
 
     profile_info = profile_reference_info(connection, all_profile_ids)
-    noticed_names: list[str] = []
-    noticed_set: set[str] = set()
+    notices: list[tuple[str, str, dict[str, str]]] = []
+    noticed_refs: set[tuple[str, str, str]] = set()
     for row in rows:
         settings = row["settings"] if isinstance(row["settings"], Mapping) else {}
         reference = settings.get("_preset")
@@ -113,22 +113,39 @@ def workflow_notices(
             and not isinstance(reference.get("revision"), bool)
             and reference["revision"] >= 1
         )
-        has_notice = False
         if has_preset_ref and not (filter_hidden and "_preset" in hidden_keys):
-            has_notice = (
+            if (
                 row["found_preset_id"] is None
                 or row["preset_deleted_at"] is not None
                 or row["current_preset_revision"] > reference["revision"]
-            )
+            ):
+                ref_id = reference["id"]
+                key = (row["id"], "preset", ref_id)
+                if key not in noticed_refs:
+                    noticed_refs.add(key)
+                    notices.append((row["name"], row["id"], {
+                        "module": row["name"], "kind": "preset", "id": ref_id,
+                        "name": row["preset_name"] or "",
+                    }))
 
         for profile_ref in profile_refs_by_module[row["id"]]:
             info = profile_info.get(profile_ref["id"])
-            if info is not None and (
+            if info is None or not (
                 info["deleted"] or info["current_revision"] > profile_ref["revision"]
             ):
-                has_notice = True
-                break
-        if has_notice and row["name"] not in noticed_set:
-            noticed_set.add(row["name"])
-            noticed_names.append(row["name"])
-    return noticed_names
+                continue
+            ref_id = profile_ref["id"]
+            key = (row["id"], "profile", ref_id)
+            if key not in noticed_refs:
+                noticed_refs.add(key)
+                notices.append((row["name"], row["id"], {
+                    "module": row["name"], "kind": "profile", "id": ref_id, "name": info["name"],
+                }))
+    return [
+        notice for _, _, notice in sorted(
+            notices,
+            key=lambda item: (
+                item[0], item[1], 0 if item[2]["kind"] == "preset" else 1, item[2]["name"], item[2]["id"],
+            ),
+        )
+    ]

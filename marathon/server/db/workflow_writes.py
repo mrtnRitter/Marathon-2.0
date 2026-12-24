@@ -2,6 +2,7 @@
 
 # IMPORTS
 from collections import Counter
+from collections.abc import Callable
 import re
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -12,7 +13,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Connection
 
-from marathon.modules import local_worker_ids, module_outputs, module_path_refs, profile_refs
+from marathon.modules import catalog_module, local_worker_ids, module_outputs, module_path_refs, profile_refs
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.preset_writes import list_presets
 from marathon.server.db.profile_writes import can_use_profile, profile_lookup
@@ -99,6 +100,80 @@ def _require_locked_preset_selections(
         reference = settings.get("_preset") if isinstance(settings, dict) else None
         if not isinstance(reference, dict) or reference.get("id") != row["preset_id"]:
             raise WorkflowValidationError(f"Preset ist gesperrt: {row['name']}")
+
+
+def _newer_profile_reference(
+    lookup: Callable[[str], dict[str, Any] | None],
+    preset_reference: Any,
+    incoming_reference: Any,
+) -> dict[str, Any] | None:
+    """Return a valid higher revision when both references point to the same profile."""
+    if not isinstance(preset_reference, dict) or not isinstance(incoming_reference, dict):
+        return None
+    profile_id = preset_reference.get("id")
+    revision = incoming_reference.get("revision")
+    if (
+        set(incoming_reference) != {"id", "revision"}
+        or not isinstance(profile_id, str)
+        or incoming_reference.get("id") != profile_id
+        or type(preset_reference.get("revision")) is not int
+        or type(revision) is not int
+        or revision <= preset_reference["revision"]
+    ):
+        return None
+    profile = lookup(profile_id)
+    if profile is None or revision not in profile.get("revisions", set()):
+        return None
+    return {"id": profile_id, "revision": revision}
+
+
+def _preserve_newer_locked_profile_references(
+    type_id: str,
+    key: str,
+    preset_value: Any,
+    incoming_value: Any,
+    lookup: Callable[[str], dict[str, Any] | None],
+) -> Any:
+    """Copy only newer, existing profile references from a locked setting value."""
+    module = catalog_module(type_id)
+    specs = module.MODULE.get("settings", []) if module is not None else []
+    setting = next((spec for spec in specs if spec.get("key") == key), None)
+    value = deepcopy(preset_value)
+    if setting is None:
+        return value
+
+    if setting.get("type") == "profile":
+        reference = _newer_profile_reference(lookup, preset_value, incoming_value)
+        return reference if reference is not None else value
+    if setting.get("type") != "rows" or not isinstance(value, list) or not isinstance(incoming_value, list):
+        return value
+
+    profile_columns = [
+        column.get("key") for column in setting.get("columns", [])
+        if isinstance(column, dict) and column.get("type") == "profile"
+    ]
+    if not profile_columns:
+        return value
+
+    incoming_by_id = {
+        row.get("id"): row for row in incoming_value
+        if isinstance(row, dict) and isinstance(row.get("id"), str)
+    }
+    for index, preset_row in enumerate(value):
+        if not isinstance(preset_row, dict):
+            continue
+        incoming_row = incoming_by_id.get(preset_row.get("id"))
+        if incoming_row is None and index < len(incoming_value):
+            incoming_row = incoming_value[index]
+        if not isinstance(incoming_row, dict):
+            continue
+        for column in profile_columns:
+            reference = _newer_profile_reference(
+                lookup, preset_row.get(column), incoming_row.get(column),
+            )
+            if reference is not None:
+                preset_row[column] = reference
+    return value
 
 
 def _apply_graph_preset_locks(
@@ -191,14 +266,23 @@ def _apply_graph_preset_locks(
             if preset["id"] not in visible_ids:
                 raise WorkflowValidationError(f"Preset nicht verfügbar: {module['name']}")
 
+    revision_lookup = profile_lookup(connection)
     for module, preset in active_references:
         settings = module["settings"]
-        replaced_keys = set(preset["locked_keys"]) | set(preset["hidden_keys"])
+        locked_keys = set(preset["locked_keys"])
+        hidden_keys = set(preset["hidden_keys"])
+        replaced_keys = locked_keys | hidden_keys
         if overridden_keys is not None:
             overridden_keys[module["id"]] = replaced_keys
         for key in replaced_keys:
-            if key != "_preset":
-                settings[key] = preset["settings"].get(key)
+            if key == "_preset":
+                continue
+            value = preset["settings"].get(key)
+            if key in locked_keys and key not in hidden_keys:
+                value = _preserve_newer_locked_profile_references(
+                    module["type_id"], key, value, settings.get(key), revision_lookup,
+                )
+            settings[key] = value
         module["name"] = preset["module_type_name"] if preset["is_standard"] else preset["preset_name"]
         module["description"] = preset["preset_description"]
     return stale_module_ids

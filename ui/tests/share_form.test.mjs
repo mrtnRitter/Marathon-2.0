@@ -45,18 +45,18 @@ test('merge_share_lists combines access across entries and sorts All then by ema
     ] },
   ]
   assert.deepEqual(share_form.merge_share_lists(lists), [
-    { user_id: null, email: '', display_name: 'Alle', access: 'mixed', count: 1 },
-    { user_id: 'user_a', email: 'a@example.com', display_name: 'Aye', access: 'use', count: 3 },
-    { user_id: 'user_b', email: 'b@example.com', display_name: 'Bee', access: 'mixed', count: 2 },
+    { user_id: null, email: '', display_name: 'Alle', access: 'mixed' },
+    { user_id: 'user_a', email: 'a@example.com', display_name: 'Aye', access: 'use' },
+    { user_id: 'user_b', email: 'b@example.com', display_name: 'Bee', access: 'mixed' },
   ])
 })
 
 test('merged share filters count use, reshare, mixed, and the All row', () => {
   const shares = [
-    { user_id: null, email: '', display_name: 'Alle', access: 'use', count: 1 },
-    { user_id: 'use', email: 'use@example.com', display_name: 'Use', access: 'use', count: 1 },
-    { user_id: 'reshare', email: 'reshare@example.com', display_name: 'Reshare', access: 'reshare', count: 1 },
-    { user_id: 'mixed', email: 'mixed@example.com', display_name: 'Mixed', access: 'mixed', count: 1 },
+    { user_id: null, email: '', display_name: 'Alle', access: 'use' },
+    { user_id: 'use', email: 'use@example.com', display_name: 'Use', access: 'use' },
+    { user_id: 'reshare', email: 'reshare@example.com', display_name: 'Reshare', access: 'reshare' },
+    { user_id: 'mixed', email: 'mixed@example.com', display_name: 'Mixed', access: 'mixed' },
   ]
   assert.deepEqual(merged_share_filter_items(shares), [
     { id: 'all', label: 'Alle', color: 'var(--text-muted)', count: 4 },
@@ -67,10 +67,10 @@ test('merged share filters count use, reshare, mixed, and the All row', () => {
 
 test('merged share filters show mixed only under All without changing rows', () => {
   const shares = [
-    { user_id: null, email: '', display_name: 'Alle', access: 'use', count: 1 },
-    { user_id: 'use', email: 'use@example.com', display_name: 'Use', access: 'use', count: 1 },
-    { user_id: 'reshare', email: 'reshare@example.com', display_name: 'Reshare', access: 'reshare', count: 1 },
-    { user_id: 'mixed', email: 'mixed@example.com', display_name: 'Mixed', access: 'mixed', count: 1 },
+    { user_id: null, email: '', display_name: 'Alle', access: 'use' },
+    { user_id: 'use', email: 'use@example.com', display_name: 'Use', access: 'use' },
+    { user_id: 'reshare', email: 'reshare@example.com', display_name: 'Reshare', access: 'reshare' },
+    { user_id: 'mixed', email: 'mixed@example.com', display_name: 'Mixed', access: 'mixed' },
   ]
   assert.deepEqual(filter_merged_shares(shares, 'all'), shares)
   assert.deepEqual(filter_merged_shares(shares, 'use'), shares.filter(share => share.access === 'use'))
@@ -80,11 +80,11 @@ test('merged share filters show mixed only under All without changing rows', () 
 
 test('share_delta returns only new or changed choices and removed rows', () => {
   const initial = [
-    { user_id: null, email: '', display_name: 'Alle', access: 'use', count: 1 },
-    { user_id: 'unchanged', email: 'a@example.com', display_name: 'A', access: 'use', count: 2 },
-    { user_id: 'changed', email: 'b@example.com', display_name: 'B', access: 'use', count: 2 },
-    { user_id: 'removed', email: 'c@example.com', display_name: 'C', access: 'reshare', count: 1 },
-    { user_id: 'mixed', email: 'd@example.com', display_name: 'D', access: 'mixed', count: 1 },
+    { user_id: null, email: '', display_name: 'Alle', access: 'use' },
+    { user_id: 'unchanged', email: 'a@example.com', display_name: 'A', access: 'use' },
+    { user_id: 'changed', email: 'b@example.com', display_name: 'B', access: 'use' },
+    { user_id: 'removed', email: 'c@example.com', display_name: 'C', access: 'reshare' },
+    { user_id: 'mixed', email: 'd@example.com', display_name: 'D', access: 'mixed' },
   ]
   const edited = [
     { user_id: null, access: 'use' },
@@ -103,9 +103,13 @@ test('share_delta returns only new or changed choices and removed rows', () => {
   assert.deepEqual(share_form.share_delta(initial, initial), { set: [], remove: [] })
 })
 
-test('mixed_share_label shows the covered entry count only for partial access', () => {
-  assert.equal(share_form.mixed_share_label(2, 3), 'in 2 von 3 Einträgen')
-  assert.equal(share_form.mixed_share_label(3, 3), null)
+test('batch share dialog omits per-entry grant count hints', () => {
+  const dialog = readFileSync(new URL('../src/components/ShareDialog.tsx', import.meta.url), 'utf8')
+  const styles = readFileSync(new URL('../src/components/ShareDialog.css', import.meta.url), 'utf8')
+  const form = readFileSync(new URL('../src/lib/share_form.ts', import.meta.url), 'utf8')
+  assert.doesNotMatch(dialog, /mixed_share_label|share-dialog-partial/)
+  assert.doesNotMatch(styles, /share-dialog-partial/)
+  assert.doesNotMatch(form, /mixed_share_label/)
 })
 
 test('build_shares puts All first and preserves the given user order', () => {
@@ -443,8 +447,8 @@ test('closing the share dialog aborts fetch without a network error notification
 
 test('removing only the All grant preserves individual grants', () => {
   const shares = [
-    { user_id: null, email: '', display_name: 'Alle', access: 'use', count: 2 },
-    { user_id: 'user_a', email: 'a@example.com', display_name: 'A', access: 'reshare', count: 2 },
+    { user_id: null, email: '', display_name: 'Alle', access: 'use' },
+    { user_id: 'user_a', email: 'a@example.com', display_name: 'A', access: 'reshare' },
   ]
   assert.deepEqual(share_form.remove_merged_share(shares, null), [shares[1]])
 })

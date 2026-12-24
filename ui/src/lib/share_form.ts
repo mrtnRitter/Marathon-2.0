@@ -21,7 +21,6 @@ export interface MergedShare {
   email: string
   display_name: string
   access: 'use' | 'reshare' | 'mixed'
-  count: number
 }
 
 /** Combine grants by recipient, marking partial or differing access as mixed. */
@@ -44,7 +43,6 @@ export function merge_share_lists(lists: AccessShares<ShareAccess>[]): MergedSha
     access: (accesses.length === lists.length && accesses.every(access => access === accesses[0])
       ? accesses[0] as 'use' | 'reshare'
       : 'mixed') as MergedShare['access'],
-    count: accesses.length,
   })).sort((left, right) => left.user_id === null ? -1 : right.user_id === null ? 1 : left.email.localeCompare(right.email))
 }
 
@@ -87,11 +85,6 @@ export function share_delta(
   })
   const remove = initial.filter(share => !current_ids.has(share.user_id)).map(share => share.user_id)
   return { set, remove }
-}
-
-/** Format the number of entries that currently grant access. */
-export function mixed_share_label(count: number, total: number): string | null {
-  return count < total ? `in ${count} von ${total} Einträgen` : null
 }
 
 /** Resolve the dialog mode for preset and profile responses. */

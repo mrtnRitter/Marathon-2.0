@@ -396,17 +396,15 @@ export function module_revision_hints(
     }
   }
   const visible = new Map<string, ProfileReference>()
-  const locked = new Set<string>()
   for (const setting of module_type.settings) {
     const display = access.profile_setting(setting.key)
     if (!display) continue
     for (const profile of _setting_profile_refs(setting, module.settings)) {
-      if (display.locked) locked.add(profile.id)
       if (!display.hidden && (visible.get(profile.id)?.revision ?? Infinity) > profile.revision) visible.set(profile.id, profile)
     }
   }
   for (const { id, text, can_accept } of profile_hints([...visible.values()], refs)) {
-    const accept_revision = can_accept && !locked.has(id) ? refs[id].current_revision : undefined
+    const accept_revision = can_accept ? refs[id].current_revision : undefined
     hints.push({ kind: 'profile', id, text, accept_revision })
   }
   return hints
