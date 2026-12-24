@@ -39,9 +39,13 @@ function render_page({ active = false, loading = false, missing = false, tab = '
   const state = []
   let cursor = 0
   let mounting = true
+  let memo_cursor = 0
+  const memo_values = []
+  const effect_cleanups = []
   let starts = 0
   let navigations = 0
-  const api = { get_workflow() {}, get_workflow_graph() {}, get_module_types() {}, get_workers() {}, get_auth_me() {} }
+  const notice_stats = { invalidations: 0, disposals: 0, unsubscribes: 0, tables: null, callback: null, fetchers: [], calls: [] }
+  const api = { get_workflow() {}, get_workflow_graph() {}, get_module_types() {}, get_workers() {}, get_auth_me() {}, async post_workflow_notices(...args) { notice_stats.calls.push(args); return {} } }
   const WorkflowDetailPage = load_component('pages/WorkflowDetailPage.tsx', 'WorkflowDetailPage', {
     ...jsx,
     react: {
@@ -50,14 +54,26 @@ function render_page({ active = false, loading = false, missing = false, tab = '
         if (!(index in state)) state[index] = initial
         return [state[index], value => { state[index] = value }]
       },
-      useRef: current => ({ current }), useMemo: create => create(), useCallback: fn => fn,
-      useEffect: run => { if (mounting) run() },
+      useRef: current => ({ current }),
+      useMemo(create, deps) {
+        const index = memo_cursor++
+        const previous = memo_values[index]
+        if (!previous || deps.some((value, position) => !Object.is(value, previous.deps[position]))) memo_values[index] = { deps, value: create() }
+        return memo_values[index].value
+      },
+      useCallback: fn => fn,
+      useEffect: run => { if (mounting) { const cleanup = run(); if (typeof cleanup === 'function') effect_cleanups.push(cleanup) } },
     },
     'react-router-dom': { useParams: () => ({ workflow_id: 'workflow', tab }), useLocation: () => ({ state: { mode } }), useNavigate: () => () => { navigations++ } },
     '../components/Button': { Button },
     '../components/PageHeader': { PageHeader },
     '../components/Tabs': { Tabs },
     '../data/api': api,
+    '../data/live': { subscribe_live(tables, callback) { notice_stats.tables = tables; notice_stats.callback = callback; return () => { notice_stats.unsubscribes++ } } },
+    '../lib/module_notices': { create_module_notice_store(fetcher) {
+      notice_stats.fetchers.push(fetcher)
+      return { get: () => null, version: () => 0, subscribe: () => () => {}, invalidate() { notice_stats.invalidations++ }, dispose() { notice_stats.disposals++ } }
+    } },
     '../data/use_data': { use_data(load) {
       if (load === api.get_module_types) return { data: [], loading }
       if ([api.get_workers, api.get_auth_me].includes(load)) return {}
@@ -74,7 +90,7 @@ function render_page({ active = false, loading = false, missing = false, tab = '
     '../features/workflow-editor/WorkflowCanvas': { WorkflowCanvas: 'canvas-stub' },
     '../features/workflow-editor/ModuleNode': { LocalHintsContext: { Provider: 'context-stub' } },
   })
-  const render = () => { cursor = 0; return [...descendants(WorkflowDetailPage())] }
+  const render = () => { cursor = 0; memo_cursor = 0; return [...descendants(WorkflowDetailPage())] }
   render()
   mounting = false
   const set_dirty = value => render().find(node => node.type === 'canvas-stub').props.on_dirty_change(value)
@@ -83,7 +99,8 @@ function render_page({ active = false, loading = false, missing = false, tab = '
   const header_wrapper = () => render().find(node => node.props.children?.type === PageHeader)
   const action = label => [...descendants(header())].find(node => node.type === 'button' &&
     [...descendants(node)].some(child => child.type === 'span' && child.props.children === label))
-  return { set_dirty, set_mask_open, action, header, header_wrapper, starts: () => starts, navigations: () => navigations }
+  return { set_dirty, set_mask_open, action, header, header_wrapper, starts: () => starts, navigations: () => navigations,
+    emit_live: () => notice_stats.callback?.(), cleanup: () => effect_cleanups.splice(0).forEach(cleanup => cleanup()), notice_stats }
 }
 
 test('H1 start prompt puts cancel left and every start action in the footer', () => {
@@ -118,6 +135,7 @@ function render_editor({ mode = 'edit', can_edit = true, actions_slot = {} } = {
         return [state[index], value => { state[index] = value }]
       },
       useRef: current => ({ current }), useMemo: create => create(), useCallback: fn => fn,
+      useContext: () => null, useSyncExternalStore: (_subscribe, get_snapshot) => get_snapshot(),
       useEffect: noop, useLayoutEffect: noop,
     },
     'react-dom': { createPortal: (content, slot) => { portals.set(slot, content); return null } },
@@ -127,9 +145,11 @@ function render_editor({ mode = 'edit', can_edit = true, actions_slot = {} } = {
       useUpdateNodeInternals: () => noop, useReactFlow: () => ({}),
       useStoreApi: () => ({ getState: () => ({}) }), useStore: () => null,
     },
+    './ModuleNode': { ModuleNode: 'module-stub', LocalHintsContext: {} },
+    '../../lib/module_notices': { notice_hints: () => [] },
     '../../components/Toolbar': { Button: ActionButton },
     '../../lib/current_profile_refs': { create_palette_profile_updates: () => ({}) },
-    '../../lib/presets': { changed_preset_module_names: () => [] },
+    '../../lib/presets': {},
     './editor_types': { EditorActionsContext: { Provider }, EditorModeContext: { Provider } },
     './graph_mapping': {
       to_nodes: () => [], to_edges: () => [], locked_ids: () => new Set(),
@@ -270,4 +290,21 @@ test('F13: the whole workflow header, including tabs and the action portal, is i
   tab.props.onClick()
   assert.equal(page.starts(), 1)
   assert.equal(page.navigations(), 1)
+})
+
+
+test('workflow detail invalidates notices on live events and disposes the store on unmount', async () => {
+  const page = render_page()
+  const stats = page.notice_stats
+  assert.deepEqual(stats.tables, ['presets', 'profiles', 'object_shares'])
+  const modules = [{ id: 'module', type_id: 'transcode', settings: {} }]
+  const controller = new AbortController()
+  await stats.fetchers[0](modules, controller.signal)
+  assert.deepEqual(stats.calls, [['workflow', modules, { quiet: true, signal: controller.signal }]])
+
+  page.emit_live()
+  assert.equal(stats.invalidations, 1)
+  page.cleanup()
+  assert.equal(stats.unsubscribes, 1)
+  assert.equal(stats.disposals, 1)
 })

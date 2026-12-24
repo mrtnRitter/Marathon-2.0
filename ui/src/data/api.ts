@@ -2,7 +2,7 @@ import { get_local_presence_headers } from './local_worker'
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
 import { activity_query, default_activity_windows, type ActivityWindows } from '../lib/activity_rates'
-import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreCheck, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleType, ObjectEvent, ObjectType, PathMapping, Preset, PresetRevision, Profile, ProfileRef, FieldValue, ReprocessResult, Settings, SettingsInput, FileServerCheckInput, FileServerCheckResult, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, WorkerPathMappings, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
+import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreCheck, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleNotice, ModuleType, NoticeModuleInput, ObjectEvent, ObjectType, PathMapping, Preset, PresetRevision, Profile, ProfileRef, FieldValue, ReprocessResult, Settings, SettingsInput, FileServerCheckInput, FileServerCheckResult, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, WorkerPathMappings, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
 
 export type LocalPathCheck = { module_id: string; key: string; path: string; status: 'ok' | 'missing' | 'error'; message: string | null }
 export type BindLocalWorkerResult = { graph: WorkflowGraph; checks: LocalPathCheck[] }
@@ -486,6 +486,12 @@ export const delete_workflow = async (id: string): Promise<void> => {
 
 export const get_graph_impact = (id: string, input: GraphInput): Promise<GraphImpact> =>
   request<GraphImpact>(`/workflows/${encodeURIComponent(id)}/graph/impact`, { method: 'POST', body: input }).then(data => data!)
+
+export const post_workflow_notices = (
+  id: string, modules: NoticeModuleInput[], options: { quiet?: boolean; signal?: AbortSignal } = {},
+): Promise<Record<string, ModuleNotice[]>> =>
+  request<{ modules: Record<string, ModuleNotice[]> }>(`/workflows/${encodeURIComponent(id)}/notices`, { method: 'POST', body: { modules }, ...options })
+    .then(data => data!.modules)
 
 export const save_workflow_graph = (id: string, input: GraphInput, lock_token?: string): Promise<WorkflowGraph> =>
   request<WorkflowGraph>(`/workflows/${encodeURIComponent(id)}/graph`, {

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Background, BackgroundVariant, Controls, getBezierPath, MiniMap, ReactFlow, ReactFlowProvider, SelectionMode, addEdge, reconnectEdge, useEdgesState, useNodesState, useReactFlow, useStore, useStoreApi, useUpdateNodeInternals,
@@ -26,10 +26,11 @@ import { EditorActionsContext, EditorModeContext, drag_mime, type EditorMode, ty
 import { apply_lock, carry_node_selection, create_edge, create_node, locked_ids, lock_edges, lock_targets, new_module, to_edges, to_graph_input, to_nodes, view_nodes, prune_module_connections } from './graph_mapping'
 import { edge_view, is_valid_connection as check_valid_connection, reconnectable_edge_ids } from './connections'
 import { ModuleActivityPanel } from './ModuleActivityPanel'
-import { ModuleNode } from './ModuleNode'
+import { LocalHintsContext, ModuleNode } from './ModuleNode'
 import { BridgedEdge, EdgeBridgeProvider } from './BridgedEdge'
 import { ModulePalette } from './ModulePalette'
-import { changed_preset_module_names, merge_preset_info, module_palette_drag_data, new_module_settings, parse_module_palette_drag_data, type ModulePaletteDragData, type ModulePaletteEntry } from '../../lib/presets'
+import { merge_preset_info, module_palette_drag_data, new_module_settings, parse_module_palette_drag_data, type ModulePaletteDragData, type ModulePaletteEntry } from '../../lib/presets'
+import { notice_hints } from '../../lib/module_notices'
 import { insert_position } from '../../lib/canvas_placement'
 import { covered_node_ids, ignore_select_changes, to_flow_rect } from './selection'
 import { ModuleSettingsPanel } from './ModuleSettingsPanel'
@@ -42,6 +43,8 @@ const edge_types = { smoothstep: BridgedEdge }
 const min_zoom = 0.3
 const max_zoom = 1.3
 const pro_options = { hideAttribution: true }
+const empty_notice_subscribe = () => () => {}
+const empty_notice_version = () => 0
 
 function RimConnectionLine({ connectionLineStyle, fromX, fromY, fromHandle, toX, toY, toHandle, connectionStatus, fromPosition, toPosition }: ConnectionLineComponentProps<ModuleFlowNode>) {
   const points = connection_points(
@@ -293,7 +296,13 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
   )), [edges, editing, reconnectable_ids])
   const selected_nodes = nodes.filter(node => node.selected)
   const invalid = nodes.filter(node => has_setting_errors(node.data.module_type, node.data.module.settings))
-  const changed_preset_names = changed_preset_module_names(nodes.map(node => node.data.module))
+  const notice_store = useContext(LocalHintsContext)?.notice_store ?? null
+  const notice_version = useSyncExternalStore(notice_store?.subscribe ?? empty_notice_subscribe, notice_store?.version ?? empty_notice_version)
+  const changed_preset_names = useMemo(() => nodes.flatMap(node => {
+    const { module, module_type } = node.data
+    const hints = notice_hints(module, module_type, notice_store?.get(module, module_type) ?? null)
+    return hints.some(hint => hint.kind === 'preset' && hint.accept_revision !== undefined) ? [module.name] : []
+  }), [nodes, notice_store, notice_version])
   const inspected_node = nodes.find(node => node.id === inspected_id && node.data.module.locked)
 
   const save_graph_input = async (input: GraphInput) => {

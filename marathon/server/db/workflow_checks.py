@@ -4,7 +4,7 @@
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Connection
 
 from marathon.modules import (
@@ -57,90 +57,186 @@ def workflow_issues(connection: Connection, workflow_id: str) -> list[str]:
     return list(dict.fromkeys(module["name"] for module in workflow_invalid_modules(connection, workflow_id)))
 
 
-def workflow_notices(
-    connection: Connection, workflow_id: str, user: AuthUser | None = None,
-) -> list[dict[str, str]]:
-    """Return stale or deleted preset and profile references in module order."""
-    rows = connection.execute(
-        text(
-            "SELECT module.id, module.name, module.type_id, module.settings, "
-            "preset.id AS found_preset_id, preset.revision AS current_preset_revision, "
-            "preset.deleted_at AS preset_deleted_at, preset.name AS preset_name, preset_revision.hidden_keys "
-            "FROM workflows AS workflow "
-            "JOIN workflow_modules AS module ON module.workflow_id = workflow.id "
-            "AND module.version = workflow.current_version "
-            "LEFT JOIN presets AS preset ON preset.id = module.settings->'_preset'->>'id' "
-            "LEFT JOIN preset_revisions AS preset_revision ON preset_revision.preset_id = preset.id "
-            "AND preset_revision.revision::text = module.settings->'_preset'->>'revision' "
-            "WHERE workflow.id = :workflow_id"
-        ),
-        {"workflow_id": workflow_id},
-    ).mappings().all()
-    rows = sorted(rows, key=lambda row: (row["name"], row["id"]))
-    if not rows:
-        return []
+
+
+
+
+def module_notices(
+    connection: Connection,
+    modules: Iterable[Mapping[str, Any]],
+    user: AuthUser | None = None,
+) -> dict[str, list[dict[str, Any]]]:
+    """Return stale or deleted preset and profile references for each module."""
+    module_rows = list(modules)
+    notices_by_module = {module["id"]: [] for module in module_rows}
+    if not module_rows:
+        return notices_by_module
 
     filter_hidden = user is not None and not user.is_admin
+    settings_by_module: dict[str, Mapping[str, Any]] = {}
+    module_types_by_module: dict[str, Any] = {}
+    preset_refs: dict[str, Mapping[str, Any]] = {}
+    preset_ids: list[str] = []
+    for module in module_rows:
+        module_id = module["id"]
+        module_type = catalog_module(module["type_id"])
+        if module_type is None:
+            continue
+        module_types_by_module[module_id] = module_type
+        settings = module.get("settings")
+        if not isinstance(settings, Mapping):
+            settings = {}
+        settings_by_module[module_id] = settings
+        reference = settings.get("_preset")
+        if (
+            isinstance(reference, Mapping)
+            and isinstance(reference.get("id"), str)
+            and reference["id"]
+            and isinstance(reference.get("revision"), int)
+            and not isinstance(reference["revision"], bool)
+            and reference["revision"] >= 1
+        ):
+            preset_refs[module_id] = reference
+            preset_ids.append(reference["id"])
+
+    preset_info: dict[str, dict[str, Any]] = {}
+    unique_preset_ids = list(dict.fromkeys(preset_ids))
+    if unique_preset_ids:
+        query = text(
+            "SELECT preset.id, preset.name, preset.revision AS current_revision, preset.deleted_at, "
+            "revision.revision AS found_revision, revision.hidden_keys "
+            "FROM presets AS preset "
+            "LEFT JOIN preset_revisions AS revision ON revision.preset_id = preset.id "
+            "WHERE preset.id IN :preset_ids"
+        ).bindparams(bindparam("preset_ids", expanding=True))
+        for row in connection.execute(query, {"preset_ids": unique_preset_ids}).mappings():
+            record = preset_info.setdefault(row["id"], {
+                "name": row["name"] or "",
+                "current_revision": row["current_revision"],
+                "deleted_at": row["deleted_at"],
+                "revisions": {},
+            })
+            if row["found_revision"] is not None:
+                record["revisions"][row["found_revision"]] = row["hidden_keys"]
+
     profile_refs_by_module: dict[str, list[dict[str, Any]]] = {}
     all_profile_ids: list[str] = []
-    for row in rows:
-        settings = row["settings"] if isinstance(row["settings"], Mapping) else {}
-        hidden_keys = set(row["hidden_keys"] or []) if filter_hidden else set()
+    for module in module_rows:
+        module_id = module["id"]
+        module_type = module_types_by_module.get(module_id)
+        if module_type is None:
+            continue
+        settings = settings_by_module[module_id]
+        reference = preset_refs.get(module_id)
+        preset_record = preset_info.get(reference["id"]) if reference is not None else None
+        hidden_keys: set[str] = set()
+        if (
+            filter_hidden
+            and preset_record is not None
+            and reference["revision"] in preset_record["revisions"]
+        ):
+            stored_hidden_keys = preset_record["revisions"][reference["revision"]]
+            if isinstance(stored_hidden_keys, (list, tuple, set)):
+                hidden_keys = {key for key in stored_hidden_keys if isinstance(key, str)}
 
-        refs = []
-        module_type = catalog_module(row["type_id"])
-        setting_specs = module_type.MODULE.get("settings", []) if module_type is not None else []
-        for setting in setting_specs:
-            setting_key = setting.get("key")
-            if setting_key is None or filter_hidden and setting_key in hidden_keys:
+        refs: list[dict[str, Any]] = []
+        settings_schema = module_type.MODULE.get("settings", [])
+        for setting in settings_schema:
+            if not isinstance(setting, Mapping):
                 continue
-            refs.extend(module_profile_refs(row["type_id"], {setting_key: settings.get(setting_key)}))
-        profile_refs_by_module[row["id"]] = refs
+            setting_key = setting.get("key")
+            if (
+                not isinstance(setting_key, str)
+                or not setting_key
+                or filter_hidden and setting_key in hidden_keys
+            ):
+                continue
+            refs.extend(module_profile_refs(module["type_id"], {setting_key: settings.get(setting_key)}))
+        profile_refs_by_module[module_id] = refs
         all_profile_ids.extend(ref["id"] for ref in refs)
 
     profile_info = profile_reference_info(connection, all_profile_ids)
-    notices: list[tuple[str, str, dict[str, str]]] = []
-    noticed_refs: set[tuple[str, str, str]] = set()
-    for row in rows:
-        settings = row["settings"] if isinstance(row["settings"], Mapping) else {}
-        reference = settings.get("_preset")
-        hidden_keys = set(row["hidden_keys"] or []) if filter_hidden else set()
-        has_preset_ref = (
-            isinstance(reference, Mapping)
-            and isinstance(reference.get("id"), str)
-            and bool(reference["id"])
-            and isinstance(reference.get("revision"), int)
-            and not isinstance(reference.get("revision"), bool)
-            and reference["revision"] >= 1
-        )
-        if has_preset_ref and not (filter_hidden and "_preset" in hidden_keys):
-            if (
-                row["found_preset_id"] is None
-                or row["preset_deleted_at"] is not None
-                or row["current_preset_revision"] > reference["revision"]
-            ):
-                ref_id = reference["id"]
-                key = (row["id"], "preset", ref_id)
-                if key not in noticed_refs:
-                    noticed_refs.add(key)
-                    notices.append((row["name"], row["id"], {
-                        "module": row["name"], "kind": "preset", "id": ref_id,
-                        "name": row["preset_name"] or "",
-                    }))
 
-        for profile_ref in profile_refs_by_module[row["id"]]:
-            info = profile_info.get(profile_ref["id"])
-            if info is None or not (
-                info["deleted"] or info["current_revision"] > profile_ref["revision"]
-            ):
+    for module in module_rows:
+        module_id = module["id"]
+        if module_types_by_module.get(module_id) is None:
+            continue
+        reference = preset_refs.get(module_id)
+        preset_record = preset_info.get(reference["id"]) if reference is not None else None
+        if reference is not None:
+            current_revision = preset_record["current_revision"] if preset_record is not None else None
+            deleted = (
+                preset_record is None
+                or preset_record["deleted_at"] is not None
+                or reference["revision"] not in preset_record["revisions"]
+            )
+            if deleted or (isinstance(current_revision, int) and current_revision > reference["revision"]):
+                notices_by_module[module_id].append({
+                    "kind": "preset",
+                    "id": reference["id"],
+                    "name": preset_record["name"] if preset_record is not None else "",
+                    "current_revision": None if deleted else current_revision,
+                    "deleted": deleted,
+                })
+
+        refs = profile_refs_by_module.get(module_id, [])
+        revisions_by_profile: dict[str, list[int]] = {}
+        for ref in refs:
+            revisions_by_profile.setdefault(ref["id"], []).append(ref["revision"])
+        for profile_id, revisions in revisions_by_profile.items():
+            info = profile_info.get(profile_id)
+            if info is None:
                 continue
-            ref_id = profile_ref["id"]
-            key = (row["id"], "profile", ref_id)
-            if key not in noticed_refs:
-                noticed_refs.add(key)
-                notices.append((row["name"], row["id"], {
-                    "module": row["name"], "kind": "profile", "id": ref_id, "name": info["name"],
-                }))
+            deleted = bool(info["deleted"])
+            current_revision = info["current_revision"]
+            changed = (
+                not deleted
+                and isinstance(current_revision, int)
+                and any(revision < current_revision for revision in revisions)
+            )
+            if not deleted and not changed:
+                continue
+            notices_by_module[module_id].append({
+                "kind": "profile",
+                "id": profile_id,
+                "name": info["name"] or "",
+                "current_revision": None if deleted else current_revision,
+                "deleted": deleted,
+            })
+
+    return notices_by_module
+
+
+
+def workflow_notices(
+    connection: Connection, workflow_id: str, user: AuthUser | None = None,
+) -> list[dict[str, str]]:
+    """Return notices for the current version in stable module and notice order."""
+    rows = connection.execute(
+        text(
+            "SELECT module.id, module.name, module.type_id, module.settings "
+            "FROM workflows AS workflow "
+            "JOIN workflow_modules AS module ON module.workflow_id = workflow.id "
+            "AND module.version = workflow.current_version "
+            "WHERE workflow.id = :workflow_id "
+            "ORDER BY module.name, module.id"
+        ),
+        {"workflow_id": workflow_id},
+    ).mappings().all()
+    modules = [dict(row) for row in rows]
+    if not modules:
+        return []
+    notices_by_module = module_notices(connection, modules, user)
+    notices = [
+        (module["name"], module["id"], {
+            "module": module["name"],
+            "kind": notice["kind"],
+            "id": notice["id"],
+            "name": notice["name"],
+        })
+        for module in modules
+        for notice in notices_by_module[module["id"]]
+    ]
     return [
         notice for _, _, notice in sorted(
             notices,

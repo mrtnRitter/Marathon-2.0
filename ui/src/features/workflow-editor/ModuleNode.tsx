@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Handle, Position, useConnection, useUpdateNodeInternals, type NodeProps } from '@xyflow/react'
 import { Icon } from '../../components/Icon'
 import { IssueMark } from '../../components/IssueMark'
@@ -6,9 +6,10 @@ import { job_status_meta, module_counter_meta, output_color } from '../../theme/
 import { module_output_groups } from '../../lib/module_outputs'
 import { layered_output_rows } from '../../lib/output_decorations'
 import { LayeredOutputs } from './OutputDecorationNode'
-import type { ProfileRef } from '../../data/types'
-import { module_profile_refs, module_revision_hints } from '../../lib/profiles'
-import { preset_ref, preset_setting_display } from '../../lib/presets'
+import type { ModuleNotice, ModuleType, ProfileRef, WorkflowModule } from '../../data/types'
+import { module_profile_refs } from '../../lib/profiles'
+import { notice_hints, type ModuleNoticeStore } from '../../lib/module_notices'
+import { preset_ref } from '../../lib/presets'
 import type { BindLocalWorkerResult, LocalPathCheck } from '../../data/api'
 import { local_paths, path_hint, visible_local_path_settings } from '../../lib/local_hints'
 import type { DetectedWorker, HintWorker } from '../../lib/local_hints'
@@ -25,13 +26,22 @@ export interface LocalHintsContextValue {
   checks: LocalPathCheck[]
   dirty: boolean
   binding: boolean
-  missing_preset_refs: ReadonlyMap<string, NonNullable<ReturnType<typeof preset_ref>>>
+  notice_store: ModuleNoticeStore | null
   profile_refs: Readonly<Record<string, ProfileRef>>
   register_profile_ids: (ids: string[]) => void
   on_bind: (worker_id: string) => Promise<BindLocalWorkerResult | null>
 }
 
 export const LocalHintsContext = createContext<LocalHintsContextValue | null>(null)
+
+const empty_notice_subscribe = () => () => {}
+const empty_notice_version = () => 0
+
+export function use_module_notices(module: WorkflowModule, module_type: ModuleType): ModuleNotice[] | null {
+  const store = useContext(LocalHintsContext)?.notice_store
+  useSyncExternalStore(store?.subscribe ?? empty_notice_subscribe, store?.version ?? empty_notice_version)
+  return store?.get(module, module_type) ?? null
+}
 
 function known_lock_keys(keys: unknown): keys is string[] {
   return Array.isArray(keys) && keys.every(key => typeof key === 'string' && key.length > 0)
@@ -72,15 +82,7 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
   const matching_preset = preset?.id === reference?.id && preset?.revision === reference?.revision ? preset : undefined
   const hidden = matching_preset?.hidden_keys
   const locked = matching_preset?.locked_keys
-  const missing_preset = local_hints?.missing_preset_refs?.get(module.id)
-  const revision_hints = module_revision_hints(module, module_type, local_hints?.profile_refs ?? {}, {
-    preset_missing: Boolean(missing_preset && missing_preset.id === reference?.id && missing_preset.revision === reference.revision),
-    profile_setting: key => {
-      if (!Object.hasOwn(module.settings, '_preset')) return { hidden: false, locked: false }
-      if (!known_lock_keys(hidden) || !known_lock_keys(locked)) return null
-      return preset_setting_display(key, locked, hidden, Boolean(local_hints?.is_admin))
-    },
-  })
+  const module_notices = notice_hints(module, module_type, use_module_notices(module, module_type))
   const folder_hidden_keys = !Object.hasOwn(module.settings, '_preset') ? []
     : known_lock_keys(hidden) && known_lock_keys(locked) ? hidden : null
   const folder_hints = local_hints ? local_paths([module], [{
@@ -90,7 +92,7 @@ export function ModuleNode({ data, selected }: NodeProps<ModuleFlowNode>) {
     const hint = path_hint(path.ref, local_hints.detected, local_hints.workers, { can_edit: local_hints.can_edit, is_admin: local_hints.is_admin })
     return hint ? [hint.text] : []
   }) : []
-  const issues = [...revision_hints.map(hint => hint.text), ...new Set(folder_hints)]
+  const issues = [...module_notices.map(hint => hint.text), ...new Set(folder_hints)]
   const counter_keys = module_type.id === 'watchfolder' ? ['new', 'discovered'] as const : ['waiting', 'running', 'done', 'failed'] as const
   const output_groups = module_output_groups(module_type, module.settings)
   const layered_rows = layered_output_rows(output_groups, module_type.outputs_from)

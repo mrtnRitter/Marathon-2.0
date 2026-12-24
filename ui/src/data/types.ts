@@ -165,6 +165,8 @@ export interface UserSession {
 }
 
 export type FieldValue = string | number | boolean | PrioEntry[] | RowValue[] | { id: string; revision: number } | PathRef
+export type ModuleNotice = { kind: 'preset' | 'profile'; id: string; name: string; current_revision: number | null; deleted: boolean }
+export type NoticeModuleInput = { id: string; type_id: string; settings: Record<string, FieldValue> }
 export type RowCellValue = string | ProfileReference | PathRef | null
 export type RowValue = Record<string, RowCellValue>
 

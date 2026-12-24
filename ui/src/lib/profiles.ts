@@ -1,4 +1,4 @@
-import type { FieldValue, ModuleSetting, ModuleSettingColumn, ModuleType, Profile, ProfileFieldSpec, ProfileKind, ProfileRef, ProfileReference, WorkflowModule } from '../data/types'
+import type { FieldValue, ModuleSetting, ModuleSettingColumn, ModuleType, Profile, ProfileFieldSpec, ProfileKind, ProfileRef, ProfileReference } from '../data/types'
 // @ts-ignore Node's native TypeScript loader needs the explicit file extension.
 import { preset_ref } from './presets.ts'
 
@@ -349,63 +349,4 @@ export function accept_profile_update(
     if (changed) updated = { ...updated, [setting.key]: updated_rows as FieldValue }
   }
   return updated
-}
-
-/** Describe changed and deleted profile references in module order. */
-export function profile_hints(
-  refs_in_module: readonly ProfileReference[],
-  ref_info: Readonly<Record<string, ProfileRef>>,
-): { id: string; text: string; can_accept: boolean }[] {
-  const seen = new Set<string>()
-  const hints: { id: string; text: string; can_accept: boolean }[] = []
-  for (const reference of refs_in_module) {
-    if (seen.has(reference.id)) continue
-    seen.add(reference.id)
-    const info = ref_info[reference.id]
-    if (!info) continue
-    if (info.deleted) hints.push({ id: reference.id, text: `Profil „${info.name}“ wurde gelöscht.`, can_accept: false })
-    else if (info.current_revision > reference.revision) hints.push({ id: reference.id, text: `Profil „${info.name}“ wurde geändert.`, can_accept: true })
-  }
-  return hints
-}
-
-export type RevisionHintAccess = {
-  preset_missing?: boolean
-  profile_setting: (key: string) => { hidden: boolean; locked: boolean } | null
-}
-
-export type ModuleRevisionHint = { kind: 'preset' | 'profile'; id: string; text: string; accept_revision?: number }
-
-/** Report stale or deleted references; only known, visible profile settings can produce hints. */
-export function module_revision_hints(
-  module: WorkflowModule,
-  module_type: ModuleType,
-  refs: Readonly<Record<string, ProfileRef>>,
-  access: RevisionHintAccess,
-): ModuleRevisionHint[] {
-  const hints: ModuleRevisionHint[] = []
-  const reference = preset_ref(module.settings)
-  const preset = module.preset as (NonNullable<WorkflowModule['preset']> & { deleted?: boolean }) | undefined
-  if (reference) {
-    const matching_preset = preset?.id === reference.id ? preset : undefined
-    if (access.preset_missing || matching_preset?.deleted) {
-      const name = matching_preset?.deleted ? matching_preset.name : undefined
-      hints.push({ kind: 'preset', id: reference.id, text: name ? `Preset „${name}“ wurde gelöscht.` : 'Preset wurde gelöscht.' })
-    } else if (matching_preset?.revision === reference.revision && matching_preset.current_revision > reference.revision) {
-      hints.push({ kind: 'preset', id: reference.id, text: `Preset „${matching_preset.name}“ wurde geändert.`, accept_revision: matching_preset.current_revision })
-    }
-  }
-  const visible = new Map<string, ProfileReference>()
-  for (const setting of module_type.settings) {
-    const display = access.profile_setting(setting.key)
-    if (!display) continue
-    for (const profile of _setting_profile_refs(setting, module.settings)) {
-      if (!display.hidden && (visible.get(profile.id)?.revision ?? Infinity) > profile.revision) visible.set(profile.id, profile)
-    }
-  }
-  for (const { id, text, can_accept } of profile_hints([...visible.values()], refs)) {
-    const accept_revision = can_accept ? refs[id].current_revision : undefined
-    hints.push({ kind: 'profile', id, text, accept_revision })
-  }
-  return hints
 }

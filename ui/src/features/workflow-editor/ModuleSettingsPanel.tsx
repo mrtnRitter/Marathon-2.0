@@ -13,14 +13,15 @@ import { ordered_module_settings, parse_extensions, rename_block_for_profile, se
 import { open_output_after_change } from '../../lib/output_list'
 import { with_timeout } from '../../lib/with_timeout'
 import { current_page, page_direction, pop_page, push_page, type PanelPage } from '../../lib/panel_pages'
-import { accept_profile_update, choose_profile, column_profile_kind, module_profile_refs, module_revision_hints } from '../../lib/profiles'
+import { accept_profile_update, choose_profile, column_profile_kind, module_profile_refs } from '../../lib/profiles'
 import { check_messages, local_path_hint, local_paths, row_path_key, visible_local_path_settings } from '../../lib/local_hints'
 import { to_path_ref } from '../../lib/path_ref'
-import { LocalHintsContext } from './ModuleNode'
+import { LocalHintsContext, use_module_notices } from './ModuleNode'
 import type { ModuleNodeData } from './editor_types'
 import { apply_preset, apply_preset_update, module_settings_for_save, preset_ref, preset_setting_display, settings_equal_without_layout } from '../../lib/presets'
 import { module_preset_options } from '../../lib/presets'
 import { current_profile_settings } from '../../lib/current_profile_refs'
+import { notice_hints } from '../../lib/module_notices'
 import { OutputList } from './OutputList'
 import { SavePresetPanel } from './SavePresetPanel'
 import { EditModuleProfile } from './EditModuleProfile'
@@ -224,10 +225,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     })
   }
   const preset_display = preset_setting_display('_preset', locked_keys, stored_hidden_keys, Boolean(is_admin))
-  const revision_hints = module_revision_hints(data.module, data.module_type, profile_ref_info ?? {}, {
-    preset_missing: missing_current,
-    profile_setting: key => lock_keys_known ? preset_setting_display(key, locked_keys, stored_hidden_keys, Boolean(is_admin)) : null,
-  })
+  const revision_hints = notice_hints(data.module, data.module_type, use_module_notices(data.module, data.module_type))
 
   useLayoutEffect(() => {
     set_applying_update(false)
@@ -239,10 +237,10 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     }
   }, [data.module.id, current_preset_ref?.id, current_preset_ref?.revision, read_only])
 
-  const accept_preset_update = async () => {
+  const accept_preset_update = async (accept_revision: number, hint_name: string) => {
     const reference = current_preset_ref
     const module_id = data.module.id
-    if (!on_change || read_only || !reference || !graph_preset || pending_adoption.current) return
+    if (!on_change || read_only || !reference || pending_adoption.current) return
     const controller = new AbortController()
     const is_current = () => {
       const module = module_ref.current
@@ -259,7 +257,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
         const options = { signal, deadline_signal: AbortSignal.any([signal, deadline_signal]) }
         return Promise.all([
           cached_preset_revision(reference.id, reference.revision, options),
-          cached_preset_revision(reference.id, graph_preset.current_revision, options),
+          cached_preset_revision(reference.id, accept_revision, options),
         ])
       }, 30_000, controller.signal)
       if (!is_current()) return
@@ -276,7 +274,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
         ...(updated_preset ? { name: updated_preset.name, description: updated_preset.description } : {}),
         settings: current_profile_settings(settings, data.module_type, profile_ref_info ?? {}, skipped_profile_keys),
       })
-      notify(`Preset „${updated_preset?.name ?? graph_preset.name}“ übernommen`)
+      notify(`Preset „${updated_preset?.name ?? hint_name}“ übernommen`)
     } catch (error) {
       controller.abort()
       if (!is_current()) return
@@ -463,12 +461,12 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const module_content = <div className={`module-settings-form${read_only ? ' read-only' : ''}`}>
     <div className="module-settings-fields">
       {revision_hints.length > 0 && <div className="module-settings-local-hints" role="status">
-        {revision_hints.map(({ kind, id, text, accept_revision }) => (
+        {revision_hints.map(({ kind, id, name, text, accept_revision }) => (
           <div key={`${kind}-${id}`}>
             <div className="module-settings-local-hint">
               <span><IssueMark issues={[text]} /><span>{text}</span></span>
               {!read_only && accept_revision !== undefined && (kind === 'preset'
-                ? <Button label="Übernehmen" size="md" disabled={applying_update} on_click={() => { void accept_preset_update() }} />
+                ? <Button label="Übernehmen" size="md" disabled={applying_update} on_click={() => { void accept_preset_update(accept_revision, name) }} />
                 : on_change && <Button label="Übernehmen" size="md" on_click={() => accept_profile_revision(id, accept_revision)} />)}
             </div>
             {kind === 'preset' && accept_revision !== undefined && preset_update_error && <div className="form-field-error" role="alert">{preset_update_error}</div>}

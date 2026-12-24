@@ -124,17 +124,6 @@ const make_workflow_module = (id, name, preset = null) => ({
   preset,
 })
 
-test('changed preset names include only non-deleted newer revisions in module order', () => {
-  const modules = [
-    make_workflow_module('one', 'Erstes', { id: 'p1', name: 'Preset 1', revision: 1, current_revision: 2, locked_keys: [] }),
-    make_workflow_module('same', 'Unverändert', { id: 'p2', name: 'Preset 2', revision: 3, current_revision: 3, locked_keys: [] }),
-    make_workflow_module('deleted', 'Gelöscht', { id: 'p3', name: 'Preset 3', revision: 1, current_revision: 4, locked_keys: [], deleted: true }),
-    make_workflow_module('last', 'Drittes', { id: 'p4', name: 'Preset 4', revision: 2, current_revision: 5, locked_keys: [] }),
-  ]
-  assert.equal(typeof preset_helpers.changed_preset_module_names, 'function')
-  assert.deepEqual(preset_helpers.changed_preset_module_names(modules), ['Erstes', 'Drittes'])
-})
-
 test('preset info merge changes only matching modules preset metadata', () => {
   const local_modules = [
     make_workflow_module('one', 'Lokaler Name', { id: 'old', name: 'Alt', revision: 1, current_revision: 1, locked_keys: [] }),
@@ -189,9 +178,11 @@ const { with_timeout } = await import('../src/lib/with_timeout.ts')
 const panel_pages = await import('../src/lib/panel_pages.ts')
 const profile_rules = await import('../src/lib/profiles.ts')
 const current_profile_refs = await import('../src/lib/current_profile_refs.ts')
+const notice_rules = await import('../src/lib/module_notices.ts')
 
 function lock_panel(request, module = { id: 'module', type_id: 'transcode', settings: { quality: 7, _preset: { id: 'missing', revision: 1 } }, preset: null }, role = 'admin') {
-  const state = { cursor: 0, values: [], effects: [], layout_effects: [], data_index: 0, requests: [], preset_data: [], profiles: [], changes: 0, notifications: [], local_hints: null, local_paths: [] }
+  const state = { cursor: 0, values: [], effects: [], layout_effects: [], data_index: 0, requests: [], preset_data: [], profiles: [], changes: 0, notifications: [], notices: [], local_hints: null, local_paths: [] }
+  state.local_hints = { detected: null, workers: [], can_edit: false, is_admin: role === 'admin', checks: [], notice_store: { get: () => state.notices, version: () => 0, subscribe: () => () => {} } }
   const path = '../src/features/workflow-editor/ModuleSettingsPanel.tsx'
   let source = transformSync(path, fs.readFileSync(new URL(path, import.meta.url), 'utf8'), { jsx: { runtime: 'automatic' } }).code
   source = source.replace(/export function /g, 'function ').replace(/import \{([^}]+)\} from ["']([^"']+)["'];/g, (_, members, dependency) =>
@@ -234,6 +225,8 @@ function lock_panel(request, module = { id: 'module', type_id: 'transcode', sett
     if (name.endsWith('/output_list')) return { open_output_after_change }
     if (name.endsWith('/panel_pages')) return panel_pages
     if (name.endsWith('/path_ref')) return { to_path_ref }
+    if (name === './ModuleNode') return { LocalHintsContext: 'LocalHintsContext', use_module_notices: (module, module_type) => state.local_hints?.notice_store?.get(module, module_type) ?? null }
+    if (name.endsWith('/module_notices')) return notice_rules
     if (name.endsWith('/local_hints')) return {
       local_paths: (_, [type]) => state.local_paths.filter(path => type.settings.some(spec => spec.key === path.key)),
       local_path_hint: path => path.hint,
@@ -263,6 +256,7 @@ const panel_flush = () => new Promise(resolve => setImmediate(resolve))
 
 test('missing preset revision retains the reference and unlocks preserved settings', async () => {
   const panel = lock_panel(async () => null)
+  panel.state.notices = [{ kind: 'preset', id: 'missing', name: '', current_revision: null, deleted: true }]
   panel.render()
   await panel_flush()
   const tree = panel.render()
@@ -351,6 +345,7 @@ test('hidden preset selection respects roles and leaves metadata and update noti
   }), settings: { quality: 7, _preset: { id: 'hidden', revision: 1 } } }
   for (const role of ['admin', 'user']) {
     const panel = lock_panel(() => assert.fail('graph metadata must be used'), module, role)
+    panel.state.notices = [{ kind: 'preset', id: 'hidden', name: 'Verwendet', current_revision: 2, deleted: false }]
     panel.props.sidebar = true
     panel.state.preset_data = [{ ...proxy, id: 'hidden' }]
     panel.render()
@@ -372,6 +367,7 @@ test('hidden preset selection respects roles and leaves metadata and update noti
 test('a deleted graph preset is checked again and retains its name in the notice', async () => {
   const module = { id: 'deleted', type_id: 'transcode', settings: { quality: 7, _preset: { id: 'gone', revision: 1 } }, preset: { id: 'gone', name: 'Archiv', revision: 1, current_revision: 1, locked_keys: ['quality'], hidden_keys: [], deleted: true } }
   const panel = lock_panel(async () => ({ locked_keys: ['quality'], hidden_keys: [] }), module)
+  panel.state.notices = [{ kind: 'preset', id: 'gone', name: 'Archiv', current_revision: null, deleted: true }]
   panel.render(); await panel_flush(); const tree = panel.render()
   assert.equal(panel.state.requests.length, 1)
   assert.equal(panel_nodes(tree, node => node.type === 'FormField')[0].props.disabled, true)
@@ -453,6 +449,7 @@ test('a revision 404 without graph metadata follows the loaded preset list for b
   for (const role of ['user', 'admin']) {
     const revision = Promise.withResolvers()
     const panel = lock_panel(() => revision.promise, undefined, role)
+    panel.state.notices = []
     const listed = { ...standard, id: 'missing', name: 'Alt' }
     panel.state.preset_data = undefined
     try {
@@ -462,9 +459,11 @@ test('a revision 404 without graph metadata follows the loaded preset list for b
       assert_preset_locks_unknown(panel.render(), role)
 
       panel.state.preset_data = [listed]
+      panel.state.notices = []
       assert_preset_locks_unknown(panel.render(), role)
 
       panel.state.preset_data = [standard]
+      panel.state.notices = [{ kind: 'preset', id: 'missing', name: '', current_revision: null, deleted: true }]
       const deleted = panel.render()
       const fields = panel_nodes(deleted, node => node.type === 'FormField')
       const selectors = panel_nodes(deleted, node => node.type === 'select' && node.props.id === 'module-preset')
@@ -478,6 +477,7 @@ test('a revision 404 without graph metadata follows the loaded preset list for b
       assert.ok(JSON.stringify(deleted).includes('Preset wurde gelöscht.'))
 
       panel.state.preset_data = [listed]
+      panel.state.notices = []
       assert_preset_locks_unknown(panel.render(), role)
       assert.equal(panel.state.requests.length, 1, 'list updates must not restart the revision request')
       assert.deepEqual(panel.state.notifications, [])
@@ -491,6 +491,7 @@ test('a revision 404 without graph metadata follows the loaded preset list for b
 test('a revision 404 without a matching graph preset keeps deletion behavior in monitoring', async () => {
   for (const role of ['user', 'admin']) {
     const panel = lock_panel(async () => null, undefined, role)
+    panel.state.notices = [{ kind: 'preset', id: 'missing', name: '', current_revision: null, deleted: true }]
     panel.props.on_change = undefined
     panel.state.preset_data = undefined
     try {
@@ -507,9 +508,11 @@ test('a revision 404 without a matching graph preset keeps deletion behavior in 
 test('a missing revision is not cached', async () => {
   let calls = 0
   const panel = lock_panel(async () => ++calls === 1 ? null : { locked_keys: [], hidden_keys: [] })
+  panel.state.notices = [{ kind: 'preset', id: 'missing', name: '', current_revision: null, deleted: true }]
   panel.render(); await panel_flush(); let tree = panel.render()
   assert.ok(JSON.stringify(tree).includes('Preset wurde gelöscht.'))
   panel.props.data.module = { id: 'another', type_id: 'transcode', settings: { quality: 8, _preset: { id: 'missing', revision: 1 } }, preset: null }
+  panel.state.notices = []
   panel.render(); await panel_flush(); tree = panel.render()
   assert.equal(calls, 2)
   assert.equal(JSON.stringify(tree).includes('wurde gelöscht'), false)
@@ -534,6 +537,7 @@ test('a late 404 cannot clear a reference after graph metadata changes before ef
 test('choosing a new preset after deletion does not retain the old deletion status', async () => {
   const module = { id: 'deleted-switch', type_id: 'transcode', settings: { quality: 7, _preset: { id: 'gone', revision: 1 } }, preset: { id: 'gone', name: 'Alt', revision: 1, current_revision: 1, locked_keys: [], hidden_keys: [], deleted: true } }
   const panel = lock_panel(async () => ({ locked_keys: [], hidden_keys: [] }), module)
+  panel.state.notices = [{ kind: 'preset', id: 'gone', name: 'Alt', current_revision: null, deleted: true }]
   panel.state.preset_data = [{ ...standard, id: 'replacement', name: 'Neu' }]
   panel.render(); await panel_flush(); let tree = panel.render()
   assert.ok(JSON.stringify(tree).includes('Preset „Alt“ wurde gelöscht.'))
@@ -548,6 +552,7 @@ test('choosing a new preset after deletion does not retain the old deletion stat
 
 test('opening a missing preset leaves the workflow unchanged and settings editable', async () => {
   const panel = lock_panel(async () => null)
+  panel.state.notices = [{ kind: 'preset', id: 'missing', name: '', current_revision: null, deleted: true }]
   const original = structuredClone(panel.props.data.module.settings)
   panel.render(); await panel_flush(); const tree = panel.render()
   assert.equal(panel.state.changes, 0, 'opening must not mark the workflow as changed')
@@ -719,6 +724,7 @@ test('a graph preset with a 404 remains locked and shows its graph deletion', as
   for (const role of ['admin', 'user']) {
     const module = { id: 'in-trash', type_id: 'transcode', settings: { quality: 7, _preset: { id: 'trashed', revision: 1 } }, preset: { id: 'trashed', name: 'Archiv', revision: 1, current_revision: 1, locked_keys: ['quality'], hidden_keys: [], deleted: true } }
     const panel = lock_panel(async () => null, module, role)
+    panel.state.notices = [{ kind: 'preset', id: 'trashed', name: 'Archiv', current_revision: null, deleted: true }]
     panel.props.sidebar = true
     panel.render(); await panel_flush(); const tree = panel.render()
     const fields = panel_nodes(tree, node => node.type === 'FormField')
@@ -736,6 +742,7 @@ test('404 for another revision of the graph preset fails closed, but a different
   for (const same_id of [true, false]) {
     const module = { id: 'different-revision', type_id: 'transcode', settings: { quality: 7, _preset: { id: 'wanted', revision: 1 } }, preset: { id: same_id ? 'wanted' : 'other', name: 'Graph', revision: 2, current_revision: 2, locked_keys: [], hidden_keys: [], deleted: false } }
     const panel = lock_panel(async () => null, module)
+    panel.state.notices = same_id ? [] : [{ kind: 'preset', id: 'wanted', name: '', current_revision: null, deleted: true }]
     panel.render(); await panel_flush(); const tree = panel.render()
     assert.equal(panel_nodes(tree, node => node.type === 'FormField')[0].props.disabled, same_id)
     assert.equal(JSON.stringify(tree).includes('Preset wurde gelöscht.'), !same_id)
@@ -777,7 +784,9 @@ const adoption_revision = revision => ({ revision, settings: { quality: 6 + revi
 function preset_adoption_panel(request, lock_lists = {}) {
   const preset = { id: 'adopt', revision: 1, current_revision: 2, name: 'Proxy', locked_keys: [], hidden_keys: [], ...lock_lists }
   const module = { ...make_workflow_module('a', 'Alt', preset), settings: { quality: 7, _preset: { id: preset.id, revision: 1 } } }
-  return { module, panel: lock_panel(request, module) }
+  const panel = lock_panel(request, module)
+  panel.state.notices = [{ kind: 'preset', id: preset.id, name: preset.name, current_revision: preset.current_revision, deleted: false }]
+  return { module, panel }
 }
 
 test('adopting a preset changes the draft, clears the warning and notifies once', async () => {
@@ -793,6 +802,25 @@ test('adopting a preset changes the draft, clears the warning and notifies once'
     assert.deepEqual(panel.state.notifications, ['Preset „Proxy“ übernommen'])
     panel.props.data.module = module
     assert.ok(adoption_button(panel.render()))
+  } finally { panel.cleanup() }
+})
+
+test('server notice revision can be adopted without graph preset metadata', async () => {
+  const module = { ...make_workflow_module('notice-only', 'Alt'), settings: { quality: 7, _preset: { id: 'server-preset', revision: 1 } }, preset: null }
+  const panel = lock_panel(async (_id, revision) => ({ revision, settings: { quality: 6 + revision }, locked_keys: [], hidden_keys: [] }), module)
+  panel.state.notices = [{ kind: 'preset', id: 'server-preset', name: 'Server Proxy', current_revision: 7, deleted: false }]
+  try {
+    const tree = panel.render()
+    assert.ok(JSON.stringify(tree).includes('Preset „Server Proxy“ wurde geändert.'))
+    adoption_button(tree).props.on_click()
+    await panel_flush()
+    assert.deepEqual(panel.state.requests.filter(request => request.options).map(request => request.revision), [1, 7])
+    assert.deepEqual(panel.props.data.module.settings, { quality: 13, _preset: { id: 'server-preset', revision: 7 } })
+    assert.equal(adoption_button(panel.render()), undefined)
+    assert.deepEqual(panel.state.notifications, ['Preset „Server Proxy“ übernommen'])
+    panel.props.data.module = module
+    panel.state.local_hints = null
+    assert.equal(adoption_button(panel.render()), undefined, 'without the workflow notice store the panel has no revision hint')
   } finally { panel.cleanup() }
 })
 
@@ -820,6 +848,10 @@ test('preset and locked-profile adoption stay separate and preset adoption refre
     'visible-profile': { name: 'Visible', current_revision: 4, deleted: false },
     'hidden-profile': { name: 'Hidden', current_revision: 7, deleted: false },
   }
+  panel.state.notices = [
+    { kind: 'preset', id: 'adopt', name: 'Proxy', current_revision: 2, deleted: false },
+    { kind: 'profile', id: 'visible-profile', name: 'Visible', current_revision: 4, deleted: false },
+  ]
   try {
     panel.render()
     let tree = panel.render()
@@ -1001,6 +1033,7 @@ test('late failed adoption must not show an error on another module', async () =
   const preset = { id: 'review-late-failure', revision: 1, current_revision: 2, name: 'Alt', locked_keys: [], hidden_keys: [] }
   const module = { id: 'first', type_id: 'transcode', settings: { quality: 7, _preset: { id: preset.id, revision: 1 } }, preset }
   const panel = lock_panel(() => pending[i++].promise, module, 'admin')
+  panel.state.notices = [{ kind: 'preset', id: preset.id, name: preset.name, current_revision: 2, deleted: false }]
   try {
     panel.render(); const tree = panel.render()
     panel_nodes(tree, node => node.type === 'Button' && node.props.label === 'Übernehmen')[0].props.on_click()
@@ -1259,6 +1292,7 @@ function profile_revision_panel() {
   const panel = lock_panel(() => assert.fail('unexpected preset request'), module, 'user')
   panel.props.data.module_type = { ...module_type, settings: ['first', 'second', 'hidden'].map(rows) }
   panel.state.profile_refs = { p: { name: 'Proxy', current_revision: 2 }, q: { name: 'Archiv', current_revision: 1, deleted: true } }
+  panel.state.notices = [{ kind: 'profile', id: 'p', name: 'Proxy', current_revision: 2, deleted: false }]
   return { panel, module }
 }
 
@@ -1266,9 +1300,14 @@ test('module settings start with one visible warning row per changed or deleted 
   const { panel, module } = profile_revision_panel()
   module.settings._preset = { id: 'vis', revision: 1 }
   module.preset = { id: 'vis', name: 'Transcode', revision: 1, current_revision: 2, locked_keys: ['second'], hidden_keys: ['hidden', '_preset'] }
+  panel.state.notices = []
   try {
     const pending = panel.render()
-    assert.deepEqual(panel_nodes(pending, node => node.type === 'IssueMark').map(mark => mark.props.issues), [['Preset „Transcode“ wurde geändert.']])
+    assert.deepEqual(panel_nodes(pending, node => node.type === 'IssueMark').map(mark => mark.props.issues), [])
+    panel.state.notices = [
+      { kind: 'preset', id: 'vis', name: 'Transcode', current_revision: 2, deleted: false },
+      { kind: 'profile', id: 'p', name: 'Proxy', current_revision: 2, deleted: false },
+    ]
     for (const read_only of [false, true]) {
       panel.props.read_only = read_only
       const tree = panel.render()
@@ -1279,6 +1318,7 @@ test('module settings start with one visible warning row per changed or deleted 
       assert.ok(!JSON.stringify(tree).includes('Profil „Archiv“ wurde gelöscht.'))
     }
     panel.state.role = 'admin'
+    panel.state.notices.push({ kind: 'profile', id: 'q', name: 'Archiv', current_revision: null, deleted: true })
     const admin = panel.render()
     assert.equal(panel_nodes(admin, node => node.type === 'IssueMark' && node.props.issues.includes('Profil „Archiv“ wurde gelöscht.')).length, 1)
   } finally { panel.cleanup() }
@@ -1301,7 +1341,7 @@ test('profile adoption clears the same draft warning and restoring saved setting
   } finally { panel.cleanup() }
 })
 
-test('module node shows one warning with preset, profile and visible folder hints in both modes', () => {
+test('module node warning comes from the notice store, clears after adopting, and keeps folder hints', () => {
   const { panel, module } = profile_revision_panel()
   module.settings._preset = { id: 'shared', revision: 1 }
   module.preset = { id: 'shared', name: 'Transcode', revision: 1, current_revision: 2, locked_keys: [], hidden_keys: [] }
@@ -1313,14 +1353,18 @@ test('module node shows one warning with preset, profile and visible folder hint
       `const {${members.replace(/\s+as\s+/g, ': ')}} = require(${JSON.stringify(dependency)});`)
   for (const mode of ['edit', 'monitor']) {
     const hints = { detected: null, workers: [], can_edit: mode === 'edit', is_admin: false, profile_refs: panel.state.profile_refs }
+    hints.notices = [{ kind: 'preset', id: 'shared', name: 'Transcode', current_revision: 2, deleted: false }]
+    hints.notice_store = { get: () => hints.notices, version: () => 0, subscribe: () => () => {} }
     const jsx = (type, props) => ({ type, props })
     const mocks = {
-      react: { createContext: () => hints, useContext: context => context, useEffect() {}, useRef: current => ({ current }), useState: initial => [initial()] },
+      react: { createContext: () => hints, useContext: context => context, useEffect() {}, useRef: current => ({ current }), useState: initial => [initial()],
+        useSyncExternalStore: (_subscribe, get_snapshot) => get_snapshot() },
       'react/jsx-runtime': { jsx, jsxs: jsx },
       '@xyflow/react': { useConnection: () => false, useUpdateNodeInternals: () => () => {}, Position: { Top: 'top', Bottom: 'bottom' } },
       './editor_types': { EditorModeContext: mode },
       '../../lib/local_hints': { local_paths, path_hint, visible_local_path_settings },
       '../../lib/profiles': profile_rules,
+      '../../lib/module_notices': notice_rules,
       '../../lib/presets': preset_helpers,
       '../../lib/module_outputs': { module_output_groups: () => [] },
       '../../lib/output_decorations': { layered_output_rows: () => [] },
@@ -1331,24 +1375,18 @@ test('module node shows one warning with preset, profile and visible folder hint
     const data = panel.props.data
     const folder_message = path_hint(module.settings.path, null, [], hints).text
     const marks = data => panel_nodes(node({ data }), item => item.type === 'IssueMark')
-    const [combined] = marks(data)
-    assert.equal(marks(data).length, 1)
-    assert.deepEqual(combined.props.issues, ['Preset „Transcode“ wurde geändert.', 'Profil „Proxy“ wurde geändert.', 'Profil „Archiv“ wurde gelöscht.', folder_message])
+    assert.deepEqual(marks(data)[0].props.issues, ['Preset „Transcode“ wurde geändert.', folder_message])
 
     const hidden = { ...data, module: { ...module, preset: { ...module.preset, hidden_keys: ['path'] } } }
-    assert.deepEqual(marks(hidden)[0].props.issues, ['Preset „Transcode“ wurde geändert.', 'Profil „Proxy“ wurde geändert.', 'Profil „Archiv“ wurde gelöscht.'])
-    const folder_only = { ...hidden, module: { ...hidden.module, settings: { _preset: module.settings._preset, path: module.settings.path },
-      preset: { ...hidden.module.preset, current_revision: 1 } } }
-    assert.deepEqual(marks(folder_only), [], 'a hidden folder must not cause a warning by itself')
+    assert.deepEqual(marks(hidden)[0].props.issues, ['Preset „Transcode“ wurde geändert.'])
+    const adopted = { ...data, module: { ...module, settings: { ...module.settings, _preset: { id: 'shared', revision: 2 } } } }
+    assert.deepEqual(marks(adopted), [], 'adopting the referenced revision removes its warning')
 
     const missing = { ...data, module: { ...module, preset: null } }
-    assert.deepEqual(marks(missing), [], 'unknown locks must not expose folder hints')
-    hints.missing_preset_refs = new Map([[module.id, module.settings._preset]])
-    assert.deepEqual(marks(missing)[0].props.issues, ['Preset wurde gelöscht.'])
-
+    hints.notices = [{ kind: 'preset', id: 'shared', name: 'Transcode', current_revision: null, deleted: true }]
+    assert.deepEqual(marks(missing)[0].props.issues, ['Preset „Transcode“ wurde gelöscht.'])
     hints.is_admin = true
-    hints.missing_preset_refs.clear()
-    assert.deepEqual(marks(folder_only)[0].props.issues, [folder_message])
+    hints.notices = []
     assert.deepEqual(marks(missing)[0].props.issues, [folder_message])
   }
 })
@@ -1358,6 +1396,7 @@ test('an unknown preset selector lock still adopts the new settings', async () =
   const preset = { id: 'unknown-lock', revision: 1, current_revision: 2, name: 'Proxy', locked_keys: [], hidden_keys: undefined }
   const module = { ...make_workflow_module('a', 'Alt', preset), settings: { quality: 7, _preset: { id: preset.id, revision: 1 } } }
   const panel = lock_panel(async (_id, revision) => ({ ...adoption_revision(revision), hidden_keys: ['_preset'] }), module, 'user')
+  panel.state.notices = [{ kind: 'preset', id: preset.id, name: preset.name, current_revision: 2, deleted: false }]
   try {
     panel.render()
     adoption_button(panel.render()).props.on_click()

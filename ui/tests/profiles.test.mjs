@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as profile_rules from '../src/lib/profiles.ts'
-import { accept_profile_update, choose_profile, column_profile_kind, default_profile_values, get_path, module_profile_refs, profile_hints, profile_name_taken, profile_options, profile_share_label, set_path } from '../src/lib/profiles.ts'
+import { accept_profile_update, choose_profile, column_profile_kind, default_profile_values, get_path, module_profile_refs, profile_name_taken, profile_options, profile_share_label, set_path } from '../src/lib/profiles.ts'
 
 const profile_kind = {
   kind: 'transcode',
@@ -275,31 +275,6 @@ test('accept_profile_update advances every matching reference without mutating s
   assert.deepEqual(updated.checks[0].profile, { id: 'p1', revision: 5 })
   assert.deepEqual(settings.renditions[0].profile, { id: 'p1', revision: 2 })
   assert.deepEqual(settings.checks[0].profile, { id: 'p1', revision: 1 })
-})
-
-test('module_revision_hints allows accepting visible locked profiles but omits hidden profiles', () => {
-  const module = { settings: { renditions: [{ profile: { id: 'p1', revision: 2 } }], checks: [] }, preset: null }
-  const refs = { p1: { name: 'Proxy', current_revision: 5, deleted: false } }
-  const locked = profile_rules.module_revision_hints(module, module_type, refs, {
-    profile_setting: () => ({ hidden: false, locked: true }),
-  })
-  assert.deepEqual(locked, [{ kind: 'profile', id: 'p1', text: 'Profil „Proxy“ wurde geändert.', accept_revision: 5 }])
-  assert.deepEqual(profile_rules.module_revision_hints(module, module_type, refs, {
-    profile_setting: () => ({ hidden: true, locked: true }),
-  }), [])
-})
-
-test('profile_hints distinguishes changed and deleted profile references', () => {
-  const refs = [{ id: 'p1', revision: 2 }, { id: 'p2', revision: 4 }, { id: 'p3', revision: 1 }]
-  const info = {
-    p1: { name: 'Proxy', current_revision: 3, deleted: false },
-    p2: { name: 'Old checks', current_revision: 4, deleted: true },
-    p3: { name: 'Current', current_revision: 1, deleted: false },
-  }
-  assert.deepEqual(profile_hints(refs, info), [
-    { id: 'p1', text: 'Profil „Proxy“ wurde geändert.', can_accept: true },
-    { id: 'p2', text: 'Profil „Old checks“ wurde gelöscht.', can_accept: false },
-  ])
 })
 
 test('optional empty condition uses default for visibility and pruning', () => {

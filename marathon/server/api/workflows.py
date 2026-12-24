@@ -17,6 +17,7 @@ from marathon.server.db.edit_locks import LockMissing, lock_missing_text, requir
 from marathon.server.db.object_access import log_intervention, require_access
 from marathon.server.db.queries import get_workflow
 from marathon.server.db.trash_writes import trash_workflow
+from marathon.server.db.workflow_checks import module_notices
 from marathon.server.db.workflow_writes import (
     resolve_graph,
     WorkflowConflict,
@@ -86,6 +87,20 @@ class GraphInput(BaseModel):
     base_version: int
     modules: list[ModuleInput]
     connections: list[ConnectionInput]
+
+
+class ModuleNoticeInput(BaseModel):
+    """Module data used to check preset and profile revision notices."""
+
+    id: str = Field(min_length=1)
+    type_id: str
+    settings: dict[str, Any]
+
+
+class ModuleNoticesInput(BaseModel):
+    """Bounded set of modules supplied for notice evaluation."""
+
+    modules: list[ModuleNoticeInput] = Field(min_length=1, max_length=500)
 
 
 # ROUTES
@@ -300,3 +315,23 @@ def post_workflow_graph_impact(
             ],
         )
         return impact
+
+
+@router.post("/workflows/{workflow_id}/notices")
+def post_workflow_notices(
+    workflow_id: str,
+    payload: ModuleNoticesInput,
+    user: AuthUser = Depends(current_user),
+    engine: Engine = Depends(get_engine),
+) -> dict[str, dict[str, list[dict[str, Any]]]]:
+    """Return revision notices for the supplied editor modules without writing."""
+    seen_ids: set[str] = set()
+    for module in payload.modules:
+        if module.id in seen_ids:
+            raise HTTPException(status_code=422, detail=f"Modul-ID doppelt: {module.id}")
+        seen_ids.add(module.id)
+
+    with engine.connect() as connection:
+        require_access(connection, user, "workflow", workflow_id, "view")
+        modules = [module.model_dump() for module in payload.modules]
+        return {"modules": module_notices(connection, modules, user)}

@@ -6,8 +6,9 @@ import { IssueMark } from '../components/IssueMark'
 import { StatusBadge } from '../components/StatusBadge'
 import { Tabs } from '../components/Tabs'
 import { SlidePanel } from '../components/SlidePanel'
-import { ApiError, bind_local_worker, get_auth_me, get_module_types, get_profile_refs, get_workers, get_workflow, get_workflow_graph } from '../data/api'
+import { ApiError, bind_local_worker, get_auth_me, get_module_types, get_profile_refs, get_workers, get_workflow, get_workflow_graph, post_workflow_notices } from '../data/api'
 import type { BindLocalWorkerResult, LocalPathCheck } from '../data/api'
+import { subscribe_live } from '../data/live'
 import { set_workflows_active, stop_workflows } from '../lib/workflows'
 import { use_data } from '../data/use_data'
 import { detect_local_worker } from '../data/local_worker'
@@ -22,7 +23,7 @@ import { has_access } from '../lib/access'
 import { workflow_state_meta, asset_statuses } from '../theme/status'
 import { local_paths, start_choice, workflow_hint } from '../lib/local_hints'
 import type { DetectedWorker } from '../lib/local_hints'
-import { preset_ref } from '../lib/presets'
+import { create_module_notice_store, type ModuleNoticeStore } from '../lib/module_notices'
 import { module_profile_refs } from '../lib/profiles'
 import type { ProfileRef, WorkflowGraph } from '../data/types'
 import './WorkflowDetailPage.css'
@@ -104,10 +105,19 @@ export function WorkflowDetailPage() {
     const refs: Record<string, ProfileRef> = Object.assign({}, ...await Promise.all(batches))
     return { workflow_id, refs }
   }, [workflow_id, tab, profile_key], { live: ['profiles', 'object_shares'] })
-  const missing_preset_refs = useMemo(() => new Map((graph?.modules ?? []).flatMap(module => {
-    const reference = module.preset === null ? preset_ref(module.settings) : null
-    return reference ? [[module.id, reference] as const] : []
-  })), [graph])
+  const [notice_store_entry, set_notice_store_entry] = useState<{ workflow_id: string; store: ModuleNoticeStore } | null>(null)
+  useEffect(() => {
+    const store = create_module_notice_store(
+      (modules, signal) => post_workflow_notices(workflow_id, modules, { quiet: true, signal }),
+    )
+    const unsubscribe = subscribe_live(['presets', 'profiles', 'object_shares'], () => store.invalidate())
+    set_notice_store_entry({ workflow_id, store })
+    return () => {
+      unsubscribe()
+      store.dispose()
+    }
+  }, [workflow_id])
+  const notice_store = notice_store_entry?.workflow_id === workflow_id ? notice_store_entry.store : null
   const paths = useMemo(() => local_paths(graph?.modules ?? [], module_types), [graph, module_types])
   const hint = workflow_hint(paths, detected, workers, { can_edit, is_admin })
   const stopped = Boolean(workflow && !workflow.active && !workflow.pausing && !workflow.paused)
@@ -233,7 +243,7 @@ export function WorkflowDetailPage() {
     checks,
     dirty,
     binding,
-    missing_preset_refs,
+    notice_store,
     profile_refs: profile_stands?.workflow_id === workflow_id ? profile_stands.refs : {},
     register_profile_ids,
     on_bind: bind_worker,

@@ -94,15 +94,6 @@ export function preset_creation_basis(module_type_id: string, selected_ids: read
   return selected ?? module_presets.find(preset => preset.is_standard) ?? null
 }
 
-type WorkflowPresetInfo = NonNullable<WorkflowModule['preset']> & { deleted?: boolean }
-
-export function changed_preset_module_names(modules: WorkflowModule[]): string[] {
-  return modules.flatMap(module => {
-    const preset = module.preset as WorkflowPresetInfo | null | undefined
-    return preset && !preset.deleted && preset.current_revision > preset.revision ? [module.name] : []
-  })
-}
-
 export function merge_preset_info(local_modules: WorkflowModule[], fetched_modules: WorkflowModule[]): WorkflowModule[] {
   const fetched_by_id = new Map(fetched_modules.map(module => [module.id, module]))
   return local_modules.map(module => {
