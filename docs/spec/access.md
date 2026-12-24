@@ -82,7 +82,7 @@ Die Routen liegen unter `/api/v1/access/workflow/{workflow_id}`. Dieselben Route
 
 Nur Admins dürfen mit `PUT …/owner` `{ "user_id": str | null }` den Nutzer-Besitzer setzen oder entfernen. `null` bedeutet Zugriff nur für Admins. Unbekannte Nutzer ergeben `422` „Unbekannter Nutzer: {id}“; eine Freigabe des neuen Besitzers wird entfernt. `GET …/events` (Stufe `owner`) liefert `{ "events": [{"ts", "actor", "text"}] }`, neueste zuerst, höchstens 200 Einträge.
 
-Wenn ein Admin an einem Workflow mit fremdem Nutzer-Besitzer handelt, wird der Eingriff protokolliert; das gilt immer für Besitzerwechsel und das Aufheben fremder Sperren. Texte sind „Besitzer geändert: {alt} → {neu}“, „Freigaben geändert“, „Bearbeitet“, „Gelöscht“ und „Bearbeitungssperre von {name} aufgehoben“. Die Besitzeranzeige verwendet Anzeigename, sonst E-Mail; ohne Nutzer-Besitzer „Admin“. Beim Löschen eines Workflows werden Freigaben und Sperre entfernt, Verlaufseinträge bleiben.
+Wenn ein Admin an einem Workflow mit fremdem Nutzer-Besitzer handelt, wird der Eingriff protokolliert; das gilt immer für Besitzerwechsel und das Aufheben fremder Sperren. Texte sind „Besitzer geändert: {alt} → {neu}“, „Freigaben geändert“, „Bearbeitet“, „Gelöscht“ und „Bearbeitungssperre von {name} aufgehoben“. Die Besitzeranzeige verwendet Anzeigename, sonst E-Mail; ohne Nutzer-Besitzer „Server“ (Martin; auch in Listen, Papierkorb und der Besitzerauswahl). Beim Löschen eines Workflows werden Freigaben und Sperre entfernt, Verlaufseinträge bleiben.
 
 ### Bearbeitungssperre
 
