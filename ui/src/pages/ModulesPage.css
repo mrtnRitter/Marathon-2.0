@@ -9,15 +9,18 @@
 .modules-list-item span { overflow: hidden; text-overflow: ellipsis; }
 .modules-details { display: flex; flex-direction: column; gap: var(--space-5); }
 .modules-section { min-width: 0; }
-.modules-table { table-layout: fixed; }
-.modules-column-selection { width: 4ch; }
-.modules-column-owner { width: 16ch; }
-.modules-column-share { width: 14ch; }
-.modules-column-revision { width: 8ch; }
-.modules-column-updated { width: 20ch; }
-.modules-column-kind { width: 12ch; }
-.modules-table-name { white-space: normal; overflow-wrap: anywhere; }
-.modules-table-name .list-name { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.modules-table { width: calc(100% - var(--space-6)); table-layout: fixed; }
+.modules-column-selection { width: var(--space-6); }
+.modules-column-name { width: 34%; }
+.modules-column-name-profile { width: 20%; }
+.modules-column-kind { width: 14%; }
+.modules-column-owner { width: 18%; }
+.modules-column-share { width: 14%; }
+.modules-column-revision { width: 10%; }
+.modules-column-updated { width: 24%; }
+.modules-table td { overflow: hidden; text-overflow: ellipsis; }
+.modules-table-name { white-space: nowrap; }
+.modules-table-name .list-name { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .modules-section h3, .modules-form-settings h3 { margin: 0 0 var(--space-3); color: var(--accent); font-size: var(--font-size-sm); font-weight: 500; text-transform: uppercase; letter-spacing: var(--letter-spacing-caps); }
 .modules-section-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
 .modules-section-heading h3 { margin: 0; }

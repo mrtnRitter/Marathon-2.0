@@ -324,13 +324,18 @@ test('Module: unmount aborts every pending share request and ignores late result
 })
 
 
-test('Module: Preset- und Profiltabellen teilen feste Spaltenbreiten', () => {
+test('Module: Preset- und Profiltabellen teilen Prozentbreiten und Text-Tooltips', () => {
   const multiple_profile_kinds = { ...module_type, profiles: [{ kind: 'a', label: 'Art A' }, { kind: 'b', label: 'Art B' }] }
-  const tables = find_all(setup({ module_types: [multiple_profile_kinds] })(), node => node.type === 'table' && node.props.className === 'data-table modules-table')
+  const tables = find_all(setup({
+    module_types: [multiple_profile_kinds],
+    presets: [{ ...preset, revision: 3, updated_at: '2026-02-03T04:05:06Z' }],
+    profiles: [{ ...profile, kind: 'a', revision: 7, updated_at: '2026-03-04T05:06:07Z' }],
+  })(), node => node.type === 'table' && node.props.className === 'data-table modules-table')
   const columns = table => find(table, node => node.type === 'colgroup').props.children.filter(Boolean).map(column => column.props.className ?? null)
   const preset_columns = columns(tables[0])
   const profile_columns = columns(tables[1])
   const stylesheet = readFileSync(new URL('../src/pages/ModulesPage.css', import.meta.url), 'utf8')
+  const shared_stylesheet = readFileSync(new URL('../src/components/DataTable.css', import.meta.url), 'utf8')
   const column_width = name => {
     const width = stylesheet.match(new RegExp(`\\.${name}\\s*\\{[^}]*?width:\\s*([^;]+);`))
     assert.ok(width, `${name} benötigt eine feste Breite im Stylesheet`)
@@ -339,14 +344,38 @@ test('Module: Preset- und Profiltabellen teilen feste Spaltenbreiten', () => {
 
   assert.equal(tables.length, 2)
   assert.match(stylesheet, /\.modules-table\s*\{[^}]*table-layout:\s*fixed/)
+  assert.match(stylesheet, /\.modules-table\s*\{[^}]*width:\s*calc\(100% - var\(--space-6\)\)/)
   assert.deepEqual(preset_columns, [
-    'modules-column-selection', null, 'modules-column-owner', 'modules-column-share', 'modules-column-revision', 'modules-column-updated',
+    'modules-column-selection', 'modules-column-name', 'modules-column-owner', 'modules-column-share', 'modules-column-revision', 'modules-column-updated',
   ])
   assert.deepEqual(profile_columns, [
-    'modules-column-selection', null, 'modules-column-kind', 'modules-column-owner', 'modules-column-share', 'modules-column-revision', 'modules-column-updated',
+    'modules-column-selection', 'modules-column-name-profile', 'modules-column-kind', 'modules-column-owner', 'modules-column-share', 'modules-column-revision', 'modules-column-updated',
   ])
-  for (const [preset_index, profile_index] of [[0, 0], [2, 3], [3, 4], [4, 5], [5, 6]]) {
-    assert.equal(column_width(preset_columns[preset_index]), column_width(profile_columns[profile_index]))
-  }
-  assert.equal(column_width('modules-column-kind'), '12ch')
+  assert.equal(column_width('modules-column-selection'), 'var(--space-6)')
+  assert.equal(column_width('modules-column-name'), '34%')
+  assert.equal(column_width('modules-column-name-profile'), '20%')
+  assert.equal(column_width('modules-column-kind'), '14%')
+  assert.equal(column_width('modules-column-owner'), '18%')
+  assert.equal(column_width('modules-column-share'), '14%')
+  assert.equal(column_width('modules-column-revision'), '10%')
+  assert.equal(column_width('modules-column-updated'), '24%')
+  assert.match(stylesheet, /\.modules-table td\s*\{[^}]*text-overflow:\s*ellipsis/)
+  assert.match(shared_stylesheet, /\.data-table td\s*\{[^}]*white-space:\s*nowrap/)
+  assert.doesNotMatch(stylesheet, /overflow-wrap:\s*anywhere/)
+  assert.match(stylesheet, /\.modules-table-name\s*\{[^}]*white-space:\s*nowrap/)
+  assert.match(stylesheet, /\.modules-table-name \.list-name\s*\{[^}]*text-overflow:\s*ellipsis/)
+
+  const preset_cells = find_all(tables[0], node => node.type === 'td')
+  const profile_cells = find_all(tables[1], node => node.type === 'td')
+  assert.equal(preset_cells[1].props.title, preset.name)
+  assert.equal(preset_cells[2].props.title, preset_cells[2].props.children)
+  assert.equal(preset_cells[3].props.title, preset_cells[3].props.children)
+  assert.equal(profile_cells[1].props.title, profile.name)
+  assert.equal(profile_cells[2].props.title, 'Art A')
+  assert.equal(preset_cells[4].props.title, String(preset_cells[4].props.children))
+  assert.equal(preset_cells[5].props.title, preset_cells[5].props.children)
+  assert.equal(profile_cells[3].props.title, profile_cells[3].props.children)
+  assert.equal(profile_cells[4].props.title, profile_cells[4].props.children)
+  assert.equal(profile_cells[5].props.title, String(profile_cells[5].props.children))
+  assert.equal(profile_cells[6].props.title, profile_cells[6].props.children)
 })

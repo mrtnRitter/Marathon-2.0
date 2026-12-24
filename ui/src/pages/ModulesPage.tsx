@@ -48,7 +48,7 @@ function ProfilesSection({ module_type, profiles, selected, on_selection_change,
       <div className="data-table-frame"><div className="data-table-wrap">
         <table className="data-table modules-table">
           <colgroup>
-            <col className="modules-column-selection" /><col />{multiple_kinds && <col className="modules-column-kind" />}
+            <col className="modules-column-selection" /><col className={multiple_kinds ? 'modules-column-name-profile' : 'modules-column-name'} />{multiple_kinds && <col className="modules-column-kind" />}
             <col className="modules-column-owner" /><col className="modules-column-share" />
             <col className="modules-column-revision" /><col className="modules-column-updated" />
           </colgroup>
@@ -65,6 +65,7 @@ function ProfilesSection({ module_type, profiles, selected, on_selection_change,
           <tbody>{profiles.map(profile => {
             const can_select = profile.can_edit || profile.can_share
             const is_selected = selected.includes(profile.id)
+            const updated_at = format_datetime(profile.updated_at)
             return (
               <tr key={profile.id} className={is_selected ? 'selected' : undefined}
                 onClick={() => can_select && on_selection_change([profile.id])}
@@ -73,12 +74,12 @@ function ProfilesSection({ module_type, profiles, selected, on_selection_change,
                   {can_select && <input type="checkbox" aria-label={`Profil ${profile.name} auswählen`} checked={is_selected}
                     onChange={event => on_selection_change(event.currentTarget.checked ? [...selected, profile.id] : selected.filter(id => id !== profile.id))} />}
                 </td>
-                <td className="modules-table-name"><button type="button" className="list-name" onClick={event => { event.stopPropagation(); on_open(profile) }} onDoubleClick={event => event.stopPropagation()}>{profile.name}</button></td>
-                {multiple_kinds && <td>{kind_labels.get(profile.kind) ?? profile.kind}</td>}
-                <td>{owner_label(profile.owner)}</td>
-                <td>{profile_share_label(profile)}</td>
-                <td>{profile.revision}</td>
-                <td>{format_datetime(profile.updated_at)}</td>
+                <td className="modules-table-name" title={profile.name}><button type="button" className="list-name" onClick={event => { event.stopPropagation(); on_open(profile) }} onDoubleClick={event => event.stopPropagation()}>{profile.name}</button></td>
+                {multiple_kinds && <td title={kind_labels.get(profile.kind) ?? profile.kind}>{kind_labels.get(profile.kind) ?? profile.kind}</td>}
+                <td title={owner_label(profile.owner)}>{owner_label(profile.owner)}</td>
+                <td title={profile_share_label(profile)}>{profile_share_label(profile)}</td>
+                <td title={String(profile.revision)}>{profile.revision}</td>
+                <td title={updated_at}>{updated_at}</td>
               </tr>
             )
           })}</tbody>
@@ -296,7 +297,7 @@ export function ModulesPage() {
                   <div className="data-table-frame"><div className="data-table-wrap">
                     <table className="data-table modules-table">
                       <colgroup>
-                        <col className="modules-column-selection" /><col />
+                        <col className="modules-column-selection" /><col className="modules-column-name" />
                         <col className="modules-column-owner" /><col className="modules-column-share" />
                         <col className="modules-column-revision" /><col className="modules-column-updated" />
                       </colgroup>
@@ -314,6 +315,7 @@ export function ModulesPage() {
                       <tbody>{selected_module_presets.map(preset => {
                         const selectable = preset.can_edit || preset.can_share
                         const selected = selected_preset_ids.includes(preset.id)
+                        const updated_at = format_datetime(preset.updated_at)
                         return (
                           <tr key={preset.id} className={selected ? 'selected' : undefined}
                             onClick={() => selectable && set_selected_preset_ids([preset.id])}
@@ -322,11 +324,11 @@ export function ModulesPage() {
                               {selectable && <input type="checkbox" aria-label={`Preset ${preset.name} auswählen`} checked={selected}
                                 onChange={event => set_selected_preset_ids(event.currentTarget.checked ? [...selected_preset_ids.filter(id => selectable_preset_ids.includes(id)), preset.id] : selected_preset_ids.filter(id => id !== preset.id))} />}
                             </td>
-                            <td className="modules-table-name"><button type="button" className="list-name" onClick={event => { event.stopPropagation(); set_panel_state({ module_type: selected_module, preset }) }} onDoubleClick={event => event.stopPropagation()}>{preset.name}</button></td>
-                            <td>{owner_label(preset.owner)}</td>
-                            <td>{!preset.can_edit ? '–' : shares_loading ? 'Lade' : preset_share_label(shares_data[preset.id]?.shares)}</td>
-                            <td>{preset.revision}</td>
-                            <td>{format_datetime(preset.updated_at)}</td>
+                            <td className="modules-table-name" title={preset.name}><button type="button" className="list-name" onClick={event => { event.stopPropagation(); set_panel_state({ module_type: selected_module, preset }) }} onDoubleClick={event => event.stopPropagation()}>{preset.name}</button></td>
+                            <td title={owner_label(preset.owner)}>{owner_label(preset.owner)}</td>
+                            <td title={!preset.can_edit ? '–' : shares_loading ? 'Lade' : preset_share_label(shares_data[preset.id]?.shares)}>{!preset.can_edit ? '–' : shares_loading ? 'Lade' : preset_share_label(shares_data[preset.id]?.shares)}</td>
+                            <td title={String(preset.revision)}>{preset.revision}</td>
+                            <td title={updated_at}>{updated_at}</td>
                           </tr>
                         )
                       })}</tbody>
