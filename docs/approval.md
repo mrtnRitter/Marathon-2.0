@@ -3,11 +3,11 @@ Prüfplan Martin
 Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. Hier steht nur, was kein Test zeigen kann: Bedienung, Darstellung, Verständlichkeit und Verhalten auf echten Windows-Rechnern. Es gibt keine Klickfolgen. Sieh Dir den Bereich an, wie Du ihn im Alltag nutzen würdest; was anders ist als erwartet, kommt unter „Änderungen Martin“.
 
 - [ ] **Nacharbeiten Transcode & Look&Feel**
-  - Editor: Moduleinstellungen öffnen – das Modul wandert in die Mitte; „Preset aktualisieren“/„Neues Preset anlegen“ und „Schließen“ im Panelkopf, „Profil bearbeiten“ mit „Zurück“ links; der Knopf ist nur orange, wenn er klickbar ist; die Hauptmenüleiste ist gesperrt. Passt Look&Feel?
-  - Ein Preset mit leerem Pflichtfeld anlegen.
   - Als Test-Dummy: Preset am Modul löschen bzw. die Freigabe entziehen lassen; Hinweis, Preset-Auswahl und „Neues Preset anlegen“ mit gleichem Namen prüfen.
   - Als Admin eine Preset-Freigabe entziehen bzw. den Besitzer wechseln, wenn der Empfänger einen Workflow damit geteilt bekommen hat: Ist die Rückfrage „Freigaben entziehen?“ verständlich?
-  - Teilen-Dialog eines Profils von „Server“: Besitzer „Server“, Tooltip „Dieser Besitzer kann nicht geändert werden“.
+  - Seite „Module“: Ein Klick auf den Namen eines Presets oder Profils wählt genau diese Zeile und öffnet sie.
+  - Moduleinstellungen und „Profil bearbeiten“: „Verwerfen“ ist nur bei ungespeicherten Änderungen aktiv und setzt auf den gespeicherten Stand zurück; geschlossen wird per Klick in den Editor.
+
 
 - [ ] **Release Dateiserver-Zugang & Feinschliff** – *Prüfung auf echten Systemen; in der Entwicklung nicht durchgeführt*
   - [ ] Windows-Server: Windows mit einem anderen Konto am Server verbinden (1219), Dateiserver-Zugang in Marathon prüfen; erneute Anmeldung und gegebenenfalls die Meldung zum Kontokonflikt prüfen.

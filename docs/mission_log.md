@@ -36,10 +36,15 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - **F77** Teilen – Tooltip und Meldung „Dieser Besitzer kann nicht geändert werden“ statt „Einträge von „Server“ behalten ihren Besitzer“ (Martin)
 - **E79** Presets – formal ungültige Werte sperren weiter (Regel des Preset-Panels); Profile unverändert – leer ist erlaubt, falsch nicht
 - **E80** Editor – bei offenen Moduleinstellungen sind „Speichern“, „Verwerfen“, „Starten“/„Pause“ und „Abbrechen“ gesperrt, die Reiter bleiben; „Überwachen“ unverändert – Schließen ist ein Klick, der Moduswechsel hat eigene Schutzregeln
-- **E81** Editor – neuer Knopf „Schließen“ im Panelkopf, wirkt wie ein Klick auf die freie Fläche; auf der Profilseite verwirft er den Entwurf wie „Zurück“; Titel bleibt „Profil bearbeiten“ – der Kopf braucht ein Ende rechts (H1)
+- **E81** Editor (Knopf ersetzt durch F79) – neuer Knopf „Schließen“ im Panelkopf, wirkt wie ein Klick auf die freie Fläche; auf der Profilseite verwirft er den Entwurf wie „Zurück“; Titel bleibt „Profil bearbeiten“ – der Kopf braucht ein Ende rechts (H1)
 - **E82** Teilen – Rückfrage als Seite im Teilen-Panel mit Vorschau über einen zurückgerollten Probelauf; Hinweis „nicht mehr freigegeben“ am Modul des Workflow-Besitzers – dieselbe Logik für Vorschau und Speichern, nur ein Seitenpanel (B1)
 - **E83** Teilen – Einträge im Besitz des geschützten Kontos „Server“ gelten als Einträge von „Server“ – das Konto ist im Teilen-Dialog nicht wählbar
 - **E84** Editor – Zentrieren in 300 ms ohne Zoomänderung, auch beim Modulwechsel und in „Überwachen“ – ruhiger Übergang
+- **F78** Module – ein Klick auf den Namen eines Presets oder Profils wählt genau diese Zeile und öffnet sie, wie ein Doppelklick (Martin)
+- **F79** Editor – „Verwerfen“ ersetzt „Schließen“ im Panelkopf; aktiv nur bei ungespeicherten Änderungen, setzt die Einstellungen auf den zuletzt gespeicherten Stand zurück; geschlossen wird per Klick in den Editor (Martin)
+- **E85** Editor – ein seit dem letzten Speichern eingefügtes Modul gilt mit dem Stand beim Einfügen als gespeichert – sonst gäbe es für neue Module nichts zum Zurücksetzen
+- **E86** Editor – „Verwerfen“ im Panel setzt Einstellungen, Name und Beschreibung des Moduls zurück und verwirft den Entwurf von „Presetname“/„Beschreibung“; Position, Größe, Sperre und Verbindungen bleiben, entfernte Verbindungen stellt „Verwerfen“ der Hauptmenüleiste wieder her – ein Preset-Wechsel ändert auch Name und Beschreibung; Verbindungen gehören zum Graphen, nicht zu den Einstellungen
+- **E87** Editor – „Verwerfen“ auch auf „Profil bearbeiten“: setzt Profilname und Werte auf den geladenen Stand zurück und bleibt auf der Seite – derselbe Panelkopf, „Zurück“ bleibt die Navigation
 - **E78** Editor – „Presetname“ und „Beschreibung“ sind ein Entwurf und ändern den Workflow nicht – der Server setzt Name und Beschreibung eines Moduls ohnehin aus dem Preset
 - **E73** Teilen – Profile: Sperre von „Neues Profil …“ nur in der Oberfläche – der Server kennt die Herkunft eines Profils nicht, sichtbare Werte sind ohnehin abschreibbar
 - **E74** Teilen – Mehrfach-Teilen über eine Batch-Route in einer Transaktion – keine halb gespeicherte Auswahl
