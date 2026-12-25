@@ -110,30 +110,76 @@ test('R2: profile name, values and the save action appear in this order', () => 
   assert.equal(save_action.size, undefined)
   assert.equal(save_action.disabled, true)
   assert.equal(save_action.variant, 'normal')
+  assert.equal(header_children[save_index + 1]?.props.label, 'Verwerfen')
+  assert.equal(header_children.at(-1)?.props.label, 'Verwerfen')
+
+  const create_header = find(setup({ update_target: undefined, reference: null, reference_name: undefined, initial_name: '' }).render(), 'header')
+  const create_children = [create_header.props.children].flat().filter(Boolean)
+  assert.deepEqual(create_children.slice(-2).map(child => child.props.label), ['Neues Profil anlegen', 'Verwerfen'])
   const page = find(tree, node => node.props?.className === 'module-settings-preset-page')
   const children = [page.props.children].flat().filter(Boolean)
   assert.deepEqual(children.map(child => child.props?.className ?? child.type), ['form-name-block', 'ProfileForm'])
 })
 
-test('the profile page close button discards its draft and keeps the profile title', () => {
-  const calls = { closed: 0, cancelled: 0, applied: [] }
+test('the profile header has no close button and discard starts disabled', () => {
+  const editor = setup()
+  const header = find(editor.render(), 'header')
+  assert.equal(find(header, node => node.type === 'span' && node.props.children === 'Profil bearbeiten') !== null, true)
+  assert.equal(find(header, node => node.type === 'Button' && node.props.label === 'Schließen'), null)
+  const discard = editor.button('Verwerfen')
+  assert.ok(discard)
+  assert.equal(discard.icon, 'undo')
+  assert.equal(discard.size, 'md')
+  assert.equal(discard.icon_only, undefined)
+  assert.equal(discard.variant, undefined)
+  assert.equal(discard.disabled, true)
+  editor.field().on_change('Entwurf')
+  assert.equal(editor.button('Verwerfen').disabled, false)
+  editor.field().on_change('Eigen')
+  editor.values().on_change({ bitrate: '25' })
+  assert.equal(editor.button('Verwerfen').disabled, false)
+})
+
+test('discard restores name and values, clears errors, and neither cancels nor saves', async () => {
+  const calls = { cancelled: 0, saves: 0 }
   const editor = setup({
-    on_close: () => { calls.closed++ },
+    create_profile: async () => { calls.saves++; throw new ApiError('Speichern fehlgeschlagen') },
     on_cancel: () => { calls.cancelled++ },
-    on_saved: profile => calls.applied.push(profile),
-    on_created: profile => calls.applied.push(profile),
   })
   editor.field().on_change('Entwurf')
   editor.values().on_change({ bitrate: '25' })
-  const header = find(editor.render(), 'header')
-  assert.ok(find(header, node => node.type === 'span' && node.props.children === 'Profil bearbeiten'))
-  const close_button = find(header, node => node.type === 'Button' && node.props.label === 'Schließen')
-  assert.ok(close_button)
-  assert.equal(close_button.props.icon, 'close')
-  close_button.props.on_click()
-  assert.equal(calls.closed, 1)
+  await editor.button('Neues Profil anlegen').on_click()
+  assert.equal(editor.alert(), 'Speichern fehlgeschlagen')
+  const saves_before_discard = calls.saves
+  editor.button('Verwerfen').on_click()
+  assert.equal(editor.field().value, 'Eigen')
+  assert.deepEqual(editor.values().values, { bitrate: '10' })
+  assert.equal(editor.alert(), undefined)
+  assert.equal(calls.saves, saves_before_discard)
   assert.equal(calls.cancelled, 0)
-  assert.deepEqual(calls.applied, [])
+})
+
+test('discard is disabled in read-only mode and while saving', async () => {
+  const read_only = setup({ read_only: true })
+  assert.equal(read_only.button('Verwerfen').disabled, true)
+
+  const deferred = Promise.withResolvers()
+  const saving = setup({ update_profile: () => deferred.promise })
+  saving.values().on_change({ bitrate: '20' })
+  const pending = saving.button('Profil aktualisieren').on_click()
+  await Promise.resolve()
+  assert.equal(saving.button('Verwerfen').disabled, true)
+  deferred.resolve({ id: 'own' })
+  await pending
+})
+
+test('new profile discard stays disabled until name or values differ from defaults', () => {
+  const editor = setup({ update_target: undefined, reference_name: undefined, initial_name: '', initial_values: undefined, reference: null })
+  assert.equal(editor.field().value, '')
+  assert.deepEqual(editor.values().values, {})
+  assert.equal(editor.button('Verwerfen').disabled, true)
+  editor.field().on_change('Neu')
+  assert.equal(editor.button('Verwerfen').disabled, false)
 })
 
 test('update keeps the current profile name and creation also works without edit permission or a reference', async () => {

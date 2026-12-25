@@ -22,7 +22,6 @@ interface ProfileFormProps {
   read_only: boolean
   direction: string | null
   on_cancel: () => void
-  on_close?: () => void
   on_saved: (profile: Profile) => void
   on_created: (profile: Profile) => void
 }
@@ -38,7 +37,7 @@ function can_derive_profile(reference: ProfileReference | null | undefined, prof
 }
 
 function profile_header(on_cancel: () => void, updating: boolean, disabled: boolean, on_save: () => void,
-  on_close?: () => void, title?: string) {
+  on_discard: () => void, discard_disabled: boolean, title?: string) {
   return <header className="module-settings-header">
     <Button label="Zurück" icon="arrow-left" size="md" icon_only on_click={on_cancel} />
     <span className="module-node-icon"><Icon name="settings" size="sm" /></span>
@@ -46,7 +45,7 @@ function profile_header(on_cancel: () => void, updating: boolean, disabled: bool
     <span className="module-settings-header-spacer" />
     <Button label={updating ? 'Profil aktualisieren' : 'Neues Profil anlegen'} variant={disabled ? 'normal' : 'primary'}
       on_click={on_save} disabled={disabled} title={title} />
-    {on_close && <Button label="Schließen" icon="close" icon_only size="md" on_click={on_close} />}
+    <Button label="Verwerfen" icon="undo" size="md" on_click={on_discard} disabled={discard_disabled} />
   </header>
 }
 
@@ -75,7 +74,7 @@ export function EditModuleProfile({ reference, ...props }: EditModuleProfileProp
   const selected_name = props.reference_name ?? props.update_target?.name ?? ''
   const updating = Boolean(selected_name) && (props.initial_name ?? selected_name).trim() === selected_name.trim()
   return <>
-    {profile_header(props.on_cancel, updating, true, () => {}, props.on_close)}
+    {profile_header(props.on_cancel, updating, true, () => {}, () => {}, true)}
     <div className="module-settings-viewport">
       <div className={`module-settings-body${props.direction ? ` page-${props.direction}` : ''}`}>
         <div className="module-settings-preset-page">
@@ -93,9 +92,10 @@ interface ModuleProfileFormProps extends ProfileFormProps {
 
 /** Edit the profile name and values; one action updates the output's profile or creates a new one. */
 export function ModuleProfileForm({ kind, module_type_id, profiles, update_target, reference_name, initial_name, reference, initial_values,
-  read_only, direction, on_cancel, on_close, on_saved, on_created }: ModuleProfileFormProps) {
+  read_only, direction, on_cancel, on_saved, on_created }: ModuleProfileFormProps) {
   const selected_name = reference_name ?? update_target?.name ?? ''
-  const [name, set_name] = useState(initial_name ?? selected_name)
+  const initial_name_value = initial_name ?? selected_name
+  const [name, set_name] = useState(initial_name_value)
   const [initial] = useState(() => normalize_profile_values(kind.fields, initial_values ?? default_profile_values(kind), 'load'))
   const [values, set_values] = useState(initial)
   const [server_errors, set_server_errors] = useState<Record<string, string>>({})
@@ -118,6 +118,9 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, update_targe
   const valid_values = !profile_save_blocked(kind.fields, values) && Object.keys(required_errors).length === 0
     && (validation.status === 'valid' || validation.status === 'unavailable')
   const changed = !updating || !settings_equal_without_layout(prune_profile_values(kind.fields, values), prune_profile_values(kind.fields, initial))
+  const draft_changed = name !== initial_name_value
+    || !settings_equal_without_layout(prune_profile_values(kind.fields, values), prune_profile_values(kind.fields, initial))
+  const discard_disabled = read_only || saving || !draft_changed
   const can_derive = can_derive_profile(reference, profiles)
   const allowed = updating ? Boolean(update_target) : can_derive && Boolean(trimmed_name) && !visible_name_error
   const can_save = !read_only && !saving && valid_values && changed && allowed
@@ -133,9 +136,10 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, update_targe
     pending.current?.abort()
     on_cancel()
   }
-  const close = () => {
-    pending.current?.abort()
-    on_close?.()
+  const discard = () => {
+    set_name(initial_name_value)
+    set_values(initial)
+    clear_errors()
   }
 
   const save = async () => {
@@ -175,7 +179,7 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, update_targe
   }
 
   return <>
-    {profile_header(leave, updating, !can_save, save, close, title)}
+    {profile_header(leave, updating, !can_save, save, discard, discard_disabled, title)}
     <div className="module-settings-viewport">
       <div className={`module-settings-body${direction ? ` page-${direction}` : ''}`}>
         <div className="module-settings-preset-page">

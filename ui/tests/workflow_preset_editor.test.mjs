@@ -354,18 +354,65 @@ test('unavailable preset creation uses the visible standard base and explains wh
   }
 })
 
-test('the module settings header close button invokes on_close', () => {
+test('the module settings header has a disabled Verwerfen button without module changes or draft', () => {
   const panel = lock_panel(async () => ({ locked_keys: [], hidden_keys: [] }), {
-    id: 'close-module', type_id: 'transcode', name: 'Transcode', settings: { quality: 5 }, preset: null,
+    id: 'discard-module', type_id: 'transcode', name: 'Transcode', settings: { quality: 5 }, preset: null,
   })
-  let closed = 0
   panel.props.sidebar = true
-  panel.props.on_close = () => { closed++ }
   const tree = panel.render()
-  const close_button = panel_nodes(tree, node => node.type === 'Button' && node.props.label === 'Schließen')[0]
-  assert.equal(close_button.props.icon, 'close')
-  close_button.props.on_click()
-  assert.equal(closed, 1)
+  assert.equal(panel_nodes(tree, node => node.type === 'Button' && node.props.label === 'Schließen').length, 0)
+  const discard = panel_nodes(tree, node => node.type === 'Button' && node.props.label === 'Verwerfen')[0]
+  assert.equal(discard.props.icon, 'undo')
+  assert.equal(discard.props.size, 'md')
+  assert.equal(discard.props.icon_only, undefined)
+  assert.equal(discard.props.disabled, true)
+  panel.cleanup()
+})
+
+test('the Verwerfen button invokes on_discard once when module changes are discardable', () => {
+  const panel = lock_panel(async () => ({ locked_keys: [], hidden_keys: [] }), {
+    id: 'discard-enabled', type_id: 'transcode', name: 'Transcode', settings: { quality: 5 }, preset: null,
+  })
+  let discarded = 0
+  Object.assign(panel.props, { sidebar: true, can_discard: true, on_discard: () => { discarded++ } })
+  const tree = panel.render()
+  const button = panel_nodes(tree, node => node.type === 'Button' && node.props.label === 'Verwerfen')[0]
+  assert.equal(button.props.disabled, false)
+  button.props.on_click()
+  assert.equal(discarded, 1)
+  panel.cleanup()
+})
+
+test('a preset-name draft enables Verwerfen and is cleared without discarding the module', () => {
+  const module = {
+    id: 'draft-module', type_id: 'transcode', name: 'Standard', description: 'Standardbeschreibung',
+    settings: { quality: 5, _preset: { id: 'standard', revision: 1 } },
+    preset: { id: 'standard', revision: 1, current_revision: 1, locked_keys: [], hidden_keys: [] },
+  }
+  const panel = lock_panel(async () => ({ locked_keys: [], hidden_keys: [] }), module)
+  Object.assign(panel.props, { sidebar: true, can_discard: false })
+  panel.state.preset_data = [standard]
+  const initial = panel.render()
+  const name = panel_nodes(initial, node => node.type === 'input' && node.props.id === 'editor-preset-name')[0]
+  name.props.onChange({ target: { value: 'Entwurf' } })
+  const drafted = panel.render()
+  const discard = panel_nodes(drafted, node => node.type === 'Button' && node.props.label === 'Verwerfen')[0]
+  assert.equal(discard.props.disabled, false)
+  discard.props.on_click()
+  assert.equal(panel.state.values.some(value => value?.key === JSON.stringify(['draft-module', 'standard', 1])), false)
+  const cleared = panel_nodes(panel.render(), node => node.type === 'input' && node.props.id === 'editor-preset-name')[0]
+  assert.equal(cleared.props.value, 'Standard')
+  assert.equal(panel.state.changes, 0)
+  panel.cleanup()
+})
+
+test('the Verwerfen button stays disabled in read-only mode', () => {
+  const panel = lock_panel(async () => ({ locked_keys: [], hidden_keys: [] }), {
+    id: 'readonly-discard', type_id: 'transcode', name: 'Transcode', settings: { quality: 5 }, preset: null,
+  })
+  Object.assign(panel.props, { sidebar: true, read_only: true, can_discard: true, on_discard() { assert.fail('read-only panel must not discard') } })
+  const button = panel_nodes(panel.render(), node => node.type === 'Button' && node.props.label === 'Verwerfen')[0]
+  assert.equal(button.props.disabled, true)
   panel.cleanup()
 })
 
@@ -876,6 +923,8 @@ test('a non-admin profile subpage closes while the locks are unknown', async () 
   panel.render(); await panel_flush()
   panel.state.values[2] = { stack: [{ kind: 'module' }, { kind: 'profile', mode: 'edit', setting_key: 'outputs', row_id: 'row', column_key: 'profile', profile_kind: 'transcode' }], direction: null }
   const tree = panel.render()
+  const discard = panel_nodes(tree, node => node.type === 'Button' && node.props.label === 'Verwerfen')[0]
+  assert.equal(discard.props.disabled, true)
   assert.equal(panel_nodes(tree, node => node.type === 'EditModuleProfile').length, 0)
   assert.ok(JSON.stringify(tree).includes('Modul'))
   panel.cleanup()
@@ -1212,6 +1261,24 @@ function preset_action_panel(role = 'user', { hidden_keys = ['_preset'], name = 
   const alert = text => panel_nodes(panel.render(), node => node.props?.role === 'alert' && node.props.children === text).length
   return { panel, preset, module, update, create, name_field, description_field, alert }
 }
+
+test('module settings Verwerfen stays disabled while a preset save is pending', async () => {
+  const { panel, update } = preset_action_panel()
+  const pending = Promise.withResolvers()
+  panel.props.can_discard = true
+  panel.props.on_discard = () => assert.fail('a pending preset save must not discard')
+  panel.state.update_preset = () => pending.promise
+  try {
+    const saving = update().on_click()
+    await panel_flush()
+    assert.equal(panel_nodes(panel.render(), node => node.type === 'Button' && node.props.label === 'Verwerfen')[0].props.disabled, true)
+    pending.resolve({ id: 'owned', revision: 2, name: 'Proxy', description: 'Unverändert' })
+    await saving
+    assert.equal(panel_nodes(panel.render(), node => node.type === 'Button' && node.props.label === 'Verwerfen')[0].props.disabled, false)
+  } finally {
+    panel.cleanup()
+  }
+})
 
 test('own preset updates the associated preset and notifies exactly once', async () => {
   const { panel, preset, update, create } = preset_action_panel()
@@ -1703,4 +1770,35 @@ test('a preset without derive permission disables new preset creation with an ex
   assert.equal(create.props.disabled, true)
   assert.equal(create.props.title, 'Aus diesem Preset darf kein neues Preset angelegt werden')
   panel.cleanup()
+})
+
+
+test('Verwerfen is the last module-header action after preset update or creation', () => {
+  const assert_header_order = (tree, action_label) => {
+    const header = panel_nodes(tree, node => node.type === 'header')[0]
+    const children = [header.props.children].flat().filter(Boolean)
+    const discard_index = children.findIndex(child => child.type === 'Button' && child.props.label === 'Verwerfen')
+    assert.equal(discard_index, children.length - 1)
+    assert.equal(children[discard_index - 1]?.type, 'Button')
+    assert.equal(children[discard_index - 1]?.props.label, action_label)
+  }
+
+  const updating = preset_action_panel()
+  try {
+    assert_header_order(updating.panel.render(), 'Preset aktualisieren')
+  } finally {
+    updating.panel.cleanup()
+  }
+
+  const creating = lock_panel(async () => ({ locked_keys: [], hidden_keys: [] }), {
+    id: 'new-preset-header', type_id: 'transcode', name: 'Transcode', settings: { quality: 5 }, preset: null,
+  })
+  creating.props.sidebar = true
+  creating.state.preset_data = []
+  creating.state.all_presets = []
+  try {
+    assert_header_order(creating.render(), 'Neues Preset anlegen')
+  } finally {
+    creating.cleanup()
+  }
 })

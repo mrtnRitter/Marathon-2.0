@@ -33,7 +33,8 @@ interface Props {
   width: number
   on_width_change: (width: number) => void
   on_profile_mask_open_change?: (open: boolean) => void
-  on_close?: () => void
+  can_discard?: boolean
+  on_discard?: () => void
 }
 
 interface SettingsFormProps {
@@ -42,7 +43,8 @@ interface SettingsFormProps {
   read_only?: boolean
   sidebar?: boolean
   on_profile_mask_open_change?: Props['on_profile_mask_open_change']
-  on_close?: Props['on_close']
+  can_discard?: Props['can_discard']
+  on_discard?: Props['on_discard']
 }
 
 interface Navigation {
@@ -97,7 +99,7 @@ export function preset_lock_load_result(revision: Pick<PresetRevision, 'locked_k
 }
 
 /** Settings form generated from the module type description. */
-export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar = false, on_profile_mask_open_change, on_close }: SettingsFormProps) {
+export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar = false, on_profile_mask_open_change, can_discard = false, on_discard }: SettingsFormProps) {
   const module_ref = useRef(data.module)
   module_ref.current = data.module
   const [focus_key, set_focus_key] = useState<string | null>(null)
@@ -343,8 +345,21 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const name_locked = !unavailable_preset && Boolean(current_preset_ref) && preset_display.locked
   const meta_key = JSON.stringify([data.module.id, current_preset_ref?.id ?? null, current_preset_ref?.revision ?? null])
   const meta = meta_draft?.key === meta_key ? meta_draft : null
-  const preset_name = meta?.name ?? listed_preset?.name ?? data.module.name ?? ''
-  const preset_description = meta?.description ?? listed_preset?.description ?? data.module.description ?? ''
+  const preset_name_without_draft = listed_preset?.name ?? data.module.name ?? ''
+  const preset_description_without_draft = listed_preset?.description ?? data.module.description ?? ''
+  const preset_name = meta?.name ?? preset_name_without_draft
+  const preset_description = meta?.description ?? preset_description_without_draft
+  const meta_changed = meta !== null && (
+    (meta.name !== undefined && meta.name !== preset_name_without_draft)
+    || (meta.description !== undefined && meta.description !== preset_description_without_draft)
+  )
+  const discard_disabled = read_only || !on_change || saving_preset || !(can_discard || meta_changed)
+  const discard = () => {
+    set_meta_draft(null)
+    set_preset_field_errors({})
+    set_preset_save_error(null)
+    if (can_discard) on_discard?.()
+  }
   const trimmed_preset_name = preset_name.trim()
   const updating = name_locked || (listed_preset !== undefined && trimmed_preset_name === (listed_preset.name ?? '').trim())
   const meta_errors = validate_preset_input(preset_name, preset_description)
@@ -642,7 +657,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     return <EditModuleProfile key={JSON.stringify([displayed_page, profile_reference?.id, profile_reference?.revision])}
       reference={profile_reference} kind={profile_kind} module_type_id={data.module_type.id} profiles={profiles ?? []}
       update_target={profile_update_target} reference_name={profile_reference_name} initial_name={displayed_page.mode === 'new' ? '' : profile_reference_name}
-      read_only={!editable_page} direction={direction} on_close={on_close}
+      read_only={!editable_page} direction={direction}
       on_cancel={back} on_saved={accept_edited_profile} on_created={accept_created_profile} />
   }
   const root = displayed_page.kind === 'module'
@@ -662,7 +677,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
       {root && show_preset_actions && <Button label={updating ? 'Preset aktualisieren' : 'Neues Preset anlegen'}
         variant={save_preset_disabled ? 'normal' : 'primary'} disabled={save_preset_disabled} title={save_preset_title} on_click={save_preset} />}
       {!root && <Button label={profile_updating ? 'Profil aktualisieren' : 'Neues Profil anlegen'} variant="normal" disabled on_click={() => {}} />}
-      {on_close && <Button label="Schließen" icon="close" icon_only size="md" on_click={on_close} />}
+      {sidebar && <Button label="Verwerfen" icon="undo" size="md" on_click={discard} disabled={discard_disabled || !root} />}
     </header>
     <div className="module-settings-viewport">
       <div key={JSON.stringify(displayed_page)} className={`module-settings-body${direction ? ` page-${direction}` : ''}`}>
@@ -673,7 +688,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   </>
 }
 
-export function ModuleSettingsPanel({ data, on_change, read_only = false, width, on_width_change, on_profile_mask_open_change, on_close }: Props) {
+export function ModuleSettingsPanel({ data, on_change, read_only = false, width, on_width_change, on_profile_mask_open_change, can_discard, on_discard }: Props) {
   const drag = useRef<{ pointer_id: number; start_x: number; start_width: number } | null>(null)
   const [resizing, set_resizing] = useState(false)
 
@@ -706,7 +721,7 @@ export function ModuleSettingsPanel({ data, on_change, read_only = false, width,
         onLostPointerCapture={end_drag}
       />
       <ModuleSettingsForm key={data.module.id} data={data} on_change={on_change} read_only={read_only} sidebar on_profile_mask_open_change={on_profile_mask_open_change}
-        on_close={on_close} />
+        can_discard={can_discard} on_discard={on_discard} />
     </aside>
   )
 }

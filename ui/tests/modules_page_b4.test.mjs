@@ -388,3 +388,66 @@ test('Module: Preset- und Profiltabellen teilen Spaltenbreiten nach dem längste
   const name_cell = find(setup()(), node => node.type === 'td' && node.props.children?.props?.className === 'list-name')
   assert.equal(name_cell.props.className, undefined)
 })
+
+test('F78: Klick auf einen Namen wählt nur diese Zeile seitenweit und öffnet sie', () => {
+  const other_preset = { ...preset, id: 'other-preset', name: 'Anderes Preset' }
+  const other_profile = { ...profile, id: 'other-profile', name: 'Anderes Profil' }
+  const entries = [
+    { kind: 'preset', entry: preset, panel_type: 'PresetPanel' },
+    { kind: 'profile', entry: profile, panel_type: 'ProfilePanel' },
+  ]
+
+  for (const { kind, entry, panel_type } of entries) {
+    const render = setup({ presets: [preset, other_preset], profiles: [profile, other_profile] })
+    const row_for = (tree, item) => find(tree, node => node.type === 'tr' &&
+      find(node, child => child.type === 'button' && child.props.children === item.name))
+    const selected_names = tree => find_all(tree, node => node.type === 'tr' && node.props.className === 'selected')
+      .map(row => find(row, child => child.type === 'button')?.props.children)
+    const initial = render()
+    row_for(initial, other_preset).props.onClick()
+    const with_preset = render()
+    find(row_for(with_preset, other_profile), node => node.props.type === 'checkbox')
+      .props.onChange({ currentTarget: { checked: true } })
+    assert.deepEqual(selected_names(render()), [other_preset.name, other_profile.name])
+
+    const row = row_for(render(), entry)
+    const name = find(row, node => node.type === 'button' && node.props.children === entry.name)
+    let stopped = false
+    name.props.onClick({ stopPropagation() { stopped = true } })
+    const updated = render()
+    assert.equal(stopped, true)
+    assert.deepEqual(selected_names(updated), [entry.name])
+    const panel = find(updated, node => node.type === panel_type)
+    assert.equal(panel?.props[kind], entry)
+    assert.equal(panel?.props.module_type, module_type)
+  }
+})
+
+test('F78: Klick auf einen nicht auswählbaren Namen leert die seitenweite Auswahl', () => {
+  const other_preset = { ...preset, id: 'other-preset', name: 'Anderes Preset' }
+  const other_profile = { ...profile, id: 'other-profile', name: 'Anderes Profil' }
+  const inaccessible_preset = { ...preset, id: 'inaccessible-preset', name: 'Gesperrtes Preset', can_edit: false, can_share: false }
+  const inaccessible_profile = { ...profile, id: 'inaccessible-profile', name: 'Gesperrtes Profil', can_edit: false, can_share: false }
+
+  for (const { kind, entry, panel_type } of [
+    { kind: 'preset', entry: inaccessible_preset, panel_type: 'PresetPanel' },
+    { kind: 'profile', entry: inaccessible_profile, panel_type: 'ProfilePanel' },
+  ]) {
+    const render = setup({ presets: [other_preset, inaccessible_preset], profiles: [other_profile, inaccessible_profile] })
+    const row_for = (tree, item) => find(tree, node => node.type === 'tr' &&
+      find(node, child => child.type === 'button' && child.props.children === item.name))
+    const selected_names = tree => find_all(tree, node => node.type === 'tr' && node.props.className === 'selected')
+      .map(row => find(row, child => child.type === 'button')?.props.children)
+    row_for(render(), other_preset).props.onClick()
+    find(row_for(render(), other_profile), node => node.props.type === 'checkbox')
+      .props.onChange({ currentTarget: { checked: true } })
+    assert.deepEqual(selected_names(render()), [other_preset.name, other_profile.name])
+
+    const name = find(row_for(render(), entry), node => node.type === 'button' && node.props.children === entry.name)
+    name.props.onClick({ stopPropagation() {} })
+    const updated = render()
+    assert.deepEqual(selected_names(updated), [])
+    const panel = find(updated, node => node.type === panel_type)
+    assert.equal(panel?.props[kind], entry)
+  }
+})

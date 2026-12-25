@@ -79,7 +79,7 @@ function ProfilesSection({ module_type, profiles, column_widths, selected, on_se
                   {can_select && <input type="checkbox" aria-label={`Profil ${profile.name} auswählen`} checked={is_selected}
                     onChange={event => on_selection_change(event.currentTarget.checked ? [...selected, profile.id] : selected.filter(id => id !== profile.id))} />}
                 </td>
-                <td><button type="button" className="list-name" onClick={event => { event.stopPropagation(); on_open(profile) }} onDoubleClick={event => event.stopPropagation()}>{profile.name}</button></td>
+                <td><button type="button" className="list-name" onClick={event => { event.stopPropagation(); on_row_select(can_select ? profile.id : null); on_open(profile) }} onDoubleClick={event => event.stopPropagation()}>{profile.name}</button></td>
                 {multiple_kinds && <td>{kind_labels.get(profile.kind) ?? profile.kind}</td>}
                 <td>{owner_label(profile.owner)}</td>
                 <td>{profile_share_label(profile)}</td>
@@ -333,7 +333,7 @@ export function ModulesPage() {
                               {selectable && <input type="checkbox" aria-label={`Preset ${preset.name} auswählen`} checked={selected}
                                 onChange={event => set_selected_preset_ids(event.currentTarget.checked ? [...selected_preset_ids.filter(id => selectable_preset_ids.includes(id)), preset.id] : selected_preset_ids.filter(id => id !== preset.id))} />}
                             </td>
-                            <td><button type="button" className="list-name" onClick={event => { event.stopPropagation(); set_panel_state({ module_type: selected_module, preset }) }} onDoubleClick={event => event.stopPropagation()}>{preset.name}</button></td>
+                            <td><button type="button" className="list-name" onClick={event => { event.stopPropagation(); select_only('preset', selectable ? preset.id : null); set_panel_state({ module_type: selected_module, preset }) }} onDoubleClick={event => event.stopPropagation()}>{preset.name}</button></td>
                             <td>{owner_label(preset.owner)}</td>
                             <td>{preset_share_text(preset)}</td>
                             <td>{preset.revision}</td>

@@ -34,6 +34,7 @@ import { notice_hints } from '../../lib/module_notices'
 import { centered_viewport, centering_target_id, create_centering_scheduler, insert_position, visible_area } from '../../lib/canvas_placement'
 import { covered_node_ids, ignore_select_changes, to_flow_rect } from './selection'
 import { ModuleSettingsPanel } from './ModuleSettingsPanel'
+import { discard_module, module_baseline, module_discard_changed, update_inserted_baseline } from './module_discard'
 import { connection_points } from './handle_geometry'
 import './editor.css'
 
@@ -157,6 +158,7 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
   }, [settings_width])
   const initial_nodes = to_nodes(graph, module_types)
   const [nodes, set_nodes, on_nodes_change] = useNodesState<ModuleFlowNode>(initial_nodes)
+  const inserted_baselines = useRef(new Map<string, WorkflowModule>())
   const palette_profiles = useRef(create_palette_profile_updates((ids, signal) => get_profile_refs(ids, { quiet: true, signal }))).current
   const palette_index = useRef(0)
   useLayoutEffect(() => () => palette_profiles.cancel(), [palette_profiles])
@@ -307,6 +309,13 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
   }), [nodes, notice_store, notice_version])
   const inspected_node = nodes.find(node => node.id === inspected_id && node.data.module.locked)
   const settings_open = editing && (selected_nodes.length === 1 || (selected_nodes.length === 0 && inspected_node !== undefined))
+  const settings_node = selected_nodes.length === 1 ? selected_nodes[0] : null
+  const settings_baseline = settings_node ? module_baseline(graph.modules, inserted_baselines.current, settings_node.id) : null
+  const can_discard_settings = Boolean(editing && settings_node && settings_baseline
+    && module_discard_changed(settings_node.data.module, settings_baseline))
+  const discard_settings = () => {
+    if (settings_node && settings_baseline) apply_settings(discard_module(settings_node.data.module, settings_baseline))
+  }
   const centering_node_id = centering_target_id(
     mode,
     editing,
@@ -346,12 +355,6 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
   useEffect(() => () => on_settings_open_change?.(false), [on_settings_open_change])
   useEffect(() => { centering_scheduler_ref.current?.set_target(centering_node_id) }, [centering_node_id])
   useEffect(() => () => centering_scheduler_ref.current?.dispose(), [])
-
-  const close_settings = useCallback(() => {
-    set_nodes(current => current.map(node => node.selected ? { ...node, selected: false } : node))
-    set_inspected_id(null)
-    if (!editing) set_activity_node(null)
-  }, [editing, set_nodes])
 
   const save_graph_input = async (input: GraphInput) => {
     const current_token = lock_token_ref.current
@@ -414,6 +417,7 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
 
   const reset = () => {
     palette_profiles.cancel()
+    inserted_baselines.current.clear()
     const reset_nodes = to_nodes(graph, module_types)
     const reset_locked_ids = locked_ids(reset_nodes)
     locked_module_ids.current = reset_locked_ids
@@ -512,6 +516,7 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
     module.name = drag_data.module_name
     module.description = drag_data.module_description
     if (preset) module.settings = new_module_settings(module_type.settings, preset)
+    inserted_baselines.current.set(module.id, structuredClone(module))
     set_nodes(current => [...current, create_node(module, module_type)])
     set_dirty(true)
     if (!Array.isArray(preset?.locked_keys) || !Array.isArray(preset.hidden_keys)) return
@@ -519,11 +524,20 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
     if (rule_keys.some(key => typeof key !== 'string')) return
     const skip_keys = new Set(rule_keys)
     palette_profiles.start(module.id, module_type, module.settings, () => {
+      const previous_baseline = inserted_baselines.current.get(module.id)
+      const profile_settings = palette_profiles.apply(module.id, module.settings)
+      update_inserted_baseline(inserted_baselines.current, module.id, () => profile_settings)
       set_nodes(current => current.map(node => {
         if (node.id !== module.id) return node
-        const settings = palette_profiles.apply(node.id, node.data.module.settings)
-        if (settings === node.data.module.settings) return node
-        return { ...node, data: { ...node.data, module: { ...node.data.module, settings } } }
+        const current_module = node.data.module
+        const current_baseline = inserted_baselines.current.get(node.id)
+        if (previous_baseline && current_baseline && !module_discard_changed(current_module, previous_baseline)) {
+          const restored_module = discard_module(current_module, current_baseline)
+          return { ...node, data: { ...node.data, module: restored_module } }
+        }
+        const settings = palette_profiles.apply(node.id, current_module.settings)
+        if (settings === current_module.settings) return node
+        return { ...node, data: { ...node.data, module: { ...current_module, settings } } }
       }))
     }, skip_keys)
   }
@@ -669,7 +683,11 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
                   isValidConnection={is_valid_connection}
                   onNodeClick={on_node_click}
                   onNodeDoubleClick={on_node_double_click}
-                  onPaneClick={() => { set_inspected_id(null); if (!editing) set_activity_node(null) }}
+                  onPaneClick={() => {
+                    set_nodes(current => current.map(node => node.selected ? { ...node, selected: false } : node))
+                    set_inspected_id(null)
+                    if (!editing) set_activity_node(null)
+                  }}
                   onSelectionChange={({ nodes: selection }) => { if (selection.length > 0) set_inspected_id(null) }}
                   onBeforeDelete={on_before_delete}
                   nodesDraggable={editing}
@@ -693,10 +711,10 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
               </EdgeBridgeProvider>
             </div>
             {editing && selected_nodes.length === 1 && (
-              <ModuleSettingsPanel key={selected_nodes[0].id} data={selected_nodes[0].data} on_change={apply_settings} width={settings_width} on_width_change={width => set_settings_width(clamp_settings_width(width))} on_profile_mask_open_change={on_profile_mask_open_change} on_close={close_settings} />
+              <ModuleSettingsPanel key={selected_nodes[0].id} data={selected_nodes[0].data} on_change={apply_settings} width={settings_width} on_width_change={width => set_settings_width(clamp_settings_width(width))} on_profile_mask_open_change={on_profile_mask_open_change} can_discard={can_discard_settings} on_discard={discard_settings} />
             )}
             {editing && selected_nodes.length === 0 && inspected_node && (
-              <ModuleSettingsPanel key={inspected_node.id} data={inspected_node.data} on_change={apply_settings} width={settings_width} on_width_change={width => set_settings_width(clamp_settings_width(width))} on_profile_mask_open_change={on_profile_mask_open_change} on_close={close_settings} read_only />
+              <ModuleSettingsPanel key={inspected_node.id} data={inspected_node.data} on_change={apply_settings} width={settings_width} on_width_change={width => set_settings_width(clamp_settings_width(width))} on_profile_mask_open_change={on_profile_mask_open_change} can_discard={false} read_only />
             )}
           </div>
         </div>

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { discard_module, module_baseline, module_discard_changed } from '../src/features/workflow-editor/module_discard.ts'
 import * as jsx_runtime from 'react/jsx-runtime'
 import { transformSync } from 'rolldown/utils'
 import { button_class_name } from '../src/lib/button.ts'
@@ -120,11 +121,14 @@ test('H1 start prompt puts cancel left and every start action in the footer', ()
   assert.doesNotMatch(panel, /<Button label={start_prompt\.here\.label}/)
 })
 
-function render_editor({ mode = 'edit', can_edit = true, actions_slot = {}, nodes = [] } = {}) {
+function render_editor({ mode = 'edit', can_edit = true, actions_slot = {}, nodes = [], graph, initial_edges = [], module_types = [],
+  module_outputs_fn = () => [], prune_connections_fn = connections => connections } = {}) {
   const state = []
   let cursor = 0
   let node_state = null
+  let edge_state = null
   const set_node_state = value => { node_state = typeof value === 'function' ? value(node_state) : value }
+  const set_edge_state = value => { edge_state = typeof value === 'function' ? value(edge_state) : value }
   const portals = new Map()
   const noop = () => {}
   const Provider = 'context-stub'
@@ -147,15 +151,16 @@ function render_editor({ mode = 'edit', can_edit = true, actions_slot = {}, node
       useNodesState: initial_nodes => {
         if (node_state === null) node_state = initial_nodes
         return [node_state, set_node_state, noop]
-      }, useEdgesState: edges => [edges, noop],
+      }, useEdgesState: edges => { if (edge_state === null) edge_state = edges; return [edge_state, set_edge_state, noop] },
       useUpdateNodeInternals: () => noop, useReactFlow: () => ({}),
       useStoreApi: () => ({ getState: () => ({}) }), useStore: () => null,
     },
     './ModuleNode': { ModuleNode: 'module-stub', LocalHintsContext: {} },
     './ModuleSettingsPanel': { ModuleSettingsPanel: 'settings-stub' },
+    './module_discard': { discard_module, module_baseline, module_discard_changed, update_inserted_baseline: () => {} },
     '../../lib/module_notices': { notice_hints: () => [] },
     '../../lib/module_settings': { has_setting_errors: () => false },
-    '../../lib/module_outputs': { module_outputs: () => [] },
+    '../../lib/module_outputs': { module_outputs: module_outputs_fn, prune_connections: prune_connections_fn },
     '../../lib/canvas_placement': {
       centered_viewport: () => ({}), centering_target_id: () => null,
       create_centering_scheduler: () => ({ set_target: noop, dispose: noop }),
@@ -166,23 +171,23 @@ function render_editor({ mode = 'edit', can_edit = true, actions_slot = {}, node
     '../../lib/presets': {},
     './editor_types': { EditorActionsContext: { Provider }, EditorModeContext: { Provider } },
     './graph_mapping': {
-      to_nodes: () => nodes, to_edges: () => [], locked_ids: () => new Set(),
+      to_nodes: () => nodes, to_edges: () => initial_edges, locked_ids: () => new Set(),
       lock_edges: edges => edges, view_nodes: nodes => nodes,
     },
-    './connections': { reconnectable_edge_ids: () => new Set() },
+    './connections': { edge_view: (_editing, edge) => edge, reconnectable_edge_ids: () => new Set() },
     './selection': { ignore_select_changes: () => false },
   })
   const render = (status, lock_token = status === 'held' ? 'test-token' : null) => {
     cursor = 0
     portals.clear()
-    return Editor({ graph: { workflow_id: 'workflow' }, module_types: [], mode, can_edit,
+    return Editor({ graph: graph ?? { workflow_id: 'workflow', version: 1, modules: nodes.map(node => node.data?.module).filter(Boolean), connections: [] }, module_types, mode, can_edit,
       lock_state: { status }, lock_token, header_slots: { actions: actions_slot } })
   }
   const make_dirty = () => {
     const flow = [...descendants(render('held'))].find(node => node.type === 'flow-stub')
     flow.props.onNodesChange([{ type: 'position', id: 'module' }])
   }
-  return { render, make_dirty, actions: () => portals.get(actions_slot), settings_panel: () => [...descendants(render('held'))].find(node => node.type === 'settings-stub'), node_state: () => node_state }
+  return { render, make_dirty, actions: () => portals.get(actions_slot), settings_panel: () => [...descendants(render('held'))].find(node => node.type === 'settings-stub'), node_state: () => node_state, edge_state: () => edge_state }
 }
 
 const buttons = tree => [...descendants(tree)].filter(node => node.type === 'button')
@@ -294,7 +299,7 @@ test('E80: open module settings disable Save and Discard with the required toolt
   }
 })
 
-test('E81: closing read-only settings deselects nodes and clears inspected module', () => {
+test('E81: clicking the free canvas closes read-only settings and clears the inspected module', () => {
   const locked_node = {
     id: 'locked', selected: false,
     data: { module: { id: 'locked', locked: true, settings: {} }, module_type: { settings: [] } },
@@ -304,9 +309,40 @@ test('E81: closing read-only settings deselects nodes and clears inspected modul
   flow.props.onNodeClick({}, locked_node)
   const panel = editor.settings_panel()
   assert.equal(panel.props.read_only, true)
-  panel.props.on_close()
+  flow.props.onPaneClick()
   assert.equal(editor.settings_panel(), undefined)
   assert.deepEqual(editor.node_state().map(node => node.selected), [false])
+})
+
+test('discard preserves module connections when its restored settings keep the same outputs', () => {
+  const baseline = { id: 'source', type_id: 'transcode', name: 'Saved', description: 'Saved description',
+    position: { x: 10, y: 20 }, settings: { output: 'success', quality: 1 }, locked: false }
+  const current = { ...baseline, name: 'Draft', settings: { output: 'success', quality: 2 } }
+  const node = { id: current.id, selected: true, position: current.position,
+    data: { module: current, module_type: { id: 'transcode', settings: [] } } }
+  const edge = { id: 'source-success-target', source: 'source', sourceHandle: 'success', target: 'target', targetHandle: 'in' }
+  const editor = render_editor({
+    nodes: [node], graph: { workflow_id: 'workflow', version: 1, modules: [baseline], connections: [] }, initial_edges: [edge],
+    module_outputs_fn: (_type, settings) => [{ id: settings.output }],
+    prune_connections_fn: (connections, module_id, output_ids) => connections.filter(connection =>
+      connection.source_module_id !== module_id || output_ids.includes(connection.source_output_id)),
+  })
+  const panel = editor.settings_panel()
+  assert.equal(panel.props.can_discard, true)
+  panel.props.on_discard()
+  assert.deepEqual(editor.edge_state(), [edge])
+  assert.deepEqual(editor.node_state()[0].data.module.settings, baseline.settings)
+})
+
+test('clicking the free canvas closes editable module settings in edit mode', () => {
+  const node = { id: 'editable', selected: true,
+    data: { module: { id: 'editable', locked: false, settings: {} }, module_type: { settings: [] } } }
+  const editor = render_editor({ nodes: [node] })
+  const flow = [...descendants(editor.render('held'))].find(item => item.type === 'flow-stub')
+  assert.ok(editor.settings_panel())
+  flow.props.onPaneClick()
+  assert.equal(editor.settings_panel(), undefined)
+  assert.deepEqual(editor.node_state().map(item => item.selected), [false])
 })
 
 test('H4: Save and Discard are absent without edit permission or outside Edit', () => {
