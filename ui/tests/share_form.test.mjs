@@ -14,6 +14,11 @@ import {
 } from '../src/lib/share_form.ts'
 import * as share_form from '../src/lib/share_form.ts'
 
+test('share_impact_line formats the workflow and recipient, including All', () => {
+  assert.equal(share_form.share_impact_line({ workflow_id: 'w', workflow_name: 'Dailies', user_id: 'u', display_name: 'Anna' }), '„Dailies“ – Anna')
+  assert.equal(share_form.share_impact_line({ workflow_id: 'w', workflow_name: 'Dailies', user_id: null, display_name: 'Alle' }), '„Dailies“ – Alle')
+})
+
 const levels = ['view', 'use', 'edit']
 const directory = Array.from({ length: 10 }, (_, index) => ({
   id: `user_${index}`,
@@ -337,7 +342,7 @@ test('batch_access_shares posts the requested payload and forwards its deadline 
   const { createServer } = await import('vite')
   const server = await createServer({ root: new URL('..', import.meta.url).pathname, configFile: false, server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'silent' })
   try {
-    const { batch_access_shares, get_user_directory, set_access_shares } = await server.ssrLoadModule('/src/data/api.ts')
+    const { batch_access_shares, get_user_directory, post_share_impact, set_access_shares } = await server.ssrLoadModule('/src/data/api.ts')
     const body = {
       objects: [{ object_type: 'preset', object_id: 'preset_a' }, { object_type: 'profile', object_id: 'profile_b' }],
       set: [{ user_id: null, access: 'use' }],
@@ -355,6 +360,17 @@ test('batch_access_shares posts the requested payload and forwards its deadline 
       assert.equal(request.url, '/api/v1/access/shares/batch')
       assert.equal(request.options.method, 'POST')
       assert.deepEqual(JSON.parse(request.options.body), body)
+      assert.equal(request.options.signal, controller.signal)
+      const impact_body = { ...body, owner_user_id: 'owner_x' }
+      const impact_result = { workflow_shares: [{ workflow_id: 'workflow_x', workflow_name: 'Dailies', user_id: 'user_x', display_name: 'Anna' }] }
+      fetch_mock.mock.mockImplementation(async (url, options) => {
+        request = { url, options }
+        return new Response(JSON.stringify(impact_result), { headers: { 'Content-Type': 'application/json' } })
+      })
+      assert.deepEqual(await post_share_impact(impact_body, controller.signal), impact_result)
+      assert.equal(request.url, '/api/v1/access/shares/impact')
+      assert.equal(request.options.method, 'POST')
+      assert.deepEqual(JSON.parse(request.options.body), impact_body)
       assert.equal(request.options.signal, controller.signal)
       const workflow_shares = [{ user_id: null, access: 'view' }]
       await set_access_shares('workflow', 'workflow_a', workflow_shares, { signal: controller.signal })
@@ -419,7 +435,7 @@ test('removing only the All grant preserves individual grants', () => {
   assert.deepEqual(share_form.remove_merged_share(shares, null), [shares[1]])
 })
 
-async function batch_share_panel(api) {
+async function batch_share_panel(api, objects = [{ object_type: 'preset', object_id: 'preset' }]) {
   const { transformSync } = await import('rolldown/utils')
   const { with_timeout } = await import('../src/lib/with_timeout.ts')
   const path = '../src/components/ShareDialog.tsx'
@@ -456,7 +472,7 @@ async function batch_share_panel(api) {
   const resolve = name => modules[name] ?? { [name.slice(2)]: name.slice(2) }
   const ShareDialog = new Function('require', `${source}\nreturn ShareDialog`)(resolve)
   const props = {
-    objects: [{ object_type: 'preset', object_id: 'preset' }],
+    objects,
     on_close: () => state.closed++, on_changed: () => state.changed++,
   }
   const render = () => {
@@ -467,8 +483,9 @@ async function batch_share_panel(api) {
     return panel.props
   }
   const unmount = () => cells.forEach(cell => cell?.dispose?.())
+  const action = label => render().actions.find(item => item.label === label)
   render()
-  return { state, render, unmount }
+  return { state, render, action, unmount }
 }
 
 function find_child(node, predicate) {
@@ -539,6 +556,7 @@ test('batch share dialog lets admins change the owner of every entry before savi
   const panel = await batch_share_panel({
     get_user_directory: async () => directory,
     get_access_shares: async () => ({ owner: alice, shares: [] }),
+    post_share_impact: async body => { calls.push(['impact', body]); return { workflow_shares: [] } },
     set_access_owner: async (type, id, user_id) => { calls.push(['owner', type, id, user_id]) },
     batch_access_shares: async body => { calls.push(['batch', body]); return { objects: [] } },
   })
@@ -547,10 +565,176 @@ test('batch share dialog lets admins change the owner of every entry before savi
   assert.equal(owner().props.value, 'user_1')
   assert.equal(owner().props.disabled, false)
   owner().props.onChange({ target: { value: 'user_2' } })
-  await panel.render().actions.find(action => action.label === 'Speichern').on_click()
-  assert.deepEqual(calls, [['owner', 'preset', 'preset', 'user_2']])
+  await panel.action('Speichern').on_click()
+  assert.deepEqual(calls, [
+    ['impact', { objects: [{ object_type: 'preset', object_id: 'preset' }], set: [], remove: [], owner_user_id: 'user_2' }],
+    ['owner', 'preset', 'preset', 'user_2'],
+  ])
   assert.equal(panel.state.changed, 1)
   assert.equal(panel.state.closed, 1)
+  panel.unmount()
+})
+
+test('batch share dialog previews revocations and keeps the draft when returning', async () => {
+  const owner = { id: 'user_0', email: 'person0@example.com', display_name: 'Person 0' }
+  const impact_entry = { workflow_id: 'workflow', workflow_name: 'Dailies', user_id: 'user_1', display_name: 'Anna' }
+  const calls = []
+  const pending_impact = Promise.withResolvers()
+  const refreshed_impact = Promise.withResolvers()
+  let impact_requests = 0
+  const panel = await batch_share_panel({
+    get_user_directory: async () => directory,
+    get_access_shares: async () => ({ owner, shares: [{ user_id: 'user_1', email: 'person1@example.com', display_name: 'Anna', access: 'use' }] }),
+    post_share_impact: async body => {
+      calls.push(['impact', body])
+      impact_requests++
+      return impact_requests === 1 ? pending_impact.promise : refreshed_impact.promise
+    },
+    batch_access_shares: async body => { calls.push(['batch', body]); return { objects: [] } },
+  })
+  await flush_share_panel()
+  const remove = find_child({ props: { children: panel.render().children } }, node => node.props?.label === 'Freigabe entfernen')
+  assert.ok(remove)
+  remove.props.on_click()
+  const previewing = panel.action('Speichern').on_click()
+  await flush_share_panel()
+  assert.equal(panel.action('Speichern').disabled, true)
+  await panel.action('Speichern').on_click()
+  assert.equal(calls.length, 1)
+  pending_impact.resolve({ workflow_shares: [impact_entry] })
+  await previewing
+  assert.equal(panel.render().title, 'Freigaben entziehen?')
+  assert.deepEqual(panel.render().actions.map(action => action.label), ['Zurück', 'Entziehen'])
+  assert.equal(panel.action('Entziehen').danger, true)
+  assert.equal(find_child({ props: { children: panel.render().children } }, node => node.type === 'p').props.children,
+    'Diese Workflow-Freigaben entfallen, weil die Empfänger ein Preset oder Profil darin nicht mehr verwenden dürfen:')
+  assert.equal(find_child({ props: { children: panel.render().children } }, node => node.type === 'li').props.children,
+    '„Dailies“ – Anna')
+  assert.deepEqual(calls, [['impact', { objects: [{ object_type: 'preset', object_id: 'preset' }], set: [], remove: ['user_1'] }]])
+  await panel.action('Zurück').on_click()
+  const all_use = find_child({ props: { children: panel.render().children } }, node => node.props?.['aria-label'] === 'Verwendung')
+  all_use.props.onClick()
+  const refreshed_preview = panel.action('Speichern').on_click()
+  await flush_share_panel()
+  assert.deepEqual(calls[1], ['impact', {
+    objects: [{ object_type: 'preset', object_id: 'preset' }],
+    set: [{ user_id: null, access: 'use' }], remove: ['user_1'],
+  }])
+  assert.equal(calls.length, 2)
+  assert.equal(calls.filter(call => call[0] === 'batch').length, 0)
+  refreshed_impact.resolve({ workflow_shares: [impact_entry] })
+  await refreshed_preview
+  assert.equal(panel.render().title, 'Freigaben entziehen?')
+  const withdraw_action = panel.action('Entziehen')
+  const withdraw = withdraw_action.on_click()
+  assert.equal(panel.action('Entziehen').disabled, true)
+  const duplicate_withdraw = withdraw_action.on_click()
+  await Promise.all([withdraw, duplicate_withdraw])
+  assert.deepEqual(calls[2], ['batch', {
+    objects: [{ object_type: 'preset', object_id: 'preset' }],
+    set: [{ user_id: null, access: 'use' }], remove: ['user_1'],
+  }])
+  assert.equal(calls.filter(call => call[0] === 'batch').length, 1)
+  assert.equal(panel.state.changed, 1)
+  assert.equal(panel.state.closed, 1)
+  panel.unmount()
+})
+
+test('batch share dialog reports impact preview errors and does not save', async () => {
+  const owner = { id: 'user_0', email: 'person0@example.com', display_name: 'Person 0' }
+  let saves = 0
+  const panel = await batch_share_panel({
+    get_user_directory: async () => directory,
+    get_access_shares: async () => ({ owner, shares: [{ user_id: 'user_1', email: 'person1@example.com', display_name: 'Anna', access: 'use' }] }),
+    post_share_impact: async () => { throw new Error('Freigabeprüfung fehlgeschlagen') },
+    batch_access_shares: async () => { saves++; return { objects: [] } },
+  })
+  await flush_share_panel()
+  find_child({ props: { children: panel.render().children } }, node => node.props?.label === 'Freigabe entfernen').props.on_click()
+  await panel.action('Speichern').on_click()
+  assert.equal(saves, 0)
+  assert.equal(panel.state.changed, 0)
+  assert.equal(panel.state.closed, 0)
+  assert.equal(panel.action('Speichern').disabled, false)
+  assert.deepEqual(panel.state.notifications, ['Freigabeprüfung fehlgeschlagen'])
+  panel.unmount()
+})
+
+test('batch share dialog skips impact preview for workflow objects', async () => {
+  const owner = { id: 'user_0', email: 'person0@example.com', display_name: 'Person 0' }
+  const calls = []
+  const panel = await batch_share_panel({
+    get_user_directory: async () => directory,
+    get_access_shares: async () => ({ owner, shares: [{ user_id: 'user_1', email: 'person1@example.com', display_name: 'Anna', access: 'use' }] }),
+    post_share_impact: async body => { calls.push(['impact', body]); return { workflow_shares: [] } },
+    batch_access_shares: async body => { calls.push(['batch', body]); return { objects: [] } },
+  }, [{ object_type: 'workflow', object_id: 'workflow' }])
+  await flush_share_panel()
+  find_child({ props: { children: panel.render().children } }, node => node.props?.label === 'Freigabe entfernen').props.on_click()
+  await panel.action('Speichern').on_click()
+  assert.deepEqual(calls, [['batch', { objects: [{ object_type: 'workflow', object_id: 'workflow' }], set: [], remove: ['user_1'] }]])
+  assert.equal(panel.state.changed, 1)
+  assert.equal(panel.state.closed, 1)
+  panel.unmount()
+})
+
+test('batch share impact preview times out and ignores a late result', async ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const owner = { id: 'user_0', email: 'person0@example.com', display_name: 'Person 0' }
+  const pending = Promise.withResolvers()
+  let signal
+  let saves = 0
+  const panel = await batch_share_panel({
+    get_user_directory: async () => directory,
+    get_access_shares: async () => ({ owner, shares: [{ user_id: 'user_1', email: 'person1@example.com', display_name: 'Anna', access: 'use' }] }),
+    post_share_impact: (_body, next_signal) => { signal = next_signal; return pending.promise },
+    batch_access_shares: async () => { saves++; return { objects: [] } },
+  })
+  await flush_share_panel()
+  find_child({ props: { children: panel.render().children } }, node => node.props?.label === 'Freigabe entfernen').props.on_click()
+  const previewing = panel.action('Speichern').on_click()
+  await flush_share_panel()
+  mock.timers.tick(29_999)
+  await flush_share_panel()
+  assert.equal(signal.aborted, false)
+  mock.timers.tick(1)
+  await previewing
+  assert.equal(signal.aborted, true)
+  assert.equal(saves, 0)
+  assert.deepEqual(panel.state.notifications, ['Speichern dauert zu lange. Versuche es erneut.'])
+  pending.resolve({ workflow_shares: [] })
+  await flush_share_panel()
+  assert.equal(saves, 0)
+  panel.unmount()
+})
+
+test('closing the batch share dialog ignores a delayed impact preview without saving or switching pages', async () => {
+  const owner = { id: 'user_0', email: 'person0@example.com', display_name: 'Person 0' }
+  const pending = Promise.withResolvers()
+  const impact_entry = { workflow_id: 'workflow', workflow_name: 'Dailies', user_id: null, display_name: 'Alle' }
+  let signal
+  let saves = 0
+  const panel = await batch_share_panel({
+    get_user_directory: async () => directory,
+    get_access_shares: async () => ({ owner, shares: [{ user_id: 'user_1', email: 'person1@example.com', display_name: 'Anna', access: 'use' }] }),
+    post_share_impact: (_body, next_signal) => { signal = next_signal; return pending.promise },
+    batch_access_shares: async () => { saves++; return { objects: [] } },
+  })
+  await flush_share_panel()
+  find_child({ props: { children: panel.render().children } }, node => node.props?.label === 'Freigabe entfernen').props.on_click()
+  const previewing = panel.action('Speichern').on_click()
+  await flush_share_panel()
+  panel.render().on_close()
+  await previewing
+  assert.equal(signal.aborted, true)
+  assert.equal(saves, 0)
+  assert.equal(panel.state.closed, 1)
+  assert.deepEqual(panel.state.notifications, [])
+  pending.resolve({ workflow_shares: [impact_entry] })
+  await flush_share_panel()
+  assert.equal(panel.render().title.props.children[0].props.children, 'Teilen')
+  assert.equal(panel.action('Entziehen'), undefined)
+  assert.equal(saves, 0)
   panel.unmount()
 })
 
@@ -563,7 +747,7 @@ test('batch share dialog keeps the owner of entries owned by Server', async () =
   const loaded = panel.render()
   const field = find_child({ props: { children: loaded.children } }, node => node.props?.className === 'form-field share-dialog-owner')
   const owner = find_child({ props: { children: loaded.children } }, node => node.props?.id === 'share-owner')
-  assert.equal(field.props.title, 'Einträge von „Server“ behalten ihren Besitzer')
+  assert.equal(field.props.title, 'Dieser Besitzer kann nicht geändert werden')
   assert.equal(owner.props.disabled, true)
   panel.unmount()
 })

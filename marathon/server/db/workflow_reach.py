@@ -97,3 +97,62 @@ def require_usable_entries(
     labels = unusable_entries(connection, recipients, entry_ids)
     if labels:
         raise WorkflowReachError(f"Nicht für alle Empfänger freigegeben: {', '.join(labels)}")
+
+
+def revoke_unreachable_workflow_shares(
+    connection: Connection, entries: Mapping[str, Iterable[str]],
+) -> list[dict[str, Any]]:
+    """Remove workflow shares whose recipients lost access to referenced entries."""
+    affected = {kind: set(entries.get(kind, ())) for kind in ("preset", "profile")}
+    if not any(affected.values()):
+        return []
+
+    workflows = connection.execute(
+        text(
+            "SELECT DISTINCT workflow.id, workflow.name FROM workflows AS workflow "
+            "JOIN object_shares AS share ON share.object_type = 'workflow' "
+            "AND share.object_id = workflow.id WHERE workflow.deleted_at IS NULL "
+            "ORDER BY workflow.name, workflow.id"
+        )
+    ).mappings()
+    removed: list[dict[str, Any]] = []
+    for workflow in workflows:
+        entry_ids = workflow_entry_ids(current_modules(connection, workflow["id"]))
+        if not any(affected[kind] & entry_ids[kind] for kind in affected):
+            continue
+
+        shares = connection.execute(
+            text(
+                "SELECT share.user_id, recipient.display_name, recipient.email "
+                "FROM object_shares AS share LEFT JOIN users AS recipient ON recipient.id = share.user_id "
+                "WHERE share.object_type = 'workflow' AND share.object_id = :workflow_id"
+            ),
+            {"workflow_id": workflow["id"]},
+        ).mappings()
+        for share in shares:
+            recipient_id = share["user_id"]
+            if not unusable_entries(connection, [recipient_id], entry_ids):
+                continue
+            connection.execute(
+                text(
+                    "DELETE FROM object_shares WHERE object_type = 'workflow' "
+                    "AND object_id = :workflow_id AND user_id IS NOT DISTINCT FROM :user_id"
+                ),
+                {"workflow_id": workflow["id"], "user_id": recipient_id},
+            )
+            removed.append({
+                "workflow_id": workflow["id"],
+                "workflow_name": workflow["name"],
+                "user_id": recipient_id,
+                "display_name": "Alle" if recipient_id is None else str(
+                    share["display_name"] or share["email"] or ""
+                ),
+            })
+
+    removed.sort(key=lambda item: (
+        item["workflow_name"].casefold(),
+        0 if item["user_id"] is None else 1,
+        item["display_name"].casefold(),
+        item["workflow_id"],
+    ))
+    return removed

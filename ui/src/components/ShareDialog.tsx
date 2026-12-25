@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { batch_access_shares, get_access_shares, get_user_directory, set_access_owner, set_access_shares } from '../data/api'
+import { batch_access_shares, get_access_shares, get_user_directory, post_share_impact, set_access_owner, set_access_shares } from '../data/api'
+import type { ShareImpact } from '../data/api'
 import type { AccessShares, ObjectType, UserDirectoryEntry } from '../data/types'
 import { use_auth_user } from '../data/auth'
 import { use_data } from '../data/use_data'
@@ -16,6 +17,7 @@ import {
   share_dialog_mode,
   share_filter_items,
   share_filter_visible,
+  share_impact_line,
   share_levels_for,
   suggest_users,
   visible_share_users,
@@ -33,7 +35,7 @@ import { notify } from './Toast'
 import './ShareDialog.css'
 
 const level_icons: Record<ShareAccessLevel, string> = { view: 'eye', use: 'mouse-pointer-click', edit: 'pencil' }
-const server_owner_title = 'Einträge von „Server“ behalten ihren Besitzer'
+const server_owner_title = 'Dieser Besitzer kann nicht geändert werden'
 const ShareRemoveButton = Button
 
 export type ShareDialogProps =
@@ -340,6 +342,7 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
   const [owner_id, set_owner_id] = useState('')
   const [loading, set_loading] = useState(true)
   const [saving, set_saving] = useState(false)
+  const [impact, set_impact] = useState<ShareImpact['workflow_shares'] | null>(null)
   const [input_text, set_input_text] = useState('')
   const [suggestions_open, set_suggestions_open] = useState(false)
   const [marked_index, set_marked_index] = useState(-1)
@@ -436,7 +439,17 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
       : user_id === null ? [...current, { user_id, email: '', display_name: 'Alle', access }] : current)
   }
 
-  const save = async () => {
+  const report_save_error = (error: unknown, signal: AbortSignal) => {
+    if (!mounted.current || signal.aborted) return
+    if (error instanceof DOMException && error.name === 'TimeoutError') {
+      notify('Speichern dauert zu lange. Versuche es erneut.')
+      return
+    }
+    if (error instanceof Error && (error.name === 'ApiError' || error.message === 'Server nicht erreichbar')) return
+    notify(error instanceof Error ? error.message : typeof error === 'string' ? error : 'Server nicht erreichbar')
+  }
+
+  const persist_changes = async () => {
     if (disabled || !loaded || pending_request.current) return
     if (!owner_changed && !changes.set.length && !changes.remove.length) {
       on_close()
@@ -456,27 +469,74 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
       on_changed()
       on_close()
     } catch (error) {
-      if (mounted.current && !controller.signal.aborted && error instanceof DOMException && error.name === 'TimeoutError') {
-        notify('Speichern dauert zu lange. Versuche es erneut.')
-      }
+      report_save_error(error, controller.signal)
     } finally {
       if (pending_request.current === controller) pending_request.current = null
       if (mounted.current) set_saving(false)
     }
   }
 
+  const preview_impact = async () => {
+    if (disabled || !loaded || pending_request.current) return
+    const controller = new AbortController()
+    pending_request.current = controller
+    set_saving(true)
+    let should_save = false
+    try {
+      const result = await with_timeout(
+        signal => post_share_impact({ objects, ...changes, ...(owner_changed ? { owner_user_id: owner_id } : {}) }, signal),
+        30_000,
+        controller.signal,
+      )
+      if (!mounted.current || controller.signal.aborted || pending_request.current !== controller) return
+      if (result.workflow_shares.length) set_impact(result.workflow_shares)
+      else should_save = true
+    } catch (error) {
+      report_save_error(error, controller.signal)
+    } finally {
+      if (pending_request.current === controller) pending_request.current = null
+      if (mounted.current) set_saving(false)
+    }
+    if (should_save && mounted.current && !controller.signal.aborted) await persist_changes()
+  }
+
+  const save = async () => {
+    if (impact !== null) {
+      await persist_changes()
+      return
+    }
+    const impact_preview_supported = objects.every(object => object.object_type === 'preset' || object.object_type === 'profile')
+    if (impact_preview_supported && (owner_changed || changes.remove.length)) {
+      await preview_impact()
+      return
+    }
+    await persist_changes()
+  }
+
+  const back_to_editing = () => set_impact(null)
+  const confirming_impact = impact !== null
+
   return (
     <SlidePanel
       open
-      title={<span className="share-dialog-title"><span>Teilen</span>{total > 1 && <span className="share-dialog-title-count">{total} Einträge</span>}</span>}
+      title={confirming_impact ? 'Freigaben entziehen?' : <span className="share-dialog-title"><span>Teilen</span>{total > 1 && <span className="share-dialog-title-count">{total} Einträge</span>}</span>}
       icon="users"
       on_close={close}
       body_class_name="share-dialog"
-      actions={[
+      actions={confirming_impact ? [
+        { label: 'Zurück', icon: 'arrow-left', on_click: back_to_editing, disabled: saving },
+        { label: 'Entziehen', icon: 'trash', danger: true, on_click: save, disabled: saving },
+      ] : [
         { label: 'Abbrechen', icon: 'close', on_click: close },
         { label: 'Speichern', icon: 'save', primary: true, on_click: save, disabled },
       ]}
     >
+      {confirming_impact ? (
+        <div className="share-dialog-impact">
+          <p>Diese Workflow-Freigaben entfallen, weil die Empfänger ein Preset oder Profil darin nicht mehr verwenden dürfen:</p>
+          <ul>{impact.map(entry => <li key={`${entry.workflow_id}:${entry.user_id}`}>{share_impact_line(entry)}</li>)}</ul>
+        </div>
+      ) : <>
       {is_admin && (
         <div className="form-field share-dialog-owner" title={owners.locked ? server_owner_title : undefined}>
           <label htmlFor="share-owner" className="form-field-label">Besitzer</label>
@@ -584,6 +644,7 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
           </div>
         )}
       </div>
+      </>}
     </SlidePanel>
   )
 }

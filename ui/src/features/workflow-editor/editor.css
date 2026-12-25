@@ -101,6 +101,9 @@
 
 .module-settings { display: flex; flex-direction: column; position: relative; flex-shrink: 0; background: var(--bg-panel); border-left: 1px solid var(--border); min-height: 0; }
 .module-settings-header { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3); border-bottom: 1px solid var(--border); font-weight: 500; }
+.module-settings-header > .button, .module-settings-header > .module-node-icon { flex: none; }
+.module-settings-header-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.module-settings-header-spacer { flex: 1 1 0; min-width: 0; }
 .module-settings-header-type { font-size: var(--font-size-xs); color: var(--text-dim); }
 .module-settings-viewport { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .module-settings-body { flex: 1; min-width: 0; overflow: auto; padding: var(--space-3); }
@@ -114,7 +117,6 @@
 .module-settings-body > .module-settings-form, .module-settings-preset-page {
   display: flex; flex-direction: column; min-height: 100%;
 }
-.module-settings-preset-save { display: flex; justify-content: flex-end; margin-top: auto; padding-top: var(--space-3); }
 .module-output-list ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); list-style: none; padding: 0; margin: 0; }
 .module-output-row {
   min-width: 0; padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-sm);

@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import event, text
 
-from auth_helpers import create_users, edit_lock_headers, sign_in
+from auth_helpers import create_test_user, create_users, edit_lock_headers, sign_in
 from marathon.server.app import create_app
 from marathon.server.db.workflow_checks import module_notices
 
@@ -94,6 +94,165 @@ def _profile_settings(profile_id: str) -> dict:
 
 
 # TESTS
+def test_unavailable_preset_and_profile_notices_follow_user_shares(notices_api):
+    app, client, db_engine, users = notices_api
+    with db_engine.begin() as connection:
+        owner = create_test_user(connection, "owner@workflow-notices.local")
+        recipient = create_test_user(connection, "recipient@workflow-notices.local")
+
+    preset = _create_watch_preset(client, "Unshared preset")
+    profile = _create_profile(client, "Unshared profile")
+    workflow, headers = _create_workflow(client, "Unavailable references")
+    modules = [
+        {
+            "id": "preset-module", "type_id": "watchfolder", "name": "Watch",
+            "position": {"x": 0, "y": 0},
+            "settings": {
+                "_preset": {"id": preset["id"], "revision": 1}, "path": "\\\\server\\share",
+            },
+        },
+        {
+            "id": "profile-module", "type_id": "analyse", "name": "Analyse",
+            "position": {"x": 1, "y": 0}, "settings": _profile_settings(profile["id"]),
+        },
+    ]
+    saved = client.put(f"/api/v1/workflows/{workflow['id']}/graph", headers=headers, json={
+        "base_version": workflow["version"], "modules": modules, "connections": [],
+    })
+    assert saved.status_code == 200, saved.text
+    with db_engine.begin() as connection:
+        connection.execute(text("UPDATE workflows SET owner_user_id = :owner_id WHERE id = :workflow_id"), {
+            "owner_id": owner.id, "workflow_id": workflow["id"],
+        })
+        connection.execute(text("UPDATE presets SET owner_user_id = :owner_id WHERE id = :entry_id"), {
+            "owner_id": owner.id, "entry_id": preset["id"],
+        })
+        connection.execute(text("UPDATE profiles SET owner_user_id = :owner_id WHERE id = :entry_id"), {
+            "owner_id": owner.id, "entry_id": profile["id"],
+        })
+        connection.execute(text(
+            "INSERT INTO object_shares (object_type, object_id, user_id, access) "
+            "VALUES ('workflow', :workflow_id, :recipient_id, 'view')"
+        ), {"workflow_id": workflow["id"], "recipient_id": recipient.id})
+
+    route_payload = {"modules": [
+        {"id": module["id"], "type_id": module["type_id"], "settings": module["settings"]}
+        for module in modules
+    ]}
+    endpoint = f"/api/v1/workflows/{workflow['id']}/notices"
+    sign_in(app, recipient)
+    unavailable = client.post(endpoint, json=route_payload)
+    assert unavailable.status_code == 200, unavailable.text
+    assert unavailable.json() == {"modules": {
+        "preset-module": [{
+            "kind": "preset", "id": preset["id"], "name": preset["name"],
+            "current_revision": None, "deleted": False, "unavailable": True,
+        }],
+        "profile-module": [{
+            "kind": "profile", "id": profile["id"], "name": profile["name"],
+            "current_revision": None, "deleted": False, "unavailable": True,
+        }],
+    }}
+    listed = next(
+        item for item in client.get("/api/v1/workflows").json() if item["id"] == workflow["id"]
+    )
+    assert listed["notices"] == [
+        {"module": "Analyse", "kind": "profile", "id": profile["id"], "name": profile["name"],
+         "current_revision": None, "deleted": False, "unavailable": True},
+        {"module": preset["name"], "kind": "preset", "id": preset["id"], "name": preset["name"],
+         "current_revision": None, "deleted": False, "unavailable": True},
+    ]
+
+    with db_engine.begin() as connection:
+        for object_type, entry in (("preset", preset), ("profile", profile)):
+            connection.execute(text(
+                "INSERT INTO object_shares (object_type, object_id, user_id, access) "
+                "VALUES (:object_type, :object_id, :recipient_id, 'use')"
+            ), {"object_type": object_type, "object_id": entry["id"], "recipient_id": recipient.id})
+    shared_to_recipient = client.post(endpoint, json=route_payload)
+    assert shared_to_recipient.json() == {"modules": {"preset-module": [], "profile-module": []}}
+
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "DELETE FROM object_shares WHERE object_type IN ('preset', 'profile') "
+            "AND object_id IN (:preset_id, :profile_id)"
+        ), {"preset_id": preset["id"], "profile_id": profile["id"]})
+        for object_type, entry in (("preset", preset), ("profile", profile)):
+            connection.execute(text(
+                "INSERT INTO object_shares (object_type, object_id, user_id, access) "
+                "VALUES (:object_type, :object_id, NULL, 'use')"
+            ), {"object_type": object_type, "object_id": entry["id"]})
+    shared_to_all = client.post(endpoint, json=route_payload)
+    assert shared_to_all.json() == {"modules": {"preset-module": [], "profile-module": []}}
+
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "DELETE FROM object_shares WHERE object_type IN ('preset', 'profile') "
+            "AND object_id IN (:preset_id, :profile_id)"
+        ), {"preset_id": preset["id"], "profile_id": profile["id"]})
+    sign_in(app, users["admin"])
+    admin_notices = client.post(endpoint, json=route_payload)
+    assert admin_notices.status_code == 200, admin_notices.text
+    assert admin_notices.json() == {"modules": {"preset-module": [], "profile-module": []}}
+    with db_engine.connect() as connection:
+        assert module_notices(connection, [
+            {"id": module["id"], "type_id": module["type_id"], "settings": module["settings"]}
+            for module in modules
+        ]) == {"preset-module": [], "profile-module": []}
+
+    _update_watch_preset(client, preset)
+    updated_profile = client.put(f"/api/v1/profiles/{profile['id']}", json={
+        "name": profile["name"],
+        "values": {"threshold": "-50dB", "min_active": "1%", "window": "1s"},
+    })
+    assert updated_profile.status_code == 200, updated_profile.text
+
+    sign_in(app, recipient)
+    stale_unavailable = client.post(endpoint, json=route_payload)
+    assert stale_unavailable.status_code == 200, stale_unavailable.text
+    assert all(
+        notice["unavailable"] is True and notice["current_revision"] is None
+        for notices in stale_unavailable.json()["modules"].values()
+        for notice in notices
+    )
+    sign_in(app, users["admin"])
+    admin_stale = client.post(endpoint, json=route_payload)
+    assert admin_stale.json() == {"modules": {
+        "preset-module": [{
+            "kind": "preset", "id": preset["id"], "name": preset["name"],
+            "current_revision": 2, "deleted": False, "unavailable": False,
+        }],
+        "profile-module": [{
+            "kind": "profile", "id": profile["id"], "name": profile["name"],
+            "current_revision": 2, "deleted": False, "unavailable": False,
+        }],
+    }}
+    with db_engine.connect() as connection:
+        no_user_notices = module_notices(connection, [
+            {"id": module["id"], "type_id": module["type_id"], "settings": module["settings"]}
+            for module in modules
+        ])
+    no_user_entries = [notice for notices in no_user_notices.values() for notice in notices]
+    assert {notice["kind"] for notice in no_user_entries} == {"preset", "profile"}
+    assert all(notice["unavailable"] is False for notice in no_user_entries)
+
+    sign_in(app, users["admin"])
+    assert client.delete(f"/api/v1/presets/{preset['id']}").status_code == 204
+    assert client.delete(f"/api/v1/profiles/{profile['id']}").status_code == 204
+    sign_in(app, recipient)
+    deleted = client.post(endpoint, json=route_payload)
+    assert deleted.json() == {"modules": {
+        "preset-module": [{
+            "kind": "preset", "id": preset["id"], "name": preset["name"],
+            "current_revision": None, "deleted": True, "unavailable": False,
+        }],
+        "profile-module": [{
+            "kind": "profile", "id": profile["id"], "name": profile["name"],
+            "current_revision": None, "deleted": True, "unavailable": False,
+        }],
+    }}
+
+
 def test_fresh_workflow_has_no_notices(notices_api):
     _, client, _, _ = notices_api
     workflow, _ = _create_workflow(client, "Fresh")
@@ -119,6 +278,7 @@ def test_changed_preset_is_listed_and_does_not_block_activation(notices_api):
     listed = next(item for item in listing.json() if item["id"] == workflow["id"])
     expected_notice = [{
         "module": preset["name"], "kind": "preset", "id": preset["id"], "name": preset["name"],
+        "current_revision": 2, "deleted": False, "unavailable": False,
     }]
     assert detail.json()["notices"] == expected_notice
     assert listed["notices"] == expected_notice
@@ -160,7 +320,8 @@ def test_stale_modules_use_issues_name_order(notices_api):
     detail = client.get(f"/api/v1/workflows/{workflow['id']}")
 
     assert detail.json()["notices"] == [
-        {"module": preset["name"], "kind": "preset", "id": preset["id"], "name": preset["name"]}
+        {"module": preset["name"], "kind": "preset", "id": preset["id"], "name": preset["name"],
+         "current_revision": 2, "deleted": False, "unavailable": False}
         for preset in sorted(presets, key=lambda item: item["name"])
     ]
 
@@ -177,10 +338,15 @@ def test_hidden_preset_reference_notice_is_not_filtered_for_non_admin(notices_ap
             "INSERT INTO object_shares (object_type, object_id, user_id, access) "
             "VALUES ('workflow', :workflow_id, :user_id, 'view')"
         ), {"workflow_id": workflow["id"], "user_id": users["guest"].id})
+        connection.execute(text(
+            "INSERT INTO object_shares (object_type, object_id, user_id, access) "
+            "VALUES ('preset', :preset_id, :user_id, 'use')"
+        ), {"preset_id": preset["id"], "user_id": users["guest"].id})
     _update_watch_preset(client, preset, hidden_keys=["_preset"])
 
     expected = [{
         "module": preset["name"], "kind": "preset", "id": preset["id"], "name": preset["name"],
+        "current_revision": 2, "deleted": False, "unavailable": False,
     }]
     sign_in(app, users["guest"])
     assert client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"] == expected
@@ -195,6 +361,7 @@ def test_hidden_preset_reference_notice_is_not_filtered_for_non_admin(notices_ap
     }).json()["modules"]["module-1"] == [{
         "kind": "preset", "id": preset["id"], "name": preset["name"],
         "current_revision": 2, "deleted": False,
+        "unavailable": False,
     }]
     sign_in(app, users["admin"])
     assert client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"] == expected
@@ -213,6 +380,7 @@ def test_deleted_preset_is_a_notice(notices_api):
 
     assert client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"] == [{
         "module": preset["name"], "kind": "preset", "id": preset["id"], "name": preset["name"],
+        "current_revision": None, "deleted": True, "unavailable": False,
     }]
 
 
@@ -230,6 +398,7 @@ def test_changed_profile_is_a_notice(notices_api):
 
     assert client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"] == [{
         "module": "Analyse", "kind": "profile", "id": profile["id"], "name": profile["name"],
+        "current_revision": 2, "deleted": False, "unavailable": False,
     }]
 
 
@@ -244,6 +413,7 @@ def test_deleted_profile_is_a_notice(notices_api):
 
     assert client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"] == [{
         "module": "Analyse", "kind": "profile", "id": profile["id"], "name": profile["name"],
+        "current_revision": None, "deleted": True, "unavailable": False,
     }]
 
 
@@ -268,6 +438,10 @@ def test_hidden_profile_notice_is_filtered_only_for_non_admin(notices_api):
             "INSERT INTO object_shares (object_type, object_id, user_id, access) "
             "VALUES ('workflow', :workflow_id, :user_id, 'view')"
         ), {"workflow_id": workflow["id"], "user_id": users["guest"].id})
+        connection.execute(text(
+            "INSERT INTO object_shares (object_type, object_id, user_id, access) "
+            "VALUES ('preset', :preset_id, :user_id, 'use')"
+        ), {"preset_id": preset["id"], "user_id": users["guest"].id})
     updated = client.put(f"/api/v1/profiles/{profile['id']}", json={
         "name": profile["name"],
         "values": {"threshold": "-50dB", "min_active": "1%", "window": "1s"},
@@ -276,6 +450,7 @@ def test_hidden_profile_notice_is_filtered_only_for_non_admin(notices_api):
 
     expected = [{
         "module": preset["name"], "kind": "profile", "id": profile["id"], "name": profile["name"],
+        "current_revision": 2, "deleted": False, "unavailable": False,
     }]
     route_payload = {"modules": [{
         "id": "module-1", "type_id": "analyse",
@@ -287,6 +462,7 @@ def test_hidden_profile_notice_is_filtered_only_for_non_admin(notices_api):
     assert client.post(f"/api/v1/workflows/{workflow['id']}/notices", json=route_payload).json()["modules"]["module-1"] == [{
         "kind": "profile", "id": profile["id"], "name": profile["name"],
         "current_revision": 2, "deleted": False,
+        "unavailable": False,
     }]
     sign_in(app, users["guest"])
     assert client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"] == []
@@ -332,8 +508,10 @@ def test_changed_preset_and_profile_have_ordered_named_notices(notices_api):
     notices = client.get(f"/api/v1/workflows/{workflow['id']}").json()["notices"]
 
     assert notices == [
-        {"module": preset["name"], "kind": "preset", "id": preset["id"], "name": preset["name"]},
-        {"module": preset["name"], "kind": "profile", "id": profile["id"], "name": profile["name"]},
+        {"module": preset["name"], "kind": "preset", "id": preset["id"], "name": preset["name"],
+         "current_revision": 2, "deleted": False, "unavailable": False},
+        {"module": preset["name"], "kind": "profile", "id": profile["id"], "name": profile["name"],
+         "current_revision": 2, "deleted": False, "unavailable": False},
     ]
 
 
@@ -385,10 +563,12 @@ def test_module_notices_route_reports_ordered_stale_refs_and_unknown_modules(not
             {
                 "kind": "preset", "id": preset["id"], "name": preset["name"],
                 "current_revision": 2, "deleted": False,
+                "unavailable": False,
             },
             {
                 "kind": "profile", "id": profile["id"], "name": profile["name"],
                 "current_revision": 2, "deleted": False,
+                "unavailable": False,
             },
         ],
         "module-fresh": [],
@@ -422,6 +602,7 @@ def test_module_notices_reports_missing_preset_revision_as_deleted(notices_api):
     assert response.json() == {"modules": {"module-1": [{
         "kind": "preset", "id": preset["id"], "name": preset["name"],
         "current_revision": None, "deleted": True,
+        "unavailable": False,
     }]}}
 
 
@@ -485,12 +666,15 @@ def test_workflow_notices_are_the_module_notice_projection(notices_api):
     route_notices = route_response.json()["modules"]["module-1"]
     graph = client.get(f"/api/v1/workflows/{workflow['id']}/graph").json()
     module_name = graph["modules"][0]["name"]
-    projected = [{"module": module_name, **{key: item[key] for key in ("kind", "id", "name")}}
-                 for item in route_notices]
+    notice_keys = ("kind", "id", "name", "current_revision", "deleted", "unavailable")
+    projected = [{"module": module_name, **{key: item[key] for key in notice_keys}} for item in route_notices]
     detail = client.get(f"/api/v1/workflows/{workflow['id']}").json()
     listing = next(item for item in client.get("/api/v1/workflows").json() if item["id"] == workflow["id"])
 
     assert route_response.status_code == 200, route_response.text
+    assert [(item["current_revision"], item["deleted"], item["unavailable"]) for item in projected] == [
+        (2, False, False), (2, False, False),
+    ]
     assert detail["notices"] == projected
     assert listing["notices"] == projected
 
@@ -538,6 +722,7 @@ def test_profile_notice_remains_when_another_reference_is_current(notices_api):
     assert notices["mixed"] == [{
         "kind": "profile", "id": profile["id"], "name": profile["name"],
         "current_revision": 2, "deleted": False,
+        "unavailable": False,
     }]
 
 

@@ -218,16 +218,31 @@ export function set_access_shares(
   }).then(data => data!)
 }
 
+export type BatchShareBody = {
+  objects: { object_type: 'preset' | 'profile'; object_id: string }[]
+  set: { user_id: string | null; access: 'use' }[]
+  remove: (string | null)[]
+}
+
+export type ShareImpact = {
+  workflow_shares: { workflow_id: string; workflow_name: string; user_id: string | null; display_name: string }[]
+}
+
 export const batch_access_shares = (
-  body: {
-    objects: { object_type: 'preset' | 'profile'; object_id: string }[]
-    set: { user_id: string | null; access: 'use' }[]
-    remove: (string | null)[]
-  },
+  body: BatchShareBody,
   signal?: AbortSignal,
 ): Promise<{ objects: AccessShares[] }> => request<{ objects: AccessShares[] }>('/access/shares/batch', {
   method: 'POST', body, signal, deadline_signal: signal,
 }).then(data => data!)
+
+export async function post_share_impact(
+  body: BatchShareBody & { owner_user_id?: string },
+  signal?: AbortSignal,
+): Promise<ShareImpact> {
+  return request<ShareImpact>('/access/shares/impact', {
+    method: 'POST', body, signal, deadline_signal: signal,
+  }).then(data => data!)
+}
 
 export const set_access_owner = (type: ObjectType, id: string, user_id: string | null, signal?: AbortSignal): Promise<AccessShares> =>
   request<AccessShares>(`/access/${type}/${encodeURIComponent(id)}/owner`, {

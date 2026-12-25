@@ -95,11 +95,12 @@ function render_page({ active = false, loading = false, missing = false, tab = '
   mounting = false
   const set_dirty = value => render().find(node => node.type === 'canvas-stub').props.on_dirty_change(value)
   const set_mask_open = value => render().find(node => node.type === 'canvas-stub').props.on_profile_mask_open_change(value)
+  const set_settings_open = value => render().find(node => node.type === 'canvas-stub').props.on_settings_open_change(value)
   const header = () => render().find(node => node.type === 'header')
   const header_wrapper = () => render().find(node => node.props.children?.type === PageHeader)
   const action = label => [...descendants(header())].find(node => node.type === 'button' &&
     [...descendants(node)].some(child => child.type === 'span' && child.props.children === label))
-  return { set_dirty, set_mask_open, action, header, header_wrapper, starts: () => starts, navigations: () => navigations,
+  return { set_dirty, set_mask_open, set_settings_open, action, header, header_wrapper, starts: () => starts, navigations: () => navigations,
     emit_live: () => notice_stats.callback?.(), cleanup: () => effect_cleanups.splice(0).forEach(cleanup => cleanup()), notice_stats }
 }
 
@@ -119,9 +120,11 @@ test('H1 start prompt puts cancel left and every start action in the footer', ()
   assert.doesNotMatch(panel, /<Button label={start_prompt\.here\.label}/)
 })
 
-function render_editor({ mode = 'edit', can_edit = true, actions_slot = {} } = {}) {
+function render_editor({ mode = 'edit', can_edit = true, actions_slot = {}, nodes = [] } = {}) {
   const state = []
   let cursor = 0
+  let node_state = null
+  const set_node_state = value => { node_state = typeof value === 'function' ? value(node_state) : value }
   const portals = new Map()
   const noop = () => {}
   const Provider = 'context-stub'
@@ -132,7 +135,7 @@ function render_editor({ mode = 'edit', can_edit = true, actions_slot = {} } = {
       useState(initial) {
         const index = cursor++
         if (!(index in state)) state[index] = typeof initial === 'function' ? initial() : initial
-        return [state[index], value => { state[index] = value }]
+        return [state[index], value => { state[index] = typeof value === 'function' ? value(state[index]) : value }]
       },
       useRef: current => ({ current }), useMemo: create => create(), useCallback: fn => fn,
       useContext: () => null, useSyncExternalStore: (_subscribe, get_snapshot) => get_snapshot(),
@@ -141,18 +144,29 @@ function render_editor({ mode = 'edit', can_edit = true, actions_slot = {} } = {
     'react-dom': { createPortal: (content, slot) => { portals.set(slot, content); return null } },
     '@xyflow/react': {
       ReactFlow: 'flow-stub', BackgroundVariant: {}, SelectionMode: {},
-      useNodesState: nodes => [nodes, noop, noop], useEdgesState: edges => [edges, noop],
+      useNodesState: initial_nodes => {
+        if (node_state === null) node_state = initial_nodes
+        return [node_state, set_node_state, noop]
+      }, useEdgesState: edges => [edges, noop],
       useUpdateNodeInternals: () => noop, useReactFlow: () => ({}),
       useStoreApi: () => ({ getState: () => ({}) }), useStore: () => null,
     },
     './ModuleNode': { ModuleNode: 'module-stub', LocalHintsContext: {} },
+    './ModuleSettingsPanel': { ModuleSettingsPanel: 'settings-stub' },
     '../../lib/module_notices': { notice_hints: () => [] },
+    '../../lib/module_settings': { has_setting_errors: () => false },
+    '../../lib/module_outputs': { module_outputs: () => [] },
+    '../../lib/canvas_placement': {
+      centered_viewport: () => ({}), centering_target_id: () => null,
+      create_centering_scheduler: () => ({ set_target: noop, dispose: noop }),
+      insert_position: () => ({ x: 0, y: 0 }), visible_area: () => ({ width: 0, height: 0 }),
+    },
     '../../components/Toolbar': { Button: ActionButton },
     '../../lib/current_profile_refs': { create_palette_profile_updates: () => ({}) },
     '../../lib/presets': {},
     './editor_types': { EditorActionsContext: { Provider }, EditorModeContext: { Provider } },
     './graph_mapping': {
-      to_nodes: () => [], to_edges: () => [], locked_ids: () => new Set(),
+      to_nodes: () => nodes, to_edges: () => [], locked_ids: () => new Set(),
       lock_edges: edges => edges, view_nodes: nodes => nodes,
     },
     './connections': { reconnectable_edge_ids: () => new Set() },
@@ -168,7 +182,7 @@ function render_editor({ mode = 'edit', can_edit = true, actions_slot = {} } = {
     const flow = [...descendants(render('held'))].find(node => node.type === 'flow-stub')
     flow.props.onNodesChange([{ type: 'position', id: 'module' }])
   }
-  return { render, make_dirty, actions: () => portals.get(actions_slot) }
+  return { render, make_dirty, actions: () => portals.get(actions_slot), settings_panel: () => [...descendants(render('held'))].find(node => node.type === 'settings-stub'), node_state: () => node_state }
 }
 
 const buttons = tree => [...descendants(tree)].filter(node => node.type === 'button')
@@ -242,6 +256,57 @@ test('H4: Save and Discard stay visible but disabled without an edit lock', () =
   assert_disabled(true, 'dirty after lock loss')
   editor.render('held', null)
   assert_disabled(true, 'dirty without lock token')
+})
+
+
+test('E80: open module settings disable only the workflow actions and keep tabs usable', async () => {
+  for (const active of [false, true]) {
+    const page = render_page({ active, mode: 'edit' })
+    await ready()
+    page.set_settings_open(true)
+    const action_labels = active ? ['Pause', 'Abbrechen'] : ['Starten', 'Abbrechen']
+    for (const label of action_labels) {
+      const action = page.action(label)
+      assert.equal(action.props.disabled, true, label)
+      assert.equal(action.props.title, 'Erst Moduleinstellungen schließen', label)
+    }
+    const tab = [...descendants(page.header())].find(node => node.props.role === 'tab')
+    assert.notEqual(tab.props.disabled, true)
+    tab.props.onClick()
+    assert.equal(page.navigations(), 1)
+  }
+})
+
+
+test('E80: open module settings disable Save and Discard with the required tooltip', () => {
+  const selected_node = {
+    id: 'module', selected: true,
+    data: { module: { id: 'module', locked: false, settings: {} }, module_type: { settings: [] } },
+  }
+  const editor = render_editor({ nodes: [selected_node] })
+  editor.make_dirty()
+  editor.render('held')
+  const actions = buttons(editor.actions())
+  assert.deepEqual(actions.map(button_label), ['Speichern', 'Verwerfen'])
+  for (const action of actions) {
+    assert.equal(action.props.disabled, true, button_label(action))
+    assert.equal(action.props.title, 'Erst Moduleinstellungen schließen', button_label(action))
+  }
+})
+
+test('E81: closing read-only settings deselects nodes and clears inspected module', () => {
+  const locked_node = {
+    id: 'locked', selected: false,
+    data: { module: { id: 'locked', locked: true, settings: {} }, module_type: { settings: [] } },
+  }
+  const editor = render_editor({ nodes: [locked_node] })
+  const flow = [...descendants(editor.render('held'))].find(node => node.type === 'flow-stub')
+  flow.props.onNodeClick({}, locked_node)
+  const panel = editor.settings_panel()
+  assert.equal(panel.props.read_only, true)
+  panel.props.on_close()
+  assert.equal(editor.settings_panel(), undefined)
+  assert.deepEqual(editor.node_state().map(node => node.selected), [false])
 })
 
 test('H4: Save and Discard are absent without edit permission or outside Edit', () => {

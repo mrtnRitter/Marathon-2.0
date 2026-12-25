@@ -31,7 +31,7 @@ import { BridgedEdge, EdgeBridgeProvider } from './BridgedEdge'
 import { ModulePalette } from './ModulePalette'
 import { merge_preset_info, module_palette_drag_data, new_module_settings, parse_module_palette_drag_data, type ModulePaletteDragData, type ModulePaletteEntry } from '../../lib/presets'
 import { notice_hints } from '../../lib/module_notices'
-import { insert_position } from '../../lib/canvas_placement'
+import { centered_viewport, centering_target_id, create_centering_scheduler, insert_position, visible_area } from '../../lib/canvas_placement'
 import { covered_node_ids, ignore_select_changes, to_flow_rect } from './selection'
 import { ModuleSettingsPanel } from './ModuleSettingsPanel'
 import { connection_points } from './handle_geometry'
@@ -102,7 +102,7 @@ function merge_live_counters(nodes: ModuleFlowNode[], modules: WorkflowModule[])
 
 export interface EditorHeaderSlots { status: HTMLElement | null; actions: HTMLElement | null }
 
-export function WorkflowCanvas({ workflow_id, graph, module_types, module_types_loaded, graph_loading, on_graph_reload, mode, on_mode_change, can_edit, on_saved, header_slots, on_dirty_change, on_profile_mask_open_change }: { workflow_id: string; graph: WorkflowGraph | null; module_types: ModuleType[]; module_types_loaded: boolean; graph_loading: boolean; on_graph_reload: () => void; mode: EditorMode; on_mode_change: (mode: EditorMode) => void; can_edit: boolean; on_saved?: () => void; header_slots: EditorHeaderSlots; on_dirty_change?: (dirty: boolean) => void; on_profile_mask_open_change?: (open: boolean) => void }) {
+export function WorkflowCanvas({ workflow_id, graph, module_types, module_types_loaded, graph_loading, on_graph_reload, mode, on_mode_change, can_edit, on_saved, header_slots, on_dirty_change, on_profile_mask_open_change, on_settings_open_change }: { workflow_id: string; graph: WorkflowGraph | null; module_types: ModuleType[]; module_types_loaded: boolean; graph_loading: boolean; on_graph_reload: () => void; mode: EditorMode; on_mode_change: (mode: EditorMode) => void; can_edit: boolean; on_saved?: () => void; header_slots: EditorHeaderSlots; on_dirty_change?: (dirty: boolean) => void; on_profile_mask_open_change?: (open: boolean) => void; on_settings_open_change?: (open: boolean) => void }) {
   const [progress, set_progress] = useState<ModuleProgressContextValue>({ workflow_id, modules: {} })
   const [save_lock_lost, set_save_lock_lost] = useState<EditLockState | null>(null)
   const { state: hook_lock_state, token: hook_lock_token, retry: retry_lock } = use_edit_lock('workflow', workflow_id, can_edit && mode === 'edit')
@@ -144,13 +144,13 @@ export function WorkflowCanvas({ workflow_id, graph, module_types, module_types_
   return (
     <ModuleProgressContext.Provider value={progress_context_value}>
       <ReactFlowProvider>
-      <MemoizedEditor key={workflow_id} graph={graph} module_types={module_types} mode={mode} can_edit={can_edit} lock_state={lock_state} lock_token={lock_token} on_lock_retry={stable_retry_lock} on_lock_lost={set_save_lock_lost} on_mode_change={change_mode} on_saved={handle_saved} on_stale={on_graph_reload} header_slots={header_slots} on_dirty_change={on_dirty_change} on_profile_mask_open_change={on_profile_mask_open_change} />
+      <MemoizedEditor key={workflow_id} graph={graph} module_types={module_types} mode={mode} can_edit={can_edit} lock_state={lock_state} lock_token={lock_token} on_lock_retry={stable_retry_lock} on_lock_lost={set_save_lock_lost} on_mode_change={change_mode} on_saved={handle_saved} on_stale={on_graph_reload} header_slots={header_slots} on_dirty_change={on_dirty_change} on_profile_mask_open_change={on_profile_mask_open_change} on_settings_open_change={on_settings_open_change} />
       </ReactFlowProvider>
     </ModuleProgressContext.Provider>
   )
 }
 
-function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, on_lock_retry, on_lock_lost, on_mode_change, on_saved, on_stale, header_slots, on_dirty_change, on_profile_mask_open_change }: { graph: WorkflowGraph; module_types: ModuleType[]; mode: EditorMode; can_edit: boolean; lock_state: EditLockState; lock_token: string | null; on_lock_retry: () => void; on_lock_lost: (state: EditLockState) => void; on_mode_change: (mode: EditorMode) => void; on_saved: () => void; on_stale: () => void; header_slots: EditorHeaderSlots; on_dirty_change?: (dirty: boolean) => void; on_profile_mask_open_change?: (open: boolean) => void }) {
+function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, on_lock_retry, on_lock_lost, on_mode_change, on_saved, on_stale, header_slots, on_dirty_change, on_profile_mask_open_change, on_settings_open_change }: { graph: WorkflowGraph; module_types: ModuleType[]; mode: EditorMode; can_edit: boolean; lock_state: EditLockState; lock_token: string | null; on_lock_retry: () => void; on_lock_lost: (state: EditLockState) => void; on_mode_change: (mode: EditorMode) => void; on_saved: () => void; on_stale: () => void; header_slots: EditorHeaderSlots; on_dirty_change?: (dirty: boolean) => void; on_profile_mask_open_change?: (open: boolean) => void; on_settings_open_change?: (open: boolean) => void }) {
   const [settings_width, set_settings_width] = useState(read_settings_width)
   useEffect(() => {
     try { localStorage.setItem(settings_width_key, String(settings_width)) } catch {}
@@ -211,7 +211,9 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
     set_inspected_id(null)
     set_activity_node(null)
   }, [mode])
-  const { screenToFlowPosition } = useReactFlow()
+  const { screenToFlowPosition, getViewport, setViewport } = useReactFlow()
+  const viewport_actions_ref = useRef({ getViewport, setViewport })
+  viewport_actions_ref.current = { getViewport, setViewport }
   const canvas_ref = useRef<HTMLDivElement>(null)
   const store = useStoreApi<ModuleFlowNode, Edge>()
   const selection_rect = useStore(state => state.userSelectionRect)
@@ -304,6 +306,52 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
     return hints.some(hint => hint.kind === 'preset' && hint.accept_revision !== undefined) ? [module.name] : []
   }), [nodes, notice_store, notice_version])
   const inspected_node = nodes.find(node => node.id === inspected_id && node.data.module.locked)
+  const settings_open = editing && (selected_nodes.length === 1 || (selected_nodes.length === 0 && inspected_node !== undefined))
+  const centering_node_id = centering_target_id(
+    mode,
+    editing,
+    selected_nodes.map(node => node.id),
+    inspected_node?.id ?? null,
+    activity_node?.module.id ?? null,
+  )
+  const center_module = (module_id: string) => {
+    const flow_node = store.getState().nodeLookup.get(module_id)
+    const canvas = canvas_ref.current
+    if (!flow_node || !canvas) return
+    const bounds = canvas.getBoundingClientRect()
+    const overlays = Array.from(canvas.ownerDocument.querySelectorAll<HTMLElement>('.slide-panel, .module-settings'), panel => {
+      const rect = panel.getBoundingClientRect()
+      return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+    })
+    const area = visible_area({ left: bounds.left, top: bounds.top, width: bounds.width, height: bounds.height }, overlays)
+    if (area.width <= 0 || area.height <= 0) return
+    const viewport = centered_viewport({
+      x: flow_node.internals.positionAbsolute.x,
+      y: flow_node.internals.positionAbsolute.y,
+      width: flow_node.measured.width ?? flow_node.width ?? 0,
+      height: flow_node.measured.height ?? flow_node.height ?? 0,
+    }, viewport_actions_ref.current.getViewport().zoom, area)
+    void viewport_actions_ref.current.setViewport(viewport, { duration: 300 }).catch(() => {})
+  }
+  const centering_scheduler_ref = useRef<ReturnType<typeof create_centering_scheduler> | null>(null)
+  if (centering_scheduler_ref.current === null) {
+    centering_scheduler_ref.current = create_centering_scheduler(
+      center_module,
+      callback => requestAnimationFrame(callback),
+      frame_id => cancelAnimationFrame(frame_id),
+    )
+  }
+
+  useEffect(() => { on_settings_open_change?.(settings_open) }, [settings_open, on_settings_open_change])
+  useEffect(() => () => on_settings_open_change?.(false), [on_settings_open_change])
+  useEffect(() => { centering_scheduler_ref.current?.set_target(centering_node_id) }, [centering_node_id])
+  useEffect(() => () => centering_scheduler_ref.current?.dispose(), [])
+
+  const close_settings = useCallback(() => {
+    set_nodes(current => current.map(node => node.selected ? { ...node, selected: false } : node))
+    set_inspected_id(null)
+    if (!editing) set_activity_node(null)
+  }, [editing, set_nodes])
 
   const save_graph_input = async (input: GraphInput) => {
     const current_token = lock_token_ref.current
@@ -570,8 +618,8 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
           )}
           {header_slots.actions && can_edit && mode === 'edit' && createPortal(
             <>
-              <Button label="Speichern" icon="save" primary on_click={save} disabled={!editing || !dirty || saving} />
-              <Button label="Verwerfen" icon="undo" on_click={reset} disabled={!editing || !dirty} />
+              <Button label="Speichern" icon="save" primary on_click={save} disabled={settings_open || !editing || !dirty || saving} title={settings_open ? 'Erst Moduleinstellungen schließen' : undefined} />
+              <Button label="Verwerfen" icon="undo" on_click={reset} disabled={settings_open || !editing || !dirty} title={settings_open ? 'Erst Moduleinstellungen schließen' : undefined} />
             </>,
             header_slots.actions,
           )}
@@ -645,10 +693,10 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
               </EdgeBridgeProvider>
             </div>
             {editing && selected_nodes.length === 1 && (
-              <ModuleSettingsPanel key={selected_nodes[0].id} data={selected_nodes[0].data} on_change={apply_settings} width={settings_width} on_width_change={width => set_settings_width(clamp_settings_width(width))} on_profile_mask_open_change={on_profile_mask_open_change} />
+              <ModuleSettingsPanel key={selected_nodes[0].id} data={selected_nodes[0].data} on_change={apply_settings} width={settings_width} on_width_change={width => set_settings_width(clamp_settings_width(width))} on_profile_mask_open_change={on_profile_mask_open_change} on_close={close_settings} />
             )}
             {editing && selected_nodes.length === 0 && inspected_node && (
-              <ModuleSettingsPanel key={inspected_node.id} data={inspected_node.data} on_change={apply_settings} width={settings_width} on_width_change={width => set_settings_width(clamp_settings_width(width))} on_profile_mask_open_change={on_profile_mask_open_change} read_only />
+              <ModuleSettingsPanel key={inspected_node.id} data={inspected_node.data} on_change={apply_settings} width={settings_width} on_width_change={width => set_settings_width(clamp_settings_width(width))} on_profile_mask_open_change={on_profile_mask_open_change} on_close={close_settings} read_only />
             )}
           </div>
         </div>

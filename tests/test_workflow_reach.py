@@ -86,10 +86,12 @@ def test_workflow_shares_need_recipients_who_may_use_its_presets(reach_api):
     sign_in(app, users["builder"])
     assert _share_workflow(client, workflow, {"user_id": users["guest"].id, "access": "view"}).status_code == 200
 
-    # A later revocation does not block unrelated changes for existing recipients.
+    # Revoking preset access immediately removes the recipient's workflow share.
     _share_preset(app, client, users, preset_id, "builder")
     sign_in(app, users["builder"])
-    assert _share_workflow(client, workflow, {"user_id": users["guest"].id, "access": "edit"}).status_code == 200
+    re_share = _share_workflow(client, workflow, {"user_id": users["guest"].id, "access": "edit"})
+    assert (re_share.status_code, re_share.json()) == (422, denied)
+    assert client.get(f"/api/v1/access/workflow/{workflow['id']}/shares").json()["shares"] == []
     assert _save_graph(client, workflow, preset_id).status_code == 200
 
 
@@ -126,11 +128,16 @@ def test_duplicate_needs_edit_and_usable_entries(reach_api):
     sign_in(app, users["builder"])
     assert _share_workflow(client, workflow, {"user_id": users["guest"].id, "access": "edit"}).status_code == 200
     _share_preset(app, client, users, preset_id, "builder")
+    sign_in(app, users["builder"])
+    shares = client.get(f"/api/v1/access/workflow/{workflow['id']}/shares").json()["shares"]
+    assert all(share["user_id"] != users["guest"].id for share in shares)
     sign_in(app, users["guest"])
     response = client.post(f"/api/v1/workflows/{workflow['id']}/duplicate")
-    assert (response.status_code, response.json()) == (422, denied)
+    assert (response.status_code, response.json()) == (404, {"detail": "Workflow nicht gefunden"})
 
     _share_preset(app, client, users, preset_id, "builder", "guest")
+    sign_in(app, users["builder"])
+    assert _share_workflow(client, workflow, {"user_id": users["guest"].id, "access": "edit"}).status_code == 200
     sign_in(app, users["guest"])
     assert client.post(f"/api/v1/workflows/{workflow['id']}/duplicate").status_code == 201
 

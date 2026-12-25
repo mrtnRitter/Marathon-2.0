@@ -6,7 +6,7 @@ import { preset_ref } from './presets.ts'
 // @ts-ignore Node's native TypeScript loader needs the explicit file extension.
 import { with_timeout } from './with_timeout.ts'
 
-export type ModuleRevisionHint = { kind: 'preset' | 'profile'; id: string; name: string; text: string; accept_revision?: number }
+export type ModuleRevisionHint = { kind: 'preset' | 'profile'; id: string; name: string; text: string; accept_revision?: number; unavailable?: boolean }
 export type ModuleNoticeStore = {
   get(module: NoticeModuleInput, module_type: ModuleType): ModuleNotice[] | null
   version(): number
@@ -71,13 +71,24 @@ export function notice_hints(
   for (const notice of notices) {
     if (notice.kind === 'preset') {
       if (preset?.id !== notice.id) continue
-      if (!notice.deleted && (notice.current_revision === null || preset.revision >= notice.current_revision)) continue
+      if (notice.deleted) {
+        hints.push({
+          kind: 'preset', id: notice.id, name: notice.name,
+          text: notice.name ? `Preset „${notice.name}“ wurde gelöscht.` : 'Preset wurde gelöscht.',
+        })
+        continue
+      }
+      if (notice.unavailable) {
+        hints.push({
+          kind: 'preset', id: notice.id, name: notice.name,
+          text: `Preset „${notice.name}“ ist für Dich nicht mehr freigegeben.`, unavailable: true,
+        })
+        continue
+      }
+      if (notice.current_revision === null || preset.revision >= notice.current_revision) continue
       hints.push({
         kind: 'preset', id: notice.id, name: notice.name,
-        text: notice.deleted
-          ? (notice.name ? `Preset „${notice.name}“ wurde gelöscht.` : 'Preset wurde gelöscht.')
-          : `Preset „${notice.name}“ wurde geändert.`,
-        ...(!notice.deleted && notice.current_revision !== null ? { accept_revision: notice.current_revision } : {}),
+        text: `Preset „${notice.name}“ wurde geändert.`, accept_revision: notice.current_revision,
       })
       continue
     }
@@ -85,6 +96,13 @@ export function notice_hints(
     const revisions = profile_revisions.get(notice.id) ?? []
     if (notice.deleted) {
       hints.push({ kind: 'profile', id: notice.id, name: notice.name, text: `Profil „${notice.name}“ wurde gelöscht.` })
+      continue
+    }
+    if (notice.unavailable) {
+      hints.push({
+        kind: 'profile', id: notice.id, name: notice.name,
+        text: `Profil „${notice.name}“ ist für Dich nicht mehr freigegeben.`, unavailable: true,
+      })
       continue
     }
     const current_revision = notice.current_revision

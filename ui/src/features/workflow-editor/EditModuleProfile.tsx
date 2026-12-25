@@ -22,6 +22,7 @@ interface ProfileFormProps {
   read_only: boolean
   direction: string | null
   on_cancel: () => void
+  on_close?: () => void
   on_saved: (profile: Profile) => void
   on_created: (profile: Profile) => void
 }
@@ -36,20 +37,17 @@ function can_derive_profile(reference: ProfileReference | null | undefined, prof
   return !reference || profiles.find(profile => profile.id === reference.id)?.can_derive === true
 }
 
-function profile_header(on_cancel: () => void) {
+function profile_header(on_cancel: () => void, updating: boolean, disabled: boolean, on_save: () => void,
+  on_close?: () => void, title?: string) {
   return <header className="module-settings-header">
-    <Button label="Zurück" icon="arrow-left" size="md" on_click={on_cancel} />
+    <Button label="Zurück" icon="arrow-left" size="md" icon_only on_click={on_cancel} />
     <span className="module-node-icon"><Icon name="settings" size="sm" /></span>
-    <span>Profil bearbeiten</span>
+    <span className="module-settings-header-title">Profil bearbeiten</span>
+    <span className="module-settings-header-spacer" />
+    <Button label={updating ? 'Profil aktualisieren' : 'Neues Profil anlegen'} variant={disabled ? 'normal' : 'primary'}
+      on_click={on_save} disabled={disabled} title={title} />
+    {on_close && <Button label="Schließen" icon="close" icon_only size="md" on_click={on_close} />}
   </header>
-}
-
-function profile_save_action(updating: boolean, disabled: boolean, on_click: () => void, title?: string) {
-  return <div className="module-settings-preset-save">
-    <div className="toolbar">
-      <Button label={updating ? 'Profil aktualisieren' : 'Neues Profil anlegen'} on_click={on_click} disabled={disabled} title={title} />
-    </div>
-  </div>
 }
 
 /** Load the exact revision pinned by the output, or use defaults for an unassigned output. */
@@ -77,12 +75,11 @@ export function EditModuleProfile({ reference, ...props }: EditModuleProfileProp
   const selected_name = props.reference_name ?? props.update_target?.name ?? ''
   const updating = Boolean(selected_name) && (props.initial_name ?? selected_name).trim() === selected_name.trim()
   return <>
-    {profile_header(props.on_cancel)}
+    {profile_header(props.on_cancel, updating, true, () => {}, props.on_close)}
     <div className="module-settings-viewport">
       <div className={`module-settings-body${props.direction ? ` page-${props.direction}` : ''}`}>
         <div className="module-settings-preset-page">
           {!loaded ? <p role="status">Profil wird geladen …</p> : <div className="form-field-error" role="alert">{loaded.error}</div>}
-          {profile_save_action(updating, true, () => {})}
         </div>
       </div>
     </div>
@@ -96,7 +93,7 @@ interface ModuleProfileFormProps extends ProfileFormProps {
 
 /** Edit the profile name and values; one action updates the output's profile or creates a new one. */
 export function ModuleProfileForm({ kind, module_type_id, profiles, update_target, reference_name, initial_name, reference, initial_values,
-  read_only, direction, on_cancel, on_saved, on_created }: ModuleProfileFormProps) {
+  read_only, direction, on_cancel, on_close, on_saved, on_created }: ModuleProfileFormProps) {
   const selected_name = reference_name ?? update_target?.name ?? ''
   const [name, set_name] = useState(initial_name ?? selected_name)
   const [initial] = useState(() => normalize_profile_values(kind.fields, initial_values ?? default_profile_values(kind), 'load'))
@@ -136,6 +133,10 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, update_targe
     pending.current?.abort()
     on_cancel()
   }
+  const close = () => {
+    pending.current?.abort()
+    on_close?.()
+  }
 
   const save = async () => {
     if (pending.current || !can_save) return
@@ -174,7 +175,7 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, update_targe
   }
 
   return <>
-    {profile_header(leave)}
+    {profile_header(leave, updating, !can_save, save, close, title)}
     <div className="module-settings-viewport">
       <div className={`module-settings-body${direction ? ` page-${direction}` : ''}`}>
         <div className="module-settings-preset-page">
@@ -185,7 +186,6 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, update_targe
           </div>
           <ProfileForm kind_fields={kind.fields} values={values}
             on_change={next => { set_values(next); clear_errors() }} errors={field_errors} read_only={read_only || saving} />
-          {profile_save_action(updating, !can_save, save, title)}
         </div>
       </div>
     </div>

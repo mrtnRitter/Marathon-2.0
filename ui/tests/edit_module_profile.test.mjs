@@ -99,14 +99,41 @@ test('R2: profile name, values and the save action appear in this order', () => 
   const header = find(tree, 'header')
   assert.equal(find(header, node => node.type === 'Button')?.props.label, 'Zurück')
   assert.ok(find(header, node => node.type === 'span' && node.props.children === 'Profil bearbeiten'))
+  const header_children = [header.props.children].flat().filter(Boolean)
+  const save_index = header_children.findIndex(child => child.type === 'Button' && child.props.label === 'Profil aktualisieren')
+  assert.deepEqual(header_children.slice(0, save_index).map(child => child.props?.className ?? child.type), [
+    'Button', 'module-node-icon', 'module-settings-header-title', 'module-settings-header-spacer',
+  ])
+  const save_action = header_children[save_index].props
+  assert.equal(save_action.label, 'Profil aktualisieren')
+  assert.equal(save_action.icon, undefined)
+  assert.equal(save_action.size, undefined)
+  assert.equal(save_action.disabled, true)
+  assert.equal(save_action.variant, 'normal')
   const page = find(tree, node => node.props?.className === 'module-settings-preset-page')
   const children = [page.props.children].flat().filter(Boolean)
-  assert.deepEqual(children.map(child => child.props?.className ?? child.type), ['form-name-block', 'ProfileForm', 'module-settings-preset-save'])
-  const toolbar = find(children[2], node => node.props?.className === 'toolbar')
-  const buttons = [toolbar.props.children].flat()
-  assert.deepEqual(buttons.map(item => item.props.label), ['Profil aktualisieren'])
-  assert.equal(buttons[0].props.icon, undefined)
-  assert.equal(buttons[0].props.size, undefined)
+  assert.deepEqual(children.map(child => child.props?.className ?? child.type), ['form-name-block', 'ProfileForm'])
+})
+
+test('the profile page close button discards its draft and keeps the profile title', () => {
+  const calls = { closed: 0, cancelled: 0, applied: [] }
+  const editor = setup({
+    on_close: () => { calls.closed++ },
+    on_cancel: () => { calls.cancelled++ },
+    on_saved: profile => calls.applied.push(profile),
+    on_created: profile => calls.applied.push(profile),
+  })
+  editor.field().on_change('Entwurf')
+  editor.values().on_change({ bitrate: '25' })
+  const header = find(editor.render(), 'header')
+  assert.ok(find(header, node => node.type === 'span' && node.props.children === 'Profil bearbeiten'))
+  const close_button = find(header, node => node.type === 'Button' && node.props.label === 'Schließen')
+  assert.ok(close_button)
+  assert.equal(close_button.props.icon, 'close')
+  close_button.props.on_click()
+  assert.equal(calls.closed, 1)
+  assert.equal(calls.cancelled, 0)
+  assert.deepEqual(calls.applied, [])
 })
 
 test('update keeps the current profile name and creation also works without edit permission or a reference', async () => {

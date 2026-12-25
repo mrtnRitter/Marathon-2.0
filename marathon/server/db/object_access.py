@@ -154,7 +154,9 @@ def owner_record(connection: Connection, object_type: str, object_id: str) -> di
         ),
         {"object_id": object_id},
     ).mappings().one_or_none()
-    return dict(row) if row is not None else None
+    if row is None or object_type in entry_object_types and row["id"] == "emergency":
+        return None
+    return dict(row)
 
 
 def owner_display(owner: Mapping[str, Any] | None) -> str:
@@ -318,8 +320,8 @@ def set_owner(connection: Connection, object_type: str, object_id: str, user_id:
     """Set a user owner after validation and remove their redundant share."""
     table = _object_table(object_type)
     if object_type in entry_object_types:
-        if _owner_user_id(connection, object_type, object_id) is None:
-            raise ShareValidationError("Einträge von „Server“ behalten ihren Besitzer")
+        if _owner_user_id(connection, object_type, object_id) in (None, "emergency"):
+            raise ShareValidationError("Dieser Besitzer kann nicht geändert werden")
         if user_id is None:
             raise ShareValidationError("Besitzer fehlt")
     if user_id is not None and (user_id == "emergency" or not _user_exists(connection, user_id)):

@@ -175,6 +175,7 @@ const { open_output_after_change } = await import('../src/lib/output_list.ts')
 const { to_path_ref } = await import('../src/lib/path_ref.ts')
 const { local_paths, path_hint, visible_local_path_settings } = await import('../src/lib/local_hints.ts')
 const { with_timeout } = await import('../src/lib/with_timeout.ts')
+const preset_setting_rules = await import('../src/lib/preset_setting_rules.ts')
 const panel_pages = await import('../src/lib/panel_pages.ts')
 const profile_rules = await import('../src/lib/profiles.ts')
 const current_profile_refs = await import('../src/lib/current_profile_refs.ts')
@@ -233,6 +234,13 @@ function lock_panel(request, module = { id: 'module', type_id: 'transcode', sett
       local_path_hint: path => path.hint,
       visible_local_path_settings,
     }
+    if (name.endsWith('/preset_setting_rules')) return {
+      ...preset_setting_rules,
+      preset_form_setting_errors: (type, settings) => ({
+        ...preset_setting_rules.preset_form_setting_errors(type, settings),
+        ...(state.setting_errors ?? {}),
+      }),
+    }
     if (name.endsWith('/presets')) return preset_helpers
     if (name.endsWith('/with_timeout')) return { with_timeout }
     return new Proxy({}, { get: (_, key) => String(key) })
@@ -255,13 +263,119 @@ function panel_nodes(node, predicate, result = []) {
 
 const panel_flush = () => new Promise(resolve => setImmediate(resolve))
 
-test('missing preset revision retains the reference and unlocks preserved settings', async () => {
+
+const make_unavailable_panel = (role, visible_presets) => {
+  const module = {
+    id: 'unavailable-module', type_id: 'transcode', name: 'Alt', description: 'Alte Beschreibung',
+    settings: { quality: 7, _preset: { id: 'revoked', revision: 1 } }, preset: null,
+  }
+  const panel = lock_panel(async () => ({ locked_keys: [], hidden_keys: [] }), module, role)
+  panel.props.sidebar = true
+  panel.state.preset_data = visible_presets
+  panel.state.all_presets = visible_presets
+  panel.state.notices = [{
+    kind: 'preset', id: 'revoked', name: 'Alt', current_revision: null, deleted: false, unavailable: true,
+  }]
+  return panel
+}
+
+test('unavailable preset selection excludes it, locks settings and unlocks after choosing a visible preset', async () => {
+  for (const role of ['user', 'admin']) {
+    const panel = make_unavailable_panel(role, [standard, proxy])
+    try {
+      panel.render()
+      await panel_flush()
+      const tree = panel.render()
+      const select = panel_nodes(tree, node => node.type === 'select' && node.props.id === 'module-preset')[0]
+      const options = panel_nodes(select, node => node.type === 'option')
+      const fields = panel_nodes(tree, node => node.type === 'FormField')
+      assert.equal(select.props.value, '')
+      assert.equal(select.props.disabled, false)
+      assert.equal(options[0].props.children, 'Preset wählen')
+      assert.equal(options.some(option => option.props.value === 'revoked'), false)
+      assert.ok(options.some(option => option.props.value === standard.id))
+      assert.equal(fields.length, 1)
+      assert.equal(fields[0].props.disabled, true, `${role}: unavailable preset settings stay disabled`)
+
+      select.props.onChange({ target: { value: standard.id } })
+      panel.render()
+      await panel_flush()
+      const selected = panel.render()
+      assert.equal(panel.props.data.module.settings._preset.id, standard.id)
+      assert.equal(panel_nodes(selected, node => node.type === 'FormField')[0].props.disabled, false)
+    } finally {
+      panel.cleanup()
+    }
+  }
+
+  const no_options = make_unavailable_panel('user', [])
+  try {
+    no_options.render()
+    await panel_flush()
+    const tree = no_options.render()
+    const select = panel_nodes(tree, node => node.type === 'select' && node.props.id === 'module-preset')[0]
+    const placeholder = panel_nodes(select, node => node.type === 'option')[0]
+    assert.equal(select.props.disabled, true)
+    assert.equal(placeholder.props.children, 'Preset wählen')
+  } finally {
+    no_options.cleanup()
+  }
+})
+
+test('unavailable preset creation uses the visible standard base and explains when it is missing', async () => {
+  const panel = make_unavailable_panel('user', [standard, proxy])
+  let create_body
+  panel.state.create_preset = async body => {
+    create_body = body
+    return { id: 'replacement', revision: 1, name: body.name, description: body.description }
+  }
+  try {
+    panel.render()
+    await panel_flush()
+    const create_button = panel_nodes(panel.render(), node => node.type === 'Button' && node.props.label === 'Neues Preset anlegen')[0]
+    assert.equal(create_button.props.disabled, false)
+    await create_button.props.on_click()
+    assert.equal(create_body.base_preset_id, standard.id)
+    assert.deepEqual(create_body.settings, { quality: 7 })
+    assert.deepEqual(panel.props.data.module.settings, { quality: 7, _preset: { id: 'replacement', revision: 1 } })
+  } finally {
+    panel.cleanup()
+  }
+
+  const no_standard = make_unavailable_panel('user', [proxy])
+  try {
+    no_standard.render()
+    await panel_flush()
+    const create_button = panel_nodes(no_standard.render(), node => node.type === 'Button' && node.props.label === 'Neues Preset anlegen')[0]
+    assert.equal(create_button.props.disabled, true)
+    assert.equal(create_button.props.title, 'Kein Preset als Basis verfügbar')
+  } finally {
+    no_standard.cleanup()
+  }
+})
+
+test('the module settings header close button invokes on_close', () => {
+  const panel = lock_panel(async () => ({ locked_keys: [], hidden_keys: [] }), {
+    id: 'close-module', type_id: 'transcode', name: 'Transcode', settings: { quality: 5 }, preset: null,
+  })
+  let closed = 0
+  panel.props.sidebar = true
+  panel.props.on_close = () => { closed++ }
+  const tree = panel.render()
+  const close_button = panel_nodes(tree, node => node.type === 'Button' && node.props.label === 'Schließen')[0]
+  assert.equal(close_button.props.icon, 'close')
+  close_button.props.on_click()
+  assert.equal(closed, 1)
+  panel.cleanup()
+})
+
+test('missing preset revision retains the reference and disables preserved settings', async () => {
   const panel = lock_panel(async () => null)
   panel.state.notices = [{ kind: 'preset', id: 'missing', name: '', current_revision: null, deleted: true }]
   panel.render()
   await panel_flush()
   const tree = panel.render()
-  assert.equal(panel_nodes(tree, node => node.type === 'FormField')[0].props.disabled, false, 'a missing revision must not lock settings')
+  assert.equal(panel_nodes(tree, node => node.type === 'FormField')[0].props.disabled, true, 'unavailable preset settings stay disabled')
   assert.deepEqual(panel.props.data.module.settings, { quality: 7, _preset: { id: 'missing', revision: 1 } })
   assert.ok(JSON.stringify(tree).includes('Preset wurde gelöscht.'))
   assert.equal(panel_nodes(tree, node => node.props?.role === 'alert').length, 0)
@@ -470,7 +584,7 @@ test('a revision 404 without graph metadata follows the loaded preset list for b
       const selectors = panel_nodes(deleted, node => node.type === 'select' && node.props.id === 'module-preset')
       const labels = panel_nodes(deleted, node => node.type === 'label' && node.props.htmlFor === 'module-preset')
       assert.equal(fields.length, 1)
-      assert.equal(fields[0].props.disabled, false)
+      assert.equal(fields[0].props.disabled, true)
       assert.equal(selectors.length, 1)
       assert.equal(selectors[0].props.disabled, false)
       assert.equal(selectors[0].props.value, '')
@@ -551,14 +665,14 @@ test('choosing a new preset after deletion does not retain the old deletion stat
 })
 
 
-test('opening a missing preset leaves the workflow unchanged and settings editable', async () => {
+test('opening a missing preset leaves the workflow unchanged and disables settings', async () => {
   const panel = lock_panel(async () => null)
   panel.state.notices = [{ kind: 'preset', id: 'missing', name: '', current_revision: null, deleted: true }]
   const original = structuredClone(panel.props.data.module.settings)
   panel.render(); await panel_flush(); const tree = panel.render()
   assert.equal(panel.state.changes, 0, 'opening must not mark the workflow as changed')
   assert.deepEqual(panel.props.data.module.settings, original)
-  assert.equal(panel_nodes(tree, node => node.type === 'FormField')[0].props.disabled, false)
+  assert.equal(panel_nodes(tree, node => node.type === 'FormField')[0].props.disabled, true)
   assert.equal(panel_nodes(tree, node => node.type === 'select')[0].props.value, '')
   assert.ok(JSON.stringify(tree).includes('Preset wurde gelöscht.'))
   panel.cleanup()
@@ -694,7 +808,8 @@ test('an invalid stored preset reference is not an unset preset', () => {
         panel.props.data.module = { ...module, settings: { quality: 7 } }
         const tree = panel.render()
         assert.equal(panel_nodes(tree, node => node.type === 'FormField')[0].props.disabled, false)
-        assert.equal(panel_nodes(tree, node => node.type === 'select' && node.props.id === 'module-preset')[0].props.disabled, false)
+        assert.equal(panel_nodes(tree, node => node.type === 'select' && node.props.id === 'module-preset')[0].props.disabled, true)
+        assert.ok(JSON.stringify(tree).includes('Preset wählen'))
       } finally {
         panel.cleanup()
       }
@@ -729,8 +844,8 @@ test('a graph preset with a 404 remains locked and shows its graph deletion', as
     panel.props.sidebar = true
     panel.render(); await panel_flush(); const tree = panel.render()
     const fields = panel_nodes(tree, node => node.type === 'FormField')
-    assert.equal(fields.length, role === 'admin' ? 1 : 0)
-    if (role === 'admin') assert.equal(fields[0].props.disabled, true, 'a visible graph preset cannot be treated as missing')
+    assert.equal(fields.length, 1)
+    assert.equal(fields[0].props.disabled, true, 'unavailable preset settings stay disabled for every role')
     assert.equal(panel.state.requests.length, 1)
     assert.ok(JSON.stringify(tree).includes('Preset „Archiv“ wurde gelöscht.'))
     assert.equal(panel.state.changes, 0)
@@ -745,7 +860,7 @@ test('404 for another revision of the graph preset fails closed, but a different
     const panel = lock_panel(async () => null, module)
     panel.state.notices = same_id ? [] : [{ kind: 'preset', id: 'wanted', name: '', current_revision: null, deleted: true }]
     panel.render(); await panel_flush(); const tree = panel.render()
-    assert.equal(panel_nodes(tree, node => node.type === 'FormField')[0].props.disabled, same_id)
+    assert.equal(panel_nodes(tree, node => node.type === 'FormField')[0].props.disabled, true)
     assert.equal(JSON.stringify(tree).includes('Preset wurde gelöscht.'), !same_id)
     assert.equal(panel.state.changes, 0)
     panel.cleanup()

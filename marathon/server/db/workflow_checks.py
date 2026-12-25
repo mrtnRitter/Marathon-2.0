@@ -15,7 +15,6 @@ from marathon.modules import (
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.profile_writes import profile_lookup, profile_refs as profile_reference_info
 
-
 # FUNC
 def invalid_modules(
     modules: Iterable[Mapping[str, Any]],
@@ -57,8 +56,36 @@ def workflow_issues(connection: Connection, workflow_id: str) -> list[str]:
     return list(dict.fromkeys(module["name"] for module in workflow_invalid_modules(connection, workflow_id)))
 
 
+def _unavailable_entry_ids(
+    connection: Connection,
+    user: AuthUser | None,
+    preset_ids: Iterable[str],
+    profile_ids: Iterable[str],
+) -> dict[str, set[str]]:
+    """Return active entry IDs that a non-admin user cannot use."""
+    unavailable = {"preset": set(), "profile": set()}
+    if user is None or user.is_admin:
+        return unavailable
 
-
+    for object_type, table, entry_ids in (
+        ("preset", "presets", preset_ids), ("profile", "profiles", profile_ids),
+    ):
+        ids = list(dict.fromkeys(entry_ids))
+        if not ids:
+            continue
+        rows = connection.execute(
+            text(
+                f"SELECT entry.id FROM {table} AS entry "
+                "WHERE entry.id IN :entry_ids AND entry.deleted_at IS NULL "
+                "AND entry.owner_user_id IS DISTINCT FROM :user_id "
+                "AND NOT EXISTS (SELECT 1 FROM object_shares AS share "
+                "WHERE share.object_type = :object_type AND share.object_id = entry.id "
+                "AND (share.user_id = :user_id OR share.user_id IS NULL))"
+            ).bindparams(bindparam("entry_ids", expanding=True)),
+            {"entry_ids": ids, "user_id": user.id, "object_type": object_type},
+        ).scalars()
+        unavailable[object_type].update(rows)
+    return unavailable
 
 
 def module_notices(
@@ -66,7 +93,7 @@ def module_notices(
     modules: Iterable[Mapping[str, Any]],
     user: AuthUser | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
-    """Return stale or deleted preset and profile references for each module."""
+    """Return stale, deleted, or unavailable preset and profile references."""
     module_rows = list(modules)
     notices_by_module = {module["id"]: [] for module in module_rows}
     if not module_rows:
@@ -156,6 +183,7 @@ def module_notices(
         all_profile_ids.extend(ref["id"] for ref in refs)
 
     profile_info = profile_reference_info(connection, all_profile_ids)
+    unavailable_ids = _unavailable_entry_ids(connection, user, unique_preset_ids, all_profile_ids)
 
     for module in module_rows:
         module_id = module["id"]
@@ -170,13 +198,16 @@ def module_notices(
                 or preset_record["deleted_at"] is not None
                 or reference["revision"] not in preset_record["revisions"]
             )
-            if deleted or (isinstance(current_revision, int) and current_revision > reference["revision"]):
+            unavailable = not deleted and reference["id"] in unavailable_ids["preset"]
+            changed = isinstance(current_revision, int) and current_revision > reference["revision"]
+            if deleted or unavailable or changed:
                 notices_by_module[module_id].append({
                     "kind": "preset",
                     "id": reference["id"],
                     "name": preset_record["name"] if preset_record is not None else "",
-                    "current_revision": None if deleted else current_revision,
+                    "current_revision": None if deleted or unavailable else current_revision,
                     "deleted": deleted,
+                    "unavailable": unavailable,
                 })
 
         refs = profile_refs_by_module.get(module_id, [])
@@ -189,19 +220,21 @@ def module_notices(
                 continue
             deleted = bool(info["deleted"])
             current_revision = info["current_revision"]
+            unavailable = not deleted and profile_id in unavailable_ids["profile"]
             changed = (
                 not deleted
                 and isinstance(current_revision, int)
                 and any(revision < current_revision for revision in revisions)
             )
-            if not deleted and not changed:
+            if not deleted and not unavailable and not changed:
                 continue
             notices_by_module[module_id].append({
                 "kind": "profile",
                 "id": profile_id,
                 "name": info["name"] or "",
-                "current_revision": None if deleted else current_revision,
+                "current_revision": None if deleted or unavailable else current_revision,
                 "deleted": deleted,
+                "unavailable": unavailable,
             })
 
     return notices_by_module
@@ -210,7 +243,7 @@ def module_notices(
 
 def workflow_notices(
     connection: Connection, workflow_id: str, user: AuthUser | None = None,
-) -> list[dict[str, str]]:
+) -> list[dict[str, Any]]:
     """Return notices for the current version in stable module and notice order."""
     rows = connection.execute(
         text(
@@ -233,6 +266,9 @@ def workflow_notices(
             "kind": notice["kind"],
             "id": notice["id"],
             "name": notice["name"],
+            "current_revision": notice["current_revision"],
+            "deleted": notice["deleted"],
+            "unavailable": notice["unavailable"],
         })
         for module in modules
         for notice in notices_by_module[module["id"]]

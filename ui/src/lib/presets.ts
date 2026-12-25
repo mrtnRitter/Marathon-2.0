@@ -87,6 +87,17 @@ export function module_preset_options(
     .map(preset => ({ preset, label: preset.name }))
 }
 
+/** Select the visible standard preset used to derive a replacement. */
+export function unavailable_preset_base(
+  presets: Preset[],
+  module_type_id: string,
+  is_admin: boolean,
+): { ok: true; base_id: string | null } | { ok: false } {
+  if (is_admin) return { ok: true, base_id: null }
+  const base = presets.find(preset => preset.module_type_id === module_type_id && preset.is_standard)
+  return base ? { ok: true, base_id: base.id } : { ok: false }
+}
+
 /** Choose a visible selected preset of the module, falling back to its visible standard. */
 export function preset_creation_basis(module_type_id: string, selected_ids: readonly string[], visible_presets: readonly Preset[]): Preset | null {
   const module_presets = visible_presets.filter(preset => preset.module_type_id === module_type_id)

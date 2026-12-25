@@ -1,8 +1,13 @@
+import type { ShareImpact } from '../data/api'
 import type { AccessShare, AccessShares, ObjectType, UserDirectoryEntry, WorkflowOwner } from '../data/types'
 
 export type ShareLevel = 'view' | 'use' | 'edit'
 export type ShareAccessLevel = ShareLevel
 export type ShareFilter = 'all' | ShareAccessLevel
+
+export function share_impact_line(entry: ShareImpact['workflow_shares'][number]): string {
+  return `„${entry.workflow_name}“ – ${entry.display_name}`
+}
 
 type ShareDialogMode = 'manage' | 'blocked'
 type ShareInput = { user_id: string | null; access: ShareAccessLevel }

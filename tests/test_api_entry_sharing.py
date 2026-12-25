@@ -165,7 +165,7 @@ def test_server_entries_keep_their_owner(sharing_api):
     app, client, _, users, ids = sharing_api
     sign_in(app, users["admin"])
     response = client.put(f"/api/v1/access/preset/{ids['server']}/owner", json={"user_id": users["first"].id})
-    assert (response.status_code, response.json()) == (422, {"detail": "Einträge von „Server“ behalten ihren Besitzer"})
+    assert (response.status_code, response.json()) == (422, {"detail": "Dieser Besitzer kann nicht geändert werden"})
     assert _ok(client.get(f"/api/v1/access/preset/{ids['server']}/shares"))["owner"] is None
 
 

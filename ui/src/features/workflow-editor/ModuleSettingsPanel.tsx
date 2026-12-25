@@ -18,9 +18,10 @@ import { check_messages, local_path_hint, local_paths, row_path_key, visible_loc
 import { to_path_ref } from '../../lib/path_ref'
 import { LocalHintsContext, use_module_notices } from './ModuleNode'
 import type { ModuleNodeData } from './editor_types'
-import { apply_preset, apply_preset_update, module_settings_for_save, preset_name_error, preset_ref, preset_setting_display, settings_equal_without_layout, validate_preset_input } from '../../lib/presets'
+import { apply_preset, apply_preset_update, module_settings_for_save, preset_name_error, preset_ref, preset_setting_display, settings_equal_without_layout, unavailable_preset_base, validate_preset_input } from '../../lib/presets'
 import { module_preset_options } from '../../lib/presets'
 import { current_profile_settings } from '../../lib/current_profile_refs'
+import { preset_form_setting_errors } from '../../lib/preset_setting_rules'
 import { notice_hints } from '../../lib/module_notices'
 import { OutputList } from './OutputList'
 import { EditModuleProfile } from './EditModuleProfile'
@@ -32,6 +33,7 @@ interface Props {
   width: number
   on_width_change: (width: number) => void
   on_profile_mask_open_change?: (open: boolean) => void
+  on_close?: () => void
 }
 
 interface SettingsFormProps {
@@ -40,6 +42,7 @@ interface SettingsFormProps {
   read_only?: boolean
   sidebar?: boolean
   on_profile_mask_open_change?: Props['on_profile_mask_open_change']
+  on_close?: Props['on_close']
 }
 
 interface Navigation {
@@ -94,7 +97,7 @@ export function preset_lock_load_result(revision: Pick<PresetRevision, 'locked_k
 }
 
 /** Settings form generated from the module type description. */
-export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar = false, on_profile_mask_open_change }: SettingsFormProps) {
+export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar = false, on_profile_mask_open_change, on_close }: SettingsFormProps) {
   const module_ref = useRef(data.module)
   module_ref.current = data.module
   const [focus_key, set_focus_key] = useState<string | null>(null)
@@ -150,6 +153,10 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const invalid_preset_ref = !current_preset_ref && Object.hasOwn(data.module.settings, '_preset')
   const graph_preset = data.module.preset as GraphPresetInfo | null | undefined
   const graph_preset_deleted = Boolean(current_preset_ref && graph_preset?.id === current_preset_ref.id && graph_preset.deleted)
+  const module_notices = use_module_notices(data.module, data.module_type)
+  const revision_hints = notice_hints(data.module, data.module_type, module_notices)
+  const preset_notice_unavailable = Boolean(current_preset_ref && module_notices?.some(notice =>
+    notice.kind === 'preset' && notice.id === current_preset_ref.id && (notice.deleted || notice.unavailable)))
   const graph_preset_key = JSON.stringify([graph_preset?.id ?? null, graph_preset?.revision ?? null, graph_preset?.locked_keys ?? null, graph_preset?.hidden_keys ?? null, graph_preset?.deleted ?? false])
   const preset_key = JSON.stringify([data.module.id, current_preset_ref?.id ?? null, current_preset_ref?.revision ?? null, invalid_preset_ref, graph_preset_key])
   const lock_key_ref = useRef(preset_key)
@@ -189,14 +196,17 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const current_locks = lock_state?.key === preset_key ? lock_state : null
   const preset_in_list = presets?.some(preset => preset.id === current_preset_ref?.id)
   const missing_current = current_locks?.missing === true && (!on_change || (!preset_list_loading && preset_in_list === false))
-  const lock_keys_known = !invalid_preset_ref && (!current_preset_ref || (current_locks !== null
-    && current_locks.locked_keys !== null && current_locks.hidden_keys !== null && (!current_locks.missing || missing_current)))
+  const unavailable_preset = Boolean(current_preset_ref && (preset_notice_unavailable || graph_preset_deleted))
+  const lock_keys_known = unavailable_preset || (!invalid_preset_ref && (!current_preset_ref || (current_locks !== null
+    && current_locks.locked_keys !== null && current_locks.hidden_keys !== null && (!current_locks.missing || missing_current))))
   const stored_locked_keys = current_locks?.locked_keys ?? []
-  const stored_hidden_keys = current_locks?.hidden_keys ?? []
-  const locked_keys = lock_keys_known ? [...stored_locked_keys, ...stored_hidden_keys] : data.module_type.settings.map(spec => spec.key)
+  const stored_hidden_keys = current_locks?.hidden_keys ?? (unavailable_preset ? graph_preset?.hidden_keys : undefined) ?? []
+  const locked_keys = unavailable_preset ? data.module_type.settings.map(spec => spec.key)
+    : lock_keys_known ? [...stored_locked_keys, ...stored_hidden_keys] : data.module_type.settings.map(spec => spec.key)
   const preset_options = module_preset_options(presets ?? [], data.module_type)
-  const selected_preset_id = current_preset_ref && !missing_current && !graph_preset_deleted && preset_in_list ? current_preset_ref.id : ''
+  const selected_preset_id = current_preset_ref && !unavailable_preset && !missing_current && preset_in_list ? current_preset_ref.id : ''
   const errors = setting_errors(data.module_type, data.module.settings, focus_key, true)
+  const preset_errors = preset_form_setting_errors(data.module_type, data.module.settings)
   const path_hints = local_hints
     ? local_paths([data.module], [{
       ...data.module_type,
@@ -226,7 +236,6 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     })
   }
   const preset_display = preset_setting_display('_preset', locked_keys, stored_hidden_keys, Boolean(is_admin))
-  const revision_hints = notice_hints(data.module, data.module_type, use_module_notices(data.module, data.module_type))
 
   useLayoutEffect(() => {
     set_applying_update(false)
@@ -316,15 +325,22 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     on_change({ ...module, settings: { ...settings, [spec.key]: updated.map((item, index) =>
       index === row_index ? rename_block_for_profile(row, item, profile, previous_name) : item) } })
   }
-  const listed_preset = !missing_current && !graph_preset_deleted
+  const listed_preset = !unavailable_preset && !missing_current
     ? presets?.find(preset => preset.id === current_preset_ref?.id && preset.module_type_id === data.module.type_id)
     : undefined
   const update_target = listed_preset?.can_edit ? listed_preset : undefined
-  const base_preset_id = is_admin ? undefined : current_preset_ref?.id
-  const can_create_preset = Boolean(is_admin || listed_preset) && listed_preset?.can_derive !== false
-  const show_preset_select = Boolean(on_change && data.module_type.settings.length > 0 && (lock_keys_known || is_admin) && !preset_display.hidden)
-  const show_preset_meta = Boolean(sidebar && on_change && data.module_type.settings.length > 0 && (lock_keys_known || is_admin))
-  const name_locked = Boolean(current_preset_ref) && preset_display.locked
+  const unavailable_base = unavailable_preset
+    ? unavailable_preset_base(presets ?? [], data.module_type.id, Boolean(is_admin)) : null
+  const base_preset_id = unavailable_preset
+    ? unavailable_base?.ok ? unavailable_base.base_id ?? undefined : undefined
+    : is_admin ? undefined : current_preset_ref?.id
+  const can_create_preset = unavailable_preset
+    ? unavailable_base?.ok === true
+    : Boolean(is_admin || listed_preset) && listed_preset?.can_derive !== false
+  const show_preset_select = Boolean(on_change && data.module_type.settings.length > 0
+    && (unavailable_preset || ((lock_keys_known || is_admin) && !preset_display.hidden)))
+  const show_preset_meta = Boolean(sidebar && on_change && data.module_type.settings.length > 0 && (lock_keys_known || is_admin || unavailable_preset))
+  const name_locked = !unavailable_preset && Boolean(current_preset_ref) && preset_display.locked
   const meta_key = JSON.stringify([data.module.id, current_preset_ref?.id ?? null, current_preset_ref?.revision ?? null])
   const meta = meta_draft?.key === meta_key ? meta_draft : null
   const preset_name = meta?.name ?? listed_preset?.name ?? data.module.name ?? ''
@@ -340,11 +356,13 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     || update_target?.revision !== current_preset_ref.revision
   const preset_changed = !updating || !update_target || preset_description !== (update_target.description ?? '')
     || !settings_equal_without_layout(module_settings_for_save(data.module.settings, data.module_type), module_settings_for_save(update_target.settings ?? {}, data.module_type))
-  const save_preset_disabled = saving_preset || !lock_keys_known || Object.keys(errors).length > 0 || Boolean(preset_description_message)
+  const save_preset_disabled = saving_preset || !lock_keys_known || Object.keys(preset_errors).length > 0 || Boolean(preset_description_message)
     || (updating ? !update_target || update_blocked || !preset_changed : !can_create_preset || Boolean(preset_name_message))
-  const save_preset_title = updating && !update_target
-    ? name_locked ? 'Du darfst dieses Preset nicht ändern.' : 'Du darfst dieses Preset nicht ändern. Ändere den Namen, um ein neues anzulegen.'
-    : !updating && listed_preset?.can_derive === false ? 'Aus diesem Preset darf kein neues Preset angelegt werden' : undefined
+  const save_preset_title = unavailable_preset && unavailable_base?.ok === false
+    ? 'Kein Preset als Basis verfügbar'
+    : updating && !update_target
+      ? name_locked ? 'Du darfst dieses Preset nicht ändern.' : 'Du darfst dieses Preset nicht ändern. Ändere den Namen, um ein neues anzulegen.'
+      : !updating && listed_preset?.can_derive === false ? 'Aus diesem Preset darf kein neues Preset angelegt werden' : undefined
   const change_meta = (patch: { name?: string; description?: string }) => {
     set_meta_draft(current => ({ ...(current?.key === meta_key ? current : {}), ...patch, key: meta_key }))
     set_preset_field_errors({})
@@ -527,7 +545,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
         {show_preset_select && <div className="form-field">
           <label htmlFor="module-preset" className="form-field-label">Preset</label>
           <div className="form-field-control">
-            <select id="module-preset" className="input" value={selected_preset_id} disabled={read_only || saving_preset || !presets || !lock_keys_known || preset_display.locked}
+            <select id="module-preset" className="input" value={selected_preset_id} disabled={read_only || saving_preset || !presets || (!unavailable_preset && (!lock_keys_known || preset_display.locked)) || preset_options.length === 0}
               onChange={event => apply_selected_preset(event.target.value)}>
               {!selected_preset_id && <option value="" disabled>Preset wählen</option>}
               {preset_options.map(option => <option key={option.preset.id} value={option.preset.id}>{option.label}</option>)}
@@ -559,10 +577,10 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
         </>}
       </div>}
       <FormSection title="Einstellungen">
-        {(lock_keys_known || is_admin) && settings.map(spec => {
+        {(lock_keys_known || is_admin || unavailable_preset) && settings.map(spec => {
           const display = preset_setting_display(spec.key, locked_keys, lock_keys_known ? stored_hidden_keys : [], Boolean(is_admin))
           if (display.hidden) return null
-          const is_locked = !lock_keys_known || display.locked
+          const is_locked = unavailable_preset || !lock_keys_known || display.locked
           if (spec.type === 'rows') {
             const fields = row_fields(spec, is_locked)
             const rows = block_rows(spec, data.module.settings)
@@ -614,12 +632,6 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
         })}
       </FormSection>
     </div>
-    {show_preset_actions && <div className="module-settings-preset-save">
-      <div className="toolbar">
-        <Button label={updating ? 'Preset aktualisieren' : 'Neues Preset anlegen'} disabled={save_preset_disabled} title={save_preset_title}
-          on_click={save_preset} />
-      </div>
-    </div>}
   </div>
 
   if (!sidebar) return module_content
@@ -630,19 +642,27 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     return <EditModuleProfile key={JSON.stringify([displayed_page, profile_reference?.id, profile_reference?.revision])}
       reference={profile_reference} kind={profile_kind} module_type_id={data.module_type.id} profiles={profiles ?? []}
       update_target={profile_update_target} reference_name={profile_reference_name} initial_name={displayed_page.mode === 'new' ? '' : profile_reference_name}
-      read_only={!editable_page} direction={direction}
+      read_only={!editable_page} direction={direction} on_close={on_close}
       on_cancel={back} on_saved={accept_edited_profile} on_created={accept_created_profile} />
   }
   const root = displayed_page.kind === 'module'
   const heading = root
     ? { icon: data.module_type.icon, title: <>{data.module.name}<span className="module-settings-header-type"> · {data.module_type.name}</span></> }
     : { icon: 'settings', title: 'Profil bearbeiten' }
+  const profile_action_name = profile_reference_name || profile_update_target?.name || ''
+  const profile_initial_name = displayed_page.kind === 'profile' && displayed_page.mode === 'new' ? '' : profile_reference_name
+  const profile_updating = Boolean(profile_action_name) && profile_initial_name.trim() === profile_action_name.trim()
   return <>
     <header className="module-settings-header">
-      {!root && <Button label="Zurück" icon="arrow-left" size="md" on_click={back} />}
+      {!root && <Button label="Zurück" icon="arrow-left" size="md" icon_only on_click={back} />}
       <span className="module-node-icon"><Icon name={heading.icon} size="sm" /></span>
-      <span>{heading.title}</span>
+      <span className="module-settings-header-title">{heading.title}</span>
       {root && read_only && <Icon name="lock" size="sm" />}
+      <span className="module-settings-header-spacer" />
+      {root && show_preset_actions && <Button label={updating ? 'Preset aktualisieren' : 'Neues Preset anlegen'}
+        variant={save_preset_disabled ? 'normal' : 'primary'} disabled={save_preset_disabled} title={save_preset_title} on_click={save_preset} />}
+      {!root && <Button label={profile_updating ? 'Profil aktualisieren' : 'Neues Profil anlegen'} variant="normal" disabled on_click={() => {}} />}
+      {on_close && <Button label="Schließen" icon="close" icon_only size="md" on_click={on_close} />}
     </header>
     <div className="module-settings-viewport">
       <div key={JSON.stringify(displayed_page)} className={`module-settings-body${direction ? ` page-${direction}` : ''}`}>
@@ -653,7 +673,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   </>
 }
 
-export function ModuleSettingsPanel({ data, on_change, read_only = false, width, on_width_change, on_profile_mask_open_change }: Props) {
+export function ModuleSettingsPanel({ data, on_change, read_only = false, width, on_width_change, on_profile_mask_open_change, on_close }: Props) {
   const drag = useRef<{ pointer_id: number; start_x: number; start_width: number } | null>(null)
   const [resizing, set_resizing] = useState(false)
 
@@ -685,7 +705,8 @@ export function ModuleSettingsPanel({ data, on_change, read_only = false, width,
         onPointerCancel={end_drag}
         onLostPointerCapture={end_drag}
       />
-      <ModuleSettingsForm key={data.module.id} data={data} on_change={on_change} read_only={read_only} sidebar on_profile_mask_open_change={on_profile_mask_open_change} />
+      <ModuleSettingsForm key={data.module.id} data={data} on_change={on_change} read_only={read_only} sidebar on_profile_mask_open_change={on_profile_mask_open_change}
+        on_close={on_close} />
     </aside>
   )
 }

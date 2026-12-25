@@ -31,7 +31,9 @@ from marathon.server.db.object_access import (
     require_access,
     set_owner,
 )
-from marathon.server.db.workflow_reach import WorkflowReachError, current_modules, require_usable_entries, workflow_entry_ids
+from marathon.server.db.workflow_reach import (
+    WorkflowReachError, current_modules, require_usable_entries, revoke_unreachable_workflow_shares, workflow_entry_ids,
+)
 
 
 # CONFIG
@@ -75,6 +77,12 @@ class BatchSharesInput(BaseModel):
     remove: list[str | None]
 
 
+class SharesImpactInput(BatchSharesInput):
+    """A batch share change and optional owner change for preview."""
+
+    owner_user_id: str | None = None
+
+
 # FUNC
 def _prepare_object(
     connection: Connection,
@@ -114,6 +122,9 @@ def _put_entry_shares(
     policy = prepare_entry_sharing(connection, user, object_type, object_id, writing=True)
     replace_shares(connection, object_type, object_id, [share.model_dump() for share in body.shares])
     log_intervention(connection, user, object_type, object_id, "Freigaben geändert")
+    removed = _revoke_changed_workflow_shares(connection, user, {object_type: {object_id}})
+    if removed:
+        _notify_object_shares(connection)
     return _entry_response(connection, object_type, object_id, policy)
 
 
@@ -127,6 +138,28 @@ def _require_workflow_reach(connection: Connection, workflow_id: str, recipients
 
 def _raise_share_validation(error: ShareValidationError) -> None:
     raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+def _notify_object_shares(connection: Connection) -> None:
+    connection.execute(text("SELECT pg_notify('marathon_changes', 'object_shares')"))
+
+
+def _revoke_changed_workflow_shares(
+    connection: Connection, user: AuthUser, entries: dict[str, set[str]],
+) -> list[dict[str, Any]]:
+    removed = revoke_unreachable_workflow_shares(connection, entries)
+    for workflow_id in dict.fromkeys(item["workflow_id"] for item in removed):
+        log_event(connection, user, "workflow", workflow_id, "Freigaben geändert")
+    return removed
+
+
+def _raise_share_lock_error(error: OperationalError) -> None:
+    if getattr(error.orig, "sqlstate", None) not in {"55P03", "40P01"}:
+        raise error
+    raise HTTPException(
+        status_code=409,
+        detail="Die Freigaben werden gerade geändert. Versuche es erneut.",
+    ) from error
 
 
 def _validate_batch_shares(body: BatchSharesInput) -> None:
@@ -171,33 +204,76 @@ def post_batch_shares(
                         detail="Die Freigaben werden gerade geändert. Versuche es erneut.",
                     )
                 policies[(item.object_type, item.object_id)] = prepare_entry_sharing(
-                    connection,
-                    user,
-                    item.object_type,
-                    item.object_id,
-                    writing=True,
+                    connection, user, item.object_type, item.object_id, writing=True,
                     lock_timeout=f"{remaining_ms}ms",
                 )
 
             results = []
+            entries = {kind: set() for kind in entry_object_types}
             for item in body.objects:
                 policy = policies[(item.object_type, item.object_id)]
                 apply_share_changes(
                     connection, item.object_type, item.object_id, [share.model_dump() for share in body.set], body.remove,
                 )
                 log_intervention(connection, user, item.object_type, item.object_id, "Freigaben geändert")
+                entries[item.object_type].add(item.object_id)
                 results.append(_entry_response(connection, item.object_type, item.object_id, policy))
-            connection.execute(text("SELECT pg_notify('marathon_changes', 'object_shares')"))
+            _revoke_changed_workflow_shares(connection, user, entries)
+            _notify_object_shares(connection)
         return {"objects": results}
     except ShareValidationError as error:
         _raise_share_validation(error)
     except OperationalError as error:
-        if getattr(error.orig, "sqlstate", None) not in {"55P03", "40P01"}:
-            raise
-        raise HTTPException(
-            status_code=409,
-            detail="Die Freigaben werden gerade geändert. Versuche es erneut.",
-        ) from error
+        _raise_share_lock_error(error)
+
+
+@router.post("/access/shares/impact")
+def post_shares_impact(
+    body: SharesImpactInput,
+    user: AuthUser = Depends(current_user),
+    engine: Engine = Depends(get_engine),
+) -> dict[str, Any]:
+    _validate_batch_shares(body)
+    if body.owner_user_id is not None and not user.is_admin:
+        raise HTTPException(status_code=403, detail="Nur für Admins")
+
+    try:
+        with engine.connect() as connection:
+            transaction = connection.begin()
+            try:
+                deadline = monotonic() + 5.0
+                for item in sorted(body.objects, key=lambda value: (value.object_type, value.object_id)):
+                    remaining_ms = int((deadline - monotonic()) * 1000)
+                    if remaining_ms <= 0:
+                        raise HTTPException(
+                            status_code=409,
+                            detail="Die Freigaben werden gerade geändert. Versuche es erneut.",
+                        )
+                    prepare_entry_sharing(
+                        connection, user, item.object_type, item.object_id, writing=True,
+                        lock_timeout=f"{remaining_ms}ms",
+                    )
+
+                if body.owner_user_id is not None:
+                    for item in body.objects:
+                        set_owner(connection, item.object_type, item.object_id, body.owner_user_id)
+                for item in body.objects:
+                    apply_share_changes(
+                        connection, item.object_type, item.object_id,
+                        [share.model_dump() for share in body.set], body.remove,
+                    )
+                entries = {kind: set() for kind in entry_object_types}
+                for item in body.objects:
+                    entries[item.object_type].add(item.object_id)
+                removed = revoke_unreachable_workflow_shares(connection, entries)
+            finally:
+                if transaction.is_active:
+                    transaction.rollback()
+        return {"workflow_shares": removed}
+    except ShareValidationError as error:
+        _raise_share_validation(error)
+    except OperationalError as error:
+        _raise_share_lock_error(error)
 
 
 @router.get("/access/{object_type}/{object_id}/shares")
@@ -258,26 +334,31 @@ def put_owner(
     user: AuthUser = Depends(current_user),
     engine: Engine = Depends(get_engine),
 ) -> dict[str, Any]:
-    with engine.begin() as connection:
-        _prepare_object(connection, user, object_type, object_id, "owner", admin_only=True, shares=True)
-        old_owner = owner_record(connection, object_type, object_id)
-        try:
+    try:
+        with engine.begin() as connection:
+            _prepare_object(connection, user, object_type, object_id, "owner", admin_only=True, shares=True)
+            policy = None
+            if object_type in entry_object_types:
+                policy = prepare_entry_sharing(connection, user, object_type, object_id, writing=True)
+            old_owner = owner_record(connection, object_type, object_id)
             set_owner(connection, object_type, object_id, body.user_id)
-        except ShareValidationError as error:
-            _raise_share_validation(error)
-        new_owner = owner_record(connection, object_type, object_id)
-        if object_type == "workflow" and body.user_id is not None:
-            _require_workflow_reach(connection, object_id, [body.user_id])
-        log_event(
-            connection,
-            user,
-            object_type,
-            object_id,
-            f"Besitzer geändert: {owner_display(old_owner)} → {owner_display(new_owner)}",
-        )
-        if object_type in entry_object_types:
-            return _entry_response(connection, object_type, object_id, prepare_entry_sharing(connection, user, object_type, object_id))
-        return _shares_response(connection, object_type, object_id)
+            new_owner = owner_record(connection, object_type, object_id)
+            if object_type == "workflow" and body.user_id is not None:
+                _require_workflow_reach(connection, object_id, [body.user_id])
+            log_event(
+                connection, user, object_type, object_id,
+                f"Besitzer geändert: {owner_display(old_owner)} → {owner_display(new_owner)}",
+            )
+            if object_type in entry_object_types:
+                removed = _revoke_changed_workflow_shares(connection, user, {object_type: {object_id}})
+                if removed:
+                    _notify_object_shares(connection)
+                return _entry_response(connection, object_type, object_id, policy)
+            return _shares_response(connection, object_type, object_id)
+    except ShareValidationError as error:
+        _raise_share_validation(error)
+    except OperationalError as error:
+        _raise_share_lock_error(error)
 
 
 @router.get("/access/{object_type}/{object_id}/events")
