@@ -62,6 +62,10 @@ Im Modus „Überwachen“ lädt der Editor einmal je Sekunde `GET …/progress`
 - Das Seitenpanel der Moduldetails ist so breit, wie die Reiterzeile („Jobs“ … „Einstellungen“) samt Innenabstand es braucht, mindestens 320 px, und in allen Reitern gleich breit (Martin). Tabellen, Logs und Einstellungen verbreitern es nie, auch nicht bei langen Logzeilen oder breiten Feldern; Logzeilen brechen um, Tabellen scrollen bei Bedarf waagrecht. Ein langer Modulname im Titel wird mit „…“ gekürzt.
 - In den Reitern „Jobs“, „Assets“, „Worker“ und „Logs“ steht über der Liste eine kompakte Filterleiste (`StatusTabs`, ohne Zähler) mit „Seit Start“, „Letzter Tag“, „Letzte Stunde“ und „Letzte Minute“; jeder Eintrag hat eine eigene Farbe aus `ui/src/theme/` in der Farbfolge der Filterleiste der Workflow-Liste (Martin). Die Wahl gilt je Reiter und für alle Module; sie steht in `localStorage` unter `marathon.module_activity.windows` als JSON `{"jobs", "assets", "workers", "logs"}` mit den Werten `start`, `day`, `hour`, `minute` (Standard und bei fehlenden oder ungültigen Werten `start`). Die Zähler an den Reitern zählen die gefilterten Listen. Die frühere Auswahl „Zeitraum“ im Reiter „Worker“ entfällt. Regeln des Zeitraums: [workflows.md](workflows.md).
 
+### Moduleinstellungen: Panelkopf, Leiste und Zentrieren (Nacharbeiten Transcode & Look&Feel, Martin)
+
+Panelkopf mit Knopf und „Schließen“, gesperrte Hauptmenüleiste bei offenen Moduleinstellungen und Zentrieren des Moduls beim Öffnen: [presets.md](presets.md), „Nacharbeiten Transcode & Look&Feel“ (F75, F76; gilt vor den Abschnitten oben).
+
 ## Freigaben und Sperren
 
 Stufentexte: `view` „Ansicht“, `use` „Verwendung“, `edit` „Bearbeitung“, `owner` „Besitzer“. Die zentrale Prüfung `has_access(access, minimum)` dient der Freigabeprüfung.

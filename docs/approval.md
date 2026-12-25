@@ -2,6 +2,13 @@ Prüfplan Martin
 
 Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. Hier steht nur, was kein Test zeigen kann: Bedienung, Darstellung, Verständlichkeit und Verhalten auf echten Windows-Rechnern. Es gibt keine Klickfolgen. Sieh Dir den Bereich an, wie Du ihn im Alltag nutzen würdest; was anders ist als erwartet, kommt unter „Änderungen Martin“.
 
+- [ ] **Nacharbeiten Transcode & Look&Feel**
+  - Editor: Moduleinstellungen öffnen – das Modul wandert in die Mitte; „Preset aktualisieren“/„Neues Preset anlegen“ und „Schließen“ im Panelkopf, „Profil bearbeiten“ mit „Zurück“ links; der Knopf ist nur orange, wenn er klickbar ist; die Hauptmenüleiste ist gesperrt. Passt Look&Feel?
+  - Ein Preset mit leerem Pflichtfeld anlegen.
+  - Als Test-Dummy: Preset am Modul löschen bzw. die Freigabe entziehen lassen; Hinweis, Preset-Auswahl und „Neues Preset anlegen“ mit gleichem Namen prüfen.
+  - Als Admin eine Preset-Freigabe entziehen bzw. den Besitzer wechseln, wenn der Empfänger einen Workflow damit geteilt bekommen hat: Ist die Rückfrage „Freigaben entziehen?“ verständlich?
+  - Teilen-Dialog eines Profils von „Server“: Besitzer „Server“, Tooltip „Dieser Besitzer kann nicht geändert werden“.
+
 - [ ] **Release Dateiserver-Zugang & Feinschliff** – *Prüfung auf echten Systemen; in der Entwicklung nicht durchgeführt*
   - [ ] Windows-Server: Windows mit einem anderen Konto am Server verbinden (1219), Dateiserver-Zugang in Marathon prüfen; erneute Anmeldung und gegebenenfalls die Meldung zum Kontokonflikt prüfen.
   - [ ] Linux-Server: Dateiserver mit Adresse, Benutzername und Passwort eintragen; die Prüfung zeigt Freigaben, der Datei-Dialog Freigaben und Ordner.
@@ -17,8 +24,6 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 - [ ] **Feinschliff Module**
   - Teilen: eigene Presets und Profile teilen nur zur „Verwendung“; als Test-Dummy lassen sich geteilte Einträge weder teilen noch als Basis für ein neues Preset nutzen (Standard-Presets schon). Als Admin im Teilen-Dialog den Besitzer wechseln; bei Einträgen von „Server“ ist das Feld gesperrt. Mehrere Einträge gemeinsam teilen und „Unterschiedlich“ ansehen.
   - Regel W: einen Workflow mit einem nicht freigegebenen Preset teilen, duplizieren oder ein solches Preset in einen geteilten Workflow einfügen – die Meldung nennt das Preset; ist die Meldung verständlich?
-  - Editor: Preset-Auswahl, „Presetname“ und „Beschreibung“ oben; der eine Knopf wechselt beim Umbenennen zwischen „Preset aktualisieren“ und „Neues Preset anlegen“; ebenso „Profil bearbeiten“ mit „Profilname“. Kopfzeile mit gedimmter Modulart, Abstände zur ersten Überschrift.
-  - Seite „Module“: Klick auf eine Zeile wählt nur diese, auch über Preset- und Profiltabelle hinweg; Checkboxen erweitern die Auswahl.
 
 - [ ] **Release Profile & Presets**
   - Profile: Auf der Seite „Module“ bei „Transcode“ und den Analyse-Bausteinen die Tabelle „Profile“ mit „Neues Profil“ nutzen; als Test-Dummy ein eigenes Profil anlegen und „Zur Verwendung“ teilen. Ein Profil ändern, im Workflow „Übernehmen“ wählen; ein Profil löschen, der Workflow läuft weiter. Bestehende Workflows mit den alten Profilen zeigen „Profil fehlt“, bis ein Profil gewählt ist.

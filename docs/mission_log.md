@@ -28,7 +28,18 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - **E31** Schutz – Marathon 2.0 schreibt nie in Felder, Dateien oder Aufträge, die Marathon 1 nutzt; schreibende Module gegen EditShare, Veritone und ARK laufen bis zur Inbetriebnahme nur gegen Testfelder oder bleiben ausgeschaltet
 - **F71** Teilen – Presets und Profile teilen nur Besitzer und Admins, nur „Verwendung“; Weiterteilen entfällt ohne Abwärtskompatibilität; ein Workflow geht nur an Empfänger, die alle seine Presets und Profile verwenden dürfen (Regel W); Duplizieren ab „Bearbeitung“ (Martin)
 - **E72** Teilen – aus dem Standard-Preset darf jeder ableiten, dem es freigegeben ist – sonst könnten Nutzer keine Presets mehr anlegen
-- **E77** Regel W – geprüft werden nur neu hinzukommende Empfänger und neu eingefügte Presets und Profile; nimmt jemand später eine Preset- oder Profil-Freigabe zurück, bleiben Workflow-Freigaben und Werte – sonst könnte das Zurücknehmen fremde Workflows brechen
+- **F72** Presets – ein Preset darf leere Pflichtfelder und Ausgänge ohne Profil haben; „Neues Preset anlegen“ und „Preset aktualisieren“ sperren dafür nicht (Martin)
+- **F73** Editor – gelöschtes oder nicht mehr freigegebenes Preset am Modul: Auswahl aus den für den Nutzer freigegebenen Presets (keins → gesperrt mit „Preset wählen“), „Neues Preset anlegen“ mit den aktuellen Werten auf Basis des Standard-Presets, der Name des gelöschten Presets ist frei; die Einstellungen bleiben bis dahin ausgegraut (Martin)
+- **F74** Teilen – Freigaben lassen sich wieder entziehen: Entzug einer Preset- oder Profilfreigabe und Besitzerwechsel wirken sofort, verletzende Workflow-Freigaben entfallen nach Rückfrage; Workflows, Presets, Profile und alle teilbaren Elemente werden gleich behandelt; ersetzt E77 (Martin)
+- **F75** Editor – Knopf „Preset aktualisieren“/„Neues Preset anlegen“ im Panelkopf links von „Schließen“, „Profil bearbeiten“ ebenso mit „Zurück“ links; orange nur, wenn klickbar; Hauptmenüleiste gesperrt, solange Moduleinstellungen offen sind; H1 für Panelköpfe verfeinert (Martin)
+- **F76** Editor – beim Öffnen der Einstellungen wandert das Modul einmal in die Mitte zwischen den Seitenleisten (Martin)
+- **F77** Teilen – Tooltip und Meldung „Dieser Besitzer kann nicht geändert werden“ statt „Einträge von „Server“ behalten ihren Besitzer“ (Martin)
+- **E79** Presets – formal ungültige Werte sperren weiter (Regel des Preset-Panels); Profile unverändert – leer ist erlaubt, falsch nicht
+- **E80** Editor – bei offenen Moduleinstellungen sind „Speichern“, „Verwerfen“, „Starten“/„Pause“ und „Abbrechen“ gesperrt, die Reiter bleiben; „Überwachen“ unverändert – Schließen ist ein Klick, der Moduswechsel hat eigene Schutzregeln
+- **E81** Editor – neuer Knopf „Schließen“ im Panelkopf, wirkt wie ein Klick auf die freie Fläche; auf der Profilseite verwirft er den Entwurf wie „Zurück“; Titel bleibt „Profil bearbeiten“ – der Kopf braucht ein Ende rechts (H1)
+- **E82** Teilen – Rückfrage als Seite im Teilen-Panel mit Vorschau über einen zurückgerollten Probelauf; Hinweis „nicht mehr freigegeben“ am Modul des Workflow-Besitzers – dieselbe Logik für Vorschau und Speichern, nur ein Seitenpanel (B1)
+- **E83** Teilen – Einträge im Besitz des geschützten Kontos „Server“ gelten als Einträge von „Server“ – das Konto ist im Teilen-Dialog nicht wählbar
+- **E84** Editor – Zentrieren in 300 ms ohne Zoomänderung, auch beim Modulwechsel und in „Überwachen“ – ruhiger Übergang
 - **E78** Editor – „Presetname“ und „Beschreibung“ sind ein Entwurf und ändern den Workflow nicht – der Server setzt Name und Beschreibung eines Moduls ohnehin aus dem Preset
 - **E73** Teilen – Profile: Sperre von „Neues Profil …“ nur in der Oberfläche – der Server kennt die Herkunft eines Profils nicht, sichtbare Werte sind ohnehin abschreibbar
 - **E74** Teilen – Mehrfach-Teilen über eine Batch-Route in einer Transaktion – keine halb gespeicherte Auswahl
