@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { discard_module, module_baseline, module_discard_changed, update_inserted_baseline } from '../src/features/workflow-editor/module_discard.ts'
+import { discard_module, module_baseline, module_discard_changed, set_module_checkpoint, update_inserted_baseline } from '../src/features/workflow-editor/module_discard.ts'
 import { notice_hints } from '../src/lib/module_notices.ts'
 
 const make_module = overrides => ({
@@ -81,4 +81,42 @@ test('late profile revisions update an inserted baseline without creating a disc
   let applied = false
   update_inserted_baseline(new Map(), 'missing', settings => { applied = true; return settings })
   assert.equal(applied, false)
+})
+
+
+test('module_baseline prefers checkpoints but preserves the existing default', () => {
+  const saved = make_module({ name: 'Saved' })
+  const inserted = make_module({ name: 'Inserted' })
+  const checkpoint = make_module({ name: 'Checkpoint' })
+  const inserted_map = new Map([['module-1', inserted]])
+  const checkpoints = new Map([['module-1', checkpoint]])
+
+  assert.equal(module_baseline([saved], inserted_map, 'module-1'), saved)
+  assert.equal(module_baseline([saved], inserted_map, 'module-1', checkpoints), checkpoint)
+})
+
+test('set_module_checkpoint stores a deep copy', () => {
+  const module = make_module({ settings: { quality: 5, nested: { value: 'before' } } })
+  const checkpoints = new Map()
+  set_module_checkpoint(checkpoints, module)
+  module.settings.nested.value = 'after'
+
+  assert.notEqual(checkpoints.get(module.id), module)
+  assert.notEqual(checkpoints.get(module.id).settings, module.settings)
+  assert.equal(checkpoints.get(module.id).settings.nested.value, 'before')
+})
+
+test('module_discard_changed compares against the checkpoint module', () => {
+  const checkpoint = make_module({ settings: { quality: 5 } })
+  assert.equal(module_discard_changed(make_module({ settings: { quality: 5 } }), checkpoint), false)
+  assert.equal(module_discard_changed(make_module({ settings: { quality: 6 } }), checkpoint), true)
+})
+
+test('clearing checkpoints restores the saved module baseline', () => {
+  const saved = make_module({ name: 'Saved' })
+  const checkpoint = make_module({ name: 'Checkpoint' })
+  const checkpoints = new Map([['module-1', checkpoint]])
+  assert.equal(module_baseline([saved], new Map(), 'module-1', checkpoints), checkpoint)
+  checkpoints.clear()
+  assert.equal(module_baseline([saved], new Map(), 'module-1', checkpoints), saved)
 })

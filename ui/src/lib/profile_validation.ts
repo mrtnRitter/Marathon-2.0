@@ -79,3 +79,8 @@ export function create_profile_validator({
     },
   }
 }
+
+/** Block saving only when validation found errors in the current values. */
+export function profile_validation_blocks_save(status: ProfileValidationState['status']): boolean {
+  return status === 'invalid'
+}

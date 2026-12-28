@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { create_profile_validator } from '../src/lib/profile_validation.ts'
+import { create_profile_validator, profile_validation_blocks_save } from '../src/lib/profile_validation.ts'
 
 function setup() {
   let now = 0
@@ -115,4 +115,11 @@ test('dispose during a request aborts it without reporting its rejection', async
   await Promise.resolve()
   advance(5000)
   assert.deepEqual(states, [pending])
+})
+
+test('profile_validation_blocks_save blocks only invalid', () => {
+  assert.equal(profile_validation_blocks_save('invalid'), true)
+  assert.equal(profile_validation_blocks_save('pending'), false)
+  assert.equal(profile_validation_blocks_save('valid'), false)
+  assert.equal(profile_validation_blocks_save('unavailable'), false)
 })

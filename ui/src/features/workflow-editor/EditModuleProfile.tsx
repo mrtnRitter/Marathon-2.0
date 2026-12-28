@@ -7,6 +7,7 @@ import type { Profile, ProfileKind, ProfileReference } from '../../data/types'
 import { default_profile_values, normalize_profile_values, profile_name_taken, profile_required_errors, profile_save_blocked, prune_profile_values, visible_profile_fields } from '../../lib/profiles'
 import { settings_equal_without_layout } from '../../lib/presets'
 import { with_timeout } from '../../lib/with_timeout'
+import { profile_validation_blocks_save as imported_profile_validation_blocks_save } from '../../lib/profile_validation'
 import { ProfileForm } from '../profiles/ProfileForm'
 import { use_profile_validation } from '../profiles/use_profile_validation'
 
@@ -108,6 +109,9 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, update_targe
   useLayoutEffect(() => () => pending.current?.abort(), [])
 
   const validation = use_profile_validation(module_type_id, read_only ? null : kind.kind, values)
+  const profile_validation_blocks_save = (status: typeof validation.status) =>
+    typeof imported_profile_validation_blocks_save === 'function'
+      ? imported_profile_validation_blocks_save(status) : status === 'invalid'
   const required_errors = read_only ? {} : profile_required_errors(kind.fields, values)
   const field_errors = read_only ? {} : { ...validation.errors, ...required_errors, ...server_errors }
   const trimmed_name = name.trim()
@@ -116,7 +120,7 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, update_targe
   const visible_name_error = name_taken ? `Name bereits vergeben: ${trimmed_name}`
     : name_error || (!updating && Array.from(trimmed_name).length > 100 ? 'Name ist zu lang (max. 100 Zeichen)' : '')
   const valid_values = !profile_save_blocked(kind.fields, values) && Object.keys(required_errors).length === 0
-    && (validation.status === 'valid' || validation.status === 'unavailable')
+    && !profile_validation_blocks_save(validation.status)
   const changed = !updating || !settings_equal_without_layout(prune_profile_values(kind.fields, values), prune_profile_values(kind.fields, initial))
   const draft_changed = name !== initial_name_value
     || !settings_equal_without_layout(prune_profile_values(kind.fields, values), prune_profile_values(kind.fields, initial))

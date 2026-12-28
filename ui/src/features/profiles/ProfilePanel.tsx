@@ -6,6 +6,7 @@ import { ApiError, create_profile, update_profile } from '../../data/api'
 import type { ModuleType, Profile } from '../../data/types'
 import { default_profile_values, normalize_profile_values, profile_name_taken, profile_required_errors, profile_save_blocked, prune_profile_values, visible_profile_fields } from '../../lib/profiles'
 import { with_timeout } from '../../lib/with_timeout'
+import { profile_validation_blocks_save as imported_profile_validation_blocks_save } from '../../lib/profile_validation'
 import { ProfileForm } from './ProfileForm'
 import { use_profile_validation } from './use_profile_validation'
 
@@ -39,6 +40,9 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
   const [share_open, set_share_open] = useState(false)
   const can_edit = profile?.can_edit ?? true
   const validation = use_profile_validation(module_type.id, can_edit ? current_kind?.kind ?? null : null, values)
+  const profile_validation_blocks_save = (status: typeof validation.status) =>
+    typeof imported_profile_validation_blocks_save === 'function'
+      ? imported_profile_validation_blocks_save(status) : status === 'invalid'
   const required_errors = profile_required_errors(current_kind?.fields ?? [], values)
   const field_errors = { ...validation.errors, ...required_errors, ...server_field_errors }
   const save_blocked = current_kind ? profile_save_blocked(current_kind.fields, values) : false
@@ -51,7 +55,7 @@ export function ProfilePanel({ module_type, profile, profiles, on_close, on_chan
     : duplicate_name ? `Name bereits vergeben: ${trimmed_name}` : ''
   const visible_name_error = name_error || local_name_error
   const can_save = can_edit && !saving && Boolean(trimmed_name) && !visible_name_error && !save_blocked
-    && Object.keys(required_errors).length === 0 && (validation.status === 'valid' || validation.status === 'unavailable')
+    && Object.keys(required_errors).length === 0 && !profile_validation_blocks_save(validation.status)
     && !unchanged
 
   const close = () => {

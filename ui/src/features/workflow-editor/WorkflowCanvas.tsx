@@ -34,7 +34,7 @@ import { notice_hints } from '../../lib/module_notices'
 import { centered_viewport, centering_target_id, create_centering_scheduler, insert_position, visible_area } from '../../lib/canvas_placement'
 import { covered_node_ids, ignore_select_changes, to_flow_rect } from './selection'
 import { ModuleSettingsPanel } from './ModuleSettingsPanel'
-import { discard_module, module_baseline, module_discard_changed, update_inserted_baseline } from './module_discard'
+import { discard_module, module_baseline, module_discard_changed, set_module_checkpoint, update_inserted_baseline } from './module_discard'
 import { connection_points } from './handle_geometry'
 import './editor.css'
 
@@ -159,6 +159,7 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
   const initial_nodes = to_nodes(graph, module_types)
   const [nodes, set_nodes, on_nodes_change] = useNodesState<ModuleFlowNode>(initial_nodes)
   const inserted_baselines = useRef(new Map<string, WorkflowModule>())
+  const checkpoint_baselines = useRef(new Map<string, WorkflowModule>())
   const palette_profiles = useRef(create_palette_profile_updates((ids, signal) => get_profile_refs(ids, { quiet: true, signal }))).current
   const palette_index = useRef(0)
   useLayoutEffect(() => () => palette_profiles.cancel(), [palette_profiles])
@@ -310,7 +311,7 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
   const inspected_node = nodes.find(node => node.id === inspected_id && node.data.module.locked)
   const settings_open = editing && (selected_nodes.length === 1 || (selected_nodes.length === 0 && inspected_node !== undefined))
   const settings_node = selected_nodes.length === 1 ? selected_nodes[0] : null
-  const settings_baseline = settings_node ? module_baseline(graph.modules, inserted_baselines.current, settings_node.id) : null
+  const settings_baseline = settings_node ? module_baseline(graph.modules, inserted_baselines.current, settings_node.id, checkpoint_baselines.current) : null
   const can_discard_settings = Boolean(editing && settings_node && settings_baseline
     && module_discard_changed(settings_node.data.module, settings_baseline))
   const discard_settings = () => {
@@ -373,6 +374,7 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
     set_impact(null)
     set_pending_graph_input(null)
     set_dirty(false)
+    checkpoint_baselines.current.clear()
     notify(invalid.length > 0 ? 'Gespeichert. Einstellungen prüfen – so lässt sich der Workflow nicht starten' : 'Gespeichert')
     on_saved()
   }
@@ -418,6 +420,7 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
   const reset = () => {
     palette_profiles.cancel()
     inserted_baselines.current.clear()
+    checkpoint_baselines.current.clear()
     const reset_nodes = to_nodes(graph, module_types)
     const reset_locked_ids = locked_ids(reset_nodes)
     locked_module_ids.current = reset_locked_ids
@@ -585,6 +588,13 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
     set_dirty(true)
   }
 
+  const checkpoint_settings = (module: WorkflowModule) => {
+    if (!editing) return
+    const node = nodes.find(item => item.id === module.id)
+    if (!node) return
+    set_module_checkpoint(checkpoint_baselines.current, module)
+  }
+
   const on_node_click: NodeMouseHandler<ModuleFlowNode> = (_, module_node) => {
     if (!editing) {
       set_nodes(current => current.map(item => ({ ...item, selected: item.id === module_node.id })))
@@ -711,7 +721,7 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
               </EdgeBridgeProvider>
             </div>
             {editing && selected_nodes.length === 1 && (
-              <ModuleSettingsPanel key={selected_nodes[0].id} data={selected_nodes[0].data} on_change={apply_settings} width={settings_width} on_width_change={width => set_settings_width(clamp_settings_width(width))} on_profile_mask_open_change={on_profile_mask_open_change} can_discard={can_discard_settings} on_discard={discard_settings} />
+              <ModuleSettingsPanel key={selected_nodes[0].id} data={selected_nodes[0].data} on_change={apply_settings} width={settings_width} on_width_change={width => set_settings_width(clamp_settings_width(width))} on_profile_mask_open_change={on_profile_mask_open_change} can_discard={can_discard_settings} on_discard={discard_settings} on_checkpoint={checkpoint_settings} />
             )}
             {editing && selected_nodes.length === 0 && inspected_node && (
               <ModuleSettingsPanel key={inspected_node.id} data={inspected_node.data} on_change={apply_settings} width={settings_width} on_width_change={width => set_settings_width(clamp_settings_width(width))} on_profile_mask_open_change={on_profile_mask_open_change} can_discard={false} read_only />

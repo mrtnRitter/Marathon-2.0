@@ -35,6 +35,7 @@ interface Props {
   on_profile_mask_open_change?: (open: boolean) => void
   can_discard?: boolean
   on_discard?: () => void
+  on_checkpoint?: (module: WorkflowModule) => void
 }
 
 interface SettingsFormProps {
@@ -45,6 +46,7 @@ interface SettingsFormProps {
   on_profile_mask_open_change?: Props['on_profile_mask_open_change']
   can_discard?: Props['can_discard']
   on_discard?: Props['on_discard']
+  on_checkpoint?: Props['on_checkpoint']
 }
 
 interface Navigation {
@@ -99,7 +101,7 @@ export function preset_lock_load_result(revision: Pick<PresetRevision, 'locked_k
 }
 
 /** Settings form generated from the module type description. */
-export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar = false, on_profile_mask_open_change, can_discard = false, on_discard }: SettingsFormProps) {
+export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar = false, on_profile_mask_open_change, can_discard = false, on_discard, on_checkpoint }: SettingsFormProps) {
   const module_ref = useRef(data.module)
   module_ref.current = data.module
   const [focus_key, set_focus_key] = useState<string | null>(null)
@@ -311,21 +313,23 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     notify(`Profil „${profile.name}“ übernommen`)
   }
 
-  const update_block_profile = (spec: FieldSpec, row_index: number, column: ModuleSettingColumn, profile: Profile | null) => {
-    if (!on_change || read_only || locked_keys.includes(spec.key)) return
+  const update_block_profile = (spec: FieldSpec, row_index: number, column: ModuleSettingColumn, profile: Profile | null): WorkflowModule | null => {
+    if (!on_change || read_only || locked_keys.includes(spec.key)) return null
     const module = module_ref.current
     const rows = module.settings[spec.key] ?? spec.default
-    if (!Array.isArray(rows)) return
+    if (!Array.isArray(rows)) return null
     const row = (rows as RowValue[])[row_index]
-    if (!row || (profile && column_profile_kind(column, row) !== profile.kind)) return
+    if (!row || (profile && column_profile_kind(column, row) !== profile.kind)) return null
     const settings = choose_profile({ ...module.settings, [spec.key]: rows }, spec.key, row_index, profile, data.module_type)
     const updated = settings[spec.key] as RowValue[]
     const previous = row[column.key]
     const previous_id = previous && typeof previous === 'object' && 'id' in previous ? previous.id : undefined
     const previous_name = previous_id === undefined ? undefined
       : profiles?.find(item => item.id === previous_id)?.name ?? profile_ref_info?.[previous_id]?.name
-    on_change({ ...module, settings: { ...settings, [spec.key]: updated.map((item, index) =>
-      index === row_index ? rename_block_for_profile(row, item, profile, previous_name) : item) } })
+    const next = { ...module, settings: { ...settings, [spec.key]: updated.map((item, index) =>
+      index === row_index ? rename_block_for_profile(row, item, profile, previous_name) : item) } }
+    on_change(next)
+    return next
   }
   const listed_preset = !unavailable_preset && !missing_current
     ? presets?.find(preset => preset.id === current_preset_ref?.id && preset.module_type_id === data.module.type_id)
@@ -438,12 +442,14 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
       }
     }
     const current = module_ref.current
-    on_change({
+    const next = {
       ...current,
       name: saved.name,
       description: saved.description,
       settings: { ...current.settings, _preset: { id: saved.id, revision: saved.revision } },
-    })
+    }
+    on_change(next)
+    on_checkpoint?.(next)
     if (target) notify(`Preset „${saved.name}“ aktualisiert`)
   }
 
@@ -503,7 +509,10 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     const spec = data.module_type.settings.find(setting => setting.key === target.setting_key && setting.layout === 'blocks')
     const column = spec?.columns?.find(item => item.key === target.column_key && item.type === 'profile')
     const row_index = spec ? block_rows(spec, module_ref.current.settings).findIndex(row => row?.id === target.row_id) : -1
-    if (spec && column && row_index >= 0) update_block_profile(spec, row_index, column, profile)
+    if (spec && column && row_index >= 0) {
+      const next = update_block_profile(spec, row_index, column, profile)
+      if (next !== null) on_checkpoint?.(next)
+    }
     back()
     set_created_profiles(current => [...current, profile])
     reload_profiles()
@@ -517,10 +526,14 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const accept_edited_profile = (profile: Profile) => {
     if (active_profile_page.current !== page || profile_update_target?.id !== profile.id) return
     const module = module_ref.current
-    on_change?.({
+    const next = {
       ...module,
       settings: accept_profile_update(module.settings, data.module_type, profile.id, profile.revision),
-    })
+    }
+    if (on_change) {
+      on_change(next)
+      on_checkpoint?.(next)
+    }
     back()
     notify(`Profil „${profile.name}“ aktualisiert`)
     reload_profiles()
@@ -688,7 +701,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   </>
 }
 
-export function ModuleSettingsPanel({ data, on_change, read_only = false, width, on_width_change, on_profile_mask_open_change, can_discard, on_discard }: Props) {
+export function ModuleSettingsPanel({ data, on_change, read_only = false, width, on_width_change, on_profile_mask_open_change, can_discard, on_discard, on_checkpoint }: Props) {
   const drag = useRef<{ pointer_id: number; start_x: number; start_width: number } | null>(null)
   const [resizing, set_resizing] = useState(false)
 
@@ -721,7 +734,7 @@ export function ModuleSettingsPanel({ data, on_change, read_only = false, width,
         onLostPointerCapture={end_drag}
       />
       <ModuleSettingsForm key={data.module.id} data={data} on_change={on_change} read_only={read_only} sidebar on_profile_mask_open_change={on_profile_mask_open_change}
-        can_discard={can_discard} on_discard={on_discard} />
+        can_discard={can_discard} on_discard={on_discard} on_checkpoint={on_checkpoint} />
     </aside>
   )
 }
