@@ -101,6 +101,7 @@ def main() -> int:
         load_proxy=True,
         listen=(config.host, config.port),
         run_backup=True,
+        run_mail_keeper=True,
         recover_restore=True,
     )
     app.state.restart_requested = False

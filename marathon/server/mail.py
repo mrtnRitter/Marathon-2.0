@@ -2,6 +2,7 @@
 
 # IMPORTS
 import argparse
+import json
 import logging
 import os
 import smtplib
@@ -17,8 +18,11 @@ from pathlib import Path
 from threading import Event, Lock, Timer
 
 from marathon.server import config as server_config
+from marathon.server import microsoft365
 from marathon.server.config import (
     ConfigError,
+    MailSettings,
+    Microsoft365Config,
     SmtpConfig,
     default_config_file,
     load_server_config,
@@ -26,7 +30,7 @@ from marathon.server.config import (
     pg_password_file,
 )
 from marathon.server.db.engine import create_db_engine, read_password
-from marathon.server.db.settings_writes import get_smtp_config
+from marathon.server.db.settings_writes import get_mail_settings
 
 # CONFIG
 app_name = "marathon-mail"
@@ -35,6 +39,7 @@ smtp_timeout_s = 10.0
 not_configured_error = "Mailversand ist nicht eingerichtet (Einstellungen → Mailversand)"
 test_mail_subject = "Marathon: Testmail"
 test_mail_body = "Der Mailversand von Marathon funktioniert."
+graph_send_url = "https://graph.microsoft.com/v1.0/me/sendMail"
 
 
 # FUNC
@@ -172,6 +177,83 @@ def send_mail(
             smtp.close()
 
 
+
+def send_graph_mail(
+    config: Microsoft365Config,
+    to_address: str,
+    subject: str,
+    body: str,
+    *,
+    transport: microsoft365.Transport | None = None,
+    timeout_s: float = smtp_timeout_s,
+) -> None:
+    """Send a plain-text email through Microsoft Graph within one deadline."""
+    deadline = time.monotonic() + timeout_s
+    request_transport = microsoft365.http_request if transport is None else transport
+
+    def remaining_time() -> float:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise MailError(f"Zeitlimit von {timeout_s:g} s überschritten")
+        return remaining
+
+    def request(token: str) -> tuple[int, bytes]:
+        payload = {
+            "message": {
+                "subject": subject,
+                "body": {"contentType": "Text", "content": body},
+                "toRecipients": [{"emailAddress": {"address": to_address}}],
+            },
+            "saveToSentItems": False,
+        }
+        return request_transport(
+            "POST",
+            graph_send_url,
+            {"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            remaining_time(),
+        )
+
+    try:
+        token = microsoft365.access_token(config, transport=transport, timeout_s=remaining_time())
+        status, response_body = request(token)
+        if status == 401:
+            token = microsoft365.access_token(
+                config, transport=transport, timeout_s=remaining_time(), force_refresh=True
+            )
+            status, response_body = request(token)
+        if status == 202:
+            microsoft365.set_last_error(None)
+            return
+        error_code = "unbekannt"
+        try:
+            error = json.loads(response_body.decode("utf-8")).get("error", {})
+            code = error.get("code") if isinstance(error, dict) else None
+            if isinstance(code, str) and code and token not in code:
+                error_code = code
+        except (AttributeError, UnicodeError, json.JSONDecodeError):
+            pass
+        message = f"Microsoft 365: Versand fehlgeschlagen (HTTP {status}: {error_code})"
+        microsoft365.set_last_error(message)
+        raise MailError(message)
+    except microsoft365.Microsoft365Error as error:
+        microsoft365.set_last_error(str(error))
+        raise MailError(str(error)) from error
+
+
+def deliver_mail(settings: MailSettings, to_address: str, subject: str, body: str) -> None:
+    """Send email through the configured SMTP or Microsoft 365 transport."""
+    if settings.method == "smtp":
+        send_mail(settings.smtp, to_address, subject, body)
+        return
+    if settings.method == "microsoft365":
+        if not settings.microsoft365.configured or not settings.microsoft365.account:
+            raise MailError(not_configured_error)
+        send_graph_mail(settings.microsoft365, to_address, subject, body)
+        return
+    raise MailError(not_configured_error)
+
+
 def login_code_mail(code: str, ttl_minutes: int) -> tuple[str, str]:
     """Build the subject and plain-text body for a sign-in code email."""
     return (
@@ -184,18 +266,18 @@ def login_code_mail(code: str, ttl_minutes: int) -> tuple[str, str]:
 class MailSender:
     """Submit email delivery to a small background pool and never wait on shutdown."""
 
-    def __init__(self, max_workers: int = 2, send=send_mail):
+    def __init__(self, max_workers: int = 2, send=deliver_mail):
         self._send = send
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="marathon-mail")
         self._lock = Lock()
         self._closed = False
         self._logger = logging.getLogger("marathon.server.mail")
 
-    def submit(self, config: SmtpConfig, to_address: str, subject: str, body: str) -> None:
-        """Queue a message without waiting for SMTP, logging delivery failures."""
+    def submit(self, settings: MailSettings, to_address: str, subject: str, body: str) -> None:
+        """Queue a message without waiting for delivery, logging failures."""
         def deliver() -> None:
             try:
-                self._send(config, to_address, subject, body)
+                self._send(settings, to_address, subject, body)
             except Exception as error:
                 self._logger.warning("Mailversand an %s fehlgeschlagen (%s)", to_address, type(error).__name__)
 
@@ -238,14 +320,17 @@ def main(argv: list[str] | None = None, config_file: Path = default_config_file)
         engine = create_db_engine(config.database, read_password(pg_password_file))
         try:
             with engine.connect() as connection:
-                smtp = get_smtp_config(connection)
+                settings = get_mail_settings(connection)
         finally:
             engine.dispose()
     except Exception:
         print("Fehler: SMTP-Einstellungen konnten nicht aus der Datenbank gelesen werden", file=sys.stderr)
         return 1
+    if not settings.configured:
+        print(f"Fehler: {not_configured_error}", file=sys.stderr)
+        return 1
     try:
-        send_mail(smtp, address, test_mail_subject, test_mail_body)
+        deliver_mail(settings, address, test_mail_subject, test_mail_body)
     except MailError as error:
         if str(error) == not_configured_error:
             print(f"Fehler: {error}", file=sys.stderr)

@@ -3,6 +3,7 @@
 # IMPORTS
 import hashlib
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -85,6 +86,24 @@ def test_apply_restore_settings_replaces_directories_and_leaves_missing_targets(
     assert not (root / "config/custom-root.crt").exists()
     assert not (root / "files/prod-root.crt").exists()
     assert (root / ".data/restore/apply_settings.json").is_file()
+
+
+def test_apply_restore_settings_restores_microsoft365_file(tmp_path, monkeypatch):
+    root, commands = _setup_restore(tmp_path, settings=True, data=False)
+    staged = root / ".data/restore/staged"
+    microsoft365 = staged / "files/microsoft365.json"
+    microsoft365.parent.mkdir(parents=True, exist_ok=True)
+    microsoft365.write_bytes(b'{"client_secret":"restored","refresh_token":"restored-token"}')
+    manifest = json.loads((staged / "manifest.json").read_text(encoding="utf-8"))
+    paths = [item["path"] for item in manifest["files"]] + ["files/microsoft365.json"]
+    _write_manifest(staged, paths)
+
+    result = restore.apply_restore(root, runner=lambda command, **kwargs: _run_success(command, kwargs, commands))
+
+    assert result["ok"] is True
+    assert (root / ".data/microsoft365.json").read_bytes() == b'{"client_secret":"restored","refresh_token":"restored-token"}'
+    if os.name == "posix":
+        assert (root / ".data/microsoft365.json").stat().st_mode & 0o777 == 0o600
 
 
 def test_apply_restore_settings_and_data(tmp_path, monkeypatch):

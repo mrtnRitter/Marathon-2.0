@@ -45,6 +45,7 @@ from marathon.server.live import LiveHub, NotifyListener, open_listen_connection
 from marathon.server.scheduler import ScheduleRunner
 from marathon.server.ui import create_ui_router, default_static_dir
 from marathon.server.mail import MailSender
+from marathon.server.microsoft365_keeper import Microsoft365Keeper
 from marathon.server.worker_auth import load_or_create_token
 from marathon.server.worker_supervisor import WorkerSupervisor, server_worker_command
 
@@ -61,6 +62,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     proxy_supervisor = None
     listener = None
     backup_runner = app.state.backup_runner
+    mail_keeper = None
     try:
         if app.state.recover_restore:
             try:
@@ -158,6 +160,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             engine_runner.start()
         if app.state.run_backup:
             backup_runner.start()
+        if app.state.run_mail_keeper:
+            mail_keeper = Microsoft365Keeper(lambda: app_engine(app))
+            mail_keeper.start()
         server_worker = app.state.server_worker
         worker_url = (
             app.state.proxy_settings.public_url if app.state.load_proxy else app.state.server_url
@@ -183,6 +188,12 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 _logger.warning("Server-Worker konnte nicht gestartet werden (%s)", type(error).__name__)
         yield
     finally:
+        if mail_keeper is not None:
+            try:
+                if not mail_keeper.stop(timeout_s=2.0):
+                    _logger.warning("Microsoft-365-Erneuerung konnte nicht gestoppt werden")
+            except Exception:
+                _logger.exception("Microsoft-365-Erneuerung konnte nicht gestoppt werden")
         try:
             if not app.state.restore_preparer.stop(timeout_s=5.0):
                 _logger.warning("Einspiel-Vorbereitung konnte nicht gestoppt werden")
@@ -253,6 +264,7 @@ def create_app(
     update_dir: Path | None = None,
     run_backup: bool = False,
     backup_runner: BackupRunner | None = None,
+    run_mail_keeper: bool = False,
     recover_restore: bool = False,
     restore_preparer: RestorePreparer | None = None,
 ) -> FastAPI:
@@ -277,6 +289,7 @@ def create_app(
     app.state.trusted_keys = tuple(trusted_keys)
     app.state.update_dir = update_dir if update_dir is not None else updates.update_dir
     app.state.run_backup = run_backup
+    app.state.run_mail_keeper = run_mail_keeper
     app.state.backup_runner = backup_runner if backup_runner is not None else BackupRunner(
         lambda: app_engine(app),
         instance_role,

@@ -22,6 +22,7 @@ pg_bin_dir = pg_dir / "bin"
 pg_data_dir = data_dir / "postgres"
 pg_password_file = data_dir / "postgres.pass"
 smtp_password_file = data_dir / "smtp.pass"
+microsoft365_file = data_dir / "microsoft365.json"
 pg_log_file = data_dir / "postgres.log"
 cert_dir = root_dir / ".cert"
 caddy_dir = root_dir / ".tools" / "caddy"
@@ -267,6 +268,31 @@ class SmtpConfig:
     @property
     def configured(self) -> bool:
         return bool(self.host and self.from_address)
+
+
+mail_methods = ("smtp", "microsoft365")
+
+
+@dataclass(frozen=True)
+class Microsoft365Config:
+    tenant_id: str = ""
+    client_id: str = ""
+    account: str = ""
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.tenant_id and self.client_id)
+
+
+@dataclass(frozen=True)
+class MailSettings:
+    method: str = "smtp"
+    smtp: SmtpConfig = field(default_factory=SmtpConfig)
+    microsoft365: Microsoft365Config = field(default_factory=Microsoft365Config)
+
+    @property
+    def configured(self) -> bool:
+        return self.smtp.configured if self.method == "smtp" else bool(self.microsoft365.configured and self.microsoft365.account)
 
 
 @dataclass(frozen=True)

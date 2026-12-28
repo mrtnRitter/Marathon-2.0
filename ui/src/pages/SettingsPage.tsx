@@ -7,12 +7,14 @@ import { PageHeader } from '../components/PageHeader'
 import { StatusBadge } from '../components/StatusBadge'
 import { SlidePanel } from '../components/SlidePanel'
 import { notify } from '../components/Toast'
-import { cancel_update, check_file_server, get_settings, get_smtp_settings, get_update, restart_server, save_settings, save_smtp_settings, send_smtp_test, upload_update } from '../data/api'
-import type { FileServerCheckResult, FileServerSettings, FileServerSettingsInput, Settings, SettingsInput, SmtpEncryption, SmtpSettingsInput, UpdateStatus } from '../data/types'
+import { cancel_update, check_file_server, disconnect_microsoft365, get_mail_settings, get_microsoft365_settings, get_settings, get_smtp_settings, get_update, microsoft365_connect_url, restart_server, save_mail_settings, save_microsoft365_settings, save_settings, save_smtp_settings, send_smtp_test, upload_update } from '../data/api'
+import type { FileServerCheckResult, FileServerSettings, FileServerSettingsInput, MailMethod, Microsoft365Settings, Settings, SettingsInput, SmtpEncryption, SmtpSettingsInput, UpdateStatus } from '../data/types'
 import { format_proxy_addresses, parse_proxy_addresses } from '../lib/proxy_settings'
 import { can_add_server, file_server_status, remove_file_server, upsert_file_server } from '../lib/file_servers'
 import { use_auth_user } from '../data/auth'
+import { watch_popup } from '../lib/microsoft365'
 import { FileServerPanel } from '../features/settings/FileServerPanel'
+import { Microsoft365Fields } from '../features/settings/Microsoft365Fields'
 import { BackupSection } from '../features/settings/BackupSection'
 import { RestorePanel } from '../features/settings/RestorePanel'
 import { use_backup } from '../features/settings/use_backup'
@@ -42,6 +44,14 @@ export function SettingsPage() {
   const [smtp_from_name, set_smtp_from_name] = useState('')
   const [smtp_password, set_smtp_password] = useState('')
   const [smtp_password_set, set_smtp_password_set] = useState(false)
+  const [mail_method, set_mail_method] = useState<MailMethod>('smtp')
+  const [microsoft365_settings, set_microsoft365_settings] = useState<Microsoft365Settings>({ tenant_id: '', client_id: '', secret_set: false, redirect_uri: '', account: '', connected: false, error: null })
+  const [microsoft365_tenant_id, set_microsoft365_tenant_id] = useState('')
+  const [microsoft365_client_id, set_microsoft365_client_id] = useState('')
+  const [microsoft365_client_secret, set_microsoft365_client_secret] = useState('')
+  const microsoft365_popup_watcher = useRef<(() => void) | null>(null)
+  const microsoft365_popup_run = useRef(0)
+  const settings_page_active = useRef(true)
   const [test_address, set_test_address] = useState('')
   const [sending_test, set_sending_test] = useState(false)
   const test_address_initialized = useRef(false)
@@ -63,7 +73,7 @@ export function SettingsPage() {
     let active = true
     const load_settings = async () => {
       try {
-        const [settings, smtp_settings] = await Promise.all([get_settings(), get_smtp_settings()])
+        const [settings, smtp_settings, mail_settings, microsoft365_settings] = await Promise.all([get_settings(), get_smtp_settings(), get_mail_settings(), get_microsoft365_settings()])
         if (active) {
           set_servers(settings.folder_dialog.servers)
           set_public_url(settings.proxy.public_url)
@@ -77,6 +87,8 @@ export function SettingsPage() {
           set_smtp_from_address(smtp_settings.from_address)
           set_smtp_from_name(smtp_settings.from_name)
           set_smtp_password_set(smtp_settings.password_set)
+          set_mail_method(mail_settings.method)
+          apply_microsoft365_settings(microsoft365_settings)
         }
       } catch {
         // The request already reports errors.
@@ -92,6 +104,22 @@ export function SettingsPage() {
     }
     void load_settings()
     return () => { active = false }
+  }, [])
+
+  const apply_microsoft365_settings = (settings: Microsoft365Settings) => {
+    set_microsoft365_settings(settings)
+    set_microsoft365_tenant_id(settings.tenant_id)
+    set_microsoft365_client_id(settings.client_id)
+  }
+
+  useEffect(() => {
+    settings_page_active.current = true
+    return () => {
+      settings_page_active.current = false
+      microsoft365_popup_run.current++
+      microsoft365_popup_watcher.current?.()
+      microsoft365_popup_watcher.current = null
+    }
   }, [])
 
   useEffect(() => {
@@ -240,6 +268,36 @@ export function SettingsPage() {
     }
   }
 
+  const connect_microsoft365 = () => {
+    microsoft365_popup_watcher.current?.()
+    microsoft365_popup_watcher.current = null
+    const run = ++microsoft365_popup_run.current
+    const popup = window.open(microsoft365_connect_url, 'marathon-microsoft365', 'popup,width=520,height=720')
+    if (popup === null) {
+      notify('Popup wurde blockiert – bitte Popups für Marathon erlauben')
+      return
+    }
+    microsoft365_popup_watcher.current = watch_popup(popup, () => {
+      void get_microsoft365_settings().then(settings => {
+        if (!settings_page_active.current || run !== microsoft365_popup_run.current) return
+        apply_microsoft365_settings(settings)
+        if (settings.connected && settings.error === null) notify('Microsoft 365 verbunden')
+      }).catch(() => {
+        // The API client already reports errors.
+      })
+    })
+  }
+
+  const disconnect_microsoft365_connection = async () => {
+    try {
+      await disconnect_microsoft365()
+      const settings = await get_microsoft365_settings()
+      if (settings_page_active.current) apply_microsoft365_settings(settings)
+    } catch {
+      // The API client already reports errors.
+    }
+  }
+
   const save = async () => {
     set_saving(true)
     try {
@@ -259,6 +317,12 @@ export function SettingsPage() {
         from_name: smtp_from_name,
         password: smtp_password === '' ? null : smtp_password,
       } satisfies SmtpSettingsInput)
+      const mail_settings = await save_mail_settings({ method: mail_method })
+      const microsoft365_settings = await save_microsoft365_settings({
+        tenant_id: microsoft365_tenant_id,
+        client_id: microsoft365_client_id,
+        client_secret: microsoft365_client_secret === '' ? null : microsoft365_client_secret,
+      })
       if (is_admin) await backup.save_settings()
       set_public_url(settings.proxy.public_url)
       set_builtin(settings.proxy.builtin)
@@ -272,6 +336,9 @@ export function SettingsPage() {
       set_smtp_from_name(smtp_settings.from_name)
       set_smtp_password('')
       set_smtp_password_set(smtp_settings.password_set)
+      set_mail_method(mail_settings.method)
+      apply_microsoft365_settings(microsoft365_settings)
+      set_microsoft365_client_secret('')
       notify('Gespeichert')
     } catch {
       // The request already reports errors.
@@ -442,6 +509,23 @@ export function SettingsPage() {
             </FormSection>
             <FormSection title="Mailversand">
               <div className="form-field">
+                <label htmlFor="settings-mail-method" className="form-field-label">Versandart</label>
+                <div className="form-field-control">
+                  <select
+                    id="settings-mail-method"
+                    className="input"
+                    value={mail_method}
+                    disabled={disabled}
+                    onChange={event => set_mail_method(event.target.value as MailMethod)}
+                  >
+                    <option value="smtp">SMTP</option>
+                    <option value="microsoft365">Microsoft 365</option>
+                  </select>
+                </div>
+              </div>
+              {mail_method === 'smtp' ? <>
+
+              <div className="form-field">
                 <label htmlFor="settings-smtp-host" className="form-field-label">SMTP-Server</label>
                 <div className="form-field-control">
                   <input
@@ -540,6 +624,21 @@ export function SettingsPage() {
                   />
                 </div>
               </div>
+
+              </> : (
+                <Microsoft365Fields
+                  settings={microsoft365_settings}
+                  tenant_id={microsoft365_tenant_id}
+                  client_id={microsoft365_client_id}
+                  client_secret={microsoft365_client_secret}
+                  on_tenant_id={set_microsoft365_tenant_id}
+                  on_client_id={set_microsoft365_client_id}
+                  on_client_secret={set_microsoft365_client_secret}
+                  disabled={disabled}
+                  on_connect={connect_microsoft365}
+                  on_disconnect={() => { void disconnect_microsoft365_connection() }}
+                />
+              )}
               <div className="form-field">
                 <label htmlFor="settings-smtp-test-address" className="form-field-label">Testmail an</label>
                 <div className="form-field-control">

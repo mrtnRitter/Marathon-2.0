@@ -12,8 +12,12 @@ from sqlalchemy.engine import Connection
 from marathon.common.worker_paths import share_root
 
 from marathon.server.config import (
+    MailSettings,
+    Microsoft365Config,
     ProxyConfig,
     SmtpConfig,
+    _domain_pattern,
+    mail_methods,
     smtp_encryptions,
     check_proxy,
     normalize_email,
@@ -32,6 +36,9 @@ _username_pattern = re.compile(r"^(?:[^\\/@\s]+|[^\\/@\s]+\\[^\\/@\s]+|[^\\/@\s]
 _proxy_setting_keys = ("proxy.public_url", "proxy.builtin", "proxy.trusted_proxies")
 _auth_setting_key = "auth.allowed_domains"
 _smtp_setting_key = "smtp"
+_mail_setting_key = "mail"
+_microsoft365_setting_key = "microsoft365"
+_microsoft365_guid_pattern = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _smtp_host_pattern = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
 
 
@@ -380,3 +387,95 @@ def save_smtp_config(
         },
     )
     return config
+
+
+
+def _upsert_json_setting(connection: Connection, key: str, value: dict[str, str]) -> None:
+    statement = text(
+        "INSERT INTO settings (key, value) VALUES (:key, :value) "
+        "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()"
+    ).bindparams(bindparam("value", type_=JSONB))
+    connection.execute(statement, {"key": key, "value": value})
+
+
+def get_mail_method(connection: Connection) -> str:
+    """Return the saved mail delivery method, defaulting to SMTP."""
+    value = connection.execute(
+        text("SELECT value FROM settings WHERE key = :key"), {"key": _mail_setting_key}
+    ).scalar_one_or_none()
+    if value is None:
+        return "smtp"
+    if not isinstance(value, dict) or value.get("method") not in mail_methods:
+        raise ValueError("Einstellung mail ist ungültig")
+    return value["method"]
+
+
+def save_mail_method(connection: Connection, method: str) -> str:
+    """Validate and save the selected mail delivery method."""
+    if not isinstance(method, str) or method not in mail_methods:
+        raise SettingsValidationError("Mailversand: Versandart muss smtp oder microsoft365 sein")
+    _upsert_json_setting(connection, _mail_setting_key, {"method": method})
+    return method
+
+
+def _normalized_microsoft365_ids(tenant_id: object, client_id: object) -> tuple[str, str]:
+    if not isinstance(tenant_id, str):
+        raise SettingsValidationError("Microsoft 365: Tenant-ID ungültig (ID oder Domain, z. B. firma.onmicrosoft.com)")
+    if not isinstance(client_id, str):
+        raise SettingsValidationError("Microsoft 365: Client-ID ungültig (Format 00000000-0000-0000-0000-000000000000)")
+    tenant_id = tenant_id.strip().casefold()
+    client_id = client_id.strip().casefold()
+    if tenant_id and not (_microsoft365_guid_pattern.fullmatch(tenant_id) or _domain_pattern.fullmatch(tenant_id)):
+        raise SettingsValidationError("Microsoft 365: Tenant-ID ungültig (ID oder Domain, z. B. firma.onmicrosoft.com)")
+    if client_id and not _microsoft365_guid_pattern.fullmatch(client_id):
+        raise SettingsValidationError("Microsoft 365: Client-ID ungültig (Format 00000000-0000-0000-0000-000000000000)")
+    return tenant_id, client_id
+
+
+def get_microsoft365_config(connection: Connection) -> Microsoft365Config:
+    """Return the saved Microsoft 365 identifiers and account."""
+    value = connection.execute(
+        text("SELECT value FROM settings WHERE key = :key"), {"key": _microsoft365_setting_key}
+    ).scalar_one_or_none()
+    if value is None:
+        return Microsoft365Config()
+    try:
+        if not isinstance(value, dict):
+            raise ValueError
+        tenant_id, client_id = _normalized_microsoft365_ids(value.get("tenant_id", ""), value.get("client_id", ""))
+        account = value.get("account", "")
+        if not isinstance(account, str):
+            raise ValueError
+        return Microsoft365Config(tenant_id, client_id, account.strip().casefold())
+    except (SettingsValidationError, ValueError, TypeError) as error:
+        raise ValueError("Einstellung microsoft365 ist ungültig") from error
+
+
+def save_microsoft365_config(
+    connection: Connection, *, tenant_id: str, client_id: str,
+) -> tuple[Microsoft365Config, bool]:
+    """Validate and save Microsoft 365 IDs, clearing the account if they changed."""
+    tenant_id, client_id = _normalized_microsoft365_ids(tenant_id, client_id)
+    previous = get_microsoft365_config(connection)
+    changed = tenant_id != previous.tenant_id or client_id != previous.client_id
+    account = "" if changed else previous.account
+    config = Microsoft365Config(tenant_id, client_id, account)
+    _upsert_json_setting(connection, _microsoft365_setting_key, {
+        "tenant_id": config.tenant_id, "client_id": config.client_id, "account": config.account,
+    })
+    return config, changed
+
+
+def set_microsoft365_account(connection: Connection, account: str) -> Microsoft365Config:
+    """Save the normalized account for the existing Microsoft 365 configuration."""
+    config = get_microsoft365_config(connection)
+    config = Microsoft365Config(config.tenant_id, config.client_id, account.strip().casefold())
+    _upsert_json_setting(connection, _microsoft365_setting_key, {
+        "tenant_id": config.tenant_id, "client_id": config.client_id, "account": config.account,
+    })
+    return config
+
+
+def get_mail_settings(connection: Connection) -> MailSettings:
+    """Return the selected mail method and both saved transport configurations."""
+    return MailSettings(get_mail_method(connection), get_smtp_config(connection), get_microsoft365_config(connection))

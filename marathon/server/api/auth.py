@@ -12,8 +12,8 @@ from marathon.server.api.deps import current_user, get_engine
 from marathon.server.auth.codes import AuthError, neutral_text
 from marathon.server.auth.provider import EmailCodeProvider
 from marathon.server.auth.sessions import AuthUser, cookie_name, delete_session
-from marathon.server.config import AuthConfig, SmtpConfig
-from marathon.server.db.settings_writes import get_smtp_config
+from marathon.server.config import AuthConfig, MailSettings
+from marathon.server.db.settings_writes import get_mail_settings
 from marathon.server.mail import MailSender, login_code_mail
 
 # CONFIG
@@ -40,13 +40,13 @@ class AdminCodeRequest(BaseModel):
 
 # FUNC
 def _submit_mail(
-    sender: MailSender, smtp: SmtpConfig, address: str, subject: str, body: str, should_send: bool
+    sender: MailSender, settings: MailSettings, address: str, subject: str, body: str, should_send: bool
 ) -> None:
     """Hand submission to a daemon thread so even a slow sender cannot delay HTTP."""
     def submit() -> None:
         try:
             if should_send:
-                sender.submit(smtp, address, subject, body)
+                sender.submit(settings, address, subject, body)
         except Exception as error:
             _logger.warning("Anmelde-Mail konnte nicht eingereiht werden (%s)", type(error).__name__)
 
@@ -79,10 +79,10 @@ def request_login_code(
 ) -> dict[str, str]:
     try:
         with engine.connect() as connection:
-            smtp = get_smtp_config(connection)
+            settings = get_mail_settings(connection)
     except Exception as error:
         raise HTTPException(status_code=503, detail=mail_not_configured_text) from error
-    if not smtp.configured:
+    if not settings.configured:
         raise HTTPException(status_code=503, detail=mail_not_configured_text)
 
     auth: AuthConfig = request.app.state.auth_config
@@ -96,7 +96,7 @@ def request_login_code(
     subject, body = login_code_mail(result.code or "000000", auth.code_ttl_minutes)
     _submit_mail(
         request.app.state.mail_sender,
-        smtp,
+        settings,
         result.email,
         subject,
         body,

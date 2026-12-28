@@ -21,18 +21,6 @@ Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht 
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt. Entscheidungen: F = Martin, E = CodeZilla.
 
-### Release Mailversand Microsoft 365
-
-Vertrag: `docs/spec/access.md`, Abschnitt „Mailversand über Microsoft 365“. SMTP bleibt unverändert.
-
-- [ ] Versandart „Microsoft 365“ neben SMTP: Verbinden per Popup, Versand über Microsoft Graph, Erneuerung im Hintergrund
-  - **F85** Anmeldung wie bei anderen Diensten: Knopf, Popup, Anmeldung mit MFA, Zustimmung; dafür registriert der Admin Marathon einmal als App im eigenen Tenant (Weg A); der SMTP-Login bleibt (Martin)
-  - **E88** Versand über Microsoft Graph `me/sendMail` statt SMTP mit OAuth – braucht kein „Authentifiziertes SMTP“ und ist von der Abschaltung der SMTP-Anmeldung mit Passwort nicht betroffen
-  - **E89** Absender ist das verbundene Konto mit seinem Anzeigenamen aus Microsoft 365 (Graph setzt den Namen des Postfachs); `saveToSentItems: false`, damit Anmeldecodes nicht im Postfach liegen
-  - **E90** Client-Secret und Refresh-Token nur in `.data/microsoft365.json` wie `.data/smtp.pass` und mit im Backup; Tenant-ID, Client-ID und Konto in `settings` (ersetzt „Daten nur in der Datenbank“ aus dem Backlog)
-  - **E91** Erneuerung 5 Minuten nach dem Start und alle 24 Stunden, damit die Verbindung ohne Versand nicht nach 90 Tagen verfällt
-  - **E92** Ohne zusätzliche Bibliothek (Standardbibliothek `urllib`)
-
 ### Module – übergreifende Entscheidungen
 
 - **E2** Metadaten – Schlüssel – `snake_case`: `clip_id`, `identifier`, `title`, `collection`, `veritone_id`, `masters`, `ffe_tafel`, `silence_expected`, `restore_master`

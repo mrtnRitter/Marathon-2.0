@@ -630,6 +630,28 @@ export interface SmtpSettingsInput extends Omit<SmtpSettings, 'password_set'> {
   password: string | null
 }
 
+export type MailMethod = 'smtp' | 'microsoft365'
+
+export interface MailSettings {
+  method: MailMethod
+}
+
+export interface Microsoft365Settings {
+  tenant_id: string
+  client_id: string
+  secret_set: boolean
+  redirect_uri: string
+  account: string
+  connected: boolean
+  error: string | null
+}
+
+export interface Microsoft365SettingsInput {
+  tenant_id: string
+  client_id: string
+  client_secret: string | null
+}
+
 export interface WorkflowInput {
   name: string
   description: string

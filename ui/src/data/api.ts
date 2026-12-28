@@ -2,7 +2,7 @@ import { get_local_presence_headers } from './local_worker'
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
 import { activity_query, default_activity_windows, type ActivityWindows } from '../lib/activity_rates'
-import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreCheck, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleNotice, ModuleType, NoticeModuleInput, ObjectEvent, ObjectType, PathMapping, Preset, PresetRevision, Profile, ProfileRef, FieldValue, ReprocessResult, Settings, SettingsInput, FileServerCheckInput, FileServerCheckResult, ShareAccess, SmtpSettings, SmtpSettingsInput, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, WorkerPathMappings, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
+import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreCheck, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleNotice, ModuleType, NoticeModuleInput, ObjectEvent, ObjectType, PathMapping, Preset, PresetRevision, Profile, ProfileRef, FieldValue, ReprocessResult, Settings, SettingsInput, FileServerCheckInput, FileServerCheckResult, ShareAccess, SmtpSettings, SmtpSettingsInput, MailSettings, Microsoft365Settings, Microsoft365SettingsInput, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, WorkerPathMappings, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
 
 export type LocalPathCheck = { module_id: string; key: string; path: string; status: 'ok' | 'missing' | 'error'; message: string | null }
 export type BindLocalWorkerResult = { graph: WorkflowGraph; checks: LocalPathCheck[] }
@@ -454,6 +454,24 @@ export const save_smtp_settings = (input: SmtpSettingsInput): Promise<SmtpSettin
 
 export const send_smtp_test = (address: string): Promise<{ detail: string }> =>
   request<{ detail: string }>('/settings/smtp/test', { method: 'POST', body: { address } }).then(data => data!)
+
+export const get_mail_settings = (): Promise<MailSettings> =>
+  request<MailSettings>('/settings/mail').then(data => data!)
+
+export const save_mail_settings = (input: MailSettings): Promise<MailSettings> =>
+  request<MailSettings>('/settings/mail', { method: 'PUT', body: input }).then(data => data!)
+
+export const get_microsoft365_settings = (): Promise<Microsoft365Settings> =>
+  request<Microsoft365Settings>('/settings/microsoft365').then(data => data!)
+
+export const save_microsoft365_settings = (input: Microsoft365SettingsInput): Promise<Microsoft365Settings> =>
+  request<Microsoft365Settings>('/settings/microsoft365', { method: 'PUT', body: input }).then(data => data!)
+
+export const disconnect_microsoft365 = async (): Promise<void> => {
+  await request<null>('/settings/microsoft365/connection', { method: 'DELETE' })
+}
+
+export const microsoft365_connect_url = `${api_base}/settings/microsoft365/connect`
 
 export const get_dashboard = (): Promise<DashboardData> => request<DashboardData>('/dashboard').then(data => data!)
 

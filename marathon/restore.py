@@ -151,6 +151,7 @@ def _settings_targets(root: Path, staged: Path, paths: list[str]) -> list[tuple[
     file_map = {
         "files/local.toml": Path("config/marathon.local.toml"),
         "files/smtp.pass": Path(".data/smtp.pass"),
+        "files/microsoft365.json": Path(".data/microsoft365.json"),
         "files/signing/package_ed25519.pem": Path(".data/signing/package_ed25519.pem"),
     }
     for backup_path, target_path in file_map.items():
@@ -192,6 +193,8 @@ def _apply_settings(targets: list[tuple[str, Path, Path, bool]]) -> None:
             _copy_contents(source, target, filter_protected=False)
         else:
             shutil.copy2(source, target, follow_symlinks=False)
+        if target.name == "microsoft365.json" and os.name == "posix":
+            target.chmod(0o600)
 
 
 def _rollback_settings(snapshots: list[tuple[Path, Path, bool]]) -> None:
@@ -204,6 +207,8 @@ def _rollback_settings(snapshots: list[tuple[Path, Path, bool]]) -> None:
             _copy_contents(snapshot, target, filter_protected=False)
         else:
             shutil.copy2(snapshot, target, follow_symlinks=False)
+        if target.name == "microsoft365.json" and os.name == "posix":
+            target.chmod(0o600)
 
 
 def _finished_at() -> str:

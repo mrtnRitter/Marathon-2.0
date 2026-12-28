@@ -86,10 +86,13 @@ marathon/worker/fs_listing.py Ordner und Laufwerke auf dem Worker auflisten
 marathon/client/            Worker-Client für Windows (Tray, Installation, Verfügbarkeit, Zusatzprogramme, Update)
 marathon/client/bridge.py Loopback-Bridge 127.0.0.1:47125
 marathon/server/            Server: app.py, config.py, live.py, scheduler.py, worker_supervisor.py, updates.py
+marathon/server/microsoft365.py Microsoft-365-Anmeldung (OAuth mit PKCE, Token, `.data/microsoft365.json`)
+marathon/server/microsoft365_keeper.py Erneuerung der Microsoft-365-Anmeldung im Hintergrund
 marathon/server/share_access.py UNC-Pfade für den Server-Prozess, Aushängen bei geänderten Zugangsdaten
 marathon/server/local_worker.py Presence-Token, Tray-Link und Browser-Sitzung als Nachweis des lokalen Rechners
 marathon/server/api/local_worker.py /local-worker, /local-worker/exchange, /worker/presence-token, /worker/local-link
   api/workers.py Worker-Verwaltung, Plattform, Freigabeprüfung und Pfadzuordnungen
+marathon/server/api/microsoft365.py /settings/mail und /settings/microsoft365 (Einstellungen, Verbinden, Rückleitung, Trennen)
   api/worker.py Worker-Protokoll, Job-Ergebnisse und seitenweise Watchfolder-Scans
 marathon/server/api/local_fs.py /local-worker/entries
 marathon/server/api/workflow_bind.py `/workflows/{id}/bind-local-worker`
@@ -128,6 +131,7 @@ ui/src/lib/button.ts Klassen der Knopf-Komponente
 ui/src/components/RowsField.tsx Zeilenfeld für Moduleinstellungen
 ui/src/components/ConfirmDialog.tsx Bestätigungsdialog für Rückfragen
 ui/src/lib/local_worker.ts und ui/src/data/local_worker.ts Erkennung im Browser
+ui/src/lib/microsoft365.ts Status und Popup-Beobachtung
 ui/src/lib/users.ts         Anzeigename und Löschregeln der Nutzerseite
 ui/src/lib/workflow_filter.ts Filterleiste der Workflow-Liste
 ui/src/lib/path_ref.ts       Pfadobjekt in der Oberfläche
@@ -150,6 +154,7 @@ ui/src/lib/canvas_placement.ts Einfügelage beim Klick in der Palette
 ui/src/components/ShareDialog.tsx Teilen-Dialog für Workflows und Presets
 ui/public/licenses/          Lizenztexte, die mit der Oberfläche ausgeliefert werden
 ui/src/features/settings/   Abschnitte der Einstellungen
+ui/src/features/settings/Microsoft365Fields.tsx Felder „Microsoft 365“ unter Mailversand
 ui/src/features/settings/FileServerPanel.tsx Dateiserver hinzufügen, bearbeiten und prüfen
 ui/src/features/settings/use_backup.ts Backup-Status, Polling und Aktionen
 ui/src/features/settings/RestorePanel.tsx Panel „Backup einspielen“
@@ -167,7 +172,7 @@ docs/spec/ui-rules.md UI-Regelwerk (G, B, H)
 | Dev/Prod und Updates | `test_packaging.py`, `test_updater.py`, `test_api_update.py`, `test_update_waiter.py`, `test_dev_role.py`, `test_build_update_package.py`, `test_update_e2e.py` |
 | Prod-Installer | `test_prod_mount_helper.py`, `test_prod_bundle.py`, `test_prod_linux.py`, `test_prod_setup.py`, `test_prod_tray.py`, `test_prod_windows.py`, `test_build_install.py`, `test_run_service.py` |
 | Dateiserver-Zugangsdaten | `tests/test_share_mount.py`, `tests/test_share_access.py`, `tests/test_settings_release_mounts.py`, `tests/test_api_fs.py`, `tests/test_share_login.py`, `tests/test_api_file_server_check.py`, `ui/tests/file_server_credentials.test.mjs`, `ui/tests/file_servers.test.mjs` |
-| Konfiguration, Einstellungen, Mail, Proxy | `test_server_config.py`, `test_settings_validation.py`, `test_api_settings.py`, `test_api_smtp_settings.py`, `test_mail.py`, `test_proxy.py`, `test_app_proxy.py` |
+| Konfiguration, Einstellungen, Mail, Proxy | `test_server_config.py`, `test_settings_validation.py`, `test_api_settings.py`, `test_api_smtp_settings.py`, `test_mail.py`, `test_proxy.py`, `test_app_proxy.py`, `test_microsoft365.py`, `test_microsoft365_keeper.py`, `test_mail_settings.py`, `test_api_microsoft365.py`, `ui/tests/microsoft365.test.mjs` |
 | Datenbank, Migrationen, Live-Kanal | `test_db_migrations.py`, `test_migration_0004.py`, `test_migration_0005.py`, `test_migration_0006.py`, `test_migration_0007.py`, `test_migration_0008.py`, `test_migration_0009.py`, `test_migration_0010.py`, `test_migration_0011.py`, `test_migration_0012.py`, `test_db_detail_progress.py`, `test_db_seed.py`, `test_db_dump.py`, `test_live.py`, `test_live_notify.py` |
 | Zugang, Nutzer | `test_api_auth.py`, `test_api_admin_code.py`, `test_auth_*.py`, `test_api_users.py` |
 | Freigaben, Besitz, Sperren | `test_share_checks.py`, `test_share_reach.py`, `test_object_access.py`, `test_api_object_access.py`, `test_api_access.py`, `test_api_workflow_access.py`, `test_edit_locks.py`, `test_read_access.py` |

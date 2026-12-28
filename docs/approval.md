@@ -1,6 +1,12 @@
+
 Prüfplan Martin
 
 Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. Hier steht nur, was kein Test zeigen kann: Bedienung, Darstellung, Verständlichkeit und Verhalten auf echten Windows-Rechnern. Es gibt keine Klickfolgen. Sieh Dir den Bereich an, wie Du ihn im Alltag nutzen würdest; was anders ist als erwartet, kommt unter „Änderungen Martin“.
+
+- [ ] **Mailversand Microsoft 365** – *Prüfung im echten Tenant; in der Entwicklung nicht durchgeführt*
+  - App-Registrierung laut README anlegen, unter Einstellungen → Mailversand „Microsoft 365“ wählen, Tenant-ID, Client-ID und Client-Secret speichern, „Mit Microsoft 365 verbinden“ mit `marathon@looks.film` und MFA; danach Testmail an eine interne und eine externe Adresse, Anmeldecode anfordern, Server neu starten und erneut eine Testmail senden. Zum Schluss „Trennen“ und Versandart zurück auf SMTP.
+  - Erwartet: Das Popup schließt sich nach der Zustimmung, „Verbunden als marathon@looks.film“ und „Microsoft 365 verbunden“ erscheinen. Die Mails kommen mit dem Anzeigenamen des Postfachs an und fehlen in „Gesendete Elemente“. Nach dem Neustart wird ohne neue Anmeldung gesendet. Nach „Trennen“ steht „Nicht verbunden“; mit SMTP funktioniert der Versand wie vorher.
+  - Worauf achten: Ist die Einrichtung mit README und den Feldnamen ohne Hilfe machbar? Sind Popup-Hinweis, Verbindungsstatus und Fehlermeldungen (z. B. falsches Secret) verständlich?
 
 - [ ] **Nacharbeiten Look&Feel 4**
   - „Profil aktualisieren“ und „Neues Profil anlegen“: Die Seite bleibt offen, danach sind Knopf und „Verwerfen“ gesperrt; „Zurück“ führt zu den Moduleinstellungen.

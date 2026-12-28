@@ -1,3 +1,4 @@
+
 # Marathon 2.0
 
 Workflow-Engine als Webanwendung (interner Name „m2“, im Code `marathon`, Version 2.0.0).
@@ -59,7 +60,7 @@ In `config/marathon.toml` gibt es keine Abschnitte `[auth]` oder `[smtp]`; älte
 - Absendername: `Marathon`
 - Passwort: Passwort des Dienstpostfachs
 
-Voraussetzung: Für das Postfach ist „Authentifiziertes SMTP“ eingeschaltet. Microsoft schaltet die Anmeldung mit Passwort für SMTP schrittweise ab; dann die Variante ohne Anmeldung nutzen.
+Voraussetzung: Für das Postfach ist „Authentifiziertes SMTP“ eingeschaltet. Microsoft schaltet die SMTP-Anmeldung mit Passwort ab Ende Januar 2027 standardmäßig ab (Admins können sie vorerst wieder einschalten); dauerhaft die Versandart „Microsoft 365“ nutzen.
 
 **Microsoft 365 ohne Anmeldung (Direct Send, nur an Adressen der eigenen Domains):**
 
@@ -71,6 +72,26 @@ Voraussetzung: Für das Postfach ist „Authentifiziertes SMTP“ eingeschaltet.
 - Absendername: `Marathon`
 
 Voraussetzung: Der Server erreicht Port 25 nach außen, Direct Send ist im Tenant nicht gesperrt, und die öffentliche IP-Adresse des Standorts steht im SPF-Eintrag der Domain (sonst landen die Mails im Junk-Ordner).
+
+**Versandart „Microsoft 365“ (Anmeldung per Popup, Versand über Microsoft Graph):**
+
+Unter **Einstellungen → Mailversand** steht oben „Versandart“: „SMTP“ (Felder wie oben) oder „Microsoft 365“. Die SMTP-Einstellungen bleiben beim Wechsel gespeichert.
+
+Einmalig im Microsoft Entra Admin Center (Admin des Tenants):
+
+1. **App-Registrierungen → Neue Registrierung:** Name `Marathon`, „Nur Konten in diesem Organisationsverzeichnis“, Umleitungs-URI Plattform „Web“ = die „Rückleitungsadresse“ aus Marathon (`<öffentliche Adresse>/api/v1/settings/microsoft365/callback`).
+2. **API-Berechtigungen:** Microsoft Graph → Delegierte Berechtigungen → `Mail.Send` (dazu `openid`, `email`, `offline_access`). Verlangt das Popup später eine Admin-Zustimmung, hier „Administratorzustimmung erteilen“.
+3. **Zertifikate & Geheimnisse:** neuen geheimen Clientschlüssel anlegen und den *Wert* kopieren.
+4. **Übersicht:** „Verzeichnis-ID (Mandant)“ = Tenant-ID, „Anwendungs-ID (Client)“ = Client-ID.
+
+In Marathon:
+
+- „Versandart“ = Microsoft 365, „Tenant-ID“ (ID oder Domain, z. B. `looks-film.onmicrosoft.com`), „Client-ID“ und „Client-Secret“ eintragen und speichern.
+- „Mit Microsoft 365 verbinden“ öffnet ein Popup: mit dem Dienstpostfach (z. B. `marathon@looks.film`) anmelden, MFA bestätigen, Zugriff zulassen. Danach steht dort „Verbunden als marathon@looks.film“.
+- Absender ist das verbundene Postfach mit seinem Anzeigenamen aus Microsoft 365. Gesendete Mails landen nicht in „Gesendete Elemente“.
+- Marathon erneuert die Anmeldung selbst (5 Minuten nach dem Start, dann täglich). Neu verbinden („Neu verbinden“) nur, wenn unter „Verbindung“ ein Fehler steht, z. B. nach Widerruf durch einen Admin. Läuft das Client-Secret ab, ein neues anlegen und eintragen.
+- Client-Secret und Anmeldung liegen nur in `.data/microsoft365.json` (im Backup enthalten), nicht im Repo. „Trennen“ entfernt die Anmeldung, das Secret bleibt.
+- Voraussetzung: Das Postfach hat eine Exchange-Online-Lizenz; der Server erreicht `login.microsoftonline.com` und `graph.microsoft.com` über Port 443.
 
 Testmail per Konsole: `python run.py mail-test <adresse>`. Der Befehl startet die Datenbank bei Bedarf und stoppt sie danach wieder, wenn er sie selbst gestartet hat.
 
@@ -348,6 +369,11 @@ Die Seite „Einstellungen“ speichert in die Datenbank („Speichern“).
 | Mailversand: Absenderadresse | Adresse, die als Absender verwendet wird | leer |
 | Mailversand: Absendername | Anzeigename des Absenders | Marathon |
 | Mailversand: Passwort | SMTP-Passwort; nur lokal gespeichert, nicht im Repo | `.data/smtp.pass` |
+| Mailversand: Versandart | SMTP oder Microsoft 365 | SMTP |
+| Mailversand: Tenant-ID | Microsoft-365-Tenant als ID oder Domain | leer |
+| Mailversand: Client-ID | Anwendungs-ID der App-Registrierung | leer |
+| Mailversand: Client-Secret | Geheimer Clientschlüssel; nur lokal gespeichert, nicht im Repo | `.data/microsoft365.json` |
+| Mailversand: Rückleitungsadresse | nur lesbar; in der App-Registrierung als Umleitungs-URI („Web“) eintragen | aus der öffentlichen Adresse |
 | Mailversand: Testmail an | Empfängeradresse für „Testmail senden“; verwendet die gespeicherten Einstellungen | kein Standard |
 
 Ist Windows bereits mit einem anderen Konto am Dateiserver angemeldet (Fehler 1219), trennt Marathon `\\server\IPC$` und meldet sich einmal neu an. Bleibt der Kontokonflikt bestehen, erscheint „Anmeldung an {server} nicht möglich: Windows ist bereits mit einem anderen Konto verbunden“.

@@ -105,6 +105,7 @@ def _source_entries(root: Path, role: str) -> tuple[list[tuple[str, Path]], None
     files = (
         ("config/marathon.local.toml", "files/local.toml"),
         (".data/smtp.pass", "files/smtp.pass"),
+        (".data/microsoft365.json", "files/microsoft365.json"),
     )
     for source, archive_name in files:
         path = root / source

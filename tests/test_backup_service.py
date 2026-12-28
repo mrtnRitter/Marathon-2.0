@@ -130,6 +130,7 @@ def test_run_backup_writes_full_archive_and_dev_sources(db_engine, tmp_path: Pat
     (root / ".cert" / "caddy" / "pki").mkdir(parents=True)
     (root / "config" / "marathon.local.toml").write_text("[local]\nvalue = 1\n", encoding="utf-8")
     (root / ".data" / "smtp.pass").write_text("smtp-secret", encoding="utf-8")
+    (root / ".data" / "microsoft365.json").write_text("{}", encoding="utf-8")
     (root / ".data" / "signing" / "package_ed25519.pem").write_bytes(b"signing-key")
     (root / ".data" / "client" / "MarathonWorker.exe").write_bytes(b"client")
     (root / ".data" / "client" / "client.json").write_text("{}", encoding="utf-8")
@@ -166,7 +167,7 @@ def test_run_backup_writes_full_archive_and_dev_sources(db_engine, tmp_path: Pat
     assert manifest["role"] == "dev" and manifest["trigger"] == "manual"
     assert manifest["prod_root_ca"] is None
     expected_paths = {
-        "db.dump", "settings.json", "files/local.toml", "files/smtp.pass",
+        "db.dump", "settings.json", "files/local.toml", "files/smtp.pass", "files/microsoft365.json",
         "files/cert/caddy/pki/root.crt", "files/client/MarathonWorker.exe",
         "files/client/client.json", "files/signing/package_ed25519.pem",
     }
@@ -528,3 +529,29 @@ def test_run_backup_without_configured_path_does_not_create_backup(db_engine, tm
     assert backup.read_last_result(state_directory) == result
     assert not list(state_directory.glob("*.mbak*"))
     assert not (state_directory / "work").exists()
+
+
+def test_microsoft365_file_is_archived_when_present_and_omitted_when_missing(db_engine, tmp_path: Path):
+    root = tmp_path / "root"
+    microsoft365 = root / ".data" / "microsoft365.json"
+    microsoft365.parent.mkdir(parents=True)
+    microsoft365.write_bytes(b'{"client_secret":"secret","refresh_token":"token"}')
+
+    present_directory = tmp_path / "backups-present"
+    present_result = _run_backup(db_engine, root, present_directory, password=None)
+    present_staged = tmp_path / "restored-present"
+    with (present_directory / present_result["file"]).open("rb") as source:
+        present_manifest = extract_backup(source, "", present_staged)
+
+    assert (present_staged / "files/microsoft365.json").read_bytes() == microsoft365.read_bytes()
+    assert "files/microsoft365.json" in {item["path"] for item in present_manifest["files"]}
+
+    microsoft365.unlink()
+    missing_directory = tmp_path / "backups-missing"
+    missing_result = _run_backup(db_engine, root, missing_directory, password=None)
+    missing_staged = tmp_path / "restored-missing"
+    with (missing_directory / missing_result["file"]).open("rb") as source:
+        missing_manifest = extract_backup(source, "", missing_staged)
+
+    assert "files/microsoft365.json" not in {item["path"] for item in missing_manifest["files"]}
+    assert not (missing_staged / "files/microsoft365.json").exists()

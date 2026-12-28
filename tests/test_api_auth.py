@@ -15,7 +15,7 @@ from marathon.server.app import create_app
 from marathon.server.auth.codes import neutral_text
 from marathon.server.auth.sessions import cookie_name, create_session
 from marathon.server.config import AuthConfig, SmtpConfig
-from marathon.server.db.settings_writes import save_smtp_config
+from marathon.server.db.settings_writes import save_mail_method, save_microsoft365_config, save_smtp_config
 
 
 class FakeMailSender:
@@ -123,7 +123,7 @@ def test_request_code_sends_authorized_email_with_neutral_response(db_engine, ap
     assert response.json() == {"detail": neutral_text}
     assert sender.wait_for_count(1)
     config, address, subject, body = sender.snapshot()[0]
-    assert config == smtp
+    assert config.smtp == smtp
     assert address == "max@looks.film"
     assert re.fullmatch(r"\d{6} ist Dein Marathon-Code", subject)
     assert body.startswith("Dein Anmeldecode für Marathon: ")
@@ -151,7 +151,7 @@ def test_request_code_uses_latest_database_smtp_settings(db_engine, app_factory)
 
     assert response.status_code == 200
     assert sender.wait_for_count(1)
-    assert sender.snapshot()[0][0] == new_smtp
+    assert sender.snapshot()[0][0].smtp == new_smtp
 
 
 def test_request_code_unknown_address_has_same_response_and_no_mail(db_engine, app_factory):
@@ -328,7 +328,7 @@ def test_request_code_settings_read_error_returns_503(db_engine, app_factory, mo
     def fail_read(connection):
         raise RuntimeError("private database detail")
 
-    monkeypatch.setattr(auth_api, "get_smtp_config", fail_read)
+    monkeypatch.setattr(auth_api, "get_mail_settings", fail_read)
     with TestClient(app, base_url="https://testserver") as client:
         response = client.post("/api/v1/auth/request-code", json={"email": "max@looks.film"})
 
@@ -337,3 +337,19 @@ def test_request_code_settings_read_error_returns_503(db_engine, app_factory, mo
         "detail": "Anmeldung per E-Mail ist nicht eingerichtet. Bitte wende Dich an Deinen Administrator."
     }
     assert "private database detail" not in response.text
+
+
+def test_request_code_microsoft365_without_account_returns_503(db_engine, app_factory):
+    with db_engine.begin() as connection:
+        save_mail_method(connection, "microsoft365")
+        save_microsoft365_config(
+            connection, tenant_id="tenant.onmicrosoft.com", client_id="12345678-1234-1234-1234-123456789abc"
+        )
+    app, sender = app_factory()
+    with TestClient(app, base_url="https://testserver") as client:
+        response = client.post("/api/v1/auth/request-code", json={"email": "max@looks.film"})
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "Anmeldung per E-Mail ist nicht eingerichtet. Bitte wende Dich an Deinen Administrator."
+    }
+    assert sender.snapshot() == []

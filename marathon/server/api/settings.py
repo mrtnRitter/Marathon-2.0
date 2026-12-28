@@ -23,6 +23,7 @@ from marathon.server.db.settings_writes import (
     _username_pattern,
     get_file_servers,
     get_settings,
+    get_mail_settings,
     get_smtp_config,
     get_share_credentials,
     save_settings,
@@ -334,12 +335,12 @@ def send_smtp_test_mail(
         raise HTTPException(status_code=422, detail=email_error) from error
 
     with engine.connect() as connection:
-        config = get_smtp_config(connection)
-    if not config.configured:
+        settings = get_mail_settings(connection)
+    if not settings.configured:
         raise HTTPException(status_code=409, detail=mail.not_configured_error)
 
     try:
-        mail.send_mail(config, address, mail.test_mail_subject, mail.test_mail_body)
+        mail.deliver_mail(settings, address, mail.test_mail_subject, mail.test_mail_body)
     except mail.MailError as error:
         raise HTTPException(status_code=502, detail=f"Testmail nicht gesendet: {error}") from error
     return {"detail": f"Testmail an {address} gesendet"}

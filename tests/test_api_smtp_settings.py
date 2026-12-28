@@ -342,3 +342,26 @@ def test_sender_address_is_validated_when_host_is_blank(api_app):
 
     assert response.status_code == 422
     assert response.json() == {"detail": "Mailversand: Absenderadresse ungültig"}
+
+
+def test_microsoft365_test_mail_uses_graph_transport(api_app, db_engine, monkeypatch):
+    from marathon.server import microsoft365
+    from marathon.server.db.settings_writes import save_mail_method, save_microsoft365_config, set_microsoft365_account
+
+    with db_engine.begin() as connection:
+        save_mail_method(connection, "microsoft365")
+        save_microsoft365_config(
+            connection, tenant_id="tenant.onmicrosoft.com", client_id="12345678-1234-1234-1234-123456789abc"
+        )
+        set_microsoft365_account(connection, "admin@example.test")
+
+    requests = []
+    monkeypatch.setattr(microsoft365, "access_token", lambda *args, **kwargs: "test-token")
+    monkeypatch.setattr(microsoft365, "http_request", lambda *args: requests.append(args) or (202, b""))
+    with TestClient(api_app) as client:
+        response = client.post(f"{smtp_path}/test", json={"address": "Admin@Example.Test"})
+
+    assert response.status_code == 200
+    assert response.json() == {"detail": "Testmail an admin@example.test gesendet"}
+    assert len(requests) == 1
+    assert requests[0][0:2] == ("POST", "https://graph.microsoft.com/v1.0/me/sendMail")
