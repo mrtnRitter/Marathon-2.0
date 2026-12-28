@@ -8,7 +8,8 @@
   overflow: hidden;
 }
 .workflow-detail-panel { grid-area: 1 / 1 / 2 / 2; min-width: 0; min-height: 0; }
-.workflow-canvas-panel.is-hidden { visibility: hidden; pointer-events: none; }
+.workflow-assets-panel { background: var(--bg-app); }
+.workflow-canvas-panel.is-hidden { clip-path: inset(100%); pointer-events: none; }
 .workflow-header-slot:first-child { min-width: 0; overflow: hidden; }
 .workflow-header-slot:first-child > .chip { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .workflow-header-slot + .workflow-header-slot { flex-shrink: 0; flex-wrap: nowrap; }

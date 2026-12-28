@@ -49,6 +49,7 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - **F81** Editor – „Verwerfen“ in den Moduleinstellungen setzt auf den Speicherpunkt zurück: Stand nach dem letzten „Preset aktualisieren“/„Neues Preset anlegen“/„Profil aktualisieren“/„Neues Profil anlegen“, sonst der gespeicherte Workflow; „Übernehmen“ setzt keinen, Hauptmenüleiste löscht alle (Martin)
 - **F82** Editor – nach „Profil aktualisieren“ bzw. „Neues Profil anlegen“ bleibt „Profil bearbeiten“ offen; zurück nur über „Zurück“ (Martin)
 - **F83** Workflow-Ansicht – alle Reiter verhalten sich gleich: ungespeicherte Änderungen bleiben auch beim Wechsel nach „Assets“ erhalten, dort mit Hinweis „ungespeichert“ (Martin)
+- **F84** Editor – nur ein Klick auf ein Modul wählt aus, öffnet die Einstellungen und zentriert; Ziehen eines Moduls nicht – Ziehen dient dem Layout (Martin)
 - **E78** Editor – „Presetname“ und „Beschreibung“ sind ein Entwurf und ändern den Workflow nicht – der Server setzt Name und Beschreibung eines Moduls ohnehin aus dem Preset
 - **E73** Teilen – Profile: Sperre von „Neues Profil …“ nur in der Oberfläche – der Server kennt die Herkunft eines Profils nicht, sichtbare Werte sind ohnehin abschreibbar
 - **E74** Teilen – Mehrfach-Teilen über eine Batch-Route in einer Transaktion – keine halb gespeicherte Auswahl

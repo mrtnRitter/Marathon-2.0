@@ -705,6 +705,7 @@ function Editor({ graph, module_types, mode, visible, can_edit, lock_state, lock
                   edgesFocusable={editing}
                   deleteKeyCode={editing ? ['Delete', 'Backspace'] : null}
                   selectionOnDrag={editing}
+                  selectNodesOnDrag={false}
                   panOnDrag={editing ? [1] : true}
                   selectionMode={SelectionMode.Full}
                   zoomOnDoubleClick={false}

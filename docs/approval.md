@@ -4,6 +4,8 @@ Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. H
 
 - [ ] **Nacharbeiten Look&Feel 4**
   - „Profil aktualisieren“ und „Neues Profil anlegen“: Die Seite bleibt offen, danach sind Knopf und „Verwerfen“ gesperrt; „Zurück“ führt zu den Moduleinstellungen.
+  - Auf „Assets“ ist vom Editor nichts zu sehen, auch mit ungespeicherten Änderungen.
+  - Editor: Ein Klick auf ein Modul zentriert; ein Modul ziehen verschiebt es nur, ohne Auswahl und Zentrieren.
   - Workflow ändern, nach „Assets“ wechseln: „ungespeichert“ steht in der Leiste, zurück in „Bearbeiten“ ist die Änderung da und lässt sich speichern; Ansicht und Auswahl sind unverändert.
 
 - [ ] **Nacharbeiten Look&Feel 3**
