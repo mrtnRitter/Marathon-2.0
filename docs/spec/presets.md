@@ -177,3 +177,15 @@ Wo frühere Abschnitte abweichen, gilt dieser Abschnitt.
   - Ein seit dem letzten Speichern eingefügtes Modul gilt mit dem Stand beim Einfügen als gespeichert (E85).
   - Schreibgeschützte Moduleinstellungen (gesperrtes Modul) zeigen „Verwerfen“ gesperrt.
   - „Profil bearbeiten“: aktiv, wenn „Profilname“ oder Werte vom geladenen Stand abweichen (bei „Neues Profil“: leerer Name und Standardwerte). Gesperrt, solange das Profil lädt, beim Speichern und bei schreibgeschützter Seite. „Verwerfen“ setzt Name und Werte zurück, entfernt Fehlermeldungen und bleibt auf der Seite (E87).
+
+## Nacharbeiten Look&Feel 3 (Martin, F80–F81)
+
+Wo frühere Abschnitte abweichen, gilt dieser Abschnitt.
+
+- **Speichern ohne Warten auf die Prüfung (F80):** „Speichern“ bzw. „Anlegen“ im Profil-Panel der Seite „Module“ und „Profil aktualisieren“ bzw. „Neues Profil anlegen“ in „Profil bearbeiten“ warten nicht auf die Prüfung beim Tippen ([transcoder-2.md](transcoder-2.md), Abschnitt 4). Sie sind frei, sobald die übrigen Bedingungen erfüllt sind, auch solange die Prüfung des aktuellen Stands läuft. Sperren bleibt nur ein Prüfergebnis mit Fehlern für den aktuellen Stand. Beim Speichern prüft der Server; seine Fehler erscheinen wie bisher am Feld bzw. über dem Formular.
+- **Speicherpunkt für „Verwerfen“ in den Moduleinstellungen (F81, ersetzt in F79 den Bezug auf den zuletzt gespeicherten Stand des Workflows):**
+  - „Verwerfen“ vergleicht mit dem Speicherpunkt des Moduls und setzt Einstellungen, Name und Beschreibung darauf zurück. Speicherpunkt ist der Stand des Moduls direkt nach dem letzten erfolgreichen „Preset aktualisieren“, „Neues Preset anlegen“, „Profil aktualisieren“ oder „Neues Profil anlegen“ in diesen Moduleinstellungen seit dem letzten Laden, Speichern oder Verwerfen des Workflows; ohne einen solchen gilt wie bisher der gespeicherte Stand des Workflows (neu eingefügte Module: Stand beim Einfügen, E85).
+  - Unmittelbar nach einem dieser Knöpfe ist „Verwerfen“ deshalb gesperrt; erst eine weitere Änderung gibt es frei.
+  - „Übernehmen“ eines Hinweises setzt keinen Speicherpunkt; ein abgebrochenes, fehlgeschlagenes oder für ein anderes Modul verspätet eingetroffenes Speichern ebenso wenig.
+  - „Speichern“ und „Verwerfen“ in der Hauptmenüleiste löschen alle Speicherpunkte. „Verwerfen“ dort setzt wie bisher den ganzen Workflow auf den gespeicherten Stand zurück, auch den Preset- bzw. Profilstand des Moduls; der gespeicherte Stand des Presets bzw. Profils bleibt erhalten, das Modul zeigt dann den Hinweis mit „Übernehmen“.
+  - Alles Übrige aus F79 und E86 gilt weiter.

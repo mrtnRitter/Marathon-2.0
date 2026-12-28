@@ -2,6 +2,11 @@ Prüfplan Martin
 
 Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. Hier steht nur, was kein Test zeigen kann: Bedienung, Darstellung, Verständlichkeit und Verhalten auf echten Windows-Rechnern. Es gibt keine Klickfolgen. Sieh Dir den Bereich an, wie Du ihn im Alltag nutzen würdest; was anders ist als erwartet, kommt unter „Änderungen Martin“.
 
+- [ ] **Nacharbeiten Look&Feel 3**
+  - Profil auf der Seite „Module“ und in „Profil bearbeiten“ ändern: „Speichern“ bzw. „Profil aktualisieren“ ist sofort klickbar; ein falscher Wert zeigt seinen Fehler am Feld.
+  - Moduleinstellungen: Preset ändern, „Preset aktualisieren“, danach ist „Verwerfen“ gesperrt; weiter ändern und „Verwerfen“ führt auf den Stand nach „Preset aktualisieren“ zurück. Dasselbe mit „Profil aktualisieren“.
+  - Danach „Verwerfen“ in der Hauptmenüleiste: Das Modul trägt wieder den alten Stand und zeigt den Hinweis mit „Übernehmen“.
+
 - [ ] **Nacharbeiten Transcode & Look&Feel**
   - Als Test-Dummy: Preset am Modul löschen bzw. die Freigabe entziehen lassen; Hinweis, Preset-Auswahl und „Neues Preset anlegen“ mit gleichem Namen prüfen.
   - Als Admin eine Preset-Freigabe entziehen bzw. den Besitzer wechseln, wenn der Empfänger einen Workflow damit geteilt bekommen hat: Ist die Rückfrage „Freigaben entziehen?“ verständlich?
