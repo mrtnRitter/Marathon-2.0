@@ -189,3 +189,12 @@ Wo frühere Abschnitte abweichen, gilt dieser Abschnitt.
   - „Übernehmen“ eines Hinweises setzt keinen Speicherpunkt; ein abgebrochenes, fehlgeschlagenes oder für ein anderes Modul verspätet eingetroffenes Speichern ebenso wenig.
   - „Speichern“ und „Verwerfen“ in der Hauptmenüleiste löschen alle Speicherpunkte. „Verwerfen“ dort setzt wie bisher den ganzen Workflow auf den gespeicherten Stand zurück, auch den Preset- bzw. Profilstand des Moduls; der gespeicherte Stand des Presets bzw. Profils bleibt erhalten, das Modul zeigt dann den Hinweis mit „Übernehmen“.
   - Alles Übrige aus F79 und E86 gilt weiter.
+
+## Nacharbeiten Look&Feel 4 (Martin, F82–F83)
+
+Wo frühere Abschnitte abweichen, gilt dieser Abschnitt. Reiterwechsel (F83): [ui.md](ui.md), „Hauptmenüleiste der Workflow-Ansicht“.
+
+- **Auf „Profil bearbeiten“ bleiben (F82; ersetzt das Zurückkehren nach dem Speichern in [transcoder-2.md](transcoder-2.md), Abschnitt 3 und Abschnitt „Als neues Profil speichern“):**
+  - Nach erfolgreichem „Profil aktualisieren“ bleibt „Profil bearbeiten“ offen und zeigt unverändert die gespeicherten Werte, ohne neu zu laden. Das Modul trägt wie bisher den neuen Stand, die Notifikation „Profil „{Name}“ aktualisiert“ bleibt, der Speicherpunkt (F81) wird gesetzt. Danach sind „Profil aktualisieren“ und „Verwerfen“ gesperrt, bis sich Name oder Werte ändern; „Verwerfen“ setzt dann auf den gespeicherten Stand zurück.
+  - Nach erfolgreichem „Neues Profil anlegen“ bleibt die Seite ebenso offen: Der Ausgang trägt das neue Profil, die Seite zeigt es („Profilname“ = Name des neuen Profils, Knopf „Profil aktualisieren“, gesperrt bis zur nächsten Änderung). Dabei darf kurz „Profil wird geladen …“ erscheinen.
+  - Zu den Moduleinstellungen geht es nur über „Zurück“; eine Rückkehr nach dem Speichern gibt es nicht mehr.

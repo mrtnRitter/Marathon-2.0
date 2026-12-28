@@ -2,6 +2,10 @@ Prüfplan Martin
 
 Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. Hier steht nur, was kein Test zeigen kann: Bedienung, Darstellung, Verständlichkeit und Verhalten auf echten Windows-Rechnern. Es gibt keine Klickfolgen. Sieh Dir den Bereich an, wie Du ihn im Alltag nutzen würdest; was anders ist als erwartet, kommt unter „Änderungen Martin“.
 
+- [ ] **Nacharbeiten Look&Feel 4**
+  - „Profil aktualisieren“ und „Neues Profil anlegen“: Die Seite bleibt offen, danach sind Knopf und „Verwerfen“ gesperrt; „Zurück“ führt zu den Moduleinstellungen.
+  - Workflow ändern, nach „Assets“ wechseln: „ungespeichert“ steht in der Leiste, zurück in „Bearbeiten“ ist die Änderung da und lässt sich speichern; Ansicht und Auswahl sind unverändert.
+
 - [ ] **Nacharbeiten Look&Feel 3**
   - Profil auf der Seite „Module“ und in „Profil bearbeiten“ ändern: „Speichern“ bzw. „Profil aktualisieren“ ist sofort klickbar; ein falscher Wert zeigt seinen Fehler am Feld.
   - Moduleinstellungen: Preset ändern, „Preset aktualisieren“, danach ist „Verwerfen“ gesperrt; weiter ändern und „Verwerfen“ führt auf den Stand nach „Preset aktualisieren“ zurück. Dasselbe mit „Profil aktualisieren“.
