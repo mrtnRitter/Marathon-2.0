@@ -1,3 +1,4 @@
+
 # Zugang, Nutzer und Workflow-Freigaben
 
 Schema: [Datenbank](database.md). Die Oberfläche ist in [ui.md](ui.md) beschrieben.
@@ -8,7 +9,7 @@ Schema: [Datenbank](database.md). Die Oberfläche ist in [ui.md](ui.md) beschrie
 
 `marathon/server/auth/provider.py` definiert `AuthProvider` mit `resolve_session`, `start_login` und `complete_login`. `EmailCodeProvider` ist die Standardimplementierung. Die Schnittstelle kann später durch einen OIDC- oder Reverse-Proxy-Header-Provider ersetzt werden.
 
-Die Anmeldeseite ist auch ohne eingerichteten Mailversand erreichbar. Ist SMTP nicht eingerichtet, zeigt erst „Code senden“ den Hinweis „Anmeldung per E-Mail ist nicht eingerichtet. Bitte wende Dich an Deinen Administrator.“ Anmeldeantworten geben nicht preis, ob ein Konto oder eine erlaubte Domain existiert.
+Die Anmeldeseite ist auch ohne eingerichteten Mailversand erreichbar. Ist der Mailversand nicht eingerichtet (SMTP bzw. Microsoft 365, siehe „Mailversand über Microsoft 365“), zeigt erst „Code senden“ den Hinweis „Anmeldung per E-Mail ist nicht eingerichtet. Bitte wende Dich an Deinen Administrator.“ Anmeldeantworten geben nicht preis, ob ein Konto oder eine erlaubte Domain existiert.
 
 Öffentliche Routen sind `GET /health`, `POST /api/v1/auth/request-code`, `POST /api/v1/auth/confirm`, `POST /api/v1/auth/admin-code` und `POST /api/v1/auth/logout`. Die Worker-Schnittstelle authentifiziert sich mit Worker-Token.
 
@@ -33,6 +34,40 @@ Validierungsfehler ergeben `422`: „Mailversand: Server nur als Rechnername ode
 `python run.py mail-test <adresse>` sendet die Testmail mit Betreff „Marathon: Testmail“ und Text „Der Mailversand von Marathon funktioniert.“ Erfolg gibt „Testmail an <adresse> gesendet“ (Exit-Code 0) aus; bei Fehler erscheint „Fehler: Testmail nicht gesendet: <Grund>“ (Exit-Code 1). Ohne SMTP-Einrichtung erscheint „Fehler: Mailversand ist nicht eingerichtet (Einstellungen → Mailversand)“. Der Einzelbefehl startet die Datenbank bei Bedarf und beendet sie nur dann wieder, wenn er sie selbst gestartet hat.
 
 Die Anmelde-Mail hat Betreff „<code> ist Dein Marathon-Code“ und Text „Dein Anmeldecode für Marathon: <code>\n\nDer Code gilt <code_ttl_minutes> Minuten. Falls Du keine Anmeldung angefordert hast, ignoriere diese E-Mail.“
+
+### Mailversand über Microsoft 365
+
+**Versandart.** Einstellung `mail` in `settings`: `{"method": "smtp" | "microsoft365"}`, Standard `smtp`. `GET` und `PUT /api/v1/settings/mail` (nur Admins) liefern bzw. nehmen `{method}`; ein anderer Wert ergibt `422` „Mailversand: Versandart muss smtp oder microsoft365 sein“. Eingerichtet ist der Mailversand bei `smtp`, wenn SMTP eingerichtet ist (siehe oben), bei `microsoft365`, wenn Tenant-ID, Client-ID und ein verbundenes Konto gespeichert sind. Anmelde-Mails, `POST /api/v1/settings/smtp/test` und `python run.py mail-test` verwenden die gespeicherte Versandart, mit denselben Meldungen und Statuscodes wie bei SMTP. Die SMTP-Einstellungen bleiben bei `microsoft365` gespeichert und unverändert.
+
+**Einstellungen.** Einstellung `microsoft365` in `settings`: `{tenant_id, client_id, account}`, Standard leer. Client-Secret und Refresh-Token liegen nur in `.data/microsoft365.json` als `{"client_secret": "…", "refresh_token": "…"}` (atomar geschrieben, unter Linux `0600`; fehlend, unlesbar oder ungültig gilt als leer), nie in Datenbank, Antworten oder Logs. Auch Code, PKCE-Verifier und Access-Token erscheinen nie in Meldungen oder Logs.
+
+`GET /api/v1/settings/microsoft365` (nur Admins) liefert `{tenant_id, client_id, secret_set, redirect_uri, account, connected, error}`. `redirect_uri` ist `<öffentliche Adresse>/api/v1/settings/microsoft365/callback` (öffentliche Adresse aus den Proxy-Einstellungen). `connected` ist `true`, wenn `account` gesetzt und ein Refresh-Token gespeichert ist. `error` ist der letzte Fehler einer Anmeldung, Erneuerung oder eines Versands über Microsoft 365 seit dem Serverstart, sonst `null`; jeder Erfolg davon setzt ihn auf `null`.
+
+`PUT /api/v1/settings/microsoft365` (nur Admins) nimmt `{tenant_id, client_id, client_secret}` an; `client_secret: null` oder `""` lässt das gespeicherte Secret unverändert. Tenant-ID und Client-ID werden getrimmt und mit `casefold()` normalisiert. Tenant-ID: leer, GUID oder Domain (Regeln wie bei den erlaubten E-Mail-Domains). Client-ID: leer oder GUID (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`, hexadezimal). Ändern sich Tenant-ID oder Client-ID gegenüber dem gespeicherten Stand, wird die Verbindung getrennt (Konto und Refresh-Token entfernt, Secret bleibt). Fehler `422`: „Microsoft 365: Tenant-ID ungültig (ID oder Domain, z. B. firma.onmicrosoft.com)“, „Microsoft 365: Client-ID ungültig (Format 00000000-0000-0000-0000-000000000000)“, „Microsoft 365: Client-Secret darf keinen Zeilenumbruch enthalten“, „Microsoft 365: Client-Secret ist zu lang (max. 1024 Zeichen)“; ein Schreibfehler der Datei `500` „Microsoft 365: Client-Secret konnte nicht gespeichert werden“. Die Antwort entspricht `GET`.
+
+**Verbinden** (OAuth 2.0 Autorisierungscode mit PKCE, Microsoft Identity Platform v2.0, delegierte Berechtigung `Mail.Send`):
+
+- `GET /api/v1/settings/microsoft365/connect` (nur Admins, im Popup geöffnet) erzeugt `state` (`secrets.token_urlsafe(32)`) und einen PKCE-Verifier (S256), merkt sich beides 10 Minuten im Speicher, gebunden an den Admin sowie an Tenant-ID und Client-ID (höchstens 20 offene Anmeldungen, die älteste fällt weg), und leitet mit `302` weiter zu `https://login.microsoftonline.com/<tenant_id>/oauth2/v2.0/authorize` mit `client_id`, `response_type=code`, `redirect_uri`, `response_mode=query`, `scope=openid email offline_access https://graph.microsoft.com/Mail.Send`, `state`, `code_challenge`, `code_challenge_method=S256` und `prompt=select_account`. Fehlen Tenant-ID, Client-ID oder Secret, antwortet er mit einer Seite `409` „Microsoft 365: Tenant-ID, Client-ID und Client-Secret zuerst speichern“.
+- `GET /api/v1/settings/microsoft365/callback` (nur Admins) verbraucht `state` einmalig. Unbekannt, abgelaufen, von einem anderen Admin oder mit inzwischen geänderter Tenant-ID oder Client-ID: Seite `400` „Microsoft 365: Anmeldung abgelaufen – bitte erneut verbinden“. Liefert Microsoft `error`: Seite `400` „Microsoft 365: Anmeldung abgebrochen (<error>)“. Sonst wird der Code am Token-Endpunkt `https://login.microsoftonline.com/<tenant_id>/oauth2/v2.0/token` eingelöst (`grant_type=authorization_code`, `client_id`, `client_secret`, `code`, `redirect_uri`, `code_verifier`, `scope`). Das Konto ist `preferred_username`, ersatzweise `email`, aus dem `id_token` (mit `casefold()`); fehlt beides: „Microsoft 365: Konto konnte nicht ermittelt werden“. Erfolg speichert Refresh-Token und Konto. Fehler beim Einlösen ergeben eine Seite `502` mit der Meldung. Die Antwort ist immer eine HTML-Seite mit `Cache-Control: no-store` und `Referrer-Policy: no-referrer`, alle Werte HTML-maskiert; bei Erfolg „Verbunden als <konto>. Du kannst dieses Fenster schließen.“, und ein Skript schließt das Fenster.
+- `DELETE /api/v1/settings/microsoft365/connection` (nur Admins) entfernt Konto und Refresh-Token und behält das Secret; `204`.
+
+**Token.** Das Access-Token liegt im Speicher je Tenant-ID, Client-ID und Konto bis 60 s vor seinem Ablauf. Erneuert wird mit `grant_type=refresh_token` unter einer Sperre mit Zeitlimit; ein neues Refresh-Token ersetzt das gespeicherte atomar. Meldungen:
+
+- `invalid_grant`: „Microsoft 365: Verbindung abgelaufen – bitte unter Einstellungen → Mailversand neu verbinden“
+- `invalid_client` oder `unauthorized_client`: „Microsoft 365: Client-ID oder Client-Secret ungültig (Einstellungen → Mailversand)“
+- anderer Fehler: „Microsoft 365: Anmeldung fehlgeschlagen (<error>)“, ohne `error` im Body `HTTP <status>`
+- kein Konto oder kein Refresh-Token: „Microsoft 365: nicht verbunden (Einstellungen → Mailversand)“
+- kein Secret: „Microsoft 365: Client-Secret fehlt (Einstellungen → Mailversand)“
+- keine Verbindung: „Microsoft 365 nicht erreichbar (<Fehlertyp>)“
+- Zeitlimit: „Zeitlimit von 10 s überschritten“
+
+**Versand.** `POST https://graph.microsoft.com/v1.0/me/sendMail` mit `{"message": {"subject": …, "body": {"contentType": "Text", "content": …}, "toRecipients": [{"emailAddress": {"address": …}}]}, "saveToSentItems": false}`; Erfolg ist `202`. Absender ist das verbundene Konto mit seinem Anzeigenamen aus Microsoft 365; Absenderadresse und Absendername aus den SMTP-Einstellungen gelten hier nicht. Bei `401` wird das Token einmal erneuert und der Versand einmal wiederholt. Andere Antworten: „Microsoft 365: Versand fehlgeschlagen (HTTP <status>: <error.code>)“, ohne `error.code` „unbekannt“. Erneuerung und Versand teilen sich das Zeitlimit von 10 Sekunden.
+
+**Erneuerung im Hintergrund.** Ist ein Konto verbunden, erneuert der Server das Token 5 Minuten nach dem Start und danach alle 24 Stunden, unabhängig von der Versandart, damit die Verbindung ohne Versand nicht nach 90 Tagen verfällt. Fehler stehen in `error` und als Warnung im Log. Beim Beenden wartet der Server höchstens 2 Sekunden auf eine laufende Erneuerung.
+
+**Oberfläche** (Einstellungen → Mailversand): Oben steht „Versandart“ mit „SMTP“ und „Microsoft 365“. Bei SMTP erscheinen die bisherigen Felder. Bei Microsoft 365 erscheinen „Tenant-ID“ (Platzhalter „z. B. firma.onmicrosoft.com“), „Client-ID“ (Platzhalter „00000000-0000-0000-0000-000000000000“), „Client-Secret“ (Platzhalter wie beim SMTP-Passwort), „Rückleitungsadresse“ (nur lesbar, Hilfe „In der App-Registrierung als Umleitungs-URI für „Web“ eintragen“) und „Verbindung“. „Verbindung“ zeigt den Fehler aus `error`, sonst „Verbunden als <konto>“, sonst „Nicht verbunden“, dazu den Knopf „Mit Microsoft 365 verbinden“ (verbunden: „Neu verbinden“), den Knopf „Trennen“ (nur verbunden) und die Hilfe „Verwendet die gespeicherten Einstellungen“. „Verbinden“ ist nur mit gespeicherter Tenant-ID, Client-ID und gespeichertem Secret aktiv und öffnet `…/connect` in einem Popup (520 × 720). Blockiert der Browser das Popup: „Popup wurde blockiert – bitte Popups für Marathon erlauben“. Die Seite prüft alle 500 ms, ob das Popup geschlossen ist (höchstens 10 Minuten), lädt dann den Status neu und meldet bei Erfolg „Microsoft 365 verbunden“. „Speichern“ speichert Versandart und Microsoft-365-Felder zusammen mit den übrigen Einstellungen. „Testmail an“ und „Testmail senden“ gelten für beide Versandarten.
+
+**Einrichtung im Tenant** (einmalig, durch einen Admin des Tenants): App-Registrierung „Marathon“ für Konten nur dieses Tenants, Plattform „Web“ mit der Rückleitungsadresse, delegierte Berechtigung Microsoft Graph `Mail.Send` (dazu `openid`, `email`, `offline_access`), ein Client-Secret. Das Client-Secret läuft je nach Wahl spätestens nach 24 Monaten ab; danach ein neues Secret eintragen.
 
 ## Zugriffsschutz und Nutzerverwaltung
 
