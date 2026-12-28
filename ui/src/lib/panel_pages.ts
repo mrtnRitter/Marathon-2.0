@@ -6,6 +6,13 @@ export function push_page(stack: readonly PanelPage[], page: PanelPage): PanelPa
   return [...(stack.length ? stack : [{ kind: 'module' } as const]), page]
 }
 
+/** Replace the top page without modifying the original stack. */
+export function replace_page(stack: readonly PanelPage[], page: PanelPage): PanelPage[] {
+  if (!stack.length || (stack.length === 1 && stack[0].kind === 'module')) return push_page(stack, page)
+  if (stack[0].kind !== 'module') return [{ kind: 'module' }, ...stack.slice(0, -1), page]
+  return [...stack.slice(0, -1), page]
+}
+
 /** Go back, keeping the module page at the bottom. */
 export function pop_page(stack: readonly PanelPage[]): readonly PanelPage[] {
   if (!stack.length) return [{ kind: 'module' }]

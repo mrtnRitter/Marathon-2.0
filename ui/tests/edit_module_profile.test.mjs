@@ -19,7 +19,16 @@ function load_form(state, api) {
         return [state.values[index], value => { state.values[index] = typeof value === 'function' ? value(state.values[index]) : value }]
       },
       useRef(initial) { const index = state.cursor++; return state.values[index] ??= { current: initial } },
-      useLayoutEffect(effect) { if (!state.cleanups.length) state.cleanups.push(effect()) },
+      useLayoutEffect(effect, deps = []) {
+        const index = state.cursor++
+        const previous = state.effects[index]
+        if (!previous || deps.some((value, i) => !Object.is(value, previous.deps[i]))) {
+          previous?.cleanup?.()
+          const cleanup = effect()
+          state.effects[index] = { deps, cleanup }
+          state.cleanups[index] = cleanup
+        }
+      },
     }
     if (name === 'react/jsx-runtime') return { Fragment: 'Fragment', jsx: (type, props) => ({ type, props: props ?? {} }), jsxs: (type, props) => ({ type, props: props ?? {} }) }
     if (name.endsWith('/api')) return { ApiError, ...api }
@@ -31,8 +40,8 @@ function load_form(state, api) {
     return { [key]: key }
   }
   const exports = {}
-  new Function('require', 'exports', `${source}\nObject.assign(exports, {ModuleProfileForm})`)(require_mock, exports)
-  return exports.ModuleProfileForm
+  new Function('require', 'exports', `${source}\nObject.assign(exports, {ModuleProfileForm, EditModuleProfile})`)(require_mock, exports)
+  return exports
 }
 
 function find(node, type) {
@@ -54,8 +63,8 @@ const ready = () => new Promise(resolve => setImmediate(resolve))
 const kind = { kind: 'transcode', fields: [{ key: 'bitrate', type: 'text', label: 'Bitrate' }] }
 
 function setup({ create_profile = () => assert.fail('unexpected creation'), update_profile = () => assert.fail('unexpected update'), ...overrides } = {}) {
-  const state = { cursor: 0, values: [], cleanups: [] }
-  const form = load_form(state, { create_profile, update_profile })
+  const state = { cursor: 0, values: [], cleanups: [], effects: [] }
+  const form = load_form(state, { create_profile, update_profile }).ModuleProfileForm
   const props = { kind, module_type_id: 'transcode', read_only: false,
     profiles: [{ id: 'own', kind: 'transcode', name: 'Eigen' }, { id: 'other', kind: 'transcode', name: 'Belegt' }],
     update_target: { id: 'own', name: 'Eigen' }, initial_values: { bitrate: '10' },
@@ -67,6 +76,42 @@ function setup({ create_profile = () => assert.fail('unexpected creation'), upda
   const alert = () => find(render(), node => node.props?.role === 'alert')?.props.children
   return { state, props, render, button, field, values, alert }
 }
+
+test('a successful save keeps the loaded form and does not fetch the new revision again', async () => {
+  const state = { cursor: 0, values: [], cleanups: [], effects: [] }
+  let reference = { id: 'own', revision: 1 }
+  const requests = []
+  const components = load_form(state, {
+    get_profile_revision: async (id, revision) => {
+      requests.push({ id, revision })
+      return { values: { bitrate: String(revision * 10) } }
+    },
+  })
+  const props = {
+    kind, module_type_id: 'transcode', profiles: [{ id: 'own', kind: 'transcode', name: 'Eigen', can_edit: true }],
+    update_target: { id: 'own', name: 'Eigen' }, reference_name: 'Eigen', initial_name: 'Eigen',
+    read_only: false, direction: null, on_cancel() {},
+    on_saved(profile) { reference = { id: profile.id, revision: profile.revision } }, on_created() {},
+  }
+  const render = () => { state.cursor = 0; return components.EditModuleProfile({ ...props, reference }) }
+  try {
+    render()
+    await ready()
+    const first_form = find(render(), node => node.type === components.ModuleProfileForm)
+    assert.ok(first_form)
+    assert.deepEqual(requests, [{ id: 'own', revision: 1 }])
+
+    first_form.props.on_saved({ id: 'own', name: 'Eigen', revision: 2 })
+    render()
+    await ready()
+    const updated_form = find(render(), node => node.type === components.ModuleProfileForm)
+    assert.ok(updated_form, 'the form remains visible after the revision changes')
+    assert.equal(updated_form.props.initial_values.bitrate, '10')
+    assert.deepEqual(requests, [{ id: 'own', revision: 1 }])
+  } finally {
+    state.cleanups.forEach(cleanup => cleanup?.())
+  }
+})
 
 test('R1: the profile name sits above the values and one action follows the name', () => {
   const editor = setup()

@@ -14,7 +14,7 @@ import { use_data } from '../data/use_data'
 import { detect_local_worker } from '../data/local_worker'
 import { notify } from '../components/Toast'
 import { can_pause_workflow, can_start_workflow, can_stop_workflow, open_asset_count, stop_confirm_text, stop_panel_title, workflow_cancel_action_icon, workflow_cancel_action_label, workflow_cancel_back_label, workflow_cancel_confirm_label } from '../lib/workflow_control'
-import { active_view, workflow_view_tabs } from '../lib/workflow_view'
+import { active_view, editor_view, workflow_view_tabs } from '../lib/workflow_view'
 import { AssetList } from '../features/assets/AssetList'
 import { WorkflowCanvas, type EditorHeaderSlots } from '../features/workflow-editor/WorkflowCanvas'
 import { LocalHintsContext, type LocalHintsContextValue } from '../features/workflow-editor/ModuleNode'
@@ -73,6 +73,7 @@ export function WorkflowDetailPage() {
   const can_run = Boolean(workflow && has_access(workflow.access, 'use'))
   const can_edit = Boolean(workflow && has_access(workflow.access, 'edit'))
   const current_mode: EditorMode = can_edit ? mode : 'monitor'
+  const canvas_view = editor_view(tab, current_mode)
   const is_admin = session?.role === 'admin'
   const workers = workers_data ?? []
   const module_types = module_types_data ?? []
@@ -282,8 +283,14 @@ export function WorkflowDetailPage() {
         {hint.action?.kind === 'bind' && <span title={dirty ? 'Erst speichern oder verwerfen' : undefined}><Button label={hint.action.label} on_click={() => { if (hint.action?.kind === 'bind') void bind_worker(hint.action.worker_id) }} disabled={!can_edit || dirty || binding} /></span>}
         {hint.action?.kind === 'link' && <Button label={hint.action.label} href={hint.action.href} />}
       </div>}
-      {workflow && tab === 'modules' && <div className="page-content flush"><LocalHintsContext.Provider value={hint_context}><WorkflowCanvas key={`${workflow_id}-${canvas_revision}`} workflow_id={workflow_id} graph={graph} module_types={module_types} module_types_loaded={module_types_data !== undefined} graph_loading={graph_loading} on_graph_reload={reload_graph} mode={current_mode} on_mode_change={set_mode} can_edit={can_edit} on_saved={reload} header_slots={header_slots} on_dirty_change={set_dirty} on_profile_mask_open_change={set_profile_mask_open} on_settings_open_change={set_settings_open} /></LocalHintsContext.Provider></div>}
-      {workflow && tab === 'assets' && <div className="page-content"><AssetList workflow_id={workflow_id} workflow_access={workflow.access} /></div>}
+      {workflow && (tab === 'modules' || tab === 'assets') && <div className="workflow-detail-content">
+        <div className={`page-content flush workflow-detail-panel workflow-canvas-panel${canvas_view.visible ? '' : ' is-hidden'}`} inert={!canvas_view.visible || undefined}>
+          <LocalHintsContext.Provider value={hint_context}>
+            <WorkflowCanvas key={`${workflow_id}-${canvas_revision}`} workflow_id={workflow_id} graph={graph} module_types={module_types} module_types_loaded={module_types_data !== undefined} graph_loading={graph_loading} on_graph_reload={reload_graph} mode={canvas_view.mode} visible={canvas_view.visible} on_mode_change={set_mode} can_edit={can_edit} on_saved={reload} header_slots={header_slots} on_dirty_change={set_dirty} on_profile_mask_open_change={set_profile_mask_open} on_settings_open_change={set_settings_open} />
+          </LocalHintsContext.Provider>
+        </div>
+        {tab === 'assets' && <div className="page-content workflow-detail-panel workflow-assets-panel"><AssetList workflow_id={workflow_id} workflow_access={workflow.access} /></div>}
+      </div>}
       {!workflow && !loading && <div className="page-content"><p className="muted">Kein Workflow mit dieser Kennung.</p></div>}
       <SlidePanel open={stop_panel_open} title={stop_panel_title(1)} icon={workflow_cancel_action_icon}
         on_close={() => { if (!stopping) set_stop_panel_open(false) }} actions={[

@@ -103,7 +103,7 @@ function merge_live_counters(nodes: ModuleFlowNode[], modules: WorkflowModule[])
 
 export interface EditorHeaderSlots { status: HTMLElement | null; actions: HTMLElement | null }
 
-export function WorkflowCanvas({ workflow_id, graph, module_types, module_types_loaded, graph_loading, on_graph_reload, mode, on_mode_change, can_edit, on_saved, header_slots, on_dirty_change, on_profile_mask_open_change, on_settings_open_change }: { workflow_id: string; graph: WorkflowGraph | null; module_types: ModuleType[]; module_types_loaded: boolean; graph_loading: boolean; on_graph_reload: () => void; mode: EditorMode; on_mode_change: (mode: EditorMode) => void; can_edit: boolean; on_saved?: () => void; header_slots: EditorHeaderSlots; on_dirty_change?: (dirty: boolean) => void; on_profile_mask_open_change?: (open: boolean) => void; on_settings_open_change?: (open: boolean) => void }) {
+export function WorkflowCanvas({ workflow_id, graph, module_types, module_types_loaded, graph_loading, on_graph_reload, mode, visible, on_mode_change, can_edit, on_saved, header_slots, on_dirty_change, on_profile_mask_open_change, on_settings_open_change }: { workflow_id: string; graph: WorkflowGraph | null; module_types: ModuleType[]; module_types_loaded: boolean; graph_loading: boolean; on_graph_reload: () => void; mode: EditorMode; visible: boolean; on_mode_change: (mode: EditorMode) => void; can_edit: boolean; on_saved?: () => void; header_slots: EditorHeaderSlots; on_dirty_change?: (dirty: boolean) => void; on_profile_mask_open_change?: (open: boolean) => void; on_settings_open_change?: (open: boolean) => void }) {
   const [progress, set_progress] = useState<ModuleProgressContextValue>({ workflow_id, modules: {} })
   const [save_lock_lost, set_save_lock_lost] = useState<EditLockState | null>(null)
   const { state: hook_lock_state, token: hook_lock_token, retry: retry_lock } = use_edit_lock('workflow', workflow_id, can_edit && mode === 'edit')
@@ -121,7 +121,7 @@ export function WorkflowCanvas({ workflow_id, graph, module_types, module_types_
   }, [mode])
   useEffect(() => {
     set_progress({ workflow_id, modules: {} })
-    if (mode !== 'monitor') return
+    if (!visible || mode !== 'monitor') return
     const polling = start_progress_polling({
       load: signal => get_workflow_progress(workflow_id, signal),
       on_result: value => set_progress({ workflow_id, modules: value?.modules ?? {} }),
@@ -133,7 +133,7 @@ export function WorkflowCanvas({ workflow_id, graph, module_types, module_types_
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', on_visibility_change)
       polling.stop()
     }
-  }, [mode, workflow_id])
+  }, [mode, visible, workflow_id])
 
   const progress_context_value = useMemo<ModuleProgressContextValue>(() => ({
     workflow_id,
@@ -145,13 +145,13 @@ export function WorkflowCanvas({ workflow_id, graph, module_types, module_types_
   return (
     <ModuleProgressContext.Provider value={progress_context_value}>
       <ReactFlowProvider>
-      <MemoizedEditor key={workflow_id} graph={graph} module_types={module_types} mode={mode} can_edit={can_edit} lock_state={lock_state} lock_token={lock_token} on_lock_retry={stable_retry_lock} on_lock_lost={set_save_lock_lost} on_mode_change={change_mode} on_saved={handle_saved} on_stale={on_graph_reload} header_slots={header_slots} on_dirty_change={on_dirty_change} on_profile_mask_open_change={on_profile_mask_open_change} on_settings_open_change={on_settings_open_change} />
+      <MemoizedEditor key={workflow_id} graph={graph} module_types={module_types} mode={mode} visible={visible} can_edit={can_edit} lock_state={lock_state} lock_token={lock_token} on_lock_retry={stable_retry_lock} on_lock_lost={set_save_lock_lost} on_mode_change={change_mode} on_saved={handle_saved} on_stale={on_graph_reload} header_slots={header_slots} on_dirty_change={on_dirty_change} on_profile_mask_open_change={on_profile_mask_open_change} on_settings_open_change={on_settings_open_change} />
       </ReactFlowProvider>
     </ModuleProgressContext.Provider>
   )
 }
 
-function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, on_lock_retry, on_lock_lost, on_mode_change, on_saved, on_stale, header_slots, on_dirty_change, on_profile_mask_open_change, on_settings_open_change }: { graph: WorkflowGraph; module_types: ModuleType[]; mode: EditorMode; can_edit: boolean; lock_state: EditLockState; lock_token: string | null; on_lock_retry: () => void; on_lock_lost: (state: EditLockState) => void; on_mode_change: (mode: EditorMode) => void; on_saved: () => void; on_stale: () => void; header_slots: EditorHeaderSlots; on_dirty_change?: (dirty: boolean) => void; on_profile_mask_open_change?: (open: boolean) => void; on_settings_open_change?: (open: boolean) => void }) {
+function Editor({ graph, module_types, mode, visible, can_edit, lock_state, lock_token, on_lock_retry, on_lock_lost, on_mode_change, on_saved, on_stale, header_slots, on_dirty_change, on_profile_mask_open_change, on_settings_open_change }: { graph: WorkflowGraph; module_types: ModuleType[]; mode: EditorMode; visible: boolean; can_edit: boolean; lock_state: EditLockState; lock_token: string | null; on_lock_retry: () => void; on_lock_lost: (state: EditLockState) => void; on_mode_change: (mode: EditorMode) => void; on_saved: () => void; on_stale: () => void; header_slots: EditorHeaderSlots; on_dirty_change?: (dirty: boolean) => void; on_profile_mask_open_change?: (open: boolean) => void; on_settings_open_change?: (open: boolean) => void }) {
   const [settings_width, set_settings_width] = useState(read_settings_width)
   useEffect(() => {
     try { localStorage.setItem(settings_width_key, String(settings_width)) } catch {}
@@ -627,13 +627,13 @@ function Editor({ graph, module_types, mode, can_edit, lock_state, lock_token, o
   return (
     <EditorActionsContext.Provider value={{ toggle_lock }}>
       <EditorModeContext.Provider value={mode}>
-        <div className="workflow-editor">
+        <div className="workflow-editor" inert={!visible || undefined}>
           {mode === 'edit' && <EditLockNotice object_type="workflow" object_id={graph.workflow_id} state={lock_state} on_retry={on_lock_retry} />}
           {header_slots.status && createPortal(
             <>
               {dirty && <span className="chip unsaved" title="ungespeichert">ungespeichert</span>}
-              {changed_preset_names.length > 0 && <span className="chip" title={`Preset geändert: ${changed_preset_names.join(', ')}`}>Preset geändert: {changed_preset_names.join(', ')}</span>}
-              {editing && invalid.length > 0 && (() => {
+              {visible && changed_preset_names.length > 0 && <span className="chip" title={`Preset geändert: ${changed_preset_names.join(', ')}`}>Preset geändert: {changed_preset_names.join(', ')}</span>}
+              {visible && editing && invalid.length > 0 && (() => {
                 const text = `Einstellungen prüfen: ${invalid.map(node => node.data.module.name).join(', ')}`
                 return <span className="chip invalid" title={text}>{text}</span>
               })()}

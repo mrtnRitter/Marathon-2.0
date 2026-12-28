@@ -55,13 +55,17 @@ export function EditModuleProfile({ reference, ...props }: EditModuleProfileProp
   const id = reference?.id
   const revision = reference?.revision
   const [loaded, set_loaded] = useState<{ values: Record<string, unknown> } | { error: string } | null>(null)
+  const values_loaded = useRef(false)
   useLayoutEffect(() => {
-    if (id === undefined || revision === undefined) return
+    if (values_loaded.current || id === undefined || revision === undefined) return
     const controller = new AbortController()
     void with_timeout(signal => get_profile_revision(id, revision, signal, true), 15_000, controller.signal).then(draft => {
-      if (!controller.signal.aborted) set_loaded({ values: draft.values })
+      if (!controller.signal.aborted) {
+        values_loaded.current = true
+        set_loaded({ values: draft.values })
+      }
     }).catch(error => {
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || values_loaded.current) return
       const detail = error instanceof DOMException && error.name === 'TimeoutError' ? 'Profil konnte nicht geladen werden.'
         : error instanceof Error ? error.message : String(error)
       set_loaded({ error: detail })
@@ -97,7 +101,7 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, update_targe
   const selected_name = reference_name ?? update_target?.name ?? ''
   const initial_name_value = initial_name ?? selected_name
   const [name, set_name] = useState(initial_name_value)
-  const [initial] = useState(() => normalize_profile_values(kind.fields, initial_values ?? default_profile_values(kind), 'load'))
+  const [initial, set_initial] = useState(() => normalize_profile_values(kind.fields, initial_values ?? default_profile_values(kind), 'load'))
   const [values, set_values] = useState(initial)
   const [server_errors, set_server_errors] = useState<Record<string, string>>({})
   const [name_error, set_name_error] = useState('')
@@ -154,8 +158,9 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, update_targe
     clear_errors()
     set_saving(true)
     let profile: Profile
+    const values_at_save = values
     try {
-      const pruned_values = prune_profile_values(kind.fields, values)
+      const pruned_values = prune_profile_values(kind.fields, values_at_save)
       profile = await with_timeout(signal => mode === 'update' && update_target
         ? update_profile(update_target.id, { name: update_target.name, values: pruned_values }, signal)
         : create_profile({ module_type_id, kind: kind.kind, name: trimmed_name, values: pruned_values }, signal),
@@ -179,7 +184,13 @@ export function ModuleProfileForm({ kind, module_type_id, profiles, update_targe
         if (!controller.signal.aborted) set_saving(false)
       }
     }
-    if (!controller.signal.aborted) saved_handlers.current[mode === 'update' ? 'on_saved' : 'on_created'](profile)
+    if (!controller.signal.aborted) {
+      if (mode === 'update') {
+        set_initial(normalize_profile_values(kind.fields, prune_profile_values(kind.fields, values_at_save), 'load'))
+        clear_errors()
+      }
+      saved_handlers.current[mode === 'update' ? 'on_saved' : 'on_created'](profile)
+    }
   }
 
   return <>

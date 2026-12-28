@@ -1592,15 +1592,15 @@ test('the editor advances all references on update and reports exactly one notif
     assert.equal(mask_changes.at(-1), true)
     const saved = form().on_saved
     saved({ ...own, revision: 3 })
-    assert.equal(form(), undefined)
-    saved({ ...own, revision: 4 })
+    assert.ok(form(), 'profile editor stays open after saving')
+    assert.equal(form().reference.revision, 3)
     assert.deepEqual(panel.props.data.module.settings.outputs.map(row => row.profile.revision), [3, 3])
     assert.deepEqual(panel.state.notifications, ['Profil „Original“ aktualisiert'])
-    assert.equal(mask_changes.at(-1), false)
+    assert.equal(mask_changes.at(-1), true)
   } finally { panel.cleanup() }
 })
 
-test('the editor assigns a new profile only to the selected output for foreign and unassigned profiles', () => {
+test('the editor assigns a new profile only to the selected output and stays in edit mode', () => {
   for (const assigned of [true, false]) {
     const { panel, form, open, mask_changes } = editor_profile_panel(assigned, false)
     try {
@@ -1608,13 +1608,15 @@ test('the editor assigns a new profile only to the selected output for foreign a
       assert.equal(form().update_target, undefined)
       assert.equal(mask_changes.at(-1), true)
       form().on_created({ id: 'new', name: 'Kopie', revision: 1, kind: 'transcode' })
-      assert.equal(form(), undefined)
+      assert.ok(form(), 'profile editor stays open after creating a profile')
+      assert.deepEqual(form().reference, { id: 'new', revision: 1 })
+      assert.equal(form().initial_name, 'Kopie', 'initial name distinguishes mode edit from mode new')
       assert.deepEqual(panel.props.data.module.settings.outputs, [
         { id: 'row', name: 'Kopie', profile: { id: 'new', revision: 1 } },
         { id: 'other-row', name: 'Manuell', profile: { id: 'p', revision: 1 } },
       ])
       assert.deepEqual(panel.state.notifications, [])
-      assert.equal(mask_changes.at(-1), false)
+      assert.equal(mask_changes.at(-1), true)
     } finally { panel.cleanup() }
   }
 })

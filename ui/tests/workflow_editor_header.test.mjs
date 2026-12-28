@@ -84,7 +84,7 @@ function render_page({ active = false, loading = false, missing = false, tab = '
     '../data/local_worker': { detect_local_worker: async () => ({ state: 'no_client' }) },
     '../lib/workflows': { set_workflows_active: async (_, active) => { if (active) starts++ } },
     '../lib/workflow_control': workflow_control,
-    '../lib/workflow_view': { active_view() {}, workflow_view_tabs: () => [{ id: 'assets', label: 'Assets' }] },
+    '../lib/workflow_view': { active_view() {}, editor_view(tab, mode) { return tab === 'assets' ? { visible: false, mode: 'monitor' } : { visible: true, mode } }, workflow_view_tabs: () => [{ id: 'assets', label: 'Assets' }] },
     '../lib/access': { has_access: () => true },
     '../theme/status': { asset_statuses: [], workflow_state_meta() {} },
     '../lib/local_hints': { local_paths: () => [], workflow_hint() {}, start_choice: () => ({ kind: 'direct' }) },

@@ -12,7 +12,7 @@ import type { FieldSpec, FieldValue, ModuleSettingColumn, Preset, PresetRevision
 import { ordered_module_settings, parse_extensions, rename_block_for_profile, setting_errors } from '../../lib/module_settings'
 import { open_output_after_change } from '../../lib/output_list'
 import { with_timeout } from '../../lib/with_timeout'
-import { current_page, page_direction, pop_page, push_page, type PanelPage } from '../../lib/panel_pages'
+import { current_page, page_direction, pop_page, push_page, replace_page, type PanelPage } from '../../lib/panel_pages'
 import { accept_profile_update, choose_profile, column_profile_kind, module_profile_refs } from '../../lib/profiles'
 import { check_messages, local_path_hint, local_paths, row_path_key, visible_local_path_settings } from '../../lib/local_hints'
 import { to_path_ref } from '../../lib/path_ref'
@@ -509,12 +509,14 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
     const spec = data.module_type.settings.find(setting => setting.key === target.setting_key && setting.layout === 'blocks')
     const column = spec?.columns?.find(item => item.key === target.column_key && item.type === 'profile')
     const row_index = spec ? block_rows(spec, module_ref.current.settings).findIndex(row => row?.id === target.row_id) : -1
+    let next: WorkflowModule | null = null
     if (spec && column && row_index >= 0) {
-      const next = update_block_profile(spec, row_index, column, profile)
+      next = update_block_profile(spec, row_index, column, profile)
       if (next !== null) on_checkpoint?.(next)
     }
-    back()
     set_created_profiles(current => [...current, profile])
+    if (next !== null) navigate(stack => replace_page(stack, { ...target, mode: 'edit' }))
+    else back()
     reload_profiles()
   }
 
@@ -534,7 +536,6 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
       on_change(next)
       on_checkpoint?.(next)
     }
-    back()
     notify(`Profil „${profile.name}“ aktualisiert`)
     reload_profiles()
   }
@@ -667,7 +668,7 @@ export function ModuleSettingsForm({ data, on_change, read_only = false, sidebar
   const displayed_page = page_valid ? page : current_page(initial_navigation.stack)
   const direction = page_valid ? navigation.direction : 'back'
   if (displayed_page.kind === 'profile' && profile_kind) {
-    return <EditModuleProfile key={JSON.stringify([displayed_page, profile_reference?.id, profile_reference?.revision])}
+    return <EditModuleProfile key={JSON.stringify([displayed_page, profile_reference?.id])}
       reference={profile_reference} kind={profile_kind} module_type_id={data.module_type.id} profiles={profiles ?? []}
       update_target={profile_update_target} reference_name={profile_reference_name} initial_name={displayed_page.mode === 'new' ? '' : profile_reference_name}
       read_only={!editable_page} direction={direction}
