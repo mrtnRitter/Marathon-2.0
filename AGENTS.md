@@ -51,6 +51,18 @@ Basis ist der HEAD laut `SNAPSHOT.md` des angehängten Repo-Snapshots.
 - Kein Umbau nebenbei: Große Dateien nicht ungefragt aufteilen, nichts außerhalb von `FILES` ändern.
 - Oberfläche: `docs/spec/ui-rules.md` ist verbindlich (G = gestalterisch, B = bedienerisch, H = Hauptmenüleisten). Maße, Farben und Deckkraft nur aus `ui/src/theme/tokens.css`, Knöpfe nur über `ui/src/components/Button.tsx`, keine Unterstreichung, Inline-Styles nur für Laufzeitwerte.
 
+## README pflegen
+
+Gilt für jede Änderung an `README.md`, auch durch den `doc`-Agenten. Das Grundschema steht zusätzlich als Kommentar oben in der README.
+
+- Feste `##`-Abschnitte in dieser Reihenfolge: Inhaltsverzeichnis, Überblick, Installation, Hinweise zur Verwendung, Anmeldung und Nutzer, Workflows, Worker, Module, Einstellungen, Konfiguration, HTTPS und Zertifikate, Updates, Konsolenbefehle, Entwicklung. Abschnitte nicht umbenennen, verschieben, zusammenlegen, aufteilen oder neu anlegen, außer das Briefing verlangt es ausdrücklich.
+- Neues in den fachlich passenden bestehenden `###`-Abschnitt einordnen; einen neuen `###`-Abschnitt nur, wenn keiner passt und das Briefing ihn erlaubt.
+- Das Inhaltsverzeichnis verlinkt jede `##`- und `###`-Überschrift im GitHub-Ankerstil (Kleinbuchstaben, Leerzeichen → `-`, Satzzeichen entfernt, Umlaute bleiben). Neue oder umbenannte Überschriften dort nachtragen.
+- Jeder `##`- und `###`-Abschnitt endet mit der Zeile `[↑ Inhaltsverzeichnis](#inhaltsverzeichnis)`; `####`-Abschnitte nicht.
+- Nur der heutige Stand: keine Release-Bezeichnungen, Altwerte, Migrations- oder Übergangshinweise, Vorgeschichte oder Begründungen („…, weil … entschieden wurde“). Entfallenes ersatzlos streichen, nicht als entfallen markieren.
+- „Installation“ enthält alle Schritte, um Server und Worker zum Laufen zu bringen. „Hinweise zur Verwendung“ enthält nur kurze Punkte mit Link zum Detailabschnitt.
+- Bestehende Formulierungen nur ändern, wenn sich das Verhalten ändert; nichts nebenbei umformulieren.
+
 ## Ordnerkarte
 
 ```
