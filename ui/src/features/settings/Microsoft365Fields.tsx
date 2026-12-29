@@ -86,62 +86,63 @@ export function Microsoft365Fields(props: {
       <div className="form-field">
         <span className="form-field-label">Zertifikat</span>
         <div className="form-field-control">
-          {certificates.length === 0 ? <p>Kein Zertifikat</p> : certificates.map(({ certificate, slot, activate }) => (
-            <div className="toolbar" key={slot}>
-              <span>{certificate_text(certificate)}</span>
-              <div className="settings-server-actions">
-                <Button
-                  label="Herunterladen"
-                  icon="download"
-                  size="md"
-                  href={microsoft365_certificate_url(slot)}
-                  download
-                  disabled={certificate_actions_disabled}
-                />
-                {activate && <Button
-                  label="Aktivieren"
-                  size="md"
-                  disabled={certificate_actions_disabled}
-                  on_click={on_activate}
-                />}
-                <Button
-                  label="Löschen"
-                  icon="trash"
-                  variant="danger"
-                  size="md"
-                  disabled={certificate_actions_disabled}
-                  on_click={() => on_delete(certificate, slot)}
-                />
+          <div className="settings-certificate">
+            {certificates.length === 0 ? <p>Kein Zertifikat</p> : certificates.map(({ certificate, slot, activate }) => (
+              <div className="settings-certificate-entry" key={slot}>
+                <span>{certificate_text(certificate)}</span>
+                <div className="settings-server-actions">
+                  <Button
+                    label="Herunterladen"
+                    icon="download"
+                    size="md"
+                    href={microsoft365_certificate_url(slot)}
+                    download
+                    disabled={certificate_actions_disabled}
+                  />
+                  {activate && <Button
+                    label="Aktivieren"
+                    size="md"
+                    disabled={certificate_actions_disabled}
+                    on_click={on_activate}
+                  />}
+                  <Button
+                    label="Löschen"
+                    icon="trash"
+                    variant="danger"
+                    size="md"
+                    disabled={certificate_actions_disabled}
+                    on_click={() => on_delete(certificate, slot)}
+                  />
+                </div>
               </div>
+            ))}
+            <div className="form-field-row">
+              <Button
+                label="Zertifikat erzeugen"
+                icon="plus"
+                size="md"
+                disabled={certificate_actions_disabled || settings.pending_certificate !== null || certificate_selection_open}
+                on_click={on_open_certificate_selection}
+              />
             </div>
-          ))}
-          <div className="form-field-row">
-            <Button
-              label="Zertifikat erzeugen"
-              icon="plus"
-              size="md"
-              disabled={certificate_actions_disabled || settings.pending_certificate !== null || certificate_selection_open}
-              on_click={on_open_certificate_selection}
-            />
+            {certificate_selection_open && <div className="form-field-row">
+              <label htmlFor="settings-microsoft365-certificate-years">Laufzeit</label>
+              <select
+                id="settings-microsoft365-certificate-years"
+                className="input"
+                aria-label="Laufzeit"
+                value={years}
+                disabled={certificate_actions_disabled}
+                onChange={event => on_years(Number(event.target.value) as 1 | 2 | 3)}
+              >
+                {certificate_year_options.map(option => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+              <Button label="OK" size="md" disabled={certificate_actions_disabled} on_click={on_generate} />
+              <Button label="Abbrechen" size="md" disabled={certificate_actions_disabled} on_click={on_cancel_certificate_selection} />
+            </div>}
           </div>
-          {certificate_selection_open && <div className="form-field-row">
-            <label htmlFor="settings-microsoft365-certificate-years">Laufzeit</label>
-            <select
-              id="settings-microsoft365-certificate-years"
-              className="input"
-              aria-label="Laufzeit"
-              value={years}
-              disabled={certificate_actions_disabled}
-              onChange={event => on_years(Number(event.target.value) as 1 | 2 | 3)}
-            >
-              {certificate_year_options.map(option => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
-            <Button label="OK" size="md" disabled={certificate_actions_disabled} on_click={on_generate} />
-            <Button label="Abbrechen" size="md" disabled={certificate_actions_disabled} on_click={on_cancel_certificate_selection} />
-          </div>}
-          <p className="form-field-help">Zertifikat herunterladen und in der App-Registrierung unter „Zertifikate &amp; Geheimnisse“ → „Zertifikate“ hochladen. Ein neues Zertifikat erst nach dem Hochladen aktivieren.</p>
         </div>
       </div>
       <div className="form-field">
