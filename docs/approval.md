@@ -3,29 +3,6 @@ Prüfplan Martin
 
 Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. Hier steht nur, was kein Test zeigen kann: Bedienung, Darstellung, Verständlichkeit und Verhalten auf echten Windows-Rechnern. Es gibt keine Klickfolgen. Sieh Dir den Bereich an, wie Du ihn im Alltag nutzen würdest; was anders ist als erwartet, kommt unter „Änderungen Martin“.
 
-- [ ] **Mailversand Microsoft 365 mit Zertifikat** – *Prüfung im echten Tenant; in der Entwicklung nicht durchgeführt*
-  - App-Registrierung laut README anlegen (ohne Client-Secret), unter Einstellungen → Mailversand „Microsoft 365“ wählen, Tenant-ID und Client-ID speichern, ein Zertifikat mit 1 Jahr Laufzeit erzeugen, herunterladen und in Entra unter „Zertifikate & Geheimnisse“ → „Zertifikate“ hochladen, „Mit Microsoft 365 verbinden“ mit `marathon@looks.film` und MFA; danach Testmail an eine interne und eine externe Adresse, Anmeldecode anfordern, Server neu starten und erneut eine Testmail senden. Dann erneut „Zertifikat erzeugen“ → „OK“, das neue Zertifikat herunterladen, in Entra hochladen, „Aktivieren“, Testmail; das alte Zertifikat in Entra löschen, Testmail. Zum Schluss ein weiteres Zertifikat erzeugen und wieder „Löschen“. Zum Schluss „Trennen“ und Versandart zurück auf SMTP.
-  - Erwartet: Der Fingerabdruck in Marathon stimmt mit dem in Entra überein. Das Popup schließt sich nach der Zustimmung, „Verbunden als marathon@looks.film“ und „Microsoft 365 verbunden“ erscheinen. Die Mails kommen mit dem Anzeigenamen des Postfachs an und fehlen in „Gesendete Elemente“. Nach Neustart und nach „Aktivieren“ wird ohne neue Anmeldung gesendet. Nach „Trennen“ steht „Nicht verbunden“; mit SMTP funktioniert der Versand wie vorher.
-  - Worauf achten: Ist die Einrichtung mit README und den Feldnamen ohne Hilfe machbar? Ist die Meldung verständlich, wenn das Zertifikat in Entra fehlt („Client-ID oder Zertifikat ungültig“)? Wirkt die Zertifikatliste aufgeräumt, auch in einem schmalen Fenster (Knöpfe in der Zeile darunter)?
-
-- [ ] **Hinweis zum Zertifikat** – *Sichtprüfung erst mit einem Zertifikat, das in höchstens 30 Tagen abläuft*
-  - Banner als Admin und als Nutzer auf mehreren Seiten ansehen, auch mit offenem Seitenpanel und Dialog.
-  - Worauf achten: Ist das Banner deutlich, aber nicht zu hoch? Verdeckt es nichts und bleibt es über Panels und Dialogen sichtbar? Sind beide Texte verständlich?
-
-- [ ] **Speichern nur mit Änderungen (B5)**
-  - Einstellungen, Moduleinstellungen, Profile, Presets und die übrigen Stellen mit „Speichern“ oder „… aktualisieren“ öffnen: ohne Änderung gesperrt; nach einer Änderung aktiv; Änderung zurückgenommen wieder gesperrt; nach dem Speichern gesperrt.
-
-- [ ] **Nacharbeiten Look&Feel 4**
-  - „Profil aktualisieren“ und „Neues Profil anlegen“: Die Seite bleibt offen, danach sind Knopf und „Verwerfen“ gesperrt; „Zurück“ führt zu den Moduleinstellungen.
-  - Auf „Assets“ ist vom Editor nichts zu sehen, auch mit ungespeicherten Änderungen.
-  - Editor: Ein Klick auf ein Modul zentriert; ein Modul ziehen verschiebt es nur, ohne Auswahl und Zentrieren.
-  - Workflow ändern, nach „Assets“ wechseln: „ungespeichert“ steht in der Leiste, zurück in „Bearbeiten“ ist die Änderung da und lässt sich speichern; Ansicht und Auswahl sind unverändert.
-
-- [ ] **Nacharbeiten Look&Feel 3**
-  - Profil auf der Seite „Module“ und in „Profil bearbeiten“ ändern: „Speichern“ bzw. „Profil aktualisieren“ ist sofort klickbar; ein falscher Wert zeigt seinen Fehler am Feld.
-  - Moduleinstellungen: Preset ändern, „Preset aktualisieren“, danach ist „Verwerfen“ gesperrt; weiter ändern und „Verwerfen“ führt auf den Stand nach „Preset aktualisieren“ zurück. Dasselbe mit „Profil aktualisieren“.
-  - Danach „Verwerfen“ in der Hauptmenüleiste: Das Modul trägt wieder den alten Stand und zeigt den Hinweis mit „Übernehmen“.
-
 - [ ] **Nacharbeiten Transcode & Look&Feel**
   - Als Test-Dummy: Preset am Modul löschen bzw. die Freigabe entziehen lassen; Hinweis, Preset-Auswahl und „Neues Preset anlegen“ mit gleichem Namen prüfen.
   - Als Admin eine Preset-Freigabe entziehen bzw. den Besitzer wechseln, wenn der Empfänger einen Workflow damit geteilt bekommen hat: Ist die Rückfrage „Freigaben entziehen?“ verständlich?
