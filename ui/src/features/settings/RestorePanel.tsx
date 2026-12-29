@@ -184,10 +184,9 @@ export function RestorePanel({ open, status, disabled, on_status, on_restore_sta
         <div className="form-field">
           <label htmlFor="backup-use-password" className="form-field-label">Dieses Passwort für künftige Backups verwenden</label>
           <div className="form-field-control">
-            <label className="form-switch">
+            <div className="form-checkbox">
               <input id="backup-use-password" type="checkbox" checked={use_password} disabled={busy} onChange={event => set_use_password(event.target.checked)} />
-              <span className="form-switch-track" />
-            </label>
+            </div>
           </div>
         </div>
       </> : <p className="form-field-help">Unverschlüsseltes Backup – kein Passwort nötig</p>}

@@ -71,7 +71,7 @@
   gap: var(--space-4);
 }
 
-.settings-certificate > p { margin: 0; }
+.settings-certificate > p { margin: 0; padding-top: var(--space-1-5); }
 
 .settings-certificate-entry {
   display: flex;
@@ -82,3 +82,9 @@
 }
 
 .settings-certificate-entry > span { overflow-wrap: anywhere; }
+
+.settings-microsoft365-value { min-height: var(--control-md); }
+.settings-microsoft365-redirect-uri { min-width: 0; overflow-wrap: anywhere; }
+.settings-microsoft365-status { margin: 0; padding-top: var(--space-1-5); }
+.settings-microsoft365-status + .form-field-row { margin-top: var(--space-4); }
+.form-field-row > .input.settings-test-address { flex: 0 1 40ch; }

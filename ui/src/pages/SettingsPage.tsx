@@ -572,7 +572,7 @@ export function SettingsPage() {
               <div className="form-field">
                 <label htmlFor="settings-proxy-builtin" className="form-field-label">Proxy verwenden</label>
                 <div className="form-field-control">
-                  <label className="form-switch">
+                  <div className="form-checkbox">
                     <input
                       id="settings-proxy-builtin"
                       type="checkbox"
@@ -580,8 +580,7 @@ export function SettingsPage() {
                       disabled={disabled}
                       onChange={event => set_builtin(!event.target.checked)}
                     />
-                    <span className="form-switch-track" />
-                  </label>
+                  </div>
                 </div>
               </div>
               <div className="form-field">
@@ -758,25 +757,22 @@ export function SettingsPage() {
               <div className="form-field">
                 <label htmlFor="settings-smtp-test-address" className="form-field-label">Testmail an</label>
                 <div className="form-field-control">
-                  <input
-                    id="settings-smtp-test-address"
-                    className="input"
-                    type="email"
-                    value={test_address}
-                    disabled={disabled}
-                    onChange={event => set_test_address(event.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="form-field">
-                <div className="form-field-control">
-                  <Button
-                    label="Testmail senden"
-                    size="md"
-                    disabled={disabled || sending_test || !test_address.trim()}
-                    on_click={() => { void send_test_mail() }}
-                  />
-                  <p className="form-field-help">Verwendet die gespeicherten Einstellungen</p>
+                  <div className="form-field-row">
+                    <input
+                      id="settings-smtp-test-address"
+                      className="input settings-test-address"
+                      type="email"
+                      value={test_address}
+                      disabled={disabled}
+                      onChange={event => set_test_address(event.target.value)}
+                    />
+                    <Button
+                      label="Testmail senden"
+                      size="md"
+                      disabled={disabled || sending_test || !test_address.trim()}
+                      on_click={() => { void send_test_mail() }}
+                    />
+                  </div>
                 </div>
               </div>
             </FormSection>

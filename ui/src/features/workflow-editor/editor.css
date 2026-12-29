@@ -212,7 +212,6 @@ span.module-node-lock { cursor: default; }
   justify-content: center;
 }
 .module-settings .profile-checkbox-box { min-height: var(--control-md); }
-.module-settings .form-switch { margin-top: calc((var(--control-md) - var(--icon-lg)) / 2); vertical-align: top; }
 
 .module-node-progress { margin-inline-start: auto; font: inherit; color: inherit; white-space: nowrap; }
 button.module-node-progress { appearance: none; background: none; border: 0; padding: 0; cursor: pointer; }

@@ -66,10 +66,9 @@ export function FormField({ spec, value, on_change, disabled = false, error, add
       </select>
     ),
     boolean: (
-      <label className="form-switch">
+      <div className="form-checkbox">
         <input id={id} type="checkbox" checked={Boolean(current)} disabled={disabled} onChange={event => on_change(event.target.checked)} />
-        <span className="form-switch-track" />
-      </label>
+      </div>
     ),
   }[spec.type]
   const unit = spec.type === 'number' ? spec.unit : undefined

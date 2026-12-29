@@ -1,6 +1,7 @@
 import type { JSX } from 'react'
 import { Button } from '../../components/Button'
 import type { Microsoft365Certificate, Microsoft365Settings } from '../../data/types'
+import { notify } from '../../components/Toast'
 import {
   can_connect_microsoft365,
   certificate_text,
@@ -9,6 +10,7 @@ import {
   microsoft365_status_text,
 } from '../../lib/microsoft365'
 import { microsoft365_certificate_url } from '../../data/api'
+import { copy_to_clipboard } from '../../lib/clipboard'
 
 export function Microsoft365Fields(props: {
   settings: Microsoft365Settings
@@ -146,22 +148,25 @@ export function Microsoft365Fields(props: {
         </div>
       </div>
       <div className="form-field">
-        <label htmlFor="settings-microsoft365-redirect-uri" className="form-field-label">Rückleitungsadresse</label>
+        <span className="form-field-label">Rückleitungsadresse</span>
         <div className="form-field-control">
-          <input
-            id="settings-microsoft365-redirect-uri"
-            className="input"
-            type="text"
-            value={settings.redirect_uri}
-            readOnly
-          />
-          <p className="form-field-help">In der App-Registrierung als Umleitungs-URI für „Web“ eintragen</p>
+          <div className="form-field-row settings-microsoft365-value">
+            <span className="settings-microsoft365-redirect-uri">{settings.redirect_uri}</span>
+            <Button
+              label="In die Zwischenablage kopieren"
+              icon="clipboard-copy"
+              icon_only
+              size="md"
+              disabled={!settings.redirect_uri}
+              on_click={() => { void copy_to_clipboard(settings.redirect_uri).then(ok => notify(ok ? 'In die Zwischenablage kopiert' : 'Kopieren nicht möglich – bitte die Adresse markieren und kopieren')) }}
+            />
+          </div>
         </div>
       </div>
       <div className="form-field">
         <span className="form-field-label">Verbindung</span>
         <div className="form-field-control">
-          <p>{microsoft365_status_text(settings)}</p>
+          <p className="settings-microsoft365-status">{microsoft365_status_text(settings)}</p>
           <div className="form-field-row">
             <Button
               label={microsoft365_connect_label(settings)}
@@ -171,7 +176,6 @@ export function Microsoft365Fields(props: {
             />
             {settings.connected && <Button label="Trennen" size="md" disabled={disabled} on_click={on_disconnect} />}
           </div>
-          <p className="form-field-help">Verwendet die gespeicherten Einstellungen</p>
         </div>
       </div>
     </>

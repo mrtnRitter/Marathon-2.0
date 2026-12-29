@@ -43,10 +43,9 @@ function BackupScheduleFields({ value, on_change, disabled }: { value: ScheduleI
       <div className="form-field">
         <label htmlFor="backup-auto" className="form-field-label">Automatisch sichern</label>
         <div className="form-field-control">
-          <label className="form-switch">
+          <div className="form-checkbox">
             <input id="backup-auto" type="checkbox" checked={value !== null} disabled={disabled} onChange={event => on_change(event.target.checked ? default_schedule(new Date()) : null)} />
-            <span className="form-switch-track" />
-          </label>
+          </div>
         </div>
       </div>
       {value && <>
