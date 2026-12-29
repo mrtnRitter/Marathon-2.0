@@ -80,6 +80,15 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - **E99** Zertifikatliste – 16 px auch zwischen „Zertifikat erzeugen“ und der Auswahl „Laufzeit“ – „für alle Einträge“
 - **E98** Zertifikatliste – „Löschen“ mit Rückfrage (Muster der übrigen Löschaktionen); beim aktiven Zertifikat mit dem Hinweis, dass der Versand danach nicht funktioniert
 
+### Release Feinschliff Mailversand & Checkboxen
+
+- **F93** Einstellungen → Mailversand – keine Hilfetexte; „Rückleitungsadresse“ nur lesbar mit Kopieren-Symbol dahinter und Meldung „In die Zwischenablage kopiert“; „Testmail senden“ direkt hinter dem kürzeren Feld „Testmail an“; Abstände im Raster (Martin)
+- **F94** Bedienung – keine Schalter (Slider), nur Checkboxen, z. B. „Automatisch sichern“ und „Proxy verwenden“ (Martin; `docs/spec/ui-rules.md`, B6)
+- **E100** B6 – gilt überall: auch Moduleinstellungen und Presets, „Zeitgesteuert starten“ und „Dieses Passwort für künftige Backups verwenden“ – wie schon in der Profilmaske, eine Regel ohne Ausnahmen
+- **E101** Rückleitungsadresse – als Text statt als Feld, Symbol `clipboard-copy` – ein Feld wirkt bearbeitbar; `copy` steht schon für „Duplizieren“ (H3)
+- **E102** Mailversand – in „Verbindung“ 16 px zwischen Status und Knöpfen, Textzeilen auf Höhe der Beschriftung – wie in „Zertifikat“
+- **E103** Testmail – Feld 40 Zeichen breit – reicht für übliche Adressen
+
 ### Release Modul „Wenn“ (Weiche)
 
 - [ ] Weiche nach Metadaten und Dateisystem, z. B. `ffe_tafel`, Kollektion, Präfix des Identifiers, `veritone_id` vorhanden, Datei vorhanden

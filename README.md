@@ -283,7 +283,7 @@ Anmeldung per Popup, Versand über Microsoft Graph.
 
 Einmalig im Microsoft Entra Admin Center (Admin des Tenants):
 
-1. **App-Registrierungen → Neue Registrierung:** Name `Marathon`, „Nur Konten in diesem Organisationsverzeichnis“, Umleitungs-URI Plattform „Web“ = die „Rückleitungsadresse“ aus Marathon (`<öffentliche Adresse>/api/v1/settings/microsoft365/callback`).
+1. **App-Registrierungen → Neue Registrierung:** Name `Marathon`, „Nur Konten in diesem Organisationsverzeichnis“, Umleitungs-URI Plattform „Web“ = die „Rückleitungsadresse“ aus Marathon (`<öffentliche Adresse>/api/v1/settings/microsoft365/callback`; das Kopieren-Symbol dahinter legt sie in die Zwischenablage).
 2. **API-Berechtigungen:** Microsoft Graph → Delegierte Berechtigungen → `Mail.Send` (dazu `openid`, `email`, `offline_access`). Verlangt das Popup später eine Admin-Zustimmung, hier „Administratorzustimmung erteilen“.
 3. **Übersicht:** „Verzeichnis-ID (Mandant)“ = Tenant-ID, „Anwendungs-ID (Client)“ = Client-ID.
 
@@ -291,7 +291,7 @@ In Marathon:
 
 - „Versandart“ = Microsoft 365 wählen, Tenant-ID (ID oder Domain, z. B. `example.onmicrosoft.com`) und Client-ID eintragen und speichern. Unter „Zertifikat“ „Zertifikat erzeugen“ wählen, eine Laufzeit von 1, 2 oder 3 Jahren wählen, „OK“ und danach beim Zertifikat „Herunterladen“.
 - Die heruntergeladene `.cer`-Datei in Entra unter **Zertifikate & Geheimnisse → Zertifikate → Zertifikat hochladen** hochladen und den Fingerabdruck mit dem in Marathon angezeigten vergleichen.
-- „Mit Microsoft 365 verbinden“ öffnet ein Popup: mit dem Dienstpostfach (z. B. `marathon@example.com`) anmelden, MFA bestätigen, Zugriff zulassen. Danach steht dort „Verbunden als marathon@example.com“.
+- „Mit Microsoft 365 verbinden“ verwendet die gespeicherten Einstellungen und öffnet ein Popup: mit dem Dienstpostfach (z. B. `marathon@example.com`) anmelden, MFA bestätigen, Zugriff zulassen. Danach steht dort „Verbunden als marathon@example.com“.
 - Absender ist das verbundene Postfach mit seinem Anzeigenamen aus Microsoft 365. Gesendete Mails landen nicht in „Gesendete Elemente“.
 - Marathon erneuert die Anmeldung selbst (5 Minuten nach dem Start, dann täglich). Ab 30 Tagen vor dem Ablauf erscheint oben für alle angemeldeten Nutzer ein Banner; nach dem Ablauf erscheint ein Fehlerhinweis.
 - Zur Erneuerung erneut „Zertifikat erzeugen“ und „OK“, beim neuen Zertifikat „Herunterladen“, die `.cer`-Datei in Entra hochladen und in Marathon „Aktivieren“. Danach das alte Zertifikat in Entra löschen. Neu verbinden ist nicht nötig.
@@ -802,7 +802,7 @@ Die Seite „Einstellungen“ speichert in die Datenbank. „Speichern“ steht 
 | Mailversand: Tenant-ID | Microsoft-365-Tenant als ID oder Domain | leer |
 | Mailversand: Client-ID | Anwendungs-ID der App-Registrierung | leer |
 | Mailversand: Zertifikat | Zertifikat für die Anmeldung bei Microsoft 365 (erzeugen, herunterladen, aktivieren, löschen); nur lokal gespeichert, nicht im Repo | `.data/microsoft365.json` |
-| Mailversand: Rückleitungsadresse | nur lesbar; in der App-Registrierung als Umleitungs-URI („Web“) eintragen | aus der öffentlichen Adresse |
+| Mailversand: Rückleitungsadresse | nur lesbar; mit dem Kopieren-Symbol dahinter in die Zwischenablage übernehmen und in der App-Registrierung als Umleitungs-URI („Web“) eintragen | aus der öffentlichen Adresse |
 | Mailversand: Testmail an | Empfängeradresse für „Testmail senden“; verwendet die gespeicherten Einstellungen | kein Standard |
 
 - Einrichtung des Mailversands siehe [Mailversand einrichten](#mailversand-einrichten).
@@ -872,7 +872,7 @@ Marathon selbst spricht nur HTTP auf `host`/`port` und liegt immer hinter einem 
 
 - **Mitgelieferter Proxy (Standard):** Der Server startet Caddy aus `.tools/caddy` und beendet ihn mit dem Server. Caddy lauscht nur auf dem Port der öffentlichen Adresse (ab Werk 443) und stellt das Zertifikat für deren Rechnernamen aus seiner eigenen Zertifizierungsstelle aus; die Zertifikate erneuert Caddy selbst. Andere Namen oder IP-Adressen erhalten keine Verbindung. Daten in `.cert/`, Ausgaben in `.data/caddy.log`.
 - **Stammzertifikat:** `.cert/caddy/pki/authorities/local/root.crt` (entsteht beim ersten Start, gilt 10 Jahre). Import siehe [Stammzertifikat auf weiteren Rechnern](#stammzertifikat-auf-weiteren-rechnern).
-- **Externer Reverse-Proxy:** In den Einstellungen „Proxy verwenden“ einschalten, die IP-Adresse des Proxys unter „Proxy“ eintragen und ggf. die öffentliche Adresse anpassen; dann den Server neu starten. Läuft der Proxy auf einem anderen Rechner, in `config/marathon.toml` `host = "0.0.0.0"` setzen. Der Proxy muss `X-Forwarded-Proto` setzen, Anfragen länger als `poll_timeout_s` offen halten und den Live-Kanal ungepuffert durchreichen.
+- **Externer Reverse-Proxy:** In den Einstellungen „Proxy verwenden“ anhaken, die IP-Adresse des Proxys unter „Proxy“ eintragen und ggf. die öffentliche Adresse anpassen; dann den Server neu starten. Läuft der Proxy auf einem anderen Rechner, in `config/marathon.toml` `host = "0.0.0.0"` setzen. Der Proxy muss `X-Forwarded-Proto` setzen, Anfragen länger als `poll_timeout_s` offen halten und den Live-Kanal ungepuffert durchreichen.
 - **Umleitung:** Anfragen, die Marathon über HTTP oder einen anderen Rechnernamen erreichen, werden auf die öffentliche Adresse umgeleitet.
 - **Worker** verbinden sich nur über `https://` und prüfen das Zertifikat gegen den Zertifikatsspeicher des Systems; mit `--ca-file <datei>` stattdessen nur gegen diese Datei. Die Prüfung lässt sich nicht abschalten. Der Worker-Client prüft gegen das beim Bauen eingebettete Stammzertifikat (ohne eingebettetes Zertifikat gegen den Zertifikatsspeicher des Systems). Der Server-Worker nutzt die öffentliche Adresse; mit dem mitgelieferten Proxy prüft er gegen dessen Stammzertifikat, sonst gegen den Zertifikatsspeicher des Systems.
 
