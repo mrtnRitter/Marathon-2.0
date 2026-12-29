@@ -4,15 +4,16 @@
 from html import escape
 import secrets
 from threading import Lock
+from datetime import datetime, timedelta, timezone
 from time import monotonic
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictInt
 from sqlalchemy.engine import Engine
 
 from marathon.server import microsoft365
-from marathon.server.api.deps import get_engine, require_admin
+from marathon.server.api.deps import current_user, get_engine, require_admin
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.settings_writes import (
     SettingsValidationError,
@@ -44,7 +45,12 @@ class Microsoft365Input(BaseModel):
 
     tenant_id: str
     client_id: str
-    client_secret: str | None = None
+
+
+class CertificateInput(BaseModel):
+    """Certificate lifetime supplied by an administrator."""
+
+    years: StrictInt
 
 
 # FUNC
@@ -92,18 +98,29 @@ def _consume_state(state: str | None) -> tuple[str, str, str, str, float] | None
         return _pending_states.pop(state, None) if state is not None else None
 
 
-def _settings_payload(engine: Engine) -> dict[str, str | bool | None]:
+def _certificate_payload(slot: str) -> dict[str, str] | None:
+    info = microsoft365.certificate_info(slot)
+    if info is None:
+        return None
+    return {
+        "thumbprint": info.thumbprint,
+        "expires_at": info.expires_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+
+
+def _settings_payload(engine: Engine) -> dict[str, object]:
     with engine.connect() as connection:
         config = get_microsoft365_config(connection)
         public_url = get_proxy_config(connection).public_url
     return {
         "tenant_id": config.tenant_id,
         "client_id": config.client_id,
-        "secret_set": microsoft365.client_secret_is_set(),
         "redirect_uri": _redirect_uri(public_url),
         "account": config.account,
         "connected": bool(config.account) and microsoft365.refresh_token_is_set(),
         "error": microsoft365.last_error(),
+        "certificate": _certificate_payload("active"),
+        "pending_certificate": _certificate_payload("pending"),
     }
 
 
@@ -137,7 +154,7 @@ def put_mail_method(
 def read_microsoft365_settings(
     _admin: AuthUser = Depends(require_admin),
     engine: Engine = Depends(get_engine),
-) -> dict[str, str | bool | None]:
+) -> dict[str, object]:
     """Return Microsoft 365 settings without exposing local credentials."""
     return _settings_payload(engine)
 
@@ -147,20 +164,8 @@ def put_microsoft365_settings(
     payload: Microsoft365Input,
     _admin: AuthUser = Depends(require_admin),
     engine: Engine = Depends(get_engine),
-) -> dict[str, str | bool | None]:
-    """Validate and save Microsoft 365 settings and an optional client secret."""
-    secret = payload.client_secret
-    if secret:
-        if "\n" in secret or "\r" in secret:
-            raise HTTPException(
-                status_code=422,
-                detail="Microsoft 365: Client-Secret darf keinen Zeilenumbruch enthalten",
-            )
-        if len(secret) > 1024:
-            raise HTTPException(
-                status_code=422,
-                detail="Microsoft 365: Client-Secret ist zu lang (max. 1024 Zeichen)",
-            )
+) -> dict[str, object]:
+    """Validate and save Microsoft 365 tenant and application settings."""
     try:
         with engine.begin() as connection:
             _, changed = save_microsoft365_config(
@@ -170,14 +175,6 @@ def put_microsoft365_settings(
         raise HTTPException(status_code=422, detail=str(error)) from error
     if changed:
         microsoft365.clear_connection()
-    if secret:
-        try:
-            microsoft365.write_client_secret(secret)
-        except (OSError, microsoft365.Microsoft365Error) as error:
-            raise HTTPException(
-                status_code=500,
-                detail="Microsoft 365: Client-Secret konnte nicht gespeichert werden",
-            ) from error
     return _settings_payload(engine)
 
 
@@ -190,9 +187,9 @@ def connect_microsoft365(
     with engine.connect() as connection:
         config = get_microsoft365_config(connection)
         redirect_uri = _redirect_uri(get_proxy_config(connection).public_url)
-    if not config.tenant_id or not config.client_id or not microsoft365.client_secret_is_set():
+    if not config.tenant_id or not config.client_id or not microsoft365.certificate_is_set():
         return _html_page(
-            "Microsoft 365: Tenant-ID, Client-ID und Client-Secret zuerst speichern", 409
+            "Microsoft 365: Tenant-ID, Client-ID und Zertifikat zuerst einrichten", 409
         )
     verifier, challenge = microsoft365.new_pkce()
     state = _new_state(admin.id, verifier, config.tenant_id, config.client_id)
@@ -250,8 +247,84 @@ def disconnect_microsoft365(
     _admin: AuthUser = Depends(require_admin),
     engine: Engine = Depends(get_engine),
 ) -> Response:
-    """Disconnect the Microsoft 365 account while retaining its client secret."""
+    """Disconnect the Microsoft 365 account while retaining its certificates."""
     with engine.begin() as connection:
         set_microsoft365_account(connection, "")
     microsoft365.clear_connection()
     return Response(status_code=204)
+
+
+@router.post("/settings/microsoft365/certificate")
+def create_microsoft365_certificate(
+    payload: CertificateInput,
+    _admin: AuthUser = Depends(require_admin),
+    engine: Engine = Depends(get_engine),
+) -> dict[str, object]:
+    """Generate an active or pending Microsoft 365 certificate."""
+    try:
+        microsoft365.generate_certificate(payload.years)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    except microsoft365.Microsoft365Error as error:
+        raise HTTPException(
+            status_code=500,
+            detail="Microsoft 365: Zertifikat konnte nicht gespeichert werden",
+        ) from error
+    return _settings_payload(engine)
+
+
+@router.post("/settings/microsoft365/certificate/activate")
+def activate_microsoft365_certificate(
+    _admin: AuthUser = Depends(require_admin),
+    engine: Engine = Depends(get_engine),
+) -> dict[str, object]:
+    """Activate the pending Microsoft 365 certificate."""
+    try:
+        activated = microsoft365.activate_pending_certificate()
+    except microsoft365.Microsoft365Error as error:
+        raise HTTPException(
+            status_code=500,
+            detail="Microsoft 365: Zertifikat konnte nicht gespeichert werden",
+        ) from error
+    if not activated:
+        raise HTTPException(status_code=409, detail="Microsoft 365: kein neues Zertifikat vorhanden")
+    return _settings_payload(engine)
+
+
+@router.get("/settings/microsoft365/certificate")
+def download_microsoft365_certificate(
+    slot: str = "active",
+    _admin: AuthUser = Depends(require_admin),
+) -> Response:
+    """Download the public certificate for the selected slot."""
+    try:
+        info = microsoft365.certificate_info(slot)
+        certificate = microsoft365.certificate_pem(slot)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    if info is None or certificate is None:
+        raise HTTPException(status_code=404, detail="Microsoft 365: kein Zertifikat vorhanden")
+    filename_date = info.expires_at.astimezone(timezone.utc).strftime("%Y%m%d")
+    return Response(
+        content=certificate,
+        media_type="application/x-pem-file",
+        headers={
+            "Content-Disposition": f'attachment; filename="marathon-microsoft365-{filename_date}.cer"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/notices")
+def read_notices(
+    _user: AuthUser = Depends(current_user),
+    engine: Engine = Depends(get_engine),
+) -> dict[str, str | None]:
+    """Return a certificate-expiry notice for signed-in mail users."""
+    with engine.connect() as connection:
+        mail_method = get_mail_method(connection)
+    info = microsoft365.certificate_info("active") if mail_method == "microsoft365" else None
+    expires_at = None
+    if info is not None and info.expires_at - datetime.now(timezone.utc) <= timedelta(days=30):
+        expires_at = info.expires_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"mail_certificate_expires_at": expires_at}

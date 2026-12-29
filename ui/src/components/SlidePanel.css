@@ -1,4 +1,4 @@
-.slide-panel-backdrop { position: fixed; inset: 0; background: var(--bg-overlay); z-index: 50; display: flex; justify-content: flex-end; }
+.slide-panel-backdrop { position: fixed; inset: var(--banner-height, 0) 0 0; background: var(--bg-overlay); z-index: 50; display: flex; justify-content: flex-end; }
 .slide-panel-backdrop.click-through { pointer-events: none; background: transparent; }
 .slide-panel-backdrop.click-through .slide-panel { pointer-events: auto; }
 .slide-panel.fit { width: max-content; min-width: var(--width-panel-min); }

@@ -2,6 +2,8 @@
 
 import base64
 import json
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -13,6 +15,7 @@ from marathon.server import config as server_config
 from marathon.server import microsoft365
 from marathon.server.app import create_app
 from marathon.server.auth.sessions import AuthUser
+from marathon.server.api.deps import current_user
 from marathon.server.db.settings_writes import get_microsoft365_config, save_microsoft365_config, set_microsoft365_account
 
 
@@ -33,7 +36,7 @@ def api_app(db_engine, tmp_path, monkeypatch):
 
 
 def _settings_body(**changes):
-    result = {"tenant_id": tenant_id, "client_id": client_id, "client_secret": None}
+    result = {"tenant_id": tenant_id, "client_id": client_id}
     result.update(changes)
     return result
 
@@ -75,89 +78,51 @@ def test_get_microsoft365_defaults(api_app):
         response = client.get(settings_path)
     assert response.status_code == 200
     assert response.json() == {
-        "tenant_id": "", "client_id": "", "secret_set": False,
+        "tenant_id": "", "client_id": "",
         "redirect_uri": response.json()["redirect_uri"], "account": "", "connected": False, "error": None,
+        "certificate": None, "pending_certificate": None,
     }
     assert response.json()["redirect_uri"].endswith(callback_path)
 
 
-def test_put_microsoft365_normalizes_and_never_returns_secret(api_app, tmp_path):
-    secret = "client-secret-value"
+def test_put_microsoft365_normalizes_ids_and_ignores_extra_fields(api_app, tmp_path):
     with TestClient(api_app) as client:
         response = client.put(settings_path, json=_settings_body(
-            tenant_id=" TENANT.ONMICROSOFT.COM ", client_id=f" {client_id.upper()} ", client_secret=secret
+            tenant_id=" TENANT.ONMICROSOFT.COM ", client_id=f" {client_id.upper()} ",
+            ignored="not stored",
         ))
         fetched = client.get(settings_path)
-    expected = {"tenant_id": tenant_id, "client_id": client_id, "secret_set": True,
-                "redirect_uri": fetched.json()["redirect_uri"], "account": "", "connected": False, "error": None}
+    expected = {"tenant_id": tenant_id, "client_id": client_id,
+                "redirect_uri": fetched.json()["redirect_uri"], "account": "", "connected": False,
+                "error": None, "certificate": None, "pending_certificate": None}
     assert response.status_code == fetched.status_code == 200
     assert response.json() == fetched.json() == expected
-    assert secret not in response.text + fetched.text
-    assert (tmp_path / ".data" / "microsoft365.json").read_text(encoding="utf-8") == json.dumps({"client_secret": secret})
+    assert json.loads((tmp_path / ".data" / "microsoft365.json").read_text(encoding="utf-8")) == {}
     with api_app.state.engine.connect() as connection:
         stored = connection.execute(text("SELECT value FROM settings WHERE key = 'microsoft365'")).scalar_one()
     assert stored == {"tenant_id": tenant_id, "client_id": client_id, "account": ""}
-    assert secret not in json.dumps(stored)
 
 
 @pytest.mark.parametrize(("field", "value", "message"), [
     ("tenant_id", "bad tenant!", "Microsoft 365: Tenant-ID ungültig (ID oder Domain, z. B. firma.onmicrosoft.com)"),
     ("client_id", "not-a-guid", "Microsoft 365: Client-ID ungültig (Format 00000000-0000-0000-0000-000000000000)"),
-    ("client_secret", "line1\nline2", "Microsoft 365: Client-Secret darf keinen Zeilenumbruch enthalten"),
-    ("client_secret", "s" * 1025, "Microsoft 365: Client-Secret ist zu lang (max. 1024 Zeichen)"),
 ])
-def test_put_microsoft365_rejects_invalid_values(api_app, field, value, message):
+def test_put_microsoft365_rejects_invalid_ids(api_app, field, value, message):
     with TestClient(api_app) as client:
         response = client.put(settings_path, json=_settings_body(**{field: value}))
     assert response.status_code == 422
     assert response.json() == {"detail": message}
 
 
-def test_client_secret_write_failure_returns_safe_server_error(api_app, monkeypatch):
-    monkeypatch.setattr(microsoft365, "write_client_secret", lambda _secret: (_ for _ in ()).throw(OSError("disk error")))
-    with TestClient(api_app) as client:
-        response = client.put(settings_path, json=_settings_body(client_secret="never-return-this"))
-    assert response.status_code == 500
-    assert response.json() == {"detail": "Microsoft 365: Client-Secret konnte nicht gespeichert werden"}
-    assert "never-return-this" not in response.text
-
-
-def test_microsoft365_file_writes_happen_after_database_commit(api_app, db_engine, tmp_path, monkeypatch):
-    _configure(db_engine, "admin@example.test")
-    secret_file = tmp_path / ".data" / "microsoft365.json"
-    secret_file.parent.mkdir(parents=True, exist_ok=True)
-    secret_file.write_text(json.dumps({"client_secret": "old-secret", "refresh_token": "old-token"}), encoding="utf-8")
-    new_client_id = "87654321-4321-4321-4321-cba987654321"
-
-    def fail_secret_write_after_commit(_secret):
-        with db_engine.connect() as connection:
-            config = get_microsoft365_config(connection)
-        assert config.client_id == new_client_id
-        raise OSError("disk error")
-
-    monkeypatch.setattr(microsoft365, "write_client_secret", fail_secret_write_after_commit)
-    with TestClient(api_app, raise_server_exceptions=False) as client:
-        response = client.put(settings_path, json=_settings_body(client_id=new_client_id, client_secret="new-secret"))
-
-    with db_engine.connect() as connection:
-        config = get_microsoft365_config(connection)
-    assert response.status_code == 500
-    assert config.client_id == new_client_id
-    assert config.account == ""
-    assert json.loads(secret_file.read_text(encoding="utf-8")) == {"client_secret": "old-secret"}
-
-
-def test_changed_client_id_disconnects_but_keeps_secret(api_app, db_engine, tmp_path):
-    secret_file = tmp_path / ".data" / "microsoft365.json"
-    secret_file.parent.mkdir(parents=True, exist_ok=True)
-    secret_file.write_text(json.dumps({"client_secret": "keep-me", "refresh_token": "remove-me"}), encoding="utf-8")
+def test_changed_client_id_disconnects_but_keeps_certificate(api_app, db_engine):
+    microsoft365.generate_certificate(1)
     _configure(db_engine, "admin@example.test")
     with TestClient(api_app) as client:
         response = client.put(settings_path, json=_settings_body(client_id="87654321-4321-4321-4321-cba987654321"))
     assert response.status_code == 200
     assert response.json()["account"] == ""
     assert response.json()["connected"] is False
-    assert json.loads(secret_file.read_text(encoding="utf-8")) == {"client_secret": "keep-me"}
+    assert response.json()["certificate"] is not None
 
 
 def test_mail_method_read_save_and_reject_invalid(api_app):
@@ -177,14 +142,14 @@ def test_connect_without_configuration_returns_conflict_page(api_app):
     with TestClient(api_app) as client:
         response = client.get(f"{settings_path}/connect")
     assert response.status_code == 409
-    assert "Microsoft 365: Tenant-ID, Client-ID und Client-Secret zuerst speichern" in response.text
+    assert "Microsoft 365: Tenant-ID, Client-ID und Zertifikat zuerst einrichten" in response.text
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["referrer-policy"] == "no-referrer"
 
 
 def test_connect_redirect_contains_oauth_and_pkce_parameters(api_app, db_engine, tmp_path):
     _configure(db_engine)
-    microsoft365.write_client_secret("test-client-secret")
+    microsoft365.generate_certificate(1)
     with TestClient(api_app) as client:
         response, params = _authorization(client)
     assert response.headers["cache-control"] == "no-store"
@@ -202,10 +167,10 @@ def test_connect_redirect_contains_oauth_and_pkce_parameters(api_app, db_engine,
 
 def test_callback_success_sets_account_and_closes_popup(api_app, db_engine, monkeypatch):
     _configure(db_engine)
-    microsoft365.write_client_secret("client-secret")
+    microsoft365.generate_certificate(1)
     requests = []
     def fake_request(method, url, headers, body, timeout_s):
-        requests.append((method, url, timeout_s))
+        requests.append((method, url, timeout_s, body))
         return 200, json.dumps({"access_token": "access", "refresh_token": "refresh", "id_token": _id_token(), "expires_in": 3600}).encode()
     monkeypatch.setattr(microsoft365, "http_request", fake_request)
     with TestClient(api_app) as client:
@@ -219,11 +184,15 @@ def test_callback_success_sets_account_and_closes_popup(api_app, db_engine, monk
     assert response.headers["referrer-policy"] == "no-referrer"
     assert settings["account"] == "admin@example.test" and settings["connected"] is True
     assert requests and 0 < requests[0][2] <= 10.0
+    form = parse_qs(requests[0][3].decode())
+    assert form["client_assertion_type"] == ["urn:ietf:params:oauth:client-assertion-type:jwt-bearer"]
+    assert form["client_assertion"]
+    assert set(form) == {"grant_type", "client_id", "client_assertion_type", "client_assertion", "code", "redirect_uri", "code_verifier", "scope"}
 
 
 def test_callback_state_is_one_time_and_unknown_state_is_rejected(api_app, db_engine):
     _configure(db_engine)
-    microsoft365.write_client_secret("secret")
+    microsoft365.generate_certificate(1)
     with TestClient(api_app) as client:
         _, params = _authorization(client)
         callback = client.get(callback_path, params={"state": params["state"][0], "error": "access_denied"})
@@ -237,7 +206,7 @@ def test_callback_state_is_one_time_and_unknown_state_is_rejected(api_app, db_en
 
 def test_callback_rejects_different_admin(api_app, db_engine):
     _configure(db_engine)
-    microsoft365.write_client_secret("secret")
+    microsoft365.generate_certificate(1)
     with TestClient(api_app) as client:
         _, params = _authorization(client)
         sign_in(api_app, AuthUser("other-admin", "other@test.local", "Other", "admin", "other-session"))
@@ -248,24 +217,24 @@ def test_callback_rejects_different_admin(api_app, db_engine):
 
 def test_callback_escapes_and_redacts_microsoft_error(api_app, db_engine, monkeypatch):
     _configure(db_engine)
-    microsoft365.write_client_secret("private-secret")
+    microsoft365.generate_certificate(1)
     monkeypatch.setattr(microsoft365, "new_pkce", lambda: ("private-verifier", "challenge"))
     with TestClient(api_app) as client:
         _, params = _authorization(client)
         state = params["state"][0]
-        error = f"denied<script>-private-secret-private-code-private-verifier-{state}"
+        error = f"denied<script>-private-code-private-verifier-{state}"
         response = client.get(callback_path, params={"state": state, "code": "private-code", "error": error})
     assert response.status_code == 400
     assert "<script>" not in response.text
     assert "&lt;script&gt;" in response.text
-    assert all(value not in response.text for value in ("private-secret", "private-code", "private-verifier", state))
+    assert all(value not in response.text for value in ("private-code", "private-verifier", state))
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["referrer-policy"] == "no-referrer"
 
 
 def test_callback_token_failure_returns_502(api_app, db_engine, monkeypatch):
     _configure(db_engine)
-    microsoft365.write_client_secret("secret")
+    microsoft365.generate_certificate(1)
     monkeypatch.setattr(microsoft365, "http_request", lambda *args: (400, b'{"error":"invalid_grant"}'))
     with TestClient(api_app) as client:
         _, params = _authorization(client)
@@ -274,24 +243,23 @@ def test_callback_token_failure_returns_502(api_app, db_engine, monkeypatch):
     assert "Microsoft 365: Verbindung abgelaufen" in response.text
 
 
-def test_delete_connection_keeps_client_secret(api_app, db_engine, tmp_path):
-    secret_file = tmp_path / ".data" / "microsoft365.json"
-    secret_file.parent.mkdir(parents=True, exist_ok=True)
-    secret_file.write_text(json.dumps({"client_secret": "keep-secret", "refresh_token": "remove-token"}), encoding="utf-8")
+def test_delete_connection_keeps_certificate(api_app, db_engine):
+    microsoft365.generate_certificate(1)
+    microsoft365._update_data_bounded("refresh_token", "remove-token", 10.0)
     _configure(db_engine, "admin@example.test")
     with TestClient(api_app) as client:
         response = client.delete(f"{settings_path}/connection")
         fetched = client.get(settings_path).json()
     assert response.status_code == 204
     assert fetched["account"] == "" and fetched["connected"] is False
-    assert json.loads(secret_file.read_text(encoding="utf-8")) == {"client_secret": "keep-secret"}
+    assert microsoft365.certificate_is_set()
 
 
 def test_callback_rejects_expired_state(api_app, db_engine, monkeypatch):
     from marathon.server.api import microsoft365 as api_microsoft365
 
     _configure(db_engine)
-    microsoft365.write_client_secret("secret")
+    microsoft365.generate_certificate(1)
     now = [api_microsoft365.monotonic()]
     monkeypatch.setattr(api_microsoft365, "monotonic", lambda: now[0])
     with TestClient(api_app) as client:
@@ -304,7 +272,7 @@ def test_callback_rejects_expired_state(api_app, db_engine, monkeypatch):
 
 def test_connect_discards_oldest_when_more_than_twenty_are_open(api_app, db_engine):
     _configure(db_engine)
-    microsoft365.write_client_secret("secret")
+    microsoft365.generate_certificate(1)
     with TestClient(api_app) as client:
         _, first_params = _authorization(client)
         for _ in range(20):
@@ -313,3 +281,163 @@ def test_connect_discards_oldest_when_more_than_twenty_are_open(api_app, db_engi
         expired = client.get(callback_path, params={"state": first_params["state"][0], "error": "access_denied"})
     assert expired.status_code == 400
     assert "Anmeldung abgelaufen – bitte erneut verbinden" in expired.text
+
+
+@pytest.mark.parametrize("years", [True, "1", 1.0])
+def test_certificate_generation_rejects_coerced_years(api_app, years):
+    with TestClient(api_app) as client:
+        response = client.post(f"{settings_path}/certificate", json={"years": years})
+    assert response.status_code == 422
+
+
+def test_certificate_generation_active_pending_and_invalid_years(api_app):
+    with TestClient(api_app) as client:
+        active = client.post(f"{settings_path}/certificate", json={"years": 1})
+        pending = client.post(f"{settings_path}/certificate", json={"years": 1})
+        invalid = client.post(f"{settings_path}/certificate", json={"years": 0})
+    assert active.status_code == pending.status_code == 200
+    assert active.json()["certificate"] is not None and active.json()["pending_certificate"] is None
+    assert pending.json()["certificate"] == active.json()["certificate"]
+    assert pending.json()["pending_certificate"] is not None
+    assert invalid.status_code == 422
+    assert invalid.json() == {"detail": "Microsoft 365: Laufzeit muss 1, 2 oder 3 Jahre sein"}
+
+
+def test_certificate_write_failures_return_safe_server_error(api_app, monkeypatch):
+    failure = microsoft365.Microsoft365Error("internal write failure")
+    monkeypatch.setattr(microsoft365, "generate_certificate", lambda _years: (_ for _ in ()).throw(failure))
+    with TestClient(api_app) as client:
+        creation = client.post(f"{settings_path}/certificate", json={"years": 1})
+    assert creation.status_code == 500
+    assert creation.json() == {"detail": "Microsoft 365: Zertifikat konnte nicht gespeichert werden"}
+    assert "internal write failure" not in creation.text
+
+    monkeypatch.setattr(microsoft365, "activate_pending_certificate", lambda: (_ for _ in ()).throw(failure))
+    with TestClient(api_app) as client:
+        activation = client.post(f"{settings_path}/certificate/activate")
+    assert activation.status_code == 500
+    assert activation.json() == {"detail": "Microsoft 365: Zertifikat konnte nicht gespeichert werden"}
+    assert "internal write failure" not in activation.text
+
+
+def test_certificate_activate_success_and_conflict(api_app):
+    with TestClient(api_app) as client:
+        absent = client.post(f"{settings_path}/certificate/activate")
+        client.post(f"{settings_path}/certificate", json={"years": 1})
+        created = client.post(f"{settings_path}/certificate", json={"years": 1}).json()
+        activated = client.post(f"{settings_path}/certificate/activate")
+    assert absent.status_code == 409
+    assert absent.json() == {"detail": "Microsoft 365: kein neues Zertifikat vorhanden"}
+    assert activated.status_code == 200
+    assert activated.json()["certificate"] == created["pending_certificate"]
+    assert activated.json()["pending_certificate"] is None
+
+
+def test_certificate_download_active_and_pending_has_safe_headers(api_app):
+    with TestClient(api_app) as client:
+        client.post(f"{settings_path}/certificate", json={"years": 1})
+        client.post(f"{settings_path}/certificate", json={"years": 1})
+        metadata = client.get(settings_path).json()
+        active = client.get(f"{settings_path}/certificate")
+        pending = client.get(f"{settings_path}/certificate", params={"slot": "pending"})
+        invalid = client.get(f"{settings_path}/certificate", params={"slot": "x"})
+    assert active.status_code == pending.status_code == 200
+    assert active.headers["content-type"] == "application/x-pem-file"
+    assert active.headers["cache-control"] == pending.headers["cache-control"] == "no-store"
+    expiry_date = metadata["certificate"]["expires_at"][:10].replace("-", "")
+    assert active.headers["content-disposition"] == f'attachment; filename="marathon-microsoft365-{expiry_date}.cer"'
+    pending_expiry_date = metadata["pending_certificate"]["expires_at"][:10].replace("-", "")
+    assert pending.headers["content-disposition"] == f'attachment; filename="marathon-microsoft365-{pending_expiry_date}.cer"'
+    assert active.text.startswith("-----BEGIN CERTIFICATE-----")
+    assert pending.text.startswith("-----BEGIN CERTIFICATE-----")
+    assert invalid.status_code == 422
+    assert invalid.json() == {"detail": "Microsoft 365: slot muss active oder pending sein"}
+
+
+def test_certificate_download_missing_returns_not_found(api_app):
+    with TestClient(api_app) as client:
+        responses = [
+            client.get(f"{settings_path}/certificate"),
+            client.get(f"{settings_path}/certificate", params={"slot": "pending"}),
+        ]
+    assert [response.status_code for response in responses] == [404, 404]
+    assert all(response.json() == {"detail": "Microsoft 365: kein Zertifikat vorhanden"} for response in responses)
+
+
+def test_new_certificate_admin_routes_reject_regular_users(api_app):
+    api_app.dependency_overrides[current_user] = lambda: AuthUser(
+        "test-user", "user@test.local", "Test User", "user", "user-session"
+    )
+    with TestClient(api_app) as client:
+        responses = [
+            client.post(f"{settings_path}/certificate", json={"years": 1}),
+            client.post(f"{settings_path}/certificate/activate"),
+            client.get(f"{settings_path}/certificate"),
+        ]
+    assert [response.status_code for response in responses] == [403, 403, 403]
+
+
+def test_connect_requires_certificate(api_app, db_engine):
+    _configure(db_engine)
+    with TestClient(api_app) as client:
+        response = client.get(f"{settings_path}/connect")
+    assert response.status_code == 409
+    assert "Microsoft 365: Tenant-ID, Client-ID und Zertifikat zuerst einrichten" in response.text
+
+
+def test_notices_requires_session_and_allows_user(api_app, db_engine, monkeypatch):
+    from marathon.server.app import create_app as create_test_app
+
+    anonymous_app = create_test_app(engine=db_engine)
+    with TestClient(anonymous_app) as client:
+        anonymous = client.get("/api/v1/notices")
+    assert anonymous.status_code == 401
+    _configure(db_engine)
+    with db_engine.begin() as connection:
+        from marathon.server.db.settings_writes import save_mail_method
+        save_mail_method(connection, "microsoft365")
+    api_app.dependency_overrides[current_user] = lambda: AuthUser(
+        "test-user", "user@test.local", "Test User", "user", "user-session"
+    )
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(microsoft365, "certificate_info", lambda slot="active": SimpleNamespace(
+        thumbprint="fingerprint", expires_at=now + timedelta(days=30)
+    ) if slot == "active" else None)
+    with TestClient(api_app) as client:
+        notice = client.get("/api/v1/notices")
+    assert notice.status_code == 200
+    assert notice.json()["mail_certificate_expires_at"] == (now + timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@pytest.mark.parametrize("days, expected", [(31, None), (30, True), (-1, True)])
+def test_notices_certificate_expiry_threshold(api_app, db_engine, monkeypatch, days, expected):
+    from marathon.server.db.settings_writes import save_mail_method
+
+    _configure(db_engine)
+    with db_engine.begin() as connection:
+        save_mail_method(connection, "microsoft365")
+    now = datetime.now(timezone.utc)
+    if days < 0:
+        microsoft365.generate_certificate(1, now=now - timedelta(days=370))
+        assert microsoft365.certificate_info() is not None
+    else:
+        monkeypatch.setattr(microsoft365, "certificate_info", lambda slot="active": SimpleNamespace(
+            thumbprint="fingerprint", expires_at=now + timedelta(days=days)
+        ) if slot == "active" else None)
+    with TestClient(api_app) as client:
+        response = client.get("/api/v1/notices")
+    assert response.status_code == 200
+    value = response.json()["mail_certificate_expires_at"]
+    assert (value is not None) is bool(expected)
+
+
+def test_notices_is_null_when_smtp_is_selected(api_app, db_engine):
+    from marathon.server.db.settings_writes import save_mail_method
+
+    microsoft365.generate_certificate(1)
+    with db_engine.begin() as connection:
+        save_mail_method(connection, "smtp")
+    with TestClient(api_app) as client:
+        response = client.get("/api/v1/notices")
+    assert response.status_code == 200
+    assert response.json()["mail_certificate_expires_at"] is None

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { can_add_server, clean_servers, file_server_status, remove_file_server, upsert_file_server } from '../src/lib/file_servers.ts'
+import { can_add_server, clean_servers, file_server_changed, file_server_status, remove_file_server, upsert_file_server } from '../src/lib/file_servers.ts'
 
 test('clean_servers trims both fields and removes rows with both fields empty', () => {
   assert.deepEqual(clean_servers([
@@ -40,4 +40,22 @@ test('file_server_status maps reachability, pending, and missing results', () =>
   assert.deepEqual(file_server_status({ reachable: false, detail: 'Zeitüberschreitung' }), { label: 'nicht erreichbar', tone: 'danger' })
   assert.deepEqual(file_server_status('pending'), { label: 'wird geprüft', tone: 'muted' })
   assert.deepEqual(file_server_status(null), { label: 'nicht geprüft', tone: 'muted' })
+})
+
+
+test('file_server_changed detects saved-field and password changes', () => {
+  const server = { name: 'Main', address: 'main.local', username: 'marathon', has_password: true }
+  const draft = { name: server.name, address: server.address, username: server.username, password: '', clear_password: false }
+  assert.equal(file_server_changed(server, draft), false)
+  assert.equal(file_server_changed(server, { ...draft, name: 'Primary' }), true)
+  assert.equal(file_server_changed(server, { ...draft, address: 'files.local' }), true)
+  assert.equal(file_server_changed(server, { ...draft, username: 'backup' }), true)
+  assert.equal(file_server_changed(server, { ...draft, password: 'new-secret' }), true)
+  assert.equal(file_server_changed(server, { ...draft, clear_password: true }), true)
+  assert.equal(file_server_changed(server, { ...draft, name: 'Primary', address: 'files.local', username: 'backup' }), true)
+  const changed = { ...draft, name: 'Primary' }
+  assert.equal(file_server_changed(server, changed), true)
+  changed.name = server.name
+  assert.equal(file_server_changed(server, changed), false)
+  assert.equal(file_server_changed(server, draft), false)
 })

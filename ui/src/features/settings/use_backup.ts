@@ -14,6 +14,7 @@ export interface BackupController {
   set_schedule: (value: ScheduleInput | null) => void
   loading: boolean
   saving: boolean
+  settings_changed: boolean
   backup_running: boolean
   poll_error: string
   action_error: string
@@ -42,6 +43,7 @@ export function use_backup(enabled: boolean): BackupController {
   const [keep, set_keep] = useState(14)
   const [schedule, set_schedule] = useState<ScheduleInput | null>(null)
   const [saving, set_saving] = useState(false)
+  const [settings_baseline, set_settings_baseline] = useState<BackupSettings | null>(null)
   const [backup_running, set_backup_running] = useState(false)
   const [poll_error, set_poll_error] = useState('')
   const [action_error, set_action_error] = useState('')
@@ -63,6 +65,7 @@ export function use_backup(enabled: boolean): BackupController {
           set_path(settings.path)
           set_keep(settings.keep)
           set_schedule(settings.schedule)
+          set_settings_baseline({ ...next_status.settings })
           initialized.current = true
         }
       },
@@ -115,6 +118,7 @@ export function use_backup(enabled: boolean): BackupController {
       set_path(saved.path)
       set_keep(saved.keep)
       set_schedule(saved.schedule)
+      set_settings_baseline({ ...next_status.settings })
     } catch (error) {
       set_action_error(error_message(error))
       throw error
@@ -145,6 +149,13 @@ export function use_backup(enabled: boolean): BackupController {
     set_schedule,
     loading: enabled && status === null,
     saving,
+    settings_changed: settings_baseline !== null && (
+      path !== settings_baseline.path ||
+      keep !== settings_baseline.keep ||
+      (schedule?.every ?? null) !== settings_baseline.every ||
+      (schedule?.unit ?? null) !== settings_baseline.unit ||
+      (schedule?.start ?? null) !== settings_baseline.start
+    ),
     backup_running,
     poll_error,
     action_error,

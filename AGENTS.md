@@ -99,7 +99,7 @@ marathon/worker/fs_listing.py Ordner und Laufwerke auf dem Worker auflisten
 marathon/client/            Worker-Client für Windows (Tray, Installation, Verfügbarkeit, Zusatzprogramme, Update)
 marathon/client/bridge.py Loopback-Bridge 127.0.0.1:47125
 marathon/server/            Server: app.py, config.py, live.py, scheduler.py, worker_supervisor.py, updates.py
-marathon/server/microsoft365.py Microsoft-365-Anmeldung (OAuth mit PKCE, Token, `.data/microsoft365.json`)
+marathon/server/microsoft365.py Microsoft-365-Anmeldung (OAuth mit PKCE, Zertifikat und Client-Assertion, Token, `.data/microsoft365.json`)
 marathon/server/microsoft365_keeper.py Erneuerung der Microsoft-365-Anmeldung im Hintergrund
 marathon/server/share_access.py UNC-Pfade für den Server-Prozess, Aushängen bei geänderten Zugangsdaten
 marathon/server/local_worker.py Presence-Token, Tray-Link und Browser-Sitzung als Nachweis des lokalen Rechners
@@ -140,13 +140,19 @@ marathon/server/engine/path_translation.py Plattformbezogene Pfadzuordnungen anw
 ui/src/                     app/ (Rahmen, navigation.ts, routes.tsx), components/, data/ (api.ts, types.ts, live.ts),
 ui/src/theme/tokens.css Tokens für Maße, Farben und Zustände
 ui/src/components/Button.tsx Knopf-Komponente (G4)
+ui/src/components/CertificateBanner.tsx Banner zum Zertifikat
 ui/src/lib/button.ts Klassen der Knopf-Komponente
 ui/src/components/RowsField.tsx Zeilenfeld für Moduleinstellungen
 ui/src/components/ConfirmDialog.tsx Bestätigungsdialog für Rückfragen
 ui/src/lib/local_worker.ts und ui/src/data/local_worker.ts Erkennung im Browser
+ui/src/data/notices.ts Hinweis-Speicher für `/notices`
 ui/src/lib/microsoft365.ts Status und Popup-Beobachtung
+ui/src/lib/certificate_banner.ts Bannertext
 ui/src/lib/users.ts         Anzeigename und Löschregeln der Nutzerseite
 ui/src/lib/workflow_filter.ts Filterleiste der Workflow-Liste
+ui/src/lib/settings_changes.ts Änderungsvergleich für B5 bei Einstellungen
+ui/src/lib/workflow_form_changes.ts Änderungsvergleich für B5 bei Workflow-Formularen
+ui/src/lib/worker_form_changes.ts Änderungsvergleich für B5 bei Worker-Formularen
 ui/src/lib/path_ref.ts       Pfadobjekt in der Oberfläche
 ui/src/lib/module_outputs.ts Dynamische Ausgänge aus Moduleinstellungen
 ui/src/lib/local_hints.ts    Rechner-Hinweise und Startwahl
@@ -162,6 +168,7 @@ ui/src/lib/trash.ts Papierkorb-Logik
                             lib/ (reine Logik; Tests unter ui/tests), pages/, features/, theme/
 ui/src/features/workflow-editor/SavePresetPanel.tsx Preset im Workflow-Modul speichern
 ui/src/features/workflow-editor/edge_bridges.ts Bögen an Linienkreuzungen (Geometrie, Registry)
+ui/src/features/workflow-editor/graph_changes.ts Änderungsvergleich für B5 im Workflow-Graphen
 ui/src/features/workflow-editor/BridgedEdge.tsx Verbindungslinie mit Bögen
 ui/src/lib/canvas_placement.ts Einfügelage beim Klick in der Palette
 ui/src/components/ShareDialog.tsx Teilen-Dialog für Workflows und Presets
@@ -185,7 +192,7 @@ docs/spec/ui-rules.md UI-Regelwerk (G, B, H)
 | Dev/Prod und Updates | `test_packaging.py`, `test_updater.py`, `test_api_update.py`, `test_update_waiter.py`, `test_dev_role.py`, `test_build_update_package.py`, `test_update_e2e.py` |
 | Prod-Installer | `test_prod_mount_helper.py`, `test_prod_bundle.py`, `test_prod_linux.py`, `test_prod_setup.py`, `test_prod_tray.py`, `test_prod_windows.py`, `test_build_install.py`, `test_run_service.py` |
 | Dateiserver-Zugangsdaten | `tests/test_share_mount.py`, `tests/test_share_access.py`, `tests/test_settings_release_mounts.py`, `tests/test_api_fs.py`, `tests/test_share_login.py`, `tests/test_api_file_server_check.py`, `ui/tests/file_server_credentials.test.mjs`, `ui/tests/file_servers.test.mjs` |
-| Konfiguration, Einstellungen, Mail, Proxy | `test_server_config.py`, `test_settings_validation.py`, `test_api_settings.py`, `test_api_smtp_settings.py`, `test_mail.py`, `test_proxy.py`, `test_app_proxy.py`, `test_microsoft365.py`, `test_microsoft365_keeper.py`, `test_mail_settings.py`, `test_api_microsoft365.py`, `ui/tests/microsoft365.test.mjs` |
+| Konfiguration, Einstellungen, Mail, Proxy | `test_server_config.py`, `test_settings_validation.py`, `test_api_settings.py`, `test_api_smtp_settings.py`, `test_mail.py`, `test_proxy.py`, `test_app_proxy.py`, `test_microsoft365.py`, `test_microsoft365_keeper.py`, `test_mail_settings.py`, `test_api_microsoft365.py`, `ui/tests/microsoft365.test.mjs`, `ui/tests/certificate_banner.test.mjs`, `ui/tests/notices.test.mjs` |
 | Datenbank, Migrationen, Live-Kanal | `test_db_migrations.py`, `test_migration_0004.py`, `test_migration_0005.py`, `test_migration_0006.py`, `test_migration_0007.py`, `test_migration_0008.py`, `test_migration_0009.py`, `test_migration_0010.py`, `test_migration_0011.py`, `test_migration_0012.py`, `test_db_detail_progress.py`, `test_db_seed.py`, `test_db_dump.py`, `test_live.py`, `test_live_notify.py` |
 | Zugang, Nutzer | `test_api_auth.py`, `test_api_admin_code.py`, `test_auth_*.py`, `test_api_users.py` |
 | Freigaben, Besitz, Sperren | `test_share_checks.py`, `test_share_reach.py`, `test_object_access.py`, `test_api_object_access.py`, `test_api_access.py`, `test_api_workflow_access.py`, `test_edit_locks.py`, `test_read_access.py` |
@@ -201,7 +208,7 @@ docs/spec/ui-rules.md UI-Regelwerk (G, B, H)
 | Backup, Einspielen | `tests/test_backup_share_access.py`, `test_backup_archive.py`, `test_backup_settings.py`, `test_backup_service.py`, `test_backup_e2e.py`, `test_api_backup.py`, `test_restore_prepare.py`, `test_api_restore.py`, `test_restore.py`, `test_run_restore.py` |
 | Datei-Dialog und lokaler Rechner | `test_api_fs.py`, `test_api_local_fs.py`, `test_api_local_worker.py`, `test_api_worker_fs.py`, `test_worker_fs_requests.py`, `test_local_worker_e2e.py`, `test_api_restart.py` |
 | Lokaler Rechner | `test_api_workflow_bind.py`, `test_workflow_local_paths.py`, `test_engine_locality.py` |
-| Oberfläche | `ui/tests/edge_layers.test.mjs`, `ui/tests/*.test.mjs`, `ui/tests/worker_path_mappings.test.mjs`, `ui/tests/module_outputs.test.mjs`, `ui/tests/path_ref.test.mjs`, `ui/tests/local_hints.test.mjs`, `ui/tests/local_worker.test.mjs`, `ui/tests/workflow_control.test.mjs`, `ui/tests/workflow_view.test.mjs`, `ui/tests/edge_bridges.test.mjs`, `ui/tests/canvas_placement.test.mjs` (Logik aus `ui/src/lib` und `ui/src/features`) |
+| Oberfläche | `ui/tests/edge_layers.test.mjs`, `ui/tests/*.test.mjs`, `ui/tests/worker_path_mappings.test.mjs`, `ui/tests/module_outputs.test.mjs`, `ui/tests/path_ref.test.mjs`, `ui/tests/local_hints.test.mjs`, `ui/tests/local_worker.test.mjs`, `ui/tests/workflow_control.test.mjs`, `ui/tests/workflow_view.test.mjs`, `ui/tests/edge_bridges.test.mjs`, `ui/tests/canvas_placement.test.mjs`, `ui/tests/settings_changes.test.mjs`, `ui/tests/workflow_form_changes.test.mjs`, `ui/tests/worker_form_changes.test.mjs`, `ui/tests/graph_changes.test.mjs` (Logik aus `ui/src/lib` und `ui/src/features`) |
 
 ## Grenzen
 

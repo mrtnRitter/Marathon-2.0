@@ -7,12 +7,16 @@ import { PageHeader } from '../components/PageHeader'
 import { StatusBadge } from '../components/StatusBadge'
 import { SlidePanel } from '../components/SlidePanel'
 import { notify } from '../components/Toast'
+import { refresh_notices } from '../data/notices'
 import { cancel_update, check_file_server, disconnect_microsoft365, get_mail_settings, get_microsoft365_settings, get_settings, get_smtp_settings, get_update, microsoft365_connect_url, restart_server, save_mail_settings, save_microsoft365_settings, save_settings, save_smtp_settings, send_smtp_test, upload_update } from '../data/api'
-import type { FileServerCheckResult, FileServerSettings, FileServerSettingsInput, MailMethod, Microsoft365Settings, Settings, SettingsInput, SmtpEncryption, SmtpSettingsInput, UpdateStatus } from '../data/types'
+import type { FileServerCheckResult, FileServerSettings, FileServerSettingsInput, MailMethod, Microsoft365Settings, Settings, SettingsInput, SmtpEncryption, SmtpSettings, SmtpSettingsInput, UpdateStatus } from '../data/types'
 import { format_proxy_addresses, parse_proxy_addresses } from '../lib/proxy_settings'
+import { settings_changed } from '../lib/settings_changes'
+import type { SettingsDraft } from '../lib/settings_changes'
 import { can_add_server, file_server_status, remove_file_server, upsert_file_server } from '../lib/file_servers'
 import { use_auth_user } from '../data/auth'
-import { watch_popup } from '../lib/microsoft365'
+import { activate_microsoft365_certificate, generate_microsoft365_certificate } from '../data/api'
+import { watch_popup as watch_microsoft365_popup } from '../lib/microsoft365'
 import { FileServerPanel } from '../features/settings/FileServerPanel'
 import { Microsoft365Fields } from '../features/settings/Microsoft365Fields'
 import { BackupSection } from '../features/settings/BackupSection'
@@ -22,6 +26,27 @@ import { UpdatePanel } from '../features/settings/UpdatePanel'
 import type { ToolbarAction } from '../components/Toolbar'
 import './SettingsPage.css'
 
+
+function create_settings_draft(settings: Settings, smtp_settings: SmtpSettings, mail_method: MailMethod, microsoft365_settings: Microsoft365Settings): SettingsDraft {
+  return {
+    settings: {
+      folder_dialog: { servers: settings.folder_dialog.servers.map(({ name, address, username }) => ({ name, address, username })) },
+      proxy: { public_url: settings.proxy.public_url, builtin: settings.proxy.builtin, trusted_proxies: [...settings.proxy.trusted_proxies] },
+      auth: { allowed_domains: [...settings.auth.allowed_domains] },
+    },
+    smtp: {
+      host: smtp_settings.host,
+      port: smtp_settings.port,
+      username: smtp_settings.username,
+      encryption: smtp_settings.encryption,
+      from_address: smtp_settings.from_address,
+      from_name: smtp_settings.from_name,
+    },
+    mail_method,
+    microsoft365: { tenant_id: microsoft365_settings.tenant_id, client_id: microsoft365_settings.client_id },
+    smtp_password: '',
+  }
+}
 
 export function SettingsPage() {
   const user = use_auth_user()
@@ -45,10 +70,11 @@ export function SettingsPage() {
   const [smtp_password, set_smtp_password] = useState('')
   const [smtp_password_set, set_smtp_password_set] = useState(false)
   const [mail_method, set_mail_method] = useState<MailMethod>('smtp')
-  const [microsoft365_settings, set_microsoft365_settings] = useState<Microsoft365Settings>({ tenant_id: '', client_id: '', secret_set: false, redirect_uri: '', account: '', connected: false, error: null })
+  const [microsoft365_settings, set_microsoft365_settings] = useState<Microsoft365Settings>({ tenant_id: '', client_id: '', redirect_uri: '', account: '', connected: false, error: null, certificate: null, pending_certificate: null })
   const [microsoft365_tenant_id, set_microsoft365_tenant_id] = useState('')
   const [microsoft365_client_id, set_microsoft365_client_id] = useState('')
-  const [microsoft365_client_secret, set_microsoft365_client_secret] = useState('')
+  const [microsoft365_certificate_years, set_microsoft365_certificate_years] = useState<1 | 2 | 3>(1)
+  const [microsoft365_certificate_busy, set_microsoft365_certificate_busy] = useState(false)
   const microsoft365_popup_watcher = useRef<(() => void) | null>(null)
   const microsoft365_popup_run = useRef(0)
   const settings_page_active = useRef(true)
@@ -68,6 +94,7 @@ export function SettingsPage() {
   const [update_poll_error, set_update_poll_error] = useState(false)
   const [loading, set_loading] = useState(true)
   const [saving, set_saving] = useState(false)
+  const [settings_baseline, set_settings_baseline] = useState<SettingsDraft | null>(null)
 
   useEffect(() => {
     let active = true
@@ -89,6 +116,7 @@ export function SettingsPage() {
           set_smtp_password_set(smtp_settings.password_set)
           set_mail_method(mail_settings.method)
           apply_microsoft365_settings(microsoft365_settings)
+          set_settings_baseline(create_settings_draft(settings, smtp_settings, mail_settings.method, microsoft365_settings))
         }
       } catch {
         // The request already reports errors.
@@ -164,6 +192,18 @@ export function SettingsPage() {
   const is_admin = user?.role === 'admin'
   const backup = use_backup(is_admin)
   const disabled = loading || saving || (is_admin && (backup.loading || backup.saving))
+  const current_draft: SettingsDraft = {
+    settings: {
+      folder_dialog: { servers: servers.map(({ name, address, username }) => ({ name, address, username })) },
+      proxy: { public_url, builtin, trusted_proxies: parse_proxy_addresses(trusted_text) },
+      auth: { allowed_domains: parse_proxy_addresses(allowed_domains_text) },
+    },
+    smtp: { host: smtp_host, port: smtp_port, username: smtp_username, encryption: smtp_encryption, from_address: smtp_from_address, from_name: smtp_from_name },
+    mail_method,
+    microsoft365: { tenant_id: microsoft365_tenant_id, client_id: microsoft365_client_id },
+    smtp_password,
+  }
+  const changed = (settings_baseline !== null && settings_changed(current_draft, settings_baseline)) || (is_admin && backup.settings_changed)
   const update_pending = Boolean(update_status?.pending)
 
   useEffect(() => {
@@ -277,7 +317,7 @@ export function SettingsPage() {
       notify('Popup wurde blockiert – bitte Popups für Marathon erlauben')
       return
     }
-    microsoft365_popup_watcher.current = watch_popup(popup, () => {
+    microsoft365_popup_watcher.current = watch_microsoft365_popup(popup, () => {
       void get_microsoft365_settings().then(settings => {
         if (!settings_page_active.current || run !== microsoft365_popup_run.current) return
         apply_microsoft365_settings(settings)
@@ -295,6 +335,44 @@ export function SettingsPage() {
       if (settings_page_active.current) apply_microsoft365_settings(settings)
     } catch {
       // The API client already reports errors.
+    }
+  }
+
+  const generate_certificate = async () => {
+    set_microsoft365_certificate_busy(true)
+    try {
+      const settings = await generate_microsoft365_certificate(microsoft365_certificate_years)
+      if (!settings_page_active.current) return
+      set_microsoft365_settings(previous => ({
+        ...previous,
+        certificate: settings.certificate,
+        pending_certificate: settings.pending_certificate,
+      }))
+      notify('Zertifikat erzeugt')
+      refresh_notices()
+    } catch {
+      // The API client already reports errors.
+    } finally {
+      if (settings_page_active.current) set_microsoft365_certificate_busy(false)
+    }
+  }
+
+  const activate_certificate = async () => {
+    set_microsoft365_certificate_busy(true)
+    try {
+      const settings = await activate_microsoft365_certificate()
+      if (!settings_page_active.current) return
+      set_microsoft365_settings(previous => ({
+        ...previous,
+        certificate: settings.certificate,
+        pending_certificate: settings.pending_certificate,
+      }))
+      notify('Zertifikat aktiviert')
+      refresh_notices()
+    } catch {
+      // The API client already reports errors.
+    } finally {
+      if (settings_page_active.current) set_microsoft365_certificate_busy(false)
     }
   }
 
@@ -321,7 +399,6 @@ export function SettingsPage() {
       const microsoft365_settings = await save_microsoft365_settings({
         tenant_id: microsoft365_tenant_id,
         client_id: microsoft365_client_id,
-        client_secret: microsoft365_client_secret === '' ? null : microsoft365_client_secret,
       })
       if (is_admin) await backup.save_settings()
       set_public_url(settings.proxy.public_url)
@@ -338,8 +415,9 @@ export function SettingsPage() {
       set_smtp_password_set(smtp_settings.password_set)
       set_mail_method(mail_settings.method)
       apply_microsoft365_settings(microsoft365_settings)
-      set_microsoft365_client_secret('')
+      set_settings_baseline(create_settings_draft(settings, smtp_settings, mail_settings.method, microsoft365_settings))
       notify('Gespeichert')
+      refresh_notices()
     } catch {
       // The request already reports errors.
     } finally {
@@ -356,6 +434,13 @@ export function SettingsPage() {
       auth: current.auth,
     })
     set_servers(saved.folder_dialog.servers)
+    set_settings_baseline(current => current ? {
+      ...current,
+      settings: {
+        ...current.settings,
+        folder_dialog: { servers: saved.folder_dialog.servers.map(({ name, address, username }) => ({ name, address, username })) },
+      },
+    } : current)
   }
 
   const save_file_server = async (entry: FileServerSettingsInput, original_address: string | null) => {
@@ -379,7 +464,7 @@ export function SettingsPage() {
   }
 
   const actions: ToolbarAction[] = [
-    { label: 'Speichern', icon: 'save', primary: true, on_click: () => { void save() }, disabled },
+    { label: 'Speichern', icon: 'save', primary: true, on_click: () => { void save() }, disabled: disabled || !changed },
   ]
   if (is_admin) actions.push(
     { label: 'Backup erstellen', icon: 'archive', title: backup.disabled_reason ?? undefined, on_click: () => { void backup.start_backup() }, disabled: disabled || backup.backup_running || backup.disabled_reason !== null },
@@ -630,11 +715,14 @@ export function SettingsPage() {
                   settings={microsoft365_settings}
                   tenant_id={microsoft365_tenant_id}
                   client_id={microsoft365_client_id}
-                  client_secret={microsoft365_client_secret}
+                  years={microsoft365_certificate_years}
                   on_tenant_id={set_microsoft365_tenant_id}
                   on_client_id={set_microsoft365_client_id}
-                  on_client_secret={set_microsoft365_client_secret}
+                  on_years={set_microsoft365_certificate_years}
                   disabled={disabled}
+                  busy={microsoft365_certificate_busy}
+                  on_generate={() => { void generate_certificate() }}
+                  on_activate={() => { void activate_certificate() }}
                   on_connect={connect_microsoft365}
                   on_disconnect={() => { void disconnect_microsoft365_connection() }}
                 />

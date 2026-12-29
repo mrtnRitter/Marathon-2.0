@@ -1,0 +1,23 @@
+.certificate-banner {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-2);
+  min-height: var(--control-md);
+  padding: var(--space-1-5) var(--space-3);
+  color: var(--text);
+  font-size: var(--font-size-md);
+}
+
+.certificate-banner-warning {
+  border-bottom: var(--line-mark) solid var(--status-on-hold);
+  background: color-mix(in srgb, var(--status-on-hold) 22%, var(--bg-panel));
+}
+
+.certificate-banner-expired {
+  border-bottom: var(--line-mark) solid var(--status-failed);
+  background: color-mix(in srgb, var(--status-failed) 22%, var(--bg-panel));
+}
+
+.certificate-banner-warning .icon { color: var(--status-on-hold); }
+.certificate-banner-expired .icon { color: var(--status-failed); }

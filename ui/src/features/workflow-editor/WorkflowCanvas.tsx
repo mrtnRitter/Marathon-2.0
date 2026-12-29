@@ -36,6 +36,7 @@ import { covered_node_ids, ignore_select_changes, to_flow_rect } from './selecti
 import { ModuleSettingsPanel } from './ModuleSettingsPanel'
 import { discard_module, module_baseline, module_discard_changed, set_module_checkpoint, update_inserted_baseline } from './module_discard'
 import { connection_points } from './handle_geometry'
+import { graph_changed } from './graph_changes'
 import './editor.css'
 
 const node_types = { module: ModuleNode }
@@ -164,14 +165,17 @@ function Editor({ graph, module_types, mode, visible, can_edit, lock_state, lock
   const palette_index = useRef(0)
   useLayoutEffect(() => () => palette_profiles.cancel(), [palette_profiles])
   const locked_module_ids = useRef(locked_ids(initial_nodes))
-  const [edges, set_edges, on_edges_change] = useEdgesState<Edge>(lock_edges(to_edges(graph), locked_ids(initial_nodes)))
+  const initial_edges = lock_edges(to_edges(graph), locked_ids(initial_nodes))
+  const [edges, set_edges, on_edges_change] = useEdgesState<Edge>(initial_edges)
   const update_node_internals = useUpdateNodeInternals()
   const previous_output_ids = useRef(new Map(initial_nodes.map(node => [
     node.id,
     module_outputs(node.data.module_type, node.data.module.settings).map(output => output.id),
   ])))
   const reconnecting_edge_id = useRef<string | null>(null)
-  const [dirty, set_dirty] = useState(false)
+  const [saved_graph_input, set_saved_graph_input] = useState(() => to_graph_input(graph.version, initial_nodes, initial_edges))
+  const current_graph_input = useMemo(() => to_graph_input(graph.version, nodes, edges), [graph.version, nodes, edges])
+  const dirty = useMemo(() => graph_changed(current_graph_input, saved_graph_input), [current_graph_input, saved_graph_input])
   useEffect(() => { on_dirty_change?.(dirty) }, [dirty, on_dirty_change])
   useEffect(() => () => { on_dirty_change?.(false) }, [on_dirty_change])
   const [saving, set_saving] = useState(false)
@@ -183,6 +187,10 @@ function Editor({ graph, module_types, mode, visible, can_edit, lock_state, lock
   useEffect(() => {
     if (previous_graph_ref.current === graph) return
     previous_graph_ref.current = graph
+    const loaded_nodes = to_nodes(graph, module_types)
+    const loaded_locked_ids = locked_ids(loaded_nodes)
+    const loaded_edges = lock_edges(to_edges(graph), loaded_locked_ids)
+    set_saved_graph_input(to_graph_input(graph.version, loaded_nodes, loaded_edges))
     if (dirty) {
       set_nodes(current_nodes => {
         const merged_modules = merge_preset_info(current_nodes.map(node => node.data.module), graph.modules)
@@ -195,11 +203,11 @@ function Editor({ graph, module_types, mode, visible, can_edit, lock_state, lock
       })
       return
     }
-    const next_nodes = carry_node_selection(nodes, to_nodes(graph, module_types))
+    const next_nodes = carry_node_selection(nodes, loaded_nodes)
     const next_locked_ids = locked_ids(next_nodes)
     locked_module_ids.current = next_locked_ids
     set_nodes(next_nodes)
-    set_edges(lock_edges(to_edges(graph), next_locked_ids))
+    set_edges(lock_edges(loaded_edges, next_locked_ids))
     set_inspected_id(current => current && next_nodes.some(node => node.id === current) ? current : null)
     set_activity_node(current => current
       ? next_nodes.find(node => node.id === current.module.id)?.data ?? null
@@ -366,14 +374,20 @@ function Editor({ graph, module_types, mode, visible, can_edit, lock_state, lock
     try {
       // Include responses received during impact preview, without waiting for any still pending.
       const modules = input.modules.map(module => ({ ...module, settings: palette_profiles.apply(module.id, module.settings) }))
-      await save_workflow_graph(graph.workflow_id, { ...input, modules }, current_token)
+      const saved_input = { ...input, modules }
+      await save_workflow_graph(graph.workflow_id, saved_input, current_token)
+      const saved_modules = new Map(saved_input.modules.map(module => [module.id, module] as const))
+      set_nodes(current_nodes => current_nodes.map(node => {
+        const saved_module = saved_modules.get(node.id)
+        return saved_module ? { ...node, data: { ...node.data, module: { ...node.data.module, ...saved_module } } } : node
+      }))
+      set_saved_graph_input(saved_input)
       saved = true
     } finally {
       palette_profiles.finish_save(module_ids, saved)
     }
     set_impact(null)
     set_pending_graph_input(null)
-    set_dirty(false)
     checkpoint_baselines.current.clear()
     notify(invalid.length > 0 ? 'Gespeichert. Einstellungen prüfen – so lässt sich der Workflow nicht starten' : 'Gespeichert')
     on_saved()
@@ -381,7 +395,7 @@ function Editor({ graph, module_types, mode, visible, can_edit, lock_state, lock
 
   const save = async () => {
     if (saving || !lock_token_ref.current) return
-    const input = to_graph_input(graph.version, nodes, edges)
+    const input = current_graph_input
     set_saving(true)
     try {
       const graph_impact = await get_graph_impact(graph.workflow_id, input)
@@ -425,9 +439,10 @@ function Editor({ graph, module_types, mode, visible, can_edit, lock_state, lock
     const reset_locked_ids = locked_ids(reset_nodes)
     locked_module_ids.current = reset_locked_ids
     set_nodes(reset_nodes)
-    set_edges(lock_edges(to_edges(graph), reset_locked_ids))
+    const reset_edges = lock_edges(to_edges(graph), reset_locked_ids)
+    set_edges(reset_edges)
+    set_saved_graph_input(to_graph_input(graph.version, reset_nodes, reset_edges))
     set_inspected_id(null)
-    set_dirty(false)
   }
 
   const toggle_lock = (module_id: string) => {
@@ -446,7 +461,6 @@ function Editor({ graph, module_types, mode, visible, can_edit, lock_state, lock
       : node))
     set_edges(current => lock_edges(current, next_locked_ids))
     if (!locked) set_inspected_id(current => target_ids.has(current ?? '') ? null : current)
-    set_dirty(true)
   }
 
   // Each output carries at most one connection, an input accepts many
@@ -460,7 +474,6 @@ function Editor({ graph, module_types, mode, visible, can_edit, lock_state, lock
   const on_connect = useCallback((connection: Connection) => {
     if (!editing) return
     set_edges(current => addEdge(create_edge(connection), current))
-    set_dirty(true)
   }, [editing, set_edges])
 
   const on_reconnect_start = useCallback((_event: ReactMouseEvent, edge: Edge) => {
@@ -481,7 +494,6 @@ function Editor({ graph, module_types, mode, visible, can_edit, lock_state, lock
       const edge = current.find(item => item.id === old_edge.id)
       return edge ? reconnectEdge(edge, connection, current) : current
     })
-    set_dirty(true)
   }, [editing, edges, set_edges])
 
   const on_reconnect_end = useCallback((_event: MouseEvent | TouchEvent, edge: Edge, _handle_type: 'source' | 'target', connection_state: FinalConnectionState) => {
@@ -489,7 +501,6 @@ function Editor({ graph, module_types, mode, visible, can_edit, lock_state, lock
     reconnecting_edge_id.current = null
     if (!editing || started_edge_id !== edge.id || connection_state.isValid === true || !edges.some(item => item.id === edge.id)) return
     set_edges(current => current.filter(item => item.id !== edge.id))
-    set_dirty(true)
   }, [editing, edges, set_edges])
 
   const on_before_delete: OnBeforeDelete<ModuleFlowNode, Edge> = async ({ nodes: delete_nodes, edges: delete_edges }) => {
@@ -521,7 +532,6 @@ function Editor({ graph, module_types, mode, visible, can_edit, lock_state, lock
     if (preset) module.settings = new_module_settings(module_type.settings, preset)
     inserted_baselines.current.set(module.id, structuredClone(module))
     set_nodes(current => [...current, create_node(module, module_type)])
-    set_dirty(true)
     if (!Array.isArray(preset?.locked_keys) || !Array.isArray(preset.hidden_keys)) return
     const rule_keys = [...preset.locked_keys, ...preset.hidden_keys]
     if (rule_keys.some(key => typeof key !== 'string')) return
@@ -585,7 +595,6 @@ function Editor({ graph, module_types, mode, visible, can_edit, lock_state, lock
       return current.filter(edge => retained_ids.has(edge.id))
     })
     set_nodes(current => current.map(item => (item.id === module.id ? { ...item, data: { ...item.data, module } } : item)))
-    set_dirty(true)
   }
 
   const checkpoint_settings = (module: WorkflowModule) => {
@@ -670,7 +679,6 @@ function Editor({ graph, module_types, mode, visible, can_edit, lock_state, lock
                       set_edges(current => prune_module_connections(current, removed_module_ids))
                     }
                     on_nodes_change(allowed_changes)
-                    if (editing && allowed_changes.some(change => change.type !== 'select' && change.type !== 'dimensions')) set_dirty(true)
                   }}
                   onEdgesChange={changes => {
                     const persisted_edge_ids = new Set(edges.map(edge => edge.id))
@@ -678,7 +686,6 @@ function Editor({ graph, module_types, mode, visible, can_edit, lock_state, lock
                     const filtered_changes = ignore_select_changes(store.getState().userSelectionRect) ? persisted_changes.filter(change => change.type !== 'select') : persisted_changes
                     const allowed_changes = editing ? filtered_changes : filtered_changes.filter(change => change.type === 'select')
                     on_edges_change(allowed_changes)
-                    if (editing && allowed_changes.some(change => change.type === 'remove')) set_dirty(true)
                   }}
                   onConnect={on_connect}
                   onReconnectStart={on_reconnect_start}

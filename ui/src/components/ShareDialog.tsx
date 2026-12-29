@@ -14,6 +14,7 @@ import {
   remove_merged_share,
   save_share_changes,
   share_delta,
+  share_changed,
   share_dialog_mode,
   share_filter_items,
   share_filter_visible,
@@ -81,7 +82,17 @@ function ShareDialogForm(props: { object_type: ObjectType; object_id: string; on
   const is_workflow = object_type === 'workflow'
   const mode = is_workflow ? 'manage' : response && share_dialog_mode(response, is_admin)
   const blocked = mode === 'blocked'
+  const draft_owner_id = object_type === 'workflow' && is_admin ? owner_id || null : saved_owner_id.current
+  const draft_shares = build_shares(all_access, user_order, user_access, draft_owner_id)
+  const saved_share_keys = (response?.shares ?? [])
+    .filter(share => share.user_id !== saved_owner_id.current)
+    .map(share => JSON.stringify([share.user_id, share.access]))
+    .sort()
+  const draft_share_keys = draft_shares.map(share => JSON.stringify([share.user_id, share.access])).sort()
+  const owner_changed = object_type === 'workflow' && is_admin && draft_owner_id !== saved_owner_id.current
+  const has_changes = Boolean(response && (owner_changed || JSON.stringify(saved_share_keys) !== JSON.stringify(draft_share_keys)))
   const disabled = loading || !data || saving || (!is_workflow && (!response || blocked))
+  const save_disabled = disabled || !has_changes
 
   useLayoutEffect(() => {
     mounted.current = true
@@ -144,7 +155,7 @@ function ShareDialogForm(props: { object_type: ObjectType; object_id: string; on
   }
 
   const save = async () => {
-    if (!data || disabled || !mode || mode === 'blocked' || pending_save.current) return
+    if (!data || disabled || !has_changes || !mode || mode === 'blocked' || pending_save.current) return
     const controller = is_workflow ? null : new AbortController()
     pending_save.current = controller
     set_saving(true)
@@ -187,7 +198,7 @@ function ShareDialogForm(props: { object_type: ObjectType; object_id: string; on
   return (
     <SlidePanel open title="Teilen" icon="users" on_close={close} body_class_name="share-dialog" actions={[
       { label: 'Abbrechen', icon: 'close', on_click: close },
-      { label: 'Speichern', icon: 'save', primary: true, on_click: save, disabled },
+      { label: 'Speichern', icon: 'save', primary: true, on_click: save, disabled: save_disabled },
     ]}>
       {object_type === 'workflow' && is_admin && (
         <div className="form-field share-dialog-owner">
@@ -351,9 +362,10 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
   const levels = share_levels_for('preset')
   const total = objects.length
   const blocked = Boolean(loaded && !is_admin && loaded.responses.some(response => response.share_blocked))
-  const disabled = loading || !loaded || saving || blocked
   const owners = owner_choice(loaded?.responses.map(response => response.owner) ?? [])
   const owner_changed = Boolean(owner_id) && owner_id !== owners.owner_id
+  const disabled = loading || !loaded || saving || blocked
+  const save_disabled = disabled || !share_changed(initial, edited, owner_changed)
   const delta = loaded ? share_delta(initial, edited) : { set: [], remove: [] }
   const changes = { set: delta.set.filter(share => !owner_changed || share.user_id !== owner_id), remove: delta.remove }
   const directory = loaded?.directory ?? []
@@ -528,7 +540,7 @@ function BatchShareDialog({ objects, on_close, on_changed }: BatchShareDialogPro
         { label: 'Entziehen', icon: 'trash', danger: true, on_click: save, disabled: saving },
       ] : [
         { label: 'Abbrechen', icon: 'close', on_click: close },
-        { label: 'Speichern', icon: 'save', primary: true, on_click: save, disabled },
+        { label: 'Speichern', icon: 'save', primary: true, on_click: save, disabled: save_disabled },
       ]}
     >
       {confirming_impact ? (

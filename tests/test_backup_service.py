@@ -13,6 +13,7 @@ from sqlalchemy import text
 
 from marathon.backup_archive import extract_backup, read_header
 from marathon.server import backup
+from marathon.server import config as server_config, microsoft365 as microsoft365_module
 from marathon.server.schedule import next_occurrence
 
 
@@ -531,11 +532,13 @@ def test_run_backup_without_configured_path_does_not_create_backup(db_engine, tm
     assert not (state_directory / "work").exists()
 
 
-def test_microsoft365_file_is_archived_when_present_and_omitted_when_missing(db_engine, tmp_path: Path):
+def test_microsoft365_file_is_archived_when_present_and_omitted_when_missing(db_engine, tmp_path: Path, monkeypatch):
     root = tmp_path / "root"
-    microsoft365 = root / ".data" / "microsoft365.json"
-    microsoft365.parent.mkdir(parents=True)
-    microsoft365.write_bytes(b'{"client_secret":"secret","refresh_token":"token"}')
+    microsoft365_file = root / ".data" / "microsoft365.json"
+    microsoft365_file.parent.mkdir(parents=True)
+    monkeypatch.setattr(server_config, "microsoft365_file", microsoft365_file, raising=False)
+    microsoft365_module.generate_certificate(1)
+    original_bytes = microsoft365_file.read_bytes()
 
     present_directory = tmp_path / "backups-present"
     present_result = _run_backup(db_engine, root, present_directory, password=None)
@@ -543,10 +546,10 @@ def test_microsoft365_file_is_archived_when_present_and_omitted_when_missing(db_
     with (present_directory / present_result["file"]).open("rb") as source:
         present_manifest = extract_backup(source, "", present_staged)
 
-    assert (present_staged / "files/microsoft365.json").read_bytes() == microsoft365.read_bytes()
+    assert (present_staged / "files/microsoft365.json").read_bytes() == original_bytes
     assert "files/microsoft365.json" in {item["path"] for item in present_manifest["files"]}
 
-    microsoft365.unlink()
+    microsoft365_file.unlink()
     missing_directory = tmp_path / "backups-missing"
     missing_result = _run_backup(db_engine, root, missing_directory, password=None)
     missing_staged = tmp_path / "restored-missing"

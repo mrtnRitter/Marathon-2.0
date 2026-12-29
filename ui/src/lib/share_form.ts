@@ -73,6 +73,17 @@ export function share_delta(
   return { set, remove }
 }
 
+
+/** Return whether the batch share draft differs from its loaded grants or owner. */
+export function share_changed(
+  initial: MergedShare[],
+  edited: { user_id: string | null; access: 'use' | 'mixed' }[],
+  owner_changed: boolean,
+): boolean {
+  const delta = share_delta(initial, edited)
+  return owner_changed || delta.set.length > 0 || delta.remove.length > 0
+}
+
 /** Resolve the dialog mode for preset and profile responses; only owners and admins reach the dialog. */
 export function share_dialog_mode(response: Pick<AccessShares, 'share_blocked'>, is_admin: boolean): ShareDialogMode {
   return response.share_blocked && !is_admin ? 'blocked' : 'manage'

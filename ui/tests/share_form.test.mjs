@@ -79,6 +79,24 @@ test('share_delta returns only new or changed choices and removed rows', () => {
   assert.deepEqual(share_form.share_delta(initial, initial), { set: [], remove: [] })
 })
 
+test('share_changed detects grant and owner changes but not reverted edits', () => {
+  const initial = [
+    { user_id: 'user_a', email: 'a@example.com', display_name: 'A', access: 'use' },
+  ]
+  const unchanged = [{ user_id: 'user_a', access: 'use' }]
+  assert.equal(share_form.share_changed(initial, unchanged, false), false)
+  assert.equal(share_form.share_changed(initial, [
+    ...unchanged,
+    { user_id: 'user_b', access: 'use' },
+  ], false), true)
+  assert.equal(share_form.share_changed([
+    { ...initial[0], access: 'mixed' },
+  ], unchanged, false), true)
+  assert.equal(share_form.share_changed(initial, [], false), true)
+  assert.equal(share_form.share_changed(initial, unchanged, true), true)
+  assert.equal(share_form.share_changed(initial, unchanged, false), false)
+})
+
 test('batch share dialog omits per-entry grant count hints', () => {
   const dialog = readFileSync(new URL('../src/components/ShareDialog.tsx', import.meta.url), 'utf8')
   const styles = readFileSync(new URL('../src/components/ShareDialog.css', import.meta.url), 'utf8')
@@ -287,8 +305,14 @@ async function share_panel(set_access_shares) {
     return panel.props
   }
   const save_action = () => render().actions.find(action => action.label === 'Speichern')
+  const enable_save = () => {
+    const props = render()
+    const use_all = find_child({ props: { children: props.children } }, node => node.props?.['aria-label'] === 'Verwendung')
+    if (!use_all) throw new Error('Freigabe-Auswahl „Verwendung“ nicht gefunden')
+    use_all.props.onClick()
+  }
   render()
-  return { state, render, save_action, unmount: () => cells.forEach(cell => cell?.dispose?.()) }
+  return { state, render, save_action, enable_save, unmount: () => cells.forEach(cell => cell?.dispose?.()) }
 }
 
 const flush_share_panel = () => new Promise(setImmediate)
@@ -297,6 +321,7 @@ test('share dialog resets saving after 30 seconds even if the PUT ignores abort'
   const pending = Promise.withResolvers()
   let signal
   const panel = await share_panel((_type, _id, _shares, options) => { signal = options?.signal; return pending.promise })
+  panel.enable_save()
   mock.timers.enable({ apis: ['setTimeout'] })
   const saving = panel.save_action().on_click()
   await flush_share_panel()
@@ -322,6 +347,7 @@ test('closing or unmounting aborts the share PUT and ignores its late answer', a
     const pending = Promise.withResolvers()
     let signal, finished = false
     const panel = await share_panel((_type, _id, _shares, options) => { signal = options?.signal; return pending.promise })
+    panel.enable_save()
     const saving = panel.save_action().on_click().then(() => { finished = true })
     await flush_share_panel()
     try {
@@ -405,6 +431,7 @@ test('closing the share dialog aborts fetch without a network error notification
     })
     const panel = await share_panel(set_access_shares)
     try {
+      panel.enable_save()
       const saving = panel.save_action().on_click()
       await flush_share_panel()
       panel.render().on_close()

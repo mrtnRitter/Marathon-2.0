@@ -1,4 +1,4 @@
-import type { Microsoft365Settings } from '../data/types'
+import type { Microsoft365Certificate, Microsoft365Settings } from '../data/types'
 
 export function microsoft365_status_text(settings: Microsoft365Settings): string {
   if (settings.error !== null) return settings.error
@@ -9,7 +9,32 @@ export function microsoft365_status_text(settings: Microsoft365Settings): string
 export function can_connect_microsoft365(settings: Microsoft365Settings): boolean {
   return settings.tenant_id.trim().length > 0
     && settings.client_id.trim().length > 0
-    && settings.secret_set
+    && settings.certificate !== null
+}
+
+function _local_certificate_date(iso: string): string {
+  const date = new Date(iso)
+  const day = String(date.getDate()).padStart(2, '0')
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  return `${day}.${month}.${date.getFullYear()}`
+}
+
+export function certificate_text(certificate: Microsoft365Certificate): string {
+  return `Gültig bis ${_local_certificate_date(certificate.expires_at)} · Fingerabdruck ${certificate.thumbprint}`
+}
+
+export function pending_certificate_text(certificate: Microsoft365Certificate): string {
+  return `Neues Zertifikat: gültig bis ${_local_certificate_date(certificate.expires_at)} · Fingerabdruck ${certificate.thumbprint}`
+}
+
+export const certificate_year_options: { value: 1 | 2 | 3; label: string }[] = [
+  { value: 1, label: '1 Jahr' },
+  { value: 2, label: '2 Jahre' },
+  { value: 3, label: '3 Jahre' },
+]
+
+export function generate_certificate_label(settings: Microsoft365Settings): string {
+  return settings.certificate === null ? 'Zertifikat erzeugen' : 'Neues Zertifikat erzeugen'
 }
 
 export function microsoft365_connect_label(settings: Microsoft365Settings): string {

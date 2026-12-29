@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 import marathon.restore as restore
+from marathon.server import config as server_config, microsoft365 as microsoft365_module
 
 
 # FUNC
@@ -93,7 +94,11 @@ def test_apply_restore_settings_restores_microsoft365_file(tmp_path, monkeypatch
     staged = root / ".data/restore/staged"
     microsoft365 = staged / "files/microsoft365.json"
     microsoft365.parent.mkdir(parents=True, exist_ok=True)
-    microsoft365.write_bytes(b'{"client_secret":"restored","refresh_token":"restored-token"}')
+    source_file = tmp_path / "source" / "microsoft365.json"
+    monkeypatch.setattr(server_config, "microsoft365_file", source_file, raising=False)
+    microsoft365_module.generate_certificate(1)
+    expected_bytes = source_file.read_bytes()
+    source_file.replace(microsoft365)
     manifest = json.loads((staged / "manifest.json").read_text(encoding="utf-8"))
     paths = [item["path"] for item in manifest["files"]] + ["files/microsoft365.json"]
     _write_manifest(staged, paths)
@@ -101,7 +106,7 @@ def test_apply_restore_settings_restores_microsoft365_file(tmp_path, monkeypatch
     result = restore.apply_restore(root, runner=lambda command, **kwargs: _run_success(command, kwargs, commands))
 
     assert result["ok"] is True
-    assert (root / ".data/microsoft365.json").read_bytes() == b'{"client_secret":"restored","refresh_token":"restored-token"}'
+    assert (root / ".data/microsoft365.json").read_bytes() == expected_bytes
     if os.name == "posix":
         assert (root / ".data/microsoft365.json").stat().st_mode & 0o777 == 0o600
 

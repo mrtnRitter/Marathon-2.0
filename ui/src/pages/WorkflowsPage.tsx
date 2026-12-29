@@ -26,6 +26,7 @@ import { name_taken, set_workflows_active, stop_workflows } from '../lib/workflo
 import { use_data } from '../data/use_data'
 import { can_pause_workflow, can_start_workflow, can_stop_workflow, open_asset_count, stop_confirm_text, stop_panel_title, workflow_cancel_action_icon, workflow_cancel_action_label, workflow_cancel_back_label, workflow_cancel_confirm_label } from '../lib/workflow_control'
 import { matches_workflow_filter, workflow_filter_items, type WorkflowFilter } from '../lib/workflow_filter'
+import { workflow_form_changed } from '../lib/workflow_form_changes'
 import { workflow_state_meta, asset_statuses } from '../theme/status'
 import type { ToolbarAction } from '../components/Toolbar'
 import './WorkflowsPage.css'
@@ -75,6 +76,8 @@ export function WorkflowsPage() {
   const selected_workflows = data?.filter(workflow => selected.includes(workflow.id)) ?? []
   const activate = selected_workflows.length === 0 || selected_workflows.some(can_start_workflow)
   const name_error = data && name_taken(data, form.name, editing?.id ?? null) ? workflow_name_taken_detail : server_name_error
+  const edited_workflow = editing ? data?.find(workflow => workflow.id === editing.id) ?? null : null
+  const editing_has_changes = Boolean(edited_workflow && typeof workflow_form_changed === 'function' && workflow_form_changed(form, edited_workflow))
 
   const open = () => selected[0] && navigate(`/workflows/${selected[0]}/modules`)
   const close_panel = () => { set_panel_open(false); set_save_lock_lost(null) }
@@ -297,7 +300,7 @@ export function WorkflowsPage() {
       <SlidePanel open={panel_open} title={editing ? 'Workflow-Eigenschaften' : 'Neuer Workflow'} icon="workflow"
         on_close={close_panel} actions={[
           { label: 'Abbrechen', icon: 'close', on_click: close_panel },
-          { label: 'Speichern', icon: 'save', primary: true, on_click: save, disabled: !form.name.trim() || saving || name_error !== null || schedule_error(form.schedule) !== null || (editing !== null && (!form_enabled || !edit_lock_token)) },
+          { label: 'Speichern', icon: 'save', primary: true, on_click: save, disabled: !form.name.trim() || saving || name_error !== null || schedule_error(form.schedule) !== null || (editing !== null && (!edited_workflow || !editing_has_changes || !form_enabled || !edit_lock_token)) },
         ]}>
         {editing && <EditLockNotice object_type="workflow" object_id={editing.id} state={lock_state} on_retry={retry} />}
         <FormField spec={name_field} value={form.name} disabled={saving || !form_enabled} error={name_error} on_change={value => { set_server_name_error(null); set_form(current => ({ ...current, name: String(value) })) }} />

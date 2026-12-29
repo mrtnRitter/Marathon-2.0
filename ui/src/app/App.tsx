@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { Sidebar } from '../components/Sidebar'
 import { ToastHost } from '../components/Toast'
+import { CertificateBanner } from '../components/CertificateBanner'
 import { ConnectionOverlay } from '../components/ConnectionOverlay'
 import { use_server_connected } from '../data/use_connection'
 import { routes } from './routes'
@@ -44,14 +45,17 @@ function AuthenticatedApp() {
   })
   return (
     <>
-      <div className="app" inert={!connected}>
-        <Sidebar collapsed={collapsed} on_toggle={toggle} />
-        <main className="app-main">
-          <Routes>
-            {routes.map(route => <Route key={route.path} path={route.path} element={route.element} />)}
-          </Routes>
-        </main>
-        <ToastHost />
+      <div className="app-frame">
+        <CertificateBanner />
+        <div className="app" inert={!connected}>
+          <Sidebar collapsed={collapsed} on_toggle={toggle} />
+          <main className="app-main">
+            <Routes>
+              {routes.map(route => <Route key={route.path} path={route.path} element={route.element} />)}
+            </Routes>
+          </main>
+          <ToastHost />
+        </div>
       </div>
       <ConnectionOverlay />
     </>

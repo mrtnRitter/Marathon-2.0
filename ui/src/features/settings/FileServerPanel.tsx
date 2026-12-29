@@ -4,6 +4,7 @@ import { Icon } from '../../components/Icon'
 import { SlidePanel } from '../../components/SlidePanel'
 import { check_file_server } from '../../data/api'
 import type { FileServerCheckResult, FileServerSettings, FileServerSettingsInput } from '../../data/types'
+import { file_server_changed } from '../../lib/file_servers'
 
 interface Props {
   open: boolean
@@ -93,7 +94,7 @@ export function FileServerPanel({ open, server, on_close, on_save }: Props) {
   return (
     <SlidePanel open={open} title={server ? 'Dateiserver bearbeiten' : 'Dateiserver hinzufügen'} icon="server" on_close={on_close} actions={[
       { label: 'Abbrechen', icon: 'close', on_click: on_close },
-      { label: 'Speichern', icon: 'save', primary: true, on_click: () => { void save() }, disabled: saving || name.trim() === '' || address.trim() === '' },
+      { label: 'Speichern', icon: 'save', primary: true, on_click: () => { void save() }, disabled: saving || name.trim() === '' || address.trim() === '' || (server !== null && !file_server_changed(server, { name, address, username, password, clear_password })) },
     ]}>
       <div className="form-field">
         <label className="form-field-label" htmlFor="file-server-name">Name</label>

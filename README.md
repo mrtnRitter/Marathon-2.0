@@ -285,16 +285,17 @@ Einmalig im Microsoft Entra Admin Center (Admin des Tenants):
 
 1. **App-Registrierungen → Neue Registrierung:** Name `Marathon`, „Nur Konten in diesem Organisationsverzeichnis“, Umleitungs-URI Plattform „Web“ = die „Rückleitungsadresse“ aus Marathon (`<öffentliche Adresse>/api/v1/settings/microsoft365/callback`).
 2. **API-Berechtigungen:** Microsoft Graph → Delegierte Berechtigungen → `Mail.Send` (dazu `openid`, `email`, `offline_access`). Verlangt das Popup später eine Admin-Zustimmung, hier „Administratorzustimmung erteilen“.
-3. **Zertifikate & Geheimnisse:** neuen geheimen Clientschlüssel anlegen und den *Wert* kopieren.
-4. **Übersicht:** „Verzeichnis-ID (Mandant)“ = Tenant-ID, „Anwendungs-ID (Client)“ = Client-ID.
+3. **Übersicht:** „Verzeichnis-ID (Mandant)“ = Tenant-ID, „Anwendungs-ID (Client)“ = Client-ID.
 
 In Marathon:
 
-- „Versandart“ = Microsoft 365, „Tenant-ID“ (ID oder Domain, z. B. `example.onmicrosoft.com`), „Client-ID“ und „Client-Secret“ eintragen und speichern.
+- „Versandart“ = Microsoft 365 wählen, Tenant-ID (ID oder Domain, z. B. `example.onmicrosoft.com`) und Client-ID eintragen und speichern. Unter „Zertifikat“ eine Laufzeit von 1, 2 oder 3 Jahren wählen, „Zertifikat erzeugen“ und danach „Herunterladen“.
+- Die heruntergeladene `.cer`-Datei in Entra unter **Zertifikate & Geheimnisse → Zertifikate → Zertifikat hochladen** hochladen und den Fingerabdruck mit dem in Marathon angezeigten vergleichen.
 - „Mit Microsoft 365 verbinden“ öffnet ein Popup: mit dem Dienstpostfach (z. B. `marathon@example.com`) anmelden, MFA bestätigen, Zugriff zulassen. Danach steht dort „Verbunden als marathon@example.com“.
 - Absender ist das verbundene Postfach mit seinem Anzeigenamen aus Microsoft 365. Gesendete Mails landen nicht in „Gesendete Elemente“.
-- Marathon erneuert die Anmeldung selbst (5 Minuten nach dem Start, dann täglich). Neu verbinden („Neu verbinden“) nur, wenn unter „Verbindung“ ein Fehler steht, z. B. nach Widerruf durch einen Admin. Läuft das Client-Secret ab, ein neues anlegen und eintragen.
-- Client-Secret und Anmeldung liegen nur in `.data/microsoft365.json` (im Backup enthalten), nicht im Repo. „Trennen“ entfernt die Anmeldung, das Secret bleibt.
+- Marathon erneuert die Anmeldung selbst (5 Minuten nach dem Start, dann täglich). Ab 30 Tagen vor dem Ablauf erscheint oben für alle angemeldeten Nutzer ein Banner; nach dem Ablauf erscheint ein Fehlerhinweis.
+- Zur Erneuerung „Neues Zertifikat erzeugen“ und „Herunterladen“, die `.cer`-Datei in Entra hochladen und in Marathon „Aktivieren“. Danach das alte Zertifikat in Entra löschen. Neu verbinden ist nicht nötig.
+- Zertifikate und Anmeldung liegen nur in `.data/microsoft365.json` (im Backup enthalten), nicht im Repo. „Trennen“ entfernt die Anmeldung, die Zertifikate bleiben.
 - Voraussetzung: Das Postfach hat eine Exchange-Online-Lizenz; der Server erreicht `login.microsoftonline.com` und `graph.microsoft.com` über Port 443.
 
 #### Testmail
@@ -780,7 +781,7 @@ Watchfolder → Transcode (3 Ausgänge) → je Ausgang Verschieben; „Original�
 
 ### Einstellungsseite
 
-Die Seite „Einstellungen“ speichert in die Datenbank. „Speichern“ steht ganz links in der Hauptmenüleiste (danach „Backup erstellen“, „Backup einspielen“, „Update einspielen“ und „Server neu starten“) und speichert alle Einstellungsabschnitte einschließlich Backup; nach Erfolg erscheint einmal „Gespeichert“.
+Die Seite „Einstellungen“ speichert in die Datenbank. „Speichern“ steht ganz links in der Hauptmenüleiste (danach „Backup erstellen“, „Backup einspielen“, „Update einspielen“ und „Server neu starten“) und speichert alle Einstellungsabschnitte einschließlich Backup; nach Erfolg erscheint einmal „Gespeichert“. „Speichern“ ist nur aktiv, wenn in mindestens einem Einstellungsabschnitt Änderungen vorliegen.
 
 | Einstellung | Bedeutung | Standard |
 |---|---|---|
@@ -799,7 +800,7 @@ Die Seite „Einstellungen“ speichert in die Datenbank. „Speichern“ steht 
 | Mailversand: Versandart | SMTP oder Microsoft 365 | SMTP |
 | Mailversand: Tenant-ID | Microsoft-365-Tenant als ID oder Domain | leer |
 | Mailversand: Client-ID | Anwendungs-ID der App-Registrierung | leer |
-| Mailversand: Client-Secret | Geheimer Clientschlüssel; nur lokal gespeichert, nicht im Repo | `.data/microsoft365.json` |
+| Mailversand: Zertifikat | Zertifikat für die Anmeldung bei Microsoft 365 (erzeugen, herunterladen, aktivieren); nur lokal gespeichert, nicht im Repo | `.data/microsoft365.json` |
 | Mailversand: Rückleitungsadresse | nur lesbar; in der App-Registrierung als Umleitungs-URI („Web“) eintragen | aus der öffentlichen Adresse |
 | Mailversand: Testmail an | Empfängeradresse für „Testmail senden“; verwendet die gespeicherten Einstellungen | kein Standard |
 
@@ -969,7 +970,7 @@ Befehle (mit sudo):
 
 ## Entwicklung
 
-Hinweise für Co-Agenten stehen in `AGENTS.md`. Änderungen an `ui/package.json` und `ui/package-lock.json` werden nicht über monarch geliefert; sie werden lokal mit npm vorgenommen.
+Hinweise für Co-Agenten stehen in `AGENTS.md`.
 
 [↑ Inhaltsverzeichnis](#inhaltsverzeichnis)
 

@@ -5,6 +5,7 @@ import { discard_module, module_baseline, module_discard_changed } from '../src/
 import * as jsx_runtime from 'react/jsx-runtime'
 import { transformSync } from 'rolldown/utils'
 import { button_class_name } from '../src/lib/button.ts'
+import { graph_changed } from '../src/features/workflow-editor/graph_changes.ts'
 import * as workflow_control from '../src/lib/workflow_control.ts'
 
 const read = path => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8')
@@ -150,7 +151,11 @@ function render_editor({ mode = 'edit', can_edit = true, actions_slot = {}, node
       ReactFlow: 'flow-stub', BackgroundVariant: {}, SelectionMode: {},
       useNodesState: initial_nodes => {
         if (node_state === null) node_state = initial_nodes
-        return [node_state, set_node_state, noop]
+        const apply_node_changes = changes => set_node_state(current => current.map(node => {
+          const change = changes.find(item => item.id === node.id && item.type === 'position' && item.position)
+          return change ? { ...node, position: change.position } : node
+        }))
+        return [node_state, set_node_state, apply_node_changes]
       }, useEdgesState: edges => { if (edge_state === null) edge_state = edges; return [edge_state, set_edge_state, noop] },
       useUpdateNodeInternals: () => noop, useReactFlow: () => ({}),
       useStoreApi: () => ({ getState: () => ({}) }), useStore: () => null,
@@ -172,9 +177,20 @@ function render_editor({ mode = 'edit', can_edit = true, actions_slot = {}, node
     './editor_types': { EditorActionsContext: { Provider }, EditorModeContext: { Provider } },
     './graph_mapping': {
       to_nodes: () => nodes, to_edges: () => initial_edges, locked_ids: () => new Set(),
+      to_graph_input: (base_version, graph_nodes, graph_edges) => ({
+        base_version,
+        modules: graph_nodes.map(node => ({
+          id: node.data.module.id, type_id: node.data.module.type_id, name: node.data.module.name,
+          description: node.data.module.description, position: node.position, settings: node.data.module.settings,
+          locked: node.data.module.locked,
+        })),
+        connections: graph_edges.map(edge => ({ source_module_id: edge.source,
+          source_output_id: edge.sourceHandle ?? '', target_module_id: edge.target })),
+      }),
       lock_edges: edges => edges, view_nodes: nodes => nodes,
     },
     './connections': { edge_view: (_editing, edge) => edge, reconnectable_edge_ids: () => new Set() },
+    './graph_changes': { graph_changed },
     './selection': { ignore_select_changes: () => false },
   })
   const render = (status, lock_token = status === 'held' ? 'test-token' : null) => {
@@ -185,7 +201,7 @@ function render_editor({ mode = 'edit', can_edit = true, actions_slot = {}, node
   }
   const make_dirty = () => {
     const flow = [...descendants(render('held'))].find(node => node.type === 'flow-stub')
-    flow.props.onNodesChange([{ type: 'position', id: 'module' }])
+    flow.props.onNodesChange([{ type: 'position', id: 'module', position: { x: 12, y: 20 } }])
   }
   return { render, make_dirty, actions: () => portals.get(actions_slot), settings_panel: () => [...descendants(render('held'))].find(node => node.type === 'settings-stub'), node_state: () => node_state, edge_state: () => edge_state }
 }
@@ -242,7 +258,9 @@ test('H1: editor actions show text and symbols in order, with Save highlighted',
 })
 
 test('H4: Save and Discard stay visible but disabled without an edit lock', () => {
-  const editor = render_editor()
+  const editor = render_editor({ nodes: [{ id: 'module', position: { x: 0, y: 20 }, data: { module: {
+    id: 'module', type_id: 'copy', name: 'Module', description: '', position: { x: 0, y: 20 }, settings: {}, locked: false,
+  } } }] })
   const assert_disabled = (expected, state) => {
     const actions = buttons(editor.actions())
     assert.equal(actions.length, 2, state)

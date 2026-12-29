@@ -2,7 +2,7 @@ import { get_local_presence_headers } from './local_worker'
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
 import { activity_query, default_activity_windows, type ActivityWindows } from '../lib/activity_rates'
-import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreCheck, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleNotice, ModuleType, NoticeModuleInput, ObjectEvent, ObjectType, PathMapping, Preset, PresetRevision, Profile, ProfileRef, FieldValue, ReprocessResult, Settings, SettingsInput, FileServerCheckInput, FileServerCheckResult, ShareAccess, SmtpSettings, SmtpSettingsInput, MailSettings, Microsoft365Settings, Microsoft365SettingsInput, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, WorkerPathMappings, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
+import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreCheck, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleNotice, ModuleType, NoticeModuleInput, ObjectEvent, ObjectType, PathMapping, Preset, PresetRevision, Profile, ProfileRef, FieldValue, ReprocessResult, Settings, SettingsInput, FileServerCheckInput, FileServerCheckResult, ShareAccess, SmtpSettings, SmtpSettingsInput, MailSettings, Microsoft365Settings, Microsoft365SettingsInput, Notices, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, WorkerPathMappings, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
 
 export type LocalPathCheck = { module_id: string; key: string; path: string; status: 'ok' | 'missing' | 'error'; message: string | null }
 export type BindLocalWorkerResult = { graph: WorkflowGraph; checks: LocalPathCheck[] }
@@ -471,7 +471,20 @@ export const disconnect_microsoft365 = async (): Promise<void> => {
   await request<null>('/settings/microsoft365/connection', { method: 'DELETE' })
 }
 
+export const generate_microsoft365_certificate = (years: 1 | 2 | 3): Promise<Microsoft365Settings> =>
+  request<Microsoft365Settings>('/settings/microsoft365/certificate', { method: 'POST', body: { years } }).then(data => data!)
+
+export const activate_microsoft365_certificate = (): Promise<Microsoft365Settings> =>
+  request<Microsoft365Settings>('/settings/microsoft365/certificate/activate', { method: 'POST' }).then(data => data!)
+
+export function microsoft365_certificate_url(slot: 'active' | 'pending'): string {
+  return `${api_base}/settings/microsoft365/certificate?slot=${slot}`
+}
+
 export const microsoft365_connect_url = `${api_base}/settings/microsoft365/connect`
+
+export const get_notices = (): Promise<Notices> =>
+  request<Notices>('/notices', { quiet: true }).then(data => data!)
 
 export const get_dashboard = (): Promise<DashboardData> => request<DashboardData>('/dashboard').then(data => data!)
 

@@ -19,6 +19,7 @@ import { use_server_connected } from '../data/use_connection'
 import { format_datetime, format_relative } from '../lib/format'
 import { can_delete, can_start, can_stop_drain, can_stop_now, worker_action_message, worker_display_order, worker_display_status, worker_status_title, worker_stop_confirm_text, worker_toggle_action } from '../lib/worker_actions'
 import { shown_skills } from '../lib/skills'
+import { worker_form_changed } from '../lib/worker_form_changes'
 import { clean_path_mappings, path_mappings_changed, platform_label, remove_path_mapping, update_path_mapping, uses_path_mappings } from '../lib/worker_path_mappings'
 import { worker_display_meta } from '../theme/status'
 import './WorkersPage.css'
@@ -270,6 +271,8 @@ export function WorkersPage() {
     count: workers?.filter(worker => worker_display_status(worker, connected) === status).length ?? 0,
   }))
   const none = selected_workers.length === 0
+  const has_worker_form_changes = Boolean(form && editing_worker && availability_config && initial_path_mappings && path_mappings
+    && worker_form_changed({ ...form, availability_config }, editing_worker, initial_path_mappings, path_mappings))
   const client_unavailable_title = client_info?.detail || (client_info_error ? 'Clientinformationen nicht verfügbar' : 'Clientinformationen werden geladen')
   const selected_toggle_action: 'start' | 'stop_drain' = selected_workers.length === 0 || selected_workers.some(can_start) ? 'start' : 'stop_drain'
 
@@ -297,7 +300,7 @@ export function WorkersPage() {
       <SlidePanel open={editing_worker !== null && form !== null} title={editing_worker?.name ?? ''} icon="server" on_close={close_panel}
         actions={[
           { label: read_only_panel ? 'Schließen' : 'Abbrechen', icon: 'close', on_click: close_panel, disabled: saving },
-          ...(!read_only_panel && is_admin ? [{ label: 'Speichern', icon: 'save', primary: true, on_click: save, disabled: !form?.name.trim() || !editing_worker || !form || saving || path_mappings_loading || !initial_path_mappings }] : []),
+          ...(!read_only_panel && is_admin ? [{ label: 'Speichern', icon: 'save', primary: true, on_click: save, disabled: !form?.name.trim() || !editing_worker || !form || saving || path_mappings_loading || !initial_path_mappings || !has_worker_form_changes }] : []),
         ]}>
         {editing_worker && form && (
           <FormSection title="Allgemein">

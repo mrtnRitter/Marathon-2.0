@@ -4,6 +4,9 @@ import io
 import json
 import os
 import threading
+import time
+import uuid
+from datetime import datetime, timezone
 from socket import timeout as SocketTimeout
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
@@ -18,7 +21,6 @@ from marathon.server import microsoft365
 TENANT_ID = "firma.onmicrosoft.com"
 CLIENT_ID = "client-id"
 ACCOUNT = "user@example.com"
-SECRET = "client-secret-value"
 REFRESH_TOKEN = "refresh-token-value"
 ACCESS_TOKEN = "access-token-value"
 
@@ -52,15 +54,12 @@ def setup_microsoft365(tmp_path, monkeypatch):
     monkeypatch.setattr(server_config, "microsoft365_file", tmp_path / ".data" / "microsoft365.json", raising=False)
     microsoft365.clear_connection()
     microsoft365.set_last_error(None)
-    microsoft365.write_client_secret(SECRET)
+    microsoft365.generate_certificate(1)
     path = server_config.microsoft365_file
-    value = json.loads(path.read_text(encoding="utf-8"))
-    value["refresh_token"] = REFRESH_TOKEN
-    path.write_text(json.dumps(value), encoding="utf-8")
+    microsoft365._update_data_bounded("refresh_token", REFRESH_TOKEN, microsoft365.request_timeout_s)
     yield path
     microsoft365.clear_connection()
     microsoft365.set_last_error(None)
-
 
 def _config(account=ACCOUNT):
     return Microsoft365Config(tenant_id=TENANT_ID, client_id=CLIENT_ID, account=account)
@@ -116,16 +115,21 @@ def test_exchange_code_persists_tokens_and_normalizes_account(setup_microsoft365
 
     assert account == "user@example.com"
     stored = json.loads(path.read_text(encoding="utf-8"))
-    assert stored == {"client_secret": SECRET, "refresh_token": REFRESH_TOKEN}
+    assert stored["refresh_token"] == REFRESH_TOKEN
+    assert "client_secret" not in stored
     method, url, headers, body, timeout = transport.calls[0]
     assert method == "POST"
     assert url.endswith("/firma.onmicrosoft.com/oauth2/v2.0/token")
     assert headers == {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}
-    assert _form_call(transport.calls[0]) == {
-        "grant_type": ["authorization_code"], "client_id": [CLIENT_ID], "client_secret": [SECRET],
-        "code": ["auth-code"], "redirect_uri": ["https://app.test/callback"],
-        "code_verifier": ["verifier"], "scope": [microsoft365.graph_scope],
-    }
+    form = _form_call(transport.calls[0])
+    assert form["grant_type"] == ["authorization_code"]
+    assert form["client_id"] == [CLIENT_ID]
+    assert form["client_assertion_type"] == ["urn:ietf:params:oauth:client-assertion-type:jwt-bearer"]
+    assert form["client_assertion"] and "client_secret" not in form
+    assert form["code"] == ["auth-code"]
+    assert form["redirect_uri"] == ["https://app.test/callback"]
+    assert form["code_verifier"] == ["verifier"]
+    assert form["scope"] == [microsoft365.graph_scope]
     assert 0 < timeout <= microsoft365.request_timeout_s
     assert microsoft365.access_token(_config()) == ACCESS_TOKEN
     assert microsoft365.last_error() is None
@@ -157,6 +161,9 @@ def test_access_token_cache_hit_force_refresh_and_rotation(setup_microsoft365):
     assert len(transport.calls) == 1
 
     assert microsoft365.access_token(_config(), transport=transport, force_refresh=True) == "new-access"
+    refreshed_form = _form_call(transport.calls[1])
+    assert refreshed_form["client_assertion_type"] == ["urn:ietf:params:oauth:client-assertion-type:jwt-bearer"]
+    assert refreshed_form["client_assertion"] and "client_secret" not in refreshed_form
     assert len(transport.calls) == 2
     assert json.loads(setup_microsoft365.read_text(encoding="utf-8"))["refresh_token"] == "rotated-refresh"
     assert _form_call(transport.calls[1])["refresh_token"] == [REFRESH_TOKEN]
@@ -173,8 +180,8 @@ def test_refresh_now_does_not_return_token(setup_microsoft365):
     ("error_body", "status", "expected"),
     [
         ({"error": "invalid_grant"}, 400, "Microsoft 365: Verbindung abgelaufen – bitte unter Einstellungen → Mailversand neu verbinden"),
-        ({"error": "invalid_client"}, 401, "Microsoft 365: Client-ID oder Client-Secret ungültig (Einstellungen → Mailversand)"),
-        ({"error": "unauthorized_client"}, 401, "Microsoft 365: Client-ID oder Client-Secret ungültig (Einstellungen → Mailversand)"),
+        ({"error": "invalid_client"}, 401, "Microsoft 365: Client-ID oder Zertifikat ungültig (Einstellungen → Mailversand)"),
+        ({"error": "unauthorized_client"}, 401, "Microsoft 365: Client-ID oder Zertifikat ungültig (Einstellungen → Mailversand)"),
         ({"error": "server_error"}, 500, "Microsoft 365: Anmeldung fehlgeschlagen (server_error)"),
         ({"error": "interaction_required"}, 400, "Microsoft 365: Anmeldung fehlgeschlagen (interaction_required)"),
         ({"error_description": "private response"}, 503, "Microsoft 365: Anmeldung fehlgeschlagen (HTTP 503)"),
@@ -188,7 +195,7 @@ def test_token_error_mapping_and_last_error(setup_microsoft365, error_body, stat
 
     assert str(error.value) == expected
     assert microsoft365.last_error() == expected
-    assert all(value not in str(error.value) for value in (SECRET, REFRESH_TOKEN, ACCESS_TOKEN))
+    assert all(value not in str(error.value) for value in (REFRESH_TOKEN, ACCESS_TOKEN))
 
 
 def test_missing_access_token_uses_http_status_message(setup_microsoft365):
@@ -197,48 +204,62 @@ def test_missing_access_token_uses_http_status_message(setup_microsoft365):
     assert microsoft365.last_error() == "Microsoft 365: Anmeldung fehlgeschlagen (HTTP 200)"
 
 
-def test_no_secret_and_not_connected_messages(setup_microsoft365):
-    setup_microsoft365.write_text("{}", encoding="utf-8")
-    with pytest.raises(microsoft365.Microsoft365Error, match=r"^Microsoft 365: Client-Secret fehlt \(Einstellungen → Mailversand\)$"):
-        microsoft365.access_token(_config())
-    assert microsoft365.last_error() == "Microsoft 365: Client-Secret fehlt (Einstellungen → Mailversand)"
+def test_cached_access_token_does_not_bypass_certificate_checks(setup_microsoft365):
+    config = _config()
+    microsoft365._store_access_token(config, "cached-token", 3600)
+    microsoft365._update_values_bounded(
+        {"certificate": None, "private_key": None}, microsoft365.request_timeout_s,
+    )
 
-    microsoft365.write_client_secret(SECRET)
+    with pytest.raises(microsoft365.Microsoft365Error, match=r"^Microsoft 365: Zertifikat fehlt \(Einstellungen → Mailversand\)$"):
+        microsoft365.access_token(config)
+
+    microsoft365.generate_certificate(1, now=datetime(2020, 1, 1, tzinfo=timezone.utc))
+    with pytest.raises(microsoft365.Microsoft365Error, match=r"^Microsoft 365: Zertifikat abgelaufen \(Einstellungen → Mailversand\)$"):
+        microsoft365.access_token(config)
+
+
+def test_certificate_missing_expired_and_not_connected_messages(setup_microsoft365):
+    microsoft365._update_values_bounded({"certificate": None, "private_key": None}, microsoft365.request_timeout_s)
+    with pytest.raises(microsoft365.Microsoft365Error, match=r"^Microsoft 365: Zertifikat fehlt \(Einstellungen → Mailversand\)$"):
+        microsoft365.access_token(_config())
+    assert microsoft365.last_error() == "Microsoft 365: Zertifikat fehlt (Einstellungen → Mailversand)"
+
+    microsoft365.generate_certificate(1, now=datetime(2020, 1, 1, tzinfo=timezone.utc))
+    with pytest.raises(microsoft365.Microsoft365Error, match=r"^Microsoft 365: Zertifikat abgelaufen \(Einstellungen → Mailversand\)$"):
+        microsoft365.access_token(_config())
+    assert microsoft365.last_error() == "Microsoft 365: Zertifikat abgelaufen (Einstellungen → Mailversand)"
+
+    microsoft365._update_values_bounded({"certificate": None, "private_key": None}, microsoft365.request_timeout_s)
+    microsoft365.generate_certificate(1)
     with pytest.raises(microsoft365.Microsoft365Error, match=r"^Microsoft 365: nicht verbunden \(Einstellungen → Mailversand\)$"):
         microsoft365.access_token(Microsoft365Config(tenant_id=TENANT_ID, client_id=CLIENT_ID, account=""))
 
-
-def test_invalid_json_file_is_empty_and_secret_field_preserved(setup_microsoft365):
+def test_invalid_json_is_empty_and_legacy_secret_is_ignored_on_next_write(setup_microsoft365):
     setup_microsoft365.write_text("{invalid", encoding="utf-8")
-    assert not microsoft365.client_secret_is_set()
+    assert microsoft365._read_data() == {}
     assert not microsoft365.refresh_token_is_set()
 
-    microsoft365.write_client_secret(SECRET)
-    microsoft365.exchange_code(_config(account=""), "code", "redirect", "verifier", transport=FakeTransport(_response(refresh_token="stored-refresh")))
-    microsoft365.write_client_secret("new-secret")
-    assert json.loads(setup_microsoft365.read_text(encoding="utf-8")) == {
-        "client_secret": "new-secret", "refresh_token": "stored-refresh",
-    }
+    setup_microsoft365.write_text(json.dumps({"client_secret": "legacy-value", "refresh_token": REFRESH_TOKEN}), encoding="utf-8")
+    assert microsoft365._read_data() == {"refresh_token": REFRESH_TOKEN}
+    microsoft365._update_values_bounded({"refresh_token": "stored-refresh"}, microsoft365.request_timeout_s)
+    assert json.loads(setup_microsoft365.read_text(encoding="utf-8")) == {"refresh_token": "stored-refresh"}
 
 
-def test_local_file_is_created_with_private_permissions(setup_microsoft365):
-    if os.name != "posix":
-        pytest.skip("POSIX file permissions only")
-    assert setup_microsoft365.stat().st_mode & 0o777 == 0o600
 
-
-def test_clear_connection_keeps_secret_and_clears_token_and_error(setup_microsoft365):
+def test_clear_connection_keeps_certificate_and_clears_token_and_error(setup_microsoft365):
     microsoft365.access_token(_config(), transport=FakeTransport(_response()))
     microsoft365.set_last_error("previous error")
+    before = microsoft365._read_data()
 
     microsoft365.clear_connection()
 
-    assert json.loads(setup_microsoft365.read_text(encoding="utf-8")) == {"client_secret": SECRET}
+    stored = json.loads(setup_microsoft365.read_text(encoding="utf-8"))
+    assert stored == {"certificate": before["certificate"], "private_key": before["private_key"]}
     assert not microsoft365.refresh_token_is_set()
     assert microsoft365.last_error() is None
     with pytest.raises(microsoft365.Microsoft365Error, match="nicht verbunden"):
         microsoft365.access_token(_config())
-
 
 def test_http_request_rejects_non_positive_timeout():
     with pytest.raises(microsoft365.Microsoft365Error, match="^Zeitlimit von 10 s überschritten$"):
@@ -348,20 +369,20 @@ def test_rotated_token_file_write_cannot_hold_return_unbounded(setup_microsoft36
     transport = FakeTransport(_response(refresh_token="rotated-refresh"))
     result = []
     thread = threading.Thread(
-        target=lambda: result.append(microsoft365.access_token(_config(), transport=transport, timeout_s=0.1)),
+        target=lambda: result.append(microsoft365.access_token(_config(), transport=transport, timeout_s=0.7)),
         daemon=True,
     )
     thread.start()
     try:
         assert started.wait(timeout=1)
-        thread.join(timeout=0.6)
+        thread.join(timeout=0.9)
         assert not thread.is_alive()
         assert result == [ACCESS_TOKEN]
 
         later_result = []
         def write_secret():
             try:
-                microsoft365._update_data_bounded("client_secret", "new-secret", 1.0)
+                microsoft365._update_data_bounded("refresh_token", "later-refresh", 1.0)
             except BaseException as error:  # surfaced below as test failure
                 later_result.append(error)
             else:
@@ -378,9 +399,7 @@ def test_rotated_token_file_write_cannot_hold_return_unbounded(setup_microsoft36
     later_writer.join(timeout=1)
     assert not later_writer.is_alive()
     assert later_result == [None]
-    assert json.loads(setup_microsoft365.read_text(encoding="utf-8")) == {
-        "client_secret": "new-secret", "refresh_token": "rotated-refresh",
-    }
+    assert json.loads(setup_microsoft365.read_text(encoding="utf-8"))["refresh_token"] == "later-refresh"
 
 
 def test_clear_connection_timeout_clears_cache_and_releases_writer(setup_microsoft365, monkeypatch):
@@ -408,20 +427,21 @@ def test_clear_connection_timeout_clears_cache_and_releases_writer(setup_microso
     finally:
         release.set()
     assert finished.wait(timeout=1)
-    microsoft365._update_data_bounded("client_secret", "new-secret", 1.0)
-    assert json.loads(setup_microsoft365.read_text(encoding="utf-8")) == {"client_secret": "new-secret"}
+    microsoft365._update_data_bounded("refresh_token", "later-refresh", 1.0)
+    assert json.loads(setup_microsoft365.read_text(encoding="utf-8"))["refresh_token"] == "later-refresh"
 
 
 def test_safe_error_message_hides_stored_and_cached_credentials(setup_microsoft365):
     microsoft365._store_access_token(_config(), "private-access-token", 3600)
+    private_key = microsoft365._read_data()["private_key"]
+    assertion = "private-client-assertion"
 
     message = microsoft365.safe_error_message(
-        f"{SECRET} {REFRESH_TOKEN} private-access-token private-code private-verifier",
-        ("private-code", "private-verifier"),
+        f"{private_key} {REFRESH_TOKEN} private-access-token private-code private-verifier {assertion}",
+        ("private-code", "private-verifier", assertion),
     )
 
-    assert message == "[geschützt] [geschützt] [geschützt] [geschützt] [geschützt]"
-
+    assert message == " ".join("[geschützt]" for _ in range(6))
 
 def test_refresh_lock_is_released_after_token_error(setup_microsoft365):
     failed = FakeTransport((400, b'{"error":"invalid_grant"}'))
@@ -430,3 +450,201 @@ def test_refresh_lock_is_released_after_token_error(setup_microsoft365):
 
     assert microsoft365.access_token(_config(), transport=FakeTransport(_response()), force_refresh=True) == ACCESS_TOKEN
     assert microsoft365.last_error() is None
+
+
+def _decode_jwt_part(value):
+    return json.loads(base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)))
+
+
+def test_generate_certificate_creates_active_rsa_certificate(setup_microsoft365):
+    microsoft365._update_values_bounded(
+        {"certificate": None, "private_key": None, "pending_certificate": None, "pending_private_key": None},
+        microsoft365.request_timeout_s,
+    )
+    now = datetime(2027, 6, 7, 8, 9, 10, 987654, tzinfo=timezone.utc)
+
+    assert microsoft365.generate_certificate(1, now=now) == "active"
+
+    certificate = microsoft365.x509.load_pem_x509_certificate(microsoft365.certificate_pem().encode())
+    info = microsoft365.certificate_info()
+    private_key = microsoft365.serialization.load_pem_private_key(
+        microsoft365._read_data()["private_key"].encode(), password=None,
+    )
+    assert info.thumbprint == hashlib.sha1(certificate.public_bytes(microsoft365.serialization.Encoding.DER)).hexdigest().upper()
+    assert info.expires_at == datetime(2028, 6, 7, 8, 9, 10, tzinfo=timezone.utc)
+    assert isinstance(private_key, microsoft365.rsa.RSAPrivateKey)
+    assert private_key.key_size == 2048
+    assert private_key.public_key().public_numbers().e == 65537
+    assert microsoft365.certificate_is_set()
+    assert microsoft365.certificate_pem().startswith("-----BEGIN CERTIFICATE-----")
+    assert "PRIVATE KEY" not in microsoft365.certificate_pem()
+    if os.name == "posix":
+        assert setup_microsoft365.stat().st_mode & 0o777 == 0o600
+
+
+def test_generate_certificate_uses_active_slot_when_stored_pair_is_unreadable(setup_microsoft365):
+    microsoft365._update_values_bounded(
+        {"certificate": "unreadable", "private_key": None, "pending_certificate": None, "pending_private_key": None},
+        microsoft365.request_timeout_s,
+    )
+
+    assert microsoft365.generate_certificate(1) == "active"
+    assert microsoft365.certificate_info("active") is not None
+    assert microsoft365.certificate_info("pending") is None
+
+
+def test_second_certificate_is_pending_and_third_replaces_pending(setup_microsoft365):
+    active_before = microsoft365.certificate_pem("active")
+
+    assert microsoft365.generate_certificate(1) == "pending"
+    first_pending = microsoft365.certificate_pem("pending")
+    assert microsoft365.generate_certificate(2) == "pending"
+    assert microsoft365.certificate_pem("active") == active_before
+    assert microsoft365.certificate_pem("pending") != first_pending
+    assert microsoft365.certificate_info("pending") is not None
+    assert microsoft365.certificate_slots == ("active", "pending")
+
+
+def test_activate_pending_preserves_refresh_token_and_token_cache(setup_microsoft365):
+    refresh_before = microsoft365._read_data()["refresh_token"]
+    microsoft365.generate_certificate(1)
+    pending_before = microsoft365.certificate_pem("pending")
+    microsoft365._store_access_token(_config(), "cached-token", 3600)
+
+    assert microsoft365.activate_pending_certificate() is True
+
+    assert microsoft365.certificate_pem("active") == pending_before
+    assert microsoft365.certificate_info("pending") is None
+    assert "pending_certificate" not in microsoft365._read_data()
+    assert "pending_private_key" not in microsoft365._read_data()
+    assert microsoft365._read_data()["refresh_token"] == refresh_before
+    assert microsoft365.access_token(_config()) == "cached-token"
+
+
+def test_activate_without_pending_certificate_returns_false(setup_microsoft365):
+    before = microsoft365._read_data()
+
+    assert microsoft365.activate_pending_certificate() is False
+    assert microsoft365._read_data() == before
+
+
+def test_certificate_expiry_handles_leap_day(setup_microsoft365):
+    microsoft365._update_values_bounded(
+        {"certificate": None, "private_key": None}, microsoft365.request_timeout_s,
+    )
+
+    assert microsoft365.generate_certificate(
+        1, now=datetime(2028, 2, 29, 12, 34, 56, 999999, tzinfo=timezone.utc),
+    ) == "active"
+    assert microsoft365.certificate_info().expires_at == datetime(2029, 2, 28, 12, 34, 56, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("years", [0, 4])
+def test_generate_certificate_rejects_unsupported_years(setup_microsoft365, years):
+    with pytest.raises(ValueError, match="^Microsoft 365: Laufzeit muss 1, 2 oder 3 Jahre sein$"):
+        microsoft365.generate_certificate(years)
+
+
+def test_client_assertion_header_payload_and_pss_signature(setup_microsoft365):
+    assertion = microsoft365._client_assertion(_config(), now=1_800_000_000)
+    encoded_header, encoded_payload, encoded_signature = assertion.split(".")
+    header = _decode_jwt_part(encoded_header)
+    payload = _decode_jwt_part(encoded_payload)
+    signature = base64.urlsafe_b64decode(encoded_signature + "=" * (-len(encoded_signature) % 4))
+    certificate = microsoft365.x509.load_pem_x509_certificate(microsoft365.certificate_pem().encode())
+    der = certificate.public_bytes(microsoft365.serialization.Encoding.DER)
+
+    assert header == {
+        "alg": "PS256", "typ": "JWT",
+        "x5t#S256": base64.urlsafe_b64encode(hashlib.sha256(der).digest()).decode().rstrip("="),
+    }
+    assert payload == {
+        "aud": microsoft365._token_url(_config()), "iss": CLIENT_ID, "sub": CLIENT_ID,
+        "jti": payload["jti"], "iat": 1_800_000_000, "nbf": 1_800_000_000,
+        "exp": 1_800_000_600,
+    }
+    assert uuid.UUID(payload["jti"]).version == 4
+    certificate.public_key().verify(
+        signature, f"{encoded_header}.{encoded_payload}".encode("ascii"),
+        microsoft365.padding.PSS(
+            mgf=microsoft365.padding.MGF1(microsoft365.hashes.SHA256()), salt_length=32,
+        ),
+        microsoft365.hashes.SHA256(),
+    )
+
+
+def test_client_assertion_is_fresh_for_each_request(setup_microsoft365):
+    first = _decode_jwt_part(microsoft365._client_assertion(_config()).split(".")[1])
+    second = _decode_jwt_part(microsoft365._client_assertion(_config()).split(".")[1])
+
+    assert first["jti"] != second["jti"]
+
+
+def test_assertion_and_private_key_are_hidden_from_token_errors(setup_microsoft365):
+    private_key = microsoft365._read_data()["private_key"]
+
+    class AssertionErrorTransport:
+        def __call__(self, method, url, headers, body, timeout_s):
+            assertion = parse_qs(body.decode())["client_assertion"][0]
+            return 400, json.dumps({"error": assertion}).encode()
+
+    with pytest.raises(microsoft365.Microsoft365Error) as error:
+        microsoft365.access_token(_config(), transport=AssertionErrorTransport(), force_refresh=True)
+
+    assert "eyJ" not in str(error.value)
+    assert private_key not in str(error.value)
+    assert microsoft365.last_error() == str(error.value)
+
+def test_certificate_slot_validation_and_storage_errors(setup_microsoft365, monkeypatch):
+    for getter in (microsoft365.certificate_info, microsoft365.certificate_pem):
+        with pytest.raises(ValueError, match="^Microsoft 365: slot muss active oder pending sein$"):
+            getter("other")
+    original_write = microsoft365._write_data
+    original_timeout = microsoft365.request_timeout_s
+    monkeypatch.setattr(microsoft365, "request_timeout_s", 0.02)
+    assert microsoft365._file_writer_lock.acquire(timeout=1)
+    try:
+        with pytest.raises(microsoft365.Microsoft365Error, match="^Microsoft 365: Zertifikat konnte nicht gespeichert werden$"):
+            microsoft365.generate_certificate(1)
+    finally:
+        microsoft365._file_writer_lock.release()
+    monkeypatch.setattr(microsoft365, "request_timeout_s", original_timeout)
+    monkeypatch.setattr(microsoft365, "_write_data", lambda _values: (_ for _ in ()).throw(OSError("no write")))
+    with pytest.raises(microsoft365.Microsoft365Error, match="^Microsoft 365: Zertifikat konnte nicht gespeichert werden$"):
+        microsoft365.generate_certificate(1)
+    monkeypatch.setattr(microsoft365, "_write_data", original_write)
+    microsoft365.generate_certificate(1)
+    monkeypatch.setattr(microsoft365, "_write_data", lambda _values: (_ for _ in ()).throw(OSError("no write")))
+    with pytest.raises(microsoft365.Microsoft365Error, match="^Microsoft 365: Zertifikat konnte nicht gespeichert werden$"):
+        microsoft365.activate_pending_certificate()
+    monkeypatch.setattr(microsoft365, "_write_data", original_write)
+
+
+def test_concurrent_certificate_generation_selects_one_active(setup_microsoft365):
+    microsoft365._update_values_bounded(
+        {"certificate": None, "private_key": None, "pending_certificate": None, "pending_private_key": None},
+        microsoft365.request_timeout_s,
+    )
+    barrier = threading.Barrier(3)
+    results = []
+    failures = []
+
+    def generate():
+        try:
+            barrier.wait(timeout=2)
+            results.append(microsoft365.generate_certificate(1))
+        except BaseException as error:
+            failures.append(error)
+
+    threads = [threading.Thread(target=generate, daemon=True) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    barrier.wait(timeout=2)
+    for thread in threads:
+        thread.join(timeout=10)
+
+    assert all(not thread.is_alive() for thread in threads)
+    assert not failures
+    assert sorted(results) == ["active", "pending"]
+    assert microsoft365.certificate_info("active") is not None
+    assert microsoft365.certificate_info("pending") is not None

@@ -12,11 +12,20 @@ import ssl
 import tempfile
 import threading
 import time
+import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
+
+from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.x509.oid import NameOID
 
 from marathon.server import config as server_config
 from marathon.server.config import Microsoft365Config
@@ -38,6 +47,18 @@ Transport = Callable[[str, str, dict[str, str], bytes | None, float], tuple[int,
 
 
 # FUNC
+@dataclass(frozen=True)
+class CertificateInfo:
+    """Public certificate fingerprint and its UTC expiration time."""
+
+    thumbprint: str
+    expires_at: datetime
+
+
+certificate_slots = ("active", "pending")
+_data_keys = ("certificate", "private_key", "pending_certificate", "pending_private_key", "refresh_token")
+
+
 class Microsoft365Error(Exception):
     """An OAuth failure with a message safe to show to administrators."""
 
@@ -57,7 +78,7 @@ def _read_data() -> dict[str, str]:
         return {}
     if not isinstance(value, dict):
         return {}
-    return {key: item for key in ("client_secret", "refresh_token") if isinstance((item := value.get(key)), str)}
+    return {key: item for key in _data_keys if isinstance((item := value.get(key)), str)}
 
 
 def _write_data(values: dict[str, str]) -> None:
@@ -85,27 +106,35 @@ def _write_data(values: dict[str, str]) -> None:
         raise
 
 
-def _update_data(key: str, value: str | None) -> None:
-    with _file_lock:
-        values = _read_data()
+def _merge_values(values: dict[str, str], changes: dict[str, str | None]) -> None:
+    for key, value in changes.items():
+        if key not in _data_keys:
+            continue
         if value is None:
             values.pop(key, None)
         else:
             values[key] = value
+
+
+def _update_values(changes: dict[str, str | None]) -> None:
+    with _file_lock:
+        values = _read_data()
+        _merge_values(values, changes)
         _write_data(values)
 
 
-def _update_data_bounded(key: str, value: str | None, timeout_s: float) -> None:
+def _run_file_operation_bounded(operation: Callable[[], object], timeout_s: float) -> object:
     deadline = time.monotonic() + timeout_s
     remaining = deadline - time.monotonic()
     if remaining <= 0 or not _file_writer_lock.acquire(timeout=remaining):
         raise _timeout_error()
     completed = threading.Event()
+    results: list[object] = []
     errors: list[BaseException] = []
 
     def write() -> None:
         try:
-            _update_data(key, value)
+            results.append(operation())
         except BaseException as error:
             errors.append(error)
         finally:
@@ -123,6 +152,15 @@ def _update_data_bounded(key: str, value: str | None, timeout_s: float) -> None:
         raise _timeout_error()
     if errors:
         raise errors[0]
+    return results[0]
+
+
+def _update_values_bounded(changes: dict[str, str | None], timeout_s: float) -> None:
+    _run_file_operation_bounded(lambda: _update_values(changes), timeout_s)
+
+
+def _update_data_bounded(key: str, value: str | None, timeout_s: float) -> None:
+    _update_values_bounded({key: value}, timeout_s)
 
 
 def _warn_refresh_token_write(error: BaseException) -> None:
@@ -168,7 +206,7 @@ def _token_error(status: int, body: bytes, secrets_to_hide: tuple[str, ...]) -> 
     if error == "invalid_grant":
         message = "Microsoft 365: Verbindung abgelaufen – bitte unter Einstellungen → Mailversand neu verbinden"
     elif error in ("invalid_client", "unauthorized_client"):
-        message = "Microsoft 365: Client-ID oder Client-Secret ungültig (Einstellungen → Mailversand)"
+        message = "Microsoft 365: Client-ID oder Zertifikat ungültig (Einstellungen → Mailversand)"
     else:
         detail = _safe_error_code(error, secrets_to_hide) if error else f"HTTP {status}"
         message = f"Microsoft 365: Anmeldung fehlgeschlagen ({detail})"
@@ -271,9 +309,171 @@ def http_request(method: str, url: str, headers: dict[str, str], body: bytes | N
         raise Microsoft365Error(f"Microsoft 365 nicht erreichbar ({type(error).__name__})") from error
 
 
-def client_secret_is_set() -> bool:
-    """Return whether the local Microsoft 365 client secret is available."""
-    return bool(_read_data().get("client_secret"))
+def _validate_certificate_slot(slot: str) -> None:
+    if slot not in certificate_slots:
+        raise ValueError("Microsoft 365: slot muss active oder pending sein")
+
+
+def _certificate_pair(data: dict[str, str], slot: str) -> tuple[x509.Certificate, rsa.RSAPrivateKey] | None:
+    certificate = data.get("certificate" if slot == "active" else "pending_certificate")
+    private_key = data.get("private_key" if slot == "active" else "pending_private_key")
+    if not certificate or not private_key:
+        return None
+    try:
+        parsed_certificate = x509.load_pem_x509_certificate(certificate.encode("ascii"))
+        parsed_key = serialization.load_pem_private_key(private_key.encode("ascii"), password=None)
+        public_key = parsed_certificate.public_key()
+        if not isinstance(public_key, rsa.RSAPublicKey) or not isinstance(parsed_key, rsa.RSAPrivateKey):
+            return None
+        encoding = serialization.Encoding.DER
+        format = serialization.PublicFormat.SubjectPublicKeyInfo
+        if public_key.public_bytes(encoding, format) != parsed_key.public_key().public_bytes(encoding, format):
+            return None
+    except (ValueError, TypeError, UnicodeError, UnsupportedAlgorithm):
+        return None
+    return parsed_certificate, parsed_key
+
+
+def _certificate_info(data: dict[str, str], slot: str) -> CertificateInfo | None:
+    pair = _certificate_pair(data, slot)
+    if pair is None:
+        return None
+    certificate, _private_key = pair
+    expires_at = getattr(certificate, "not_valid_after_utc", None)
+    if expires_at is None:
+        expires_at = certificate.not_valid_after.replace(tzinfo=timezone.utc)
+    expires_at = expires_at.astimezone(timezone.utc).replace(microsecond=0)
+    der = certificate.public_bytes(serialization.Encoding.DER)
+    return CertificateInfo(hashlib.sha1(der).hexdigest().upper(), expires_at)
+
+
+def _certificate_error(data: dict[str, str], *, now: datetime | None = None) -> Microsoft365Error | None:
+    info = _certificate_info(data, "active")
+    if info is None:
+        return Microsoft365Error("Microsoft 365: Zertifikat fehlt (Einstellungen → Mailversand)")
+    current = now or datetime.now(timezone.utc)
+    if info.expires_at <= current.astimezone(timezone.utc):
+        return Microsoft365Error("Microsoft 365: Zertifikat abgelaufen (Einstellungen → Mailversand)")
+    return None
+
+
+def _certificate_validity_start(now: datetime | None) -> datetime:
+    current = datetime.now(timezone.utc) if now is None else now
+    if current.tzinfo is None or current.utcoffset() is None:
+        current = current.replace(tzinfo=timezone.utc)
+    return current.astimezone(timezone.utc).replace(microsecond=0)
+
+
+def _certificate_expiry(start: datetime, years: int) -> datetime:
+    try:
+        return start.replace(year=start.year + years)
+    except ValueError:
+        return start.replace(year=start.year + years, day=28)
+
+
+def _write_certificate_pair(certificate_pem: str, private_key_pem: str, timeout_s: float) -> str:
+    def write_generated() -> str:
+        with _file_lock:
+            values = _read_data()
+            slot = "active" if _certificate_pair(values, "active") is None else "pending"
+            prefix = "" if slot == "active" else "pending_"
+            _merge_values(values, {f"{prefix}certificate": certificate_pem, f"{prefix}private_key": private_key_pem})
+            _write_data(values)
+            return slot
+    return _run_file_operation_bounded(write_generated, timeout_s)
+
+
+def generate_certificate(years: int, *, now: datetime | None = None) -> str:
+    """Create a self-signed certificate in the active or pending slot."""
+    if not isinstance(years, int) or isinstance(years, bool) or years not in (1, 2, 3):
+        raise ValueError("Microsoft 365: Laufzeit muss 1, 2 oder 3 Jahre sein")
+    starts_at = _certificate_validity_start(now)
+    expires_at = _certificate_expiry(starts_at, years)
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Marathon Microsoft 365")])
+    certificate = (
+        x509.CertificateBuilder().subject_name(subject).issuer_name(subject)
+        .public_key(private_key.public_key()).serial_number(x509.random_serial_number())
+        .not_valid_before(starts_at).not_valid_after(expires_at).sign(private_key, hashes.SHA256())
+    )
+    certificate_pem = certificate.public_bytes(serialization.Encoding.PEM).decode("ascii")
+    private_key_pem = private_key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
+    ).decode("ascii")
+    try:
+        return _write_certificate_pair(certificate_pem, private_key_pem, request_timeout_s)
+    except Exception as error:
+        raise Microsoft365Error("Microsoft 365: Zertifikat konnte nicht gespeichert werden") from error
+
+
+def activate_pending_certificate() -> bool:
+    """Make the valid pending certificate active without changing tokens."""
+    def activate() -> bool:
+        with _file_lock:
+            values = _read_data()
+            if _certificate_pair(values, "pending") is None:
+                return False
+            changes = {
+                "certificate": values["pending_certificate"], "private_key": values["pending_private_key"],
+                "pending_certificate": None, "pending_private_key": None,
+            }
+            _merge_values(values, changes)
+            _write_data(values)
+            return True
+    try:
+        return _run_file_operation_bounded(activate, request_timeout_s)
+    except Exception as error:
+        raise Microsoft365Error("Microsoft 365: Zertifikat konnte nicht gespeichert werden") from error
+
+
+def certificate_info(slot: str = "active") -> CertificateInfo | None:
+    """Return a certificate fingerprint and UTC expiry when its key is present."""
+    _validate_certificate_slot(slot)
+    return _certificate_info(_read_data(), slot)
+
+
+def certificate_pem(slot: str = "active") -> str | None:
+    """Return only the public certificate PEM for a readable certificate pair."""
+    _validate_certificate_slot(slot)
+    data = _read_data()
+    if _certificate_pair(data, slot) is None:
+        return None
+    return data["certificate" if slot == "active" else "pending_certificate"]
+
+
+def certificate_is_set() -> bool:
+    """Return whether a readable active certificate has its matching private key."""
+    return certificate_info("active") is not None
+
+
+def _client_assertion(config: Microsoft365Config, *, now: float | None = None) -> str:
+    """Create a short-lived PS256 client assertion for the active certificate."""
+    current = int(time.time() if now is None else now)
+    data = _read_data()
+    certificate_error = _certificate_error(data, now=datetime.fromtimestamp(current, timezone.utc))
+    if certificate_error is not None:
+        raise certificate_error
+    pair = _certificate_pair(data, "active")
+    if pair is None:
+        raise Microsoft365Error("Microsoft 365: Zertifikat fehlt (Einstellungen → Mailversand)")
+    certificate, private_key = pair
+    der = certificate.public_bytes(serialization.Encoding.DER)
+    header = {
+        "alg": "PS256", "typ": "JWT",
+        "x5t#S256": base64.urlsafe_b64encode(hashlib.sha256(der).digest()).decode("ascii").rstrip("="),
+    }
+    payload = {
+        "aud": _token_url(config), "iss": config.client_id, "sub": config.client_id,
+        "jti": str(uuid.uuid4()), "iat": current, "nbf": current, "exp": current + 600,
+    }
+    def encode(value: dict[str, object]) -> str:
+        compact = json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        return base64.urlsafe_b64encode(compact).decode("ascii").rstrip("=")
+    signing_input = f"{encode(header)}.{encode(payload)}"
+    signature = private_key.sign(
+        signing_input.encode("ascii"), padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32), hashes.SHA256(),
+    )
+    return f"{signing_input}.{base64.urlsafe_b64encode(signature).decode('ascii').rstrip('=')}"
 
 
 def refresh_token_is_set() -> bool:
@@ -281,18 +481,10 @@ def refresh_token_is_set() -> bool:
     return bool(_read_data().get("refresh_token"))
 
 
-def write_client_secret(secret: str) -> None:
-    """Atomically save the client secret while preserving the refresh token."""
-    try:
-        _update_data_bounded("client_secret", secret, request_timeout_s)
-    except Exception as error:
-        raise Microsoft365Error("Microsoft 365: Client-Secret konnte nicht gespeichert werden") from error
-
-
 def clear_connection() -> None:
-    """Remove the saved refresh token, retaining the client secret."""
+    """Remove the saved refresh token while retaining certificates."""
     try:
-        _update_data_bounded("refresh_token", None, request_timeout_s)
+        _update_values_bounded({"refresh_token": None}, request_timeout_s)
     finally:
         with _cache_lock:
             _token_cache.clear()
@@ -335,14 +527,17 @@ def exchange_code(
 ) -> str:
     """Exchange an authorization code, store tokens, and return its account."""
     started = time.monotonic()
-    secret = _read_data().get("client_secret", "")
-    sensitive = (secret, code, code_verifier)
     try:
-        if not secret:
-            raise Microsoft365Error("Microsoft 365: Client-Secret fehlt (Einstellungen → Mailversand)")
+        data = _read_data()
+        certificate_error = _certificate_error(data)
+        if certificate_error is not None:
+            raise certificate_error
+        assertion = _client_assertion(config)
+        sensitive = (assertion, code, code_verifier)
         status, payload, body = _token_payload(config, {
             "grant_type": "authorization_code", "client_id": config.client_id,
-            "client_secret": secret, "code": code, "redirect_uri": redirect_uri,
+            "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+            "client_assertion": assertion, "code": code, "redirect_uri": redirect_uri,
             "code_verifier": code_verifier, "scope": graph_scope,
         }, transport=transport, timeout_s=timeout_s - (time.monotonic() - started))
         _token_failure(status, payload, body, sensitive + (
@@ -355,7 +550,7 @@ def exchange_code(
             raise Microsoft365Error(f"Microsoft 365: Anmeldung fehlgeschlagen (HTTP {status})")
         remaining = timeout_s - (time.monotonic() - started)
         try:
-            _update_data_bounded("refresh_token", refresh_token, remaining)
+            _update_values_bounded({"refresh_token": refresh_token}, remaining)
         except Microsoft365Error:
             raise
         except OSError as error:
@@ -377,12 +572,13 @@ def access_token(
 ) -> str:
     """Return a cached access token or refresh it within the supplied time budget."""
     started = time.monotonic()
-    secret = _read_data().get("client_secret", "")
-    refresh_token = _read_data().get("refresh_token", "")
-    sensitive = (secret, refresh_token)
+    data = _read_data()
+    refresh_token = data.get("refresh_token", "")
+    sensitive = (refresh_token,)
     try:
-        if not secret:
-            raise Microsoft365Error("Microsoft 365: Client-Secret fehlt (Einstellungen → Mailversand)")
+        certificate_error = _certificate_error(data)
+        if certificate_error is not None:
+            raise certificate_error
         if not config.account or not refresh_token:
             raise Microsoft365Error("Microsoft 365: nicht verbunden (Einstellungen → Mailversand)")
         if not force_refresh:
@@ -399,19 +595,23 @@ def access_token(
                 if cached is not None:
                     set_last_error(None)
                     return cached
-            secret = _read_data().get("client_secret", "")
-            refresh_token = _read_data().get("refresh_token", "")
-            sensitive = (secret, refresh_token)
-            if not secret:
-                raise Microsoft365Error("Microsoft 365: Client-Secret fehlt (Einstellungen → Mailversand)")
+            data = _read_data()
+            refresh_token = data.get("refresh_token", "")
+            sensitive = (refresh_token,)
+            certificate_error = _certificate_error(data)
+            if certificate_error is not None:
+                raise certificate_error
             if not refresh_token:
                 raise Microsoft365Error("Microsoft 365: nicht verbunden (Einstellungen → Mailversand)")
+            assertion = _client_assertion(config)
+            sensitive = (assertion, refresh_token)
             remaining = timeout_s - (time.monotonic() - started)
             if remaining <= 0:
                 raise _timeout_error()
             status, payload, body = _token_payload(config, {
                 "grant_type": "refresh_token", "client_id": config.client_id,
-                "client_secret": secret, "refresh_token": refresh_token, "scope": graph_scope,
+                "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+                "client_assertion": assertion, "refresh_token": refresh_token, "scope": graph_scope,
             }, transport=transport, timeout_s=remaining)
             secrets_to_hide = sensitive + tuple(
                 value for value in (payload.get("access_token"), payload.get("refresh_token")) if isinstance(value, str)
@@ -422,7 +622,7 @@ def access_token(
             if isinstance(rotated, str) and rotated:
                 remaining = timeout_s - (time.monotonic() - started)
                 try:
-                    _update_data_bounded("refresh_token", rotated, remaining)
+                    _update_values_bounded({"refresh_token": rotated}, remaining)
                 except Exception as error:
                     _warn_refresh_token_write(error)
             _store_access_token(config, token, payload.get("expires_in", 0))

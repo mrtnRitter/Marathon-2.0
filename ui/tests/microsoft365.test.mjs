@@ -2,15 +2,20 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   can_connect_microsoft365,
+  certificate_text,
+  certificate_year_options,
+  generate_certificate_label,
   microsoft365_connect_label,
   microsoft365_status_text,
+  pending_certificate_text,
   watch_popup,
 } from '../src/lib/microsoft365.ts'
 
 const settings = (overrides = {}) => ({
   tenant_id: 'tenant',
   client_id: 'client',
-  secret_set: true,
+  certificate: { thumbprint: 'ABC123', expires_at: new Date(2025, 0, 2, 12).toISOString() },
+  pending_certificate: null,
   redirect_uri: 'https://example.test/callback',
   account: 'admin@example.test',
   connected: false,
@@ -44,11 +49,11 @@ test('microsoft365_status_text prioritizes errors, then connected status', () =>
   assert.equal(microsoft365_status_text(settings()), 'Nicht verbunden')
 })
 
-test('can_connect_microsoft365 requires tenant, client, and saved secret', () => {
+test('can_connect_microsoft365 requires tenant, client, and an active certificate', () => {
   assert.equal(can_connect_microsoft365(settings()), true)
   assert.equal(can_connect_microsoft365(settings({ tenant_id: '' })), false)
   assert.equal(can_connect_microsoft365(settings({ client_id: '' })), false)
-  assert.equal(can_connect_microsoft365(settings({ secret_set: false })), false)
+  assert.equal(can_connect_microsoft365(settings({ certificate: null })), false)
 })
 
 test('microsoft365_connect_label changes when already connected', () => {
@@ -112,4 +117,21 @@ test('watch_popup keeps watching if reading popup.closed throws', () => {
   timer.tick()
   assert.equal(calls, 0)
   assert.equal(timer.intervals.size, 1)
+})
+
+test('certificate text uses the local date and fingerprint for active and pending certificates', () => {
+  const certificate = { thumbprint: 'ABC123', expires_at: new Date(2025, 0, 2, 12).toISOString() }
+  assert.equal(certificate_text(certificate), 'Gültig bis 02.01.2025 · Fingerabdruck ABC123')
+  assert.equal(pending_certificate_text(certificate), 'Neues Zertifikat: gültig bis 02.01.2025 · Fingerabdruck ABC123')
+})
+
+test('certificate generation label, options, and connection state follow certificate presence', () => {
+  assert.equal(generate_certificate_label(settings()), 'Neues Zertifikat erzeugen')
+  assert.equal(generate_certificate_label(settings({ certificate: null })), 'Zertifikat erzeugen')
+  assert.deepEqual(certificate_year_options, [
+    { value: 1, label: '1 Jahr' },
+    { value: 2, label: '2 Jahre' },
+    { value: 3, label: '3 Jahre' },
+  ])
+  assert.equal(can_connect_microsoft365(settings({ tenant_id: '', certificate: null })), false)
 })

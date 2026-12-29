@@ -170,7 +170,7 @@ export function BackupSection({ backup, disabled }: { backup: BackupController; 
             <input id="backup-password-confirmation" className="input" type="password" autoComplete="new-password" value={password_confirmation} disabled={busy} onChange={event => set_password_confirmation(event.target.value)} />
           </div>
         </div>
-        <Button label="Passwort speichern" variant="primary" disabled={busy} on_click={() => { void save_password() }} />
+        <Button label="Passwort speichern" variant="primary" disabled={busy || password === ''} on_click={() => { void save_password() }} />
       </>}
       <SlidePanel open={remove_panel_open} title="Backup-Passwort entfernen?" icon="close" on_close={() => set_remove_panel_open(false)} actions={[
         { label: 'Abbrechen', icon: 'close', on_click: () => set_remove_panel_open(false) },

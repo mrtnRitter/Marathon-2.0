@@ -636,20 +636,29 @@ export interface MailSettings {
   method: MailMethod
 }
 
+export interface Microsoft365Certificate {
+  thumbprint: string
+  expires_at: string
+}
+
 export interface Microsoft365Settings {
   tenant_id: string
   client_id: string
-  secret_set: boolean
   redirect_uri: string
   account: string
   connected: boolean
   error: string | null
+  certificate: Microsoft365Certificate | null
+  pending_certificate: Microsoft365Certificate | null
 }
 
 export interface Microsoft365SettingsInput {
   tenant_id: string
   client_id: string
-  client_secret: string | null
+}
+
+export interface Notices {
+  mail_certificate_expires_at: string | null
 }
 
 export interface WorkflowInput {

@@ -34,6 +34,7 @@ export function WorkerControlPage() {
   const refresh_in_flight = useRef(false)
   const mutation_in_flight = useRef(false)
   const mutation_generation = useRef(0)
+  const availability_changed = Boolean(worker && availability && JSON.stringify(availability) !== JSON.stringify(worker.availability_config))
 
   useEffect(() => {
     let active = true
@@ -156,7 +157,7 @@ export function WorkerControlPage() {
   }
 
   const save_availability = async () => {
-    if (!availability || busy || mutation_in_flight.current) return
+    if (!availability || !availability_changed || busy || mutation_in_flight.current) return
     mutation_in_flight.current = true
     set_busy('availability')
     set_error(null)
@@ -233,7 +234,7 @@ export function WorkerControlPage() {
           }} />}
           <div className="worker-control-save">
             {saved && <span role="status">Gespeichert</span>}
-            <Button label="Speichern" icon="save" variant="primary" disabled={Boolean(busy) || !availability} on_click={() => { void save_availability() }} />
+            <Button label="Speichern" icon="save" variant="primary" disabled={Boolean(busy) || !availability || !availability_changed} on_click={() => { void save_availability() }} />
           </div>
         </section>
         <ConfirmDialog

@@ -69,7 +69,6 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - **E93** Hinweis – ab 30 Tagen vor dem Ablauf, nur in der angemeldeten Oberfläche, nicht auf der Anmeldeseite; das Banner verdeckt nichts, der übrige Rahmen beginnt darunter – Fremde erfahren nichts über den Server, kein Inhalt wird verdeckt
 - **E94** Hinweis – „ändere die Versandart“ statt „ändere die Methode“ – mit F86 bleibt SMTP die einzige andere Methode
 - **E95** B5 – gilt für Knöpfe, die einen bestehenden Stand speichern; Anlegen, sofort wirkende Aktionen und Neuladen sind ausgenommen, eine zurückgenommene Änderung zählt nicht als Änderung – sonst wären „Anlegen“ und Neuladen ohne Eingabe gesperrt
-- [ ] Umsetzung laut `docs/spec/access.md` („Mailversand über Microsoft 365“), `docs/spec/ui.md` („Hinweis zum Zertifikat“) und `docs/spec/ui-rules.md` (B5); Stand in `.monarch/tasks.md`
 
 ### Release Modul „Wenn“ (Weiche)
 

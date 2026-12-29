@@ -1,7 +1,19 @@
-import type { FileServerCheckResult, FileServerSettingsInput } from '../data/types'
+import type { FileServerCheckResult, FileServerSettings, FileServerSettingsInput } from '../data/types'
 import type { FileServer } from './file_browser'
 
 export const max_file_servers = 20
+
+
+export function file_server_changed(
+  server: FileServerSettings,
+  draft: { name: string; address: string; username: string; password: string; clear_password: boolean },
+): boolean {
+  return draft.name.trim() !== server.name
+    || draft.address.trim() !== server.address
+    || draft.username.trim() !== server.username
+    || draft.password !== ''
+    || draft.clear_password
+}
 
 export function clean_servers(rows: { name: string; address: string }[]): FileServer[] {
   return rows
