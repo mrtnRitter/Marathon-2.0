@@ -16,7 +16,7 @@ Eine Datei je Backup im Backup-Ordner: `marathon-backup-<rolle>-<YYYYMMDDTHHMMSS
 | `settings.json` | alle Zeilen der Tabelle `settings` als Objekt `{key: value}` | Einstellungen |
 | `files/local.toml` | `config/marathon.local.toml` | Einstellungen |
 | `files/smtp.pass` | `.data/smtp.pass` | Einstellungen |
-| `files/microsoft365.json` | `.data/microsoft365.json` (Client-Secret und Refresh-Token für Microsoft 365) | Einstellungen |
+| `files/microsoft365.json` | `.data/microsoft365.json` (Zertifikate mit privaten Schlüsseln und Refresh-Token für Microsoft 365) | Einstellungen |
 | `files/cert/caddy/…` | `.cert/caddy/` (Stammzertifikat, Schlüssel, Zertifikate des mitgelieferten Proxys) | Einstellungen |
 | `files/client/…` | `.data/client/` (`MarathonWorker.exe`, `client.json`) | Einstellungen |
 | `files/signing/package_ed25519.pem` | nur Dev: `.data/signing/package_ed25519.pem` | Einstellungen |

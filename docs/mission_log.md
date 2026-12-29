@@ -58,6 +58,19 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - **E76** Hinweise auf neue Stände – ein ausgeblendetes `_preset` unterdrückt den Preset-Hinweis nicht, weder in der Liste noch im Editor (Martin)
 - Entschieden: Die Fachlogik aus `TOOLBOX`, Searcher und `ES-ARK-API` wird als Marathon-Code nachgebaut, ohne Abhängigkeit auf diese Tools (Martin); neue Fremdpakete kommen mit Kern und Worker-Client oder als Zusatzprogramm (Entscheidung Dev & Prod: neue Abhängigkeiten = Kern-Update)
 
+### Release Microsoft 365 per Zertifikat & Speichern nur mit Änderungen
+
+- **F86** Mailversand – Microsoft 365 meldet sich nur noch per Zertifikat an; das Client-Secret entfällt ohne Abwärtskompatibilität – nur so kann Marathon vor dem Ablauf warnen (Martin)
+- **F87** Zertifikat – die Laufzeit wählt der Admin beim Erzeugen (1, 2 oder 3 Jahre); der private Schlüssel liegt in `.data/microsoft365.json` und damit im Backup, wie heute Passwörter und Secrets (Martin)
+- **F88** Hinweis – Banner oben über allen Inhalten, nicht wegklickbar, auch für Nutzer: vor dem Ablauf „läuft in … Tagen ab und muss erneuert werden“, danach „abgelaufen“ mit „Zertifikat erneuern oder Versandart ändern“ (Martin)
+- **F89** Bedienung – Speichern- und Aktualisieren-Knöpfe sind überall nur aktiv, wenn es Änderungen gibt (Martin; `docs/spec/ui-rules.md`, B5)
+- **E91** Zertifikat – eigenes, selbst signiertes Schlüsselpaar (RSA 2048, Anmeldung per PS256-Assertion), getrennt vom HTTPS-Zertifikat – anderer Zweck, eigene Laufzeit
+- **E92** Zertifikat – das erste Zertifikat ist sofort aktiv, jedes weitere wartet als „neues Zertifikat“ auf „Aktivieren“ – so lässt es sich vorher in Entra hochladen, ohne dass der Versand ausfällt
+- **E93** Hinweis – ab 30 Tagen vor dem Ablauf, nur in der angemeldeten Oberfläche, nicht auf der Anmeldeseite; das Banner verdeckt nichts, der übrige Rahmen beginnt darunter – Fremde erfahren nichts über den Server, kein Inhalt wird verdeckt
+- **E94** Hinweis – „ändere die Versandart“ statt „ändere die Methode“ – mit F86 bleibt SMTP die einzige andere Methode
+- **E95** B5 – gilt für Knöpfe, die einen bestehenden Stand speichern; Anlegen, sofort wirkende Aktionen und Neuladen sind ausgenommen, eine zurückgenommene Änderung zählt nicht als Änderung – sonst wären „Anlegen“ und Neuladen ohne Eingabe gesperrt
+- [ ] Umsetzung laut `docs/spec/access.md` („Mailversand über Microsoft 365“), `docs/spec/ui.md` („Hinweis zum Zertifikat“) und `docs/spec/ui-rules.md` (B5); Stand in `.monarch/tasks.md`
+
 ### Release Modul „Wenn“ (Weiche)
 
 - [ ] Weiche nach Metadaten und Dateisystem, z. B. `ffe_tafel`, Kollektion, Präfix des Identifiers, `veritone_id` vorhanden, Datei vorhanden
