@@ -46,7 +46,8 @@ Die Anmelde-Mail hat Betreff „<code> ist Dein Marathon-Code“ und Text „Dei
 - RSA 2048 (Exponent 65537), Signatur SHA-256, Subject und Issuer `CN=Marathon Microsoft 365`, zufällige Seriennummer. Gültig ab der Erzeugung bis zum selben Kalendertag und derselben Uhrzeit (UTC) nach 1, 2 oder 3 Jahren; aus dem 29. Februar wird der 28. Februar. Zertifikat als PEM, privater Schlüssel als unverschlüsseltes PKCS#8-PEM.
 - **Erzeugen:** Gibt es kein aktives Zertifikat (`certificate`), wird das neue sofort aktiv. Sonst wird es das neue Zertifikat (`pending_certificate`) und ersetzt ein vorhandenes neues.
 - **Aktivieren:** Das neue Zertifikat ersetzt das aktive; das bisherige aktive entfällt.
-- Erzeugen und Aktivieren lassen Konto, Refresh-Token und Access-Token unverändert; ein Neu-Verbinden ist nicht nötig.
+- **Löschen:** Entfernt Zertifikat und Schlüssel eines Platzes (aktiv oder neu); der andere Platz bleibt. Ohne aktives Zertifikat schlägt jede Anmeldung mit „Zertifikat fehlt“ fehl, und es erscheint kein Hinweis zum Ablauf – das Setup ist dann unvollständig (Martin, F91).
+- Erzeugen, Aktivieren und Löschen lassen Konto und Refresh-Token unverändert; nach Erzeugen und Aktivieren ist kein Neu-Verbinden nötig.
 - Angaben je Zertifikat: `thumbprint` = SHA-1 der DER-Form, hexadezimal in Großbuchstaben ohne Trennzeichen (so zeigt Entra den Fingerabdruck); `expires_at` = Ablauf als ISO 8601 in UTC mit `Z`, sekundengenau, z. B. `2027-12-29T10:15:00Z`. Ein nicht lesbares Zertifikat oder ein fehlender zugehöriger Schlüssel gilt als fehlend.
 
 **Anmeldung am Token-Endpunkt** (Client-Assertion nach RFC 7523). Jede Anfrage an `https://login.microsoftonline.com/<tenant_id>/oauth2/v2.0/token` sendet statt eines Secrets `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` und `client_assertion=<JWT>`, jedes Mal neu erzeugt:
@@ -62,6 +63,8 @@ Die Anmelde-Mail hat Betreff „<code> ist Dein Marathon-Code“ und Text „Dei
 `POST /api/v1/settings/microsoft365/certificate` (nur Admins) nimmt `{years}` an und erzeugt ein Zertifikat (siehe „Zertifikat“). `years` ist 1, 2 oder 3, sonst `422` „Microsoft 365: Laufzeit muss 1, 2 oder 3 Jahre sein“. Ein Schreibfehler der Datei ergibt `500` „Microsoft 365: Zertifikat konnte nicht gespeichert werden“. Die Antwort entspricht `GET`.
 
 `POST /api/v1/settings/microsoft365/certificate/activate` (nur Admins) aktiviert das neue Zertifikat. Ohne neues Zertifikat `409` „Microsoft 365: kein neues Zertifikat vorhanden“; Schreibfehler `500` wie beim Erzeugen. Die Antwort entspricht `GET`.
+
+`DELETE /api/v1/settings/microsoft365/certificate?slot=active|pending` (nur Admins, Standard `active`) löscht das Zertifikat dieses Platzes. Ohne Zertifikat in diesem Platz `404` „Microsoft 365: kein Zertifikat vorhanden“; ein anderer `slot` `422` „Microsoft 365: slot muss active oder pending sein“; ein Schreibfehler `500` „Microsoft 365: Zertifikat konnte nicht gelöscht werden“. Die Antwort entspricht `GET`.
 
 `GET /api/v1/settings/microsoft365/certificate?slot=active|pending` (nur Admins, Standard `active`) liefert das Zertifikat (nur den öffentlichen Teil) als PEM mit `Content-Type: application/x-pem-file`, `Content-Disposition: attachment; filename="marathon-microsoft365-<JJJJMMTT des Ablaufs>.cer"` und `Cache-Control: no-store`. Ohne Zertifikat in diesem Platz `404` „Microsoft 365: kein Zertifikat vorhanden“; ein anderer `slot` `422` „Microsoft 365: slot muss active oder pending sein“.
 
@@ -92,14 +95,14 @@ Die Prüfungen auf Zertifikat stehen vor der Prüfung auf Konto und Refresh-Toke
 
 **Oberfläche** (Einstellungen → Mailversand): Oben steht „Versandart“ mit „SMTP“ und „Microsoft 365“. Bei SMTP erscheinen die bisherigen Felder. Bei Microsoft 365 erscheinen „Tenant-ID“ (Platzhalter „z. B. firma.onmicrosoft.com“), „Client-ID“ (Platzhalter „00000000-0000-0000-0000-000000000000“), „Zertifikat“, „Rückleitungsadresse“ (nur lesbar, Hilfe „In der App-Registrierung als Umleitungs-URI für „Web“ eintragen“) und „Verbindung“.
 
-„Zertifikat“ zeigt:
+„Zertifikat“ zeigt eine Liste, oben das aktive, darunter das neue Zertifikat; ohne beide „Kein Zertifikat“ (Martin, F90):
 
-- ohne aktives Zertifikat „Kein Zertifikat“, sonst „Gültig bis <TT.MM.JJJJ> · Fingerabdruck <thumbprint>“ (Datum in lokaler Zeit) und den Knopf „Herunterladen“ (`download`, lädt `…/certificate?slot=active`);
-- gibt es ein neues Zertifikat, darunter „Neues Zertifikat: gültig bis <TT.MM.JJJJ> · Fingerabdruck <thumbprint>“ mit „Herunterladen“ (`download`, `slot=pending`) und „Aktivieren“;
-- eine Zeile mit der Auswahl „Laufzeit“ („1 Jahr“, „2 Jahre“, „3 Jahre“; Standard „1 Jahr“) und dem Knopf „Zertifikat erzeugen“ (`plus`; mit aktivem Zertifikat „Neues Zertifikat erzeugen“);
-- die Hilfe „Zertifikat herunterladen und in der App-Registrierung unter „Zertifikate & Geheimnisse“ → „Zertifikate“ hochladen. Ein neues Zertifikat erst nach dem Hochladen aktivieren.“
+- Jeder Eintrag ist eine Zeile `<thumbprint> · gültig bis <TT.MM.JJJJ>` (Datum in lokaler Zeit) mit den Knöpfen „Herunterladen“ (`download`, lädt `…/certificate?slot=active` bzw. `slot=pending`) und „Löschen“ (`trash`, rotes Symbol); beim neuen Zertifikat steht dazwischen „Aktivieren“. Passen die Knöpfe nicht mehr hinter den Text, stehen sie linksbündig in der Zeile darunter.
+- Darunter steht der Knopf „Zertifikat erzeugen“ (`plus`), gesperrt, solange es ein neues Zertifikat gibt oder die Auswahl offen ist. Ein Klick blendet darunter die Auswahl „Laufzeit“ („1 Jahr“, „2 Jahre“, „3 Jahre“; Standard „1 Jahr“) mit „OK“ und „Abbrechen“ ein. „OK“ erzeugt das Zertifikat, schließt die Auswahl, und das Zertifikat erscheint als Eintrag in der Liste; „Abbrechen“ schließt die Auswahl ohne Erzeugen.
+- „Löschen“ öffnet die Rückfrage „Zertifikat löschen?“ mit „Zertifikat <thumbprint> löschen? In der App-Registrierung bleibt es eingetragen; dort löschst Du es selbst.“, beim aktiven Zertifikat ergänzt um „ Ohne aktives Zertifikat funktioniert der Mailversand über Microsoft 365 nicht.“, dazu „Abbrechen“ und „Löschen“ (rot).
+- Die Hilfe „Zertifikat herunterladen und in der App-Registrierung unter „Zertifikate & Geheimnisse“ → „Zertifikate“ hochladen. Ein neues Zertifikat erst nach dem Hochladen aktivieren.“
 
-„Zertifikat erzeugen“ und „Aktivieren“ wirken sofort, nicht über „Speichern“, und melden „Zertifikat erzeugt“ bzw. „Zertifikat aktiviert“. Sie übernehmen aus der Antwort nur `certificate` und `pending_certificate`; ungespeicherte Eingaben der Seite bleiben erhalten. Danach und nach „Speichern“ lädt die Oberfläche den Hinweis zum Ablauf neu.
+„Zertifikat erzeugen“ (über „OK“), „Aktivieren“ und „Löschen“ wirken sofort, nicht über „Speichern“, und melden „Zertifikat erzeugt“, „Zertifikat aktiviert“ bzw. „Zertifikat gelöscht“. Sie übernehmen aus der Antwort nur `certificate` und `pending_certificate`; ungespeicherte Eingaben der Seite bleiben erhalten. Danach und nach „Speichern“ lädt die Oberfläche den Hinweis zum Ablauf neu.
 
 „Verbindung“ zeigt den Fehler aus `error`, sonst „Verbunden als <konto>“, sonst „Nicht verbunden“, dazu den Knopf „Mit Microsoft 365 verbinden“ (verbunden: „Neu verbinden“), den Knopf „Trennen“ (nur verbunden) und die Hilfe „Verwendet die gespeicherten Einstellungen“. „Verbinden“ ist nur mit gespeicherter Tenant-ID, Client-ID und aktivem Zertifikat aktiv und öffnet `…/connect` in einem Popup (520 × 720). Blockiert der Browser das Popup: „Popup wurde blockiert – bitte Popups für Marathon erlauben“. Die Seite prüft alle 500 ms, ob das Popup geschlossen ist (höchstens 10 Minuten), lädt dann den Status neu und meldet bei Erfolg „Microsoft 365 verbunden“. „Speichern“ speichert Versandart und Microsoft-365-Felder zusammen mit den übrigen Einstellungen. „Testmail an“ und „Testmail senden“ gelten für beide Versandarten.
 

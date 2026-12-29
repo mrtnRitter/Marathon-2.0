@@ -289,12 +289,13 @@ Einmalig im Microsoft Entra Admin Center (Admin des Tenants):
 
 In Marathon:
 
-- „Versandart“ = Microsoft 365 wählen, Tenant-ID (ID oder Domain, z. B. `example.onmicrosoft.com`) und Client-ID eintragen und speichern. Unter „Zertifikat“ eine Laufzeit von 1, 2 oder 3 Jahren wählen, „Zertifikat erzeugen“ und danach „Herunterladen“.
+- „Versandart“ = Microsoft 365 wählen, Tenant-ID (ID oder Domain, z. B. `example.onmicrosoft.com`) und Client-ID eintragen und speichern. Unter „Zertifikat“ „Zertifikat erzeugen“ wählen, eine Laufzeit von 1, 2 oder 3 Jahren wählen, „OK“ und danach beim Zertifikat „Herunterladen“.
 - Die heruntergeladene `.cer`-Datei in Entra unter **Zertifikate & Geheimnisse → Zertifikate → Zertifikat hochladen** hochladen und den Fingerabdruck mit dem in Marathon angezeigten vergleichen.
 - „Mit Microsoft 365 verbinden“ öffnet ein Popup: mit dem Dienstpostfach (z. B. `marathon@example.com`) anmelden, MFA bestätigen, Zugriff zulassen. Danach steht dort „Verbunden als marathon@example.com“.
 - Absender ist das verbundene Postfach mit seinem Anzeigenamen aus Microsoft 365. Gesendete Mails landen nicht in „Gesendete Elemente“.
 - Marathon erneuert die Anmeldung selbst (5 Minuten nach dem Start, dann täglich). Ab 30 Tagen vor dem Ablauf erscheint oben für alle angemeldeten Nutzer ein Banner; nach dem Ablauf erscheint ein Fehlerhinweis.
-- Zur Erneuerung „Neues Zertifikat erzeugen“ und „Herunterladen“, die `.cer`-Datei in Entra hochladen und in Marathon „Aktivieren“. Danach das alte Zertifikat in Entra löschen. Neu verbinden ist nicht nötig.
+- Zur Erneuerung erneut „Zertifikat erzeugen“ und „OK“, beim neuen Zertifikat „Herunterladen“, die `.cer`-Datei in Entra hochladen und in Marathon „Aktivieren“. Danach das alte Zertifikat in Entra löschen. Neu verbinden ist nicht nötig.
+- „Löschen“ entfernt ein Zertifikat nur aus Marathon, nicht aus Entra. Ohne aktives Zertifikat funktioniert der Versand über Microsoft 365 nicht, und es erscheint kein Banner.
 - Zertifikate und Anmeldung liegen nur in `.data/microsoft365.json` (im Backup enthalten), nicht im Repo. „Trennen“ entfernt die Anmeldung, die Zertifikate bleiben.
 - Voraussetzung: Das Postfach hat eine Exchange-Online-Lizenz; der Server erreicht `login.microsoftonline.com` und `graph.microsoft.com` über Port 443.
 
@@ -800,7 +801,7 @@ Die Seite „Einstellungen“ speichert in die Datenbank. „Speichern“ steht 
 | Mailversand: Versandart | SMTP oder Microsoft 365 | SMTP |
 | Mailversand: Tenant-ID | Microsoft-365-Tenant als ID oder Domain | leer |
 | Mailversand: Client-ID | Anwendungs-ID der App-Registrierung | leer |
-| Mailversand: Zertifikat | Zertifikat für die Anmeldung bei Microsoft 365 (erzeugen, herunterladen, aktivieren); nur lokal gespeichert, nicht im Repo | `.data/microsoft365.json` |
+| Mailversand: Zertifikat | Zertifikat für die Anmeldung bei Microsoft 365 (erzeugen, herunterladen, aktivieren, löschen); nur lokal gespeichert, nicht im Repo | `.data/microsoft365.json` |
 | Mailversand: Rückleitungsadresse | nur lesbar; in der App-Registrierung als Umleitungs-URI („Web“) eintragen | aus der öffentlichen Adresse |
 | Mailversand: Testmail an | Empfängeradresse für „Testmail senden“; verwendet die gespeicherten Einstellungen | kein Standard |
 

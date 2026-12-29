@@ -70,6 +70,15 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - **E94** Hinweis – „ändere die Versandart“ statt „ändere die Methode“ – mit F86 bleibt SMTP die einzige andere Methode
 - **E95** B5 – gilt für Knöpfe, die einen bestehenden Stand speichern; Anlegen, sofort wirkende Aktionen und Neuladen sind ausgenommen, eine zurückgenommene Änderung zählt nicht als Änderung – sonst wären „Anlegen“ und Neuladen ohne Eingabe gesperrt
 
+### Release Zertifikatliste
+
+- **F90** Einstellungen → Mailversand – Zertifikate als Liste (Fingerabdruck · Ablaufdatum, dahinter „Herunterladen“, sonst linksbündig darunter); „Zertifikat erzeugen“ blendet erst „Laufzeit“ und „OK“ ein; Löschen geht immer (Martin)
+- **F91** Hinweis – ohne Zertifikat kein Banner: das Setup ist dann unvollständig, Verbinden und Testmail scheitern sichtbar (Martin)
+- **E96** Zertifikatliste – „gültig bis“ vor dem Datum, sonst ließe es sich als Erstelldatum lesen
+- **E97** Zertifikatliste – neben „OK“ steht „Abbrechen“; „Zertifikat erzeugen“ ist gesperrt, solange ein neues Zertifikat wartet – höchstens ein aktives und ein neues Zertifikat
+- **E98** Zertifikatliste – „Löschen“ mit Rückfrage (Muster der übrigen Löschaktionen); beim aktiven Zertifikat mit dem Hinweis, dass der Versand danach nicht funktioniert
+- [ ] Umsetzung laut `docs/spec/access.md` („Zertifikat“, DELETE-Route, „Oberfläche“); Stand in `.monarch/tasks.md`
+
 ### Release Modul „Wenn“ (Weiche)
 
 - [ ] Weiche nach Metadaten und Dateisystem, z. B. `ffe_tafel`, Kollektion, Präfix des Identifiers, `veritone_id` vorhanden, Datei vorhanden
