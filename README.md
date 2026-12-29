@@ -283,7 +283,7 @@ Anmeldung per Popup, Versand über Microsoft Graph.
 
 Einmalig im Microsoft Entra Admin Center (Admin des Tenants):
 
-1. **App-Registrierungen → Neue Registrierung:** Name `Marathon`, „Nur Konten in diesem Organisationsverzeichnis“, Umleitungs-URI Plattform „Web“ = die „Rückleitungsadresse“ aus Marathon (`<öffentliche Adresse>/api/v1/settings/microsoft365/callback`; das Kopieren-Symbol dahinter legt sie in die Zwischenablage).
+1. **App-Registrierungen → Neue Registrierung:** Name `Marathon`, „Nur Konten in diesem Organisationsverzeichnis“, Umleitungs-URI Plattform „Web“ = die „Rückleitungsadresse“ aus Marathon (`<öffentliche Adresse>/api/v1/settings/microsoft365/callback`; „Kopieren“ darunter legt sie in die Zwischenablage).
 2. **API-Berechtigungen:** Microsoft Graph → Delegierte Berechtigungen → `Mail.Send` (dazu `openid`, `email`, `offline_access`). Verlangt das Popup später eine Admin-Zustimmung, hier „Administratorzustimmung erteilen“.
 3. **Übersicht:** „Verzeichnis-ID (Mandant)“ = Tenant-ID, „Anwendungs-ID (Client)“ = Client-ID.
 
@@ -802,7 +802,7 @@ Die Seite „Einstellungen“ speichert in die Datenbank. „Speichern“ steht 
 | Mailversand: Tenant-ID | Microsoft-365-Tenant als ID oder Domain | leer |
 | Mailversand: Client-ID | Anwendungs-ID der App-Registrierung | leer |
 | Mailversand: Zertifikat | Zertifikat für die Anmeldung bei Microsoft 365 (erzeugen, herunterladen, aktivieren, löschen); nur lokal gespeichert, nicht im Repo | `.data/microsoft365.json` |
-| Mailversand: Rückleitungsadresse | nur lesbar; mit dem Kopieren-Symbol dahinter in die Zwischenablage übernehmen und in der App-Registrierung als Umleitungs-URI („Web“) eintragen | aus der öffentlichen Adresse |
+| Mailversand: Rückleitungsadresse | nur lesbar; mit „Kopieren“ in die Zwischenablage übernehmen und in der App-Registrierung als Umleitungs-URI („Web“) eintragen | aus der öffentlichen Adresse |
 | Mailversand: Testmail an | Empfängeradresse für „Testmail senden“; verwendet die gespeicherten Einstellungen | kein Standard |
 
 - Einrichtung des Mailversands siehe [Mailversand einrichten](#mailversand-einrichten).

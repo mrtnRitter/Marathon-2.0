@@ -86,8 +86,10 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - **F94** Bedienung – keine Schalter (Slider), nur Checkboxen, z. B. „Automatisch sichern“ und „Proxy verwenden“ (Martin; `docs/spec/ui-rules.md`, B6)
 - **E100** B6 – gilt überall: auch Moduleinstellungen und Presets, „Zeitgesteuert starten“ und „Dieses Passwort für künftige Backups verwenden“ – wie schon in der Profilmaske, eine Regel ohne Ausnahmen
 - **E101** Rückleitungsadresse – als Text statt als Feld, Symbol `clipboard-copy` – ein Feld wirkt bearbeitbar; `copy` steht schon für „Duplizieren“ (H3)
-- **E102** Mailversand – in „Verbindung“ 16 px zwischen Status und Knöpfen, Textzeilen auf Höhe der Beschriftung – wie in „Zertifikat“
-- **E103** Testmail – Feld 40 Zeichen breit – reicht für übliche Adressen
+- **E102** Mailversand – in „Verbindung“ 16 px zwischen Status und Knöpfen, Textzeilen auf Höhe der Beschriftung – wie in „Zertifikat“ (16 px ersetzt durch F95)
+- **E103** Testmail – Feld 40 Zeichen breit – reicht für übliche Adressen (ersetzt durch F95)
+- **F95** Mailversand – „Neu verbinden“ und „Trennen“ gehören zur bestehenden Verbindung und stehen eng unter dem Status; „Testmail an“ mit Knopf über die ganze Breite wie „Backup-Ordner“; „Kopieren“ als Knopf mit Text eng unter der Rückleitungsadresse (Martin)
+- **E104** Verbindung – „Mit Microsoft 365 verbinden“ (nicht verbunden) steht an derselben Stelle eng unter „Nicht verbunden“ – Knöpfe springen nicht (H4)
 
 ### Release Modul „Wenn“ (Weiche)
 

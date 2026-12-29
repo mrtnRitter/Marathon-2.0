@@ -150,31 +150,34 @@ export function Microsoft365Fields(props: {
       <div className="form-field">
         <span className="form-field-label">Rückleitungsadresse</span>
         <div className="form-field-control">
-          <div className="form-field-row settings-microsoft365-value">
-            <span className="settings-microsoft365-redirect-uri">{settings.redirect_uri}</span>
-            <Button
-              label="In die Zwischenablage kopieren"
-              icon="clipboard-copy"
-              icon_only
-              size="md"
-              disabled={!settings.redirect_uri}
-              on_click={() => { void copy_to_clipboard(settings.redirect_uri).then(ok => notify(ok ? 'In die Zwischenablage kopiert' : 'Kopieren nicht möglich – bitte die Adresse markieren und kopieren')) }}
-            />
+          <div className="settings-microsoft365-stack">
+            <p>{settings.redirect_uri}</p>
+            <div className="form-field-row">
+              <Button
+                label="Kopieren"
+                icon="clipboard-copy"
+                size="md"
+                disabled={!settings.redirect_uri}
+                on_click={() => { void copy_to_clipboard(settings.redirect_uri).then(ok => notify(ok ? 'In die Zwischenablage kopiert' : 'Kopieren nicht möglich – bitte die Adresse markieren und kopieren')) }}
+              />
+            </div>
           </div>
         </div>
       </div>
       <div className="form-field">
         <span className="form-field-label">Verbindung</span>
         <div className="form-field-control">
-          <p className="settings-microsoft365-status">{microsoft365_status_text(settings)}</p>
-          <div className="form-field-row">
-            <Button
-              label={microsoft365_connect_label(settings)}
-              size="md"
-              disabled={disabled || !can_connect_microsoft365(settings)}
-              on_click={on_connect}
-            />
-            {settings.connected && <Button label="Trennen" size="md" disabled={disabled} on_click={on_disconnect} />}
+          <div className="settings-microsoft365-stack">
+            <p>{microsoft365_status_text(settings)}</p>
+            <div className="form-field-row">
+              <Button
+                label={microsoft365_connect_label(settings)}
+                size="md"
+                disabled={disabled || !can_connect_microsoft365(settings)}
+                on_click={on_connect}
+              />
+              {settings.connected && <Button label="Trennen" size="md" disabled={disabled} on_click={on_disconnect} />}
+            </div>
           </div>
         </div>
       </div>

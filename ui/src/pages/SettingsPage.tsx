@@ -760,7 +760,7 @@ export function SettingsPage() {
                   <div className="form-field-row">
                     <input
                       id="settings-smtp-test-address"
-                      className="input settings-test-address"
+                      className="input"
                       type="email"
                       value={test_address}
                       disabled={disabled}

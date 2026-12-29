@@ -83,8 +83,11 @@
 
 .settings-certificate-entry > span { overflow-wrap: anywhere; }
 
-.settings-microsoft365-value { min-height: var(--control-md); }
-.settings-microsoft365-redirect-uri { min-width: 0; overflow-wrap: anywhere; }
-.settings-microsoft365-status { margin: 0; padding-top: var(--space-1-5); }
-.settings-microsoft365-status + .form-field-row { margin-top: var(--space-4); }
-.form-field-row > .input.settings-test-address { flex: 0 1 40ch; }
+.settings-microsoft365-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.settings-microsoft365-stack > p { margin: 0; padding-top: var(--space-1-5); max-width: 100%; overflow-wrap: anywhere; }
