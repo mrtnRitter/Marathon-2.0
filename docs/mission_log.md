@@ -262,3 +262,4 @@ Niedrige Priorität, ganz hinten (F1).
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
+. wie lange werden die Listen der Assets aufgehoben? Ich meine, es gab mal eine Einstellung dafür, finde sie aber nicht mehr. Ist das eine globale Einstellung oder eine pro Workflow (Martin neigt zu pro Workflow, da manche Flows wichtiger sind und man länger Zugriff auf die Assets haben möchte). Was passiert mit Assets, wenn Workflow gelöscht wurde? Wie kann man massenweise Asstes zentral löschen (wenn man nicht warten will, bis jede individuelle Ablaufzeit erreicht ist)?
