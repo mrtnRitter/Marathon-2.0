@@ -9,14 +9,14 @@ import { SlidePanel } from '../components/SlidePanel'
 import { notify } from '../components/Toast'
 import { refresh_notices } from '../data/notices'
 import { cancel_update, check_file_server, disconnect_microsoft365, get_mail_settings, get_microsoft365_settings, get_settings, get_smtp_settings, get_update, microsoft365_connect_url, restart_server, save_mail_settings, save_microsoft365_settings, save_settings, save_smtp_settings, send_smtp_test, upload_update } from '../data/api'
-import type { FileServerCheckResult, FileServerSettings, FileServerSettingsInput, MailMethod, Microsoft365Settings, Settings, SettingsInput, SmtpEncryption, SmtpSettings, SmtpSettingsInput, UpdateStatus } from '../data/types'
+import type { FileServerCheckResult, FileServerSettings, FileServerSettingsInput, MailMethod, Microsoft365Certificate, Microsoft365Settings, Settings, SettingsInput, SmtpEncryption, SmtpSettings, SmtpSettingsInput, UpdateStatus } from '../data/types'
 import { format_proxy_addresses, parse_proxy_addresses } from '../lib/proxy_settings'
 import { settings_changed } from '../lib/settings_changes'
 import type { SettingsDraft } from '../lib/settings_changes'
 import { can_add_server, file_server_status, remove_file_server, upsert_file_server } from '../lib/file_servers'
 import { use_auth_user } from '../data/auth'
-import { activate_microsoft365_certificate, generate_microsoft365_certificate } from '../data/api'
-import { watch_popup as watch_microsoft365_popup } from '../lib/microsoft365'
+import { activate_microsoft365_certificate, delete_microsoft365_certificate, generate_microsoft365_certificate } from '../data/api'
+import { certificate_delete_text, watch_popup as watch_microsoft365_popup } from '../lib/microsoft365'
 import { FileServerPanel } from '../features/settings/FileServerPanel'
 import { Microsoft365Fields } from '../features/settings/Microsoft365Fields'
 import { BackupSection } from '../features/settings/BackupSection'
@@ -74,6 +74,8 @@ export function SettingsPage() {
   const [microsoft365_tenant_id, set_microsoft365_tenant_id] = useState('')
   const [microsoft365_client_id, set_microsoft365_client_id] = useState('')
   const [microsoft365_certificate_years, set_microsoft365_certificate_years] = useState<1 | 2 | 3>(1)
+  const [microsoft365_certificate_selection_open, set_microsoft365_certificate_selection_open] = useState(false)
+  const [microsoft365_certificate_to_remove, set_microsoft365_certificate_to_remove] = useState<{ certificate: Microsoft365Certificate; slot: 'active' | 'pending' } | null>(null)
   const [microsoft365_certificate_busy, set_microsoft365_certificate_busy] = useState(false)
   const microsoft365_popup_watcher = useRef<(() => void) | null>(null)
   const microsoft365_popup_run = useRef(0)
@@ -348,6 +350,7 @@ export function SettingsPage() {
         certificate: settings.certificate,
         pending_certificate: settings.pending_certificate,
       }))
+      set_microsoft365_certificate_selection_open(false)
       notify('Zertifikat erzeugt')
       refresh_notices()
     } catch {
@@ -368,6 +371,27 @@ export function SettingsPage() {
         pending_certificate: settings.pending_certificate,
       }))
       notify('Zertifikat aktiviert')
+      refresh_notices()
+    } catch {
+      // The API client already reports errors.
+    } finally {
+      if (settings_page_active.current) set_microsoft365_certificate_busy(false)
+    }
+  }
+
+  const delete_certificate = async () => {
+    if (!microsoft365_certificate_to_remove) return
+    set_microsoft365_certificate_busy(true)
+    try {
+      const settings = await delete_microsoft365_certificate(microsoft365_certificate_to_remove.slot)
+      if (!settings_page_active.current) return
+      set_microsoft365_settings(previous => ({
+        ...previous,
+        certificate: settings.certificate,
+        pending_certificate: settings.pending_certificate,
+      }))
+      set_microsoft365_certificate_to_remove(null)
+      notify('Zertifikat gelöscht')
       refresh_notices()
     } catch {
       // The API client already reports errors.
@@ -719,10 +743,14 @@ export function SettingsPage() {
                   on_tenant_id={set_microsoft365_tenant_id}
                   on_client_id={set_microsoft365_client_id}
                   on_years={set_microsoft365_certificate_years}
+                  certificate_selection_open={microsoft365_certificate_selection_open}
+                  on_open_certificate_selection={() => set_microsoft365_certificate_selection_open(true)}
+                  on_cancel_certificate_selection={() => set_microsoft365_certificate_selection_open(false)}
                   disabled={disabled}
                   busy={microsoft365_certificate_busy}
                   on_generate={() => { void generate_certificate() }}
                   on_activate={() => { void activate_certificate() }}
+                  on_delete={(certificate, slot) => set_microsoft365_certificate_to_remove({ certificate, slot })}
                   on_connect={connect_microsoft365}
                   on_disconnect={() => { void disconnect_microsoft365_connection() }}
                 />
@@ -761,6 +789,16 @@ export function SettingsPage() {
         server={server_dialog?.server ?? null}
         on_close={() => set_server_dialog(null)}
         on_save={save_file_server}
+      />
+      <ConfirmDialog
+        open={microsoft365_certificate_to_remove !== null}
+        title="Zertifikat löschen?"
+        text={microsoft365_certificate_to_remove ? certificate_delete_text(microsoft365_certificate_to_remove.certificate, microsoft365_certificate_to_remove.slot) : ''}
+        confirm_label="Löschen"
+        danger
+        busy={microsoft365_certificate_busy}
+        on_confirm={() => { void delete_certificate() }}
+        on_cancel={() => { if (!microsoft365_certificate_busy) set_microsoft365_certificate_to_remove(null) }}
       />
       <ConfirmDialog
         open={server_to_remove !== null}

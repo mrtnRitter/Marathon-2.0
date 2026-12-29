@@ -4,10 +4,9 @@ import {
   can_connect_microsoft365,
   certificate_text,
   certificate_year_options,
-  generate_certificate_label,
   microsoft365_connect_label,
   microsoft365_status_text,
-  pending_certificate_text,
+  certificate_delete_text,
   watch_popup,
 } from '../src/lib/microsoft365.ts'
 
@@ -119,15 +118,18 @@ test('watch_popup keeps watching if reading popup.closed throws', () => {
   assert.equal(timer.intervals.size, 1)
 })
 
-test('certificate text uses the local date and fingerprint for active and pending certificates', () => {
+test('certificate text uses the thumbprint and local expiry date', () => {
   const certificate = { thumbprint: 'ABC123', expires_at: new Date(2025, 0, 2, 12).toISOString() }
-  assert.equal(certificate_text(certificate), 'Gültig bis 02.01.2025 · Fingerabdruck ABC123')
-  assert.equal(pending_certificate_text(certificate), 'Neues Zertifikat: gültig bis 02.01.2025 · Fingerabdruck ABC123')
+  assert.equal(certificate_text(certificate), 'ABC123 · gültig bis 02.01.2025')
 })
 
-test('certificate generation label, options, and connection state follow certificate presence', () => {
-  assert.equal(generate_certificate_label(settings()), 'Neues Zertifikat erzeugen')
-  assert.equal(generate_certificate_label(settings({ certificate: null })), 'Zertifikat erzeugen')
+test('certificate delete text distinguishes active from pending certificates', () => {
+  const certificate = { thumbprint: 'ABC123', expires_at: new Date(2025, 0, 2, 12).toISOString() }
+  assert.equal(certificate_delete_text(certificate, 'pending'), 'Zertifikat ABC123 löschen? In der App-Registrierung bleibt es eingetragen; dort löschst Du es selbst.')
+  assert.equal(certificate_delete_text(certificate, 'active'), 'Zertifikat ABC123 löschen? In der App-Registrierung bleibt es eingetragen; dort löschst Du es selbst. Ohne aktives Zertifikat funktioniert der Mailversand über Microsoft 365 nicht.')
+})
+
+test('certificate options and connection state follow certificate presence', () => {
   assert.deepEqual(certificate_year_options, [
     { value: 1, label: '1 Jahr' },
     { value: 2, label: '2 Jahre' },

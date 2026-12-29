@@ -426,6 +426,28 @@ def activate_pending_certificate() -> bool:
         raise Microsoft365Error("Microsoft 365: Zertifikat konnte nicht gespeichert werden") from error
 
 
+def delete_certificate(slot: str = "active") -> bool:
+    """Delete both stored values for a certificate slot within the file time limit."""
+    _validate_certificate_slot(slot)
+    prefix = "" if slot == "active" else "pending_"
+    certificate_key = f"{prefix}certificate"
+    private_key = f"{prefix}private_key"
+
+    def delete() -> bool:
+        with _file_lock:
+            values = _read_data()
+            if certificate_key not in values and private_key not in values:
+                return False
+            _merge_values(values, {certificate_key: None, private_key: None})
+            _write_data(values)
+            return True
+
+    try:
+        return bool(_run_file_operation_bounded(delete, request_timeout_s))
+    except Exception as error:
+        raise Microsoft365Error("Microsoft 365: Zertifikat konnte nicht gelöscht werden") from error
+
+
 def certificate_info(slot: str = "active") -> CertificateInfo | None:
     """Return a certificate fingerprint and UTC expiry when its key is present."""
     _validate_certificate_slot(slot)

@@ -1,14 +1,12 @@
 import type { JSX } from 'react'
 import { Button } from '../../components/Button'
-import type { Microsoft365Settings } from '../../data/types'
+import type { Microsoft365Certificate, Microsoft365Settings } from '../../data/types'
 import {
   can_connect_microsoft365,
   certificate_text,
   certificate_year_options,
-  generate_certificate_label,
   microsoft365_connect_label,
   microsoft365_status_text,
-  pending_certificate_text,
 } from '../../lib/microsoft365'
 import { microsoft365_certificate_url } from '../../data/api'
 
@@ -17,13 +15,17 @@ export function Microsoft365Fields(props: {
   tenant_id: string
   client_id: string
   years: 1 | 2 | 3
+  certificate_selection_open: boolean
   on_tenant_id: (value: string) => void
   on_client_id: (value: string) => void
   on_years: (value: 1 | 2 | 3) => void
-  disabled: boolean
-  busy: boolean
+  on_open_certificate_selection: () => void
+  on_cancel_certificate_selection: () => void
   on_generate: () => void
   on_activate: () => void
+  on_delete: (certificate: Microsoft365Certificate, slot: 'active' | 'pending') => void
+  disabled: boolean
+  busy: boolean
   on_connect: () => void
   on_disconnect: () => void
 }): JSX.Element {
@@ -32,17 +34,24 @@ export function Microsoft365Fields(props: {
     tenant_id,
     client_id,
     years,
+    certificate_selection_open,
     on_tenant_id,
     on_client_id,
     on_years,
-    disabled,
-    busy,
+    on_open_certificate_selection,
+    on_cancel_certificate_selection,
     on_generate,
     on_activate,
+    on_delete,
+    disabled,
+    busy,
     on_connect,
     on_disconnect,
   } = props
   const certificate_actions_disabled = disabled || busy
+  const certificates: { certificate: Microsoft365Certificate; slot: 'active' | 'pending'; activate: boolean }[] = []
+  if (settings.certificate !== null) certificates.push({ certificate: settings.certificate, slot: 'active', activate: false })
+  if (settings.pending_certificate !== null) certificates.push({ certificate: settings.pending_certificate, slot: 'pending', activate: true })
 
   return (
     <>
@@ -77,41 +86,45 @@ export function Microsoft365Fields(props: {
       <div className="form-field">
         <span className="form-field-label">Zertifikat</span>
         <div className="form-field-control">
-          <p>{settings.certificate === null ? 'Kein Zertifikat' : certificate_text(settings.certificate)}</p>
-          {settings.certificate !== null && (
-            <div className="form-field-row">
-              <Button
-                label="Herunterladen"
-                icon="download"
-                size="md"
-                href={microsoft365_certificate_url('active')}
-                download
-                disabled={certificate_actions_disabled}
-              />
-            </div>
-          )}
-          {settings.pending_certificate !== null && (
-            <>
-              <p>{pending_certificate_text(settings.pending_certificate)}</p>
-              <div className="form-field-row">
+          {certificates.length === 0 ? <p>Kein Zertifikat</p> : certificates.map(({ certificate, slot, activate }) => (
+            <div className="toolbar" key={slot}>
+              <span>{certificate_text(certificate)}</span>
+              <div className="settings-server-actions">
                 <Button
                   label="Herunterladen"
                   icon="download"
                   size="md"
-                  href={microsoft365_certificate_url('pending')}
+                  href={microsoft365_certificate_url(slot)}
                   download
                   disabled={certificate_actions_disabled}
                 />
-                <Button
+                {activate && <Button
                   label="Aktivieren"
                   size="md"
                   disabled={certificate_actions_disabled}
                   on_click={on_activate}
+                />}
+                <Button
+                  label="Löschen"
+                  icon="trash"
+                  variant="danger"
+                  size="md"
+                  disabled={certificate_actions_disabled}
+                  on_click={() => on_delete(certificate, slot)}
                 />
               </div>
-            </>
-          )}
+            </div>
+          ))}
           <div className="form-field-row">
+            <Button
+              label="Zertifikat erzeugen"
+              icon="plus"
+              size="md"
+              disabled={certificate_actions_disabled || settings.pending_certificate !== null || certificate_selection_open}
+              on_click={on_open_certificate_selection}
+            />
+          </div>
+          {certificate_selection_open && <div className="form-field-row">
             <label htmlFor="settings-microsoft365-certificate-years">Laufzeit</label>
             <select
               id="settings-microsoft365-certificate-years"
@@ -125,14 +138,9 @@ export function Microsoft365Fields(props: {
                 <option key={option.value} value={option.value}>{option.label}</option>
               ))}
             </select>
-            <Button
-              label={generate_certificate_label(settings)}
-              icon="plus"
-              size="md"
-              disabled={certificate_actions_disabled}
-              on_click={on_generate}
-            />
-          </div>
+            <Button label="OK" size="md" disabled={certificate_actions_disabled} on_click={on_generate} />
+            <Button label="Abbrechen" size="md" disabled={certificate_actions_disabled} on_click={on_cancel_certificate_selection} />
+          </div>}
           <p className="form-field-help">Zertifikat herunterladen und in der App-Registrierung unter „Zertifikate &amp; Geheimnisse“ → „Zertifikate“ hochladen. Ein neues Zertifikat erst nach dem Hochladen aktivieren.</p>
         </div>
       </div>

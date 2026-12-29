@@ -528,6 +528,58 @@ def test_activate_without_pending_certificate_returns_false(setup_microsoft365):
     assert microsoft365._read_data() == before
 
 
+def test_delete_certificate_removes_active_and_preserves_pending_and_refresh_token(setup_microsoft365):
+    microsoft365.generate_certificate(1)
+    pending_before = microsoft365.certificate_pem("pending")
+    refresh_before = microsoft365._read_data()["refresh_token"]
+
+    assert microsoft365.delete_certificate("active") is True
+
+    assert microsoft365.certificate_info("active") is None
+    assert microsoft365.certificate_pem("pending") == pending_before
+    assert microsoft365._read_data()["refresh_token"] == refresh_before
+    with pytest.raises(microsoft365.Microsoft365Error, match=r"^Microsoft 365: Zertifikat fehlt \(Einstellungen → Mailversand\)$"):
+        microsoft365.access_token(_config())
+
+
+def test_delete_pending_certificate_preserves_active(setup_microsoft365):
+    active_before = microsoft365.certificate_pem("active")
+    microsoft365.generate_certificate(1)
+
+    assert microsoft365.delete_certificate("pending") is True
+
+    assert microsoft365.certificate_info("pending") is None
+    assert microsoft365.certificate_pem("active") == active_before
+
+
+def test_delete_certificate_empty_unreadable_and_invalid_slots(setup_microsoft365):
+    assert microsoft365.delete_certificate("pending") is False
+    microsoft365._update_values_bounded({"pending_certificate": "unreadable"}, microsoft365.request_timeout_s)
+
+    assert microsoft365.delete_certificate("pending") is True
+    assert "pending_certificate" not in microsoft365._read_data()
+    assert "pending_private_key" not in microsoft365._read_data()
+    with pytest.raises(ValueError, match="^Microsoft 365: slot muss active oder pending sein$"):
+        microsoft365.delete_certificate("x")
+
+
+def test_delete_certificate_write_errors_are_safe(setup_microsoft365, monkeypatch):
+    original_timeout = microsoft365.request_timeout_s
+    monkeypatch.setattr(microsoft365, "request_timeout_s", 0.02)
+    assert microsoft365._file_writer_lock.acquire(timeout=1)
+    try:
+        with pytest.raises(microsoft365.Microsoft365Error, match="^Microsoft 365: Zertifikat konnte nicht gelöscht werden$"):
+            microsoft365.delete_certificate("active")
+    finally:
+        microsoft365._file_writer_lock.release()
+    monkeypatch.setattr(microsoft365, "request_timeout_s", original_timeout)
+    original_write = microsoft365._write_data
+    monkeypatch.setattr(microsoft365, "_write_data", lambda _values: (_ for _ in ()).throw(OSError("no write")))
+    with pytest.raises(microsoft365.Microsoft365Error, match="^Microsoft 365: Zertifikat konnte nicht gelöscht werden$"):
+        microsoft365.delete_certificate("active")
+    monkeypatch.setattr(microsoft365, "_write_data", original_write)
+
+
 def test_certificate_expiry_handles_leap_day(setup_microsoft365):
     microsoft365._update_values_bounded(
         {"certificate": None, "private_key": None}, microsoft365.request_timeout_s,

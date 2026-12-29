@@ -291,6 +291,27 @@ def activate_microsoft365_certificate(
     return _settings_payload(engine)
 
 
+@router.delete("/settings/microsoft365/certificate")
+def delete_microsoft365_certificate(
+    slot: str = "active",
+    _admin: AuthUser = Depends(require_admin),
+    engine: Engine = Depends(get_engine),
+) -> dict[str, object]:
+    """Delete the selected Microsoft 365 certificate slot."""
+    try:
+        deleted = microsoft365.delete_certificate(slot)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    except microsoft365.Microsoft365Error as error:
+        raise HTTPException(
+            status_code=500,
+            detail="Microsoft 365: Zertifikat konnte nicht gelöscht werden",
+        ) from error
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Microsoft 365: kein Zertifikat vorhanden")
+    return _settings_payload(engine)
+
+
 @router.get("/settings/microsoft365/certificate")
 def download_microsoft365_certificate(
     slot: str = "active",

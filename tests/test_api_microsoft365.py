@@ -68,6 +68,7 @@ def test_microsoft365_endpoints_are_admin_only(db_engine):
             client.get(settings_path), client.put(settings_path, json=_settings_body()),
             client.get(f"{settings_path}/connect"), client.get(callback_path, params={"state": "unknown"}),
             client.delete(f"{settings_path}/connection"),
+            client.delete(f"{settings_path}/certificate"),
         ]
     assert [response.status_code for response in responses] == [403] * len(responses)
     assert all(response.json() == {"detail": "Nur für Admins"} for response in responses)
@@ -364,6 +365,67 @@ def test_certificate_download_missing_returns_not_found(api_app):
     assert all(response.json() == {"detail": "Microsoft 365: kein Zertifikat vorhanden"} for response in responses)
 
 
+def test_certificate_delete_returns_settings_and_preserves_other_slot(api_app, db_engine):
+    microsoft365.generate_certificate(1)
+    microsoft365.generate_certificate(1)
+    microsoft365._update_data_bounded("refresh_token", "preserved-token", 10.0)
+    _configure(db_engine, "admin@example.test")
+    with TestClient(api_app) as client:
+        client.put(mail_path, json={"method": "microsoft365"})
+        active_before = client.get(settings_path).json()["certificate"]
+        pending_deleted = client.delete(f"{settings_path}/certificate", params={"slot": "pending"})
+        pending_state = client.get(settings_path).json()
+        microsoft365.generate_certificate(1)
+        active_deleted = client.delete(f"{settings_path}/certificate")
+        active_state = client.get(settings_path).json()
+        notices_after_active_delete = client.get("/api/v1/notices")
+
+    assert pending_deleted.status_code == 200
+    assert pending_deleted.json() == pending_state
+    assert pending_state["certificate"] == active_before
+    assert pending_state["pending_certificate"] is None
+    assert active_deleted.status_code == 200
+    assert active_deleted.json() == active_state
+    assert active_state["certificate"] is None
+    assert active_state["pending_certificate"] is not None
+    assert active_state["account"] == "admin@example.test"
+    assert notices_after_active_delete.status_code == 200
+    assert notices_after_active_delete.json() == {"mail_certificate_expires_at": None}
+    assert microsoft365._read_data()["refresh_token"] == "preserved-token"
+
+
+def test_certificate_delete_missing_and_invalid_slot(api_app):
+    with TestClient(api_app) as client:
+        missing = [
+            client.delete(f"{settings_path}/certificate"),
+            client.delete(f"{settings_path}/certificate", params={"slot": "pending"}),
+        ]
+        invalid = client.delete(f"{settings_path}/certificate", params={"slot": "x"})
+    assert [response.status_code for response in missing] == [404, 404]
+    assert all(response.json() == {"detail": "Microsoft 365: kein Zertifikat vorhanden"} for response in missing)
+    assert invalid.status_code == 422
+    assert invalid.json() == {"detail": "Microsoft 365: slot muss active oder pending sein"}
+
+
+def test_certificate_delete_maps_operation_errors(api_app, monkeypatch):
+    with TestClient(api_app) as client:
+        monkeypatch.setattr(
+            microsoft365, "delete_certificate",
+            lambda _slot="active": (_ for _ in ()).throw(ValueError("Microsoft 365: slot muss active oder pending sein")),
+        )
+        invalid = client.delete(f"{settings_path}/certificate", params={"slot": "pending"})
+        monkeypatch.setattr(
+            microsoft365, "delete_certificate",
+            lambda _slot="active": (_ for _ in ()).throw(microsoft365.Microsoft365Error("internal write failure")),
+        )
+        failed = client.delete(f"{settings_path}/certificate")
+    assert invalid.status_code == 422
+    assert invalid.json() == {"detail": "Microsoft 365: slot muss active oder pending sein"}
+    assert failed.status_code == 500
+    assert failed.json() == {"detail": "Microsoft 365: Zertifikat konnte nicht gelöscht werden"}
+    assert "internal write failure" not in failed.text
+
+
 def test_new_certificate_admin_routes_reject_regular_users(api_app):
     api_app.dependency_overrides[current_user] = lambda: AuthUser(
         "test-user", "user@test.local", "Test User", "user", "user-session"
@@ -373,8 +435,9 @@ def test_new_certificate_admin_routes_reject_regular_users(api_app):
             client.post(f"{settings_path}/certificate", json={"years": 1}),
             client.post(f"{settings_path}/certificate/activate"),
             client.get(f"{settings_path}/certificate"),
+            client.delete(f"{settings_path}/certificate"),
         ]
-    assert [response.status_code for response in responses] == [403, 403, 403]
+    assert [response.status_code for response in responses] == [403, 403, 403, 403]
 
 
 def test_connect_requires_certificate(api_app, db_engine):

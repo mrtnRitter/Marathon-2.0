@@ -20,11 +20,12 @@ function _local_certificate_date(iso: string): string {
 }
 
 export function certificate_text(certificate: Microsoft365Certificate): string {
-  return `Gültig bis ${_local_certificate_date(certificate.expires_at)} · Fingerabdruck ${certificate.thumbprint}`
+  return `${certificate.thumbprint} · gültig bis ${_local_certificate_date(certificate.expires_at)}`
 }
 
-export function pending_certificate_text(certificate: Microsoft365Certificate): string {
-  return `Neues Zertifikat: gültig bis ${_local_certificate_date(certificate.expires_at)} · Fingerabdruck ${certificate.thumbprint}`
+export function certificate_delete_text(certificate: Microsoft365Certificate, slot: 'active' | 'pending'): string {
+  const warning = slot === 'active' ? ' Ohne aktives Zertifikat funktioniert der Mailversand über Microsoft 365 nicht.' : ''
+  return `Zertifikat ${certificate.thumbprint} löschen? In der App-Registrierung bleibt es eingetragen; dort löschst Du es selbst.${warning}`
 }
 
 export const certificate_year_options: { value: 1 | 2 | 3; label: string }[] = [
@@ -32,10 +33,6 @@ export const certificate_year_options: { value: 1 | 2 | 3; label: string }[] = [
   { value: 2, label: '2 Jahre' },
   { value: 3, label: '3 Jahre' },
 ]
-
-export function generate_certificate_label(settings: Microsoft365Settings): string {
-  return settings.certificate === null ? 'Zertifikat erzeugen' : 'Neues Zertifikat erzeugen'
-}
 
 export function microsoft365_connect_label(settings: Microsoft365Settings): string {
   return settings.connected ? 'Neu verbinden' : 'Mit Microsoft 365 verbinden'

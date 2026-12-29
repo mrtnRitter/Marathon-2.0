@@ -477,6 +477,9 @@ export const generate_microsoft365_certificate = (years: 1 | 2 | 3): Promise<Mic
 export const activate_microsoft365_certificate = (): Promise<Microsoft365Settings> =>
   request<Microsoft365Settings>('/settings/microsoft365/certificate/activate', { method: 'POST' }).then(data => data!)
 
+export const delete_microsoft365_certificate = (slot: 'active' | 'pending'): Promise<Microsoft365Settings> =>
+  request<Microsoft365Settings>(`/settings/microsoft365/certificate?slot=${slot}`, { method: 'DELETE' }).then(data => data!)
+
 export function microsoft365_certificate_url(slot: 'active' | 'pending'): string {
   return `${api_base}/settings/microsoft365/certificate?slot=${slot}`
 }

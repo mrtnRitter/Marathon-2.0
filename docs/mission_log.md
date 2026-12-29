@@ -77,7 +77,6 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - **E96** Zertifikatliste – „gültig bis“ vor dem Datum, sonst ließe es sich als Erstelldatum lesen
 - **E97** Zertifikatliste – neben „OK“ steht „Abbrechen“; „Zertifikat erzeugen“ ist gesperrt, solange ein neues Zertifikat wartet – höchstens ein aktives und ein neues Zertifikat
 - **E98** Zertifikatliste – „Löschen“ mit Rückfrage (Muster der übrigen Löschaktionen); beim aktiven Zertifikat mit dem Hinweis, dass der Versand danach nicht funktioniert
-- [ ] Umsetzung laut `docs/spec/access.md` („Zertifikat“, DELETE-Route, „Oberfläche“); Stand in `.monarch/tasks.md`
 
 ### Release Modul „Wenn“ (Weiche)
 
@@ -262,4 +261,3 @@ Niedrige Priorität, ganz hinten (F1).
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
-. wie lange werden die Listen der Assets aufgehoben? Ich meine, es gab mal eine Einstellung dafür, finde sie aber nicht mehr. Ist das eine globale Einstellung oder eine pro Workflow (Martin neigt zu pro Workflow, da manche Flows wichtiger sind und man länger Zugriff auf die Assets haben möchte). Was passiert mit Assets, wenn Workflow gelöscht wurde? Wie kann man massenweise Asstes zentral löschen (wenn man nicht warten will, bis jede individuelle Ablaufzeit erreicht ist)?
