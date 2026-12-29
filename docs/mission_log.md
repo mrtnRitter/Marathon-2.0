@@ -74,8 +74,10 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 
 - **F90** Einstellungen → Mailversand – Zertifikate als Liste (Fingerabdruck · Ablaufdatum, dahinter „Herunterladen“, sonst linksbündig darunter); „Zertifikat erzeugen“ blendet erst „Laufzeit“ und „OK“ ein; Löschen geht immer (Martin)
 - **F91** Hinweis – ohne Zertifikat kein Banner: das Setup ist dann unvollständig, Verbinden und Testmail scheitern sichtbar (Martin)
+- **F92** Zertifikatliste – kein Hilfetext (Vorgehen steht in der README); 16 px Abstand zwischen den Einträgen und zum Knopf „Zertifikat erzeugen“ (Martin)
 - **E96** Zertifikatliste – „gültig bis“ vor dem Datum, sonst ließe es sich als Erstelldatum lesen
 - **E97** Zertifikatliste – neben „OK“ steht „Abbrechen“; „Zertifikat erzeugen“ ist gesperrt, solange ein neues Zertifikat wartet – höchstens ein aktives und ein neues Zertifikat
+- **E99** Zertifikatliste – 16 px auch zwischen „Zertifikat erzeugen“ und der Auswahl „Laufzeit“ – „für alle Einträge“
 - **E98** Zertifikatliste – „Löschen“ mit Rückfrage (Muster der übrigen Löschaktionen); beim aktiven Zertifikat mit dem Hinweis, dass der Versand danach nicht funktioniert
 
 ### Release Modul „Wenn“ (Weiche)
