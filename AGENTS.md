@@ -60,6 +60,7 @@ Gilt für jede Änderung an `README.md`, auch durch den `doc`-Agenten. Das Grund
 - Das Inhaltsverzeichnis verlinkt jede `##`- und `###`-Überschrift im GitHub-Ankerstil (Kleinbuchstaben, Leerzeichen → `-`, Satzzeichen entfernt, Umlaute bleiben). Neue oder umbenannte Überschriften dort nachtragen.
 - Jeder `##`- und `###`-Abschnitt endet mit der Zeile `[↑ Inhaltsverzeichnis](#inhaltsverzeichnis)`; `####`-Abschnitte nicht.
 - Nur der heutige Stand: keine Release-Bezeichnungen, Altwerte, Migrations- oder Übergangshinweise, Vorgeschichte oder Begründungen („…, weil … entschieden wurde“). Entfallenes ersatzlos streichen, nicht als entfallen markieren.
+- Keine Bezüge zur realen Umgebung: keine echten Rechner-, Personen-, Firmen- oder Kundennamen, Domains, Mailadressen, IP-Adressen oder identifizierenden Pfade. Beispiele sind ausgedacht (z. B. `example.com`, `10.20.30.40`, `workstation-07`); feste Programmpfade wie `.cert/caddy/pki/authorities/local/root.crt` und nötige öffentliche Dienstadressen (z. B. von Microsoft) bleiben.
 - „Installation“ enthält alle Schritte, um Server und Worker zum Laufen zu bringen. „Hinweise zur Verwendung“ enthält nur kurze Punkte mit Link zum Detailabschnitt.
 - Bestehende Formulierungen nur ändern, wenn sich das Verhalten ändert; nichts nebenbei umformulieren.
 

@@ -6,6 +6,7 @@ README-Schema (verbindlich, Regeln in AGENTS.md, Abschnitt „README pflegen“)
 - Das Inhaltsverzeichnis verlinkt jede ##- und ###-Überschrift; neue oder umbenannte Überschriften dort nachtragen.
 - Jeder ##- und ###-Abschnitt endet mit der Zeile „[↑ Inhaltsverzeichnis](#inhaltsverzeichnis)“.
 - Nur der heutige Stand: keine Releases, Altwerte, Migrationen, Vorgeschichte oder Begründungen.
+- Keine Bezüge zur realen Umgebung (Rechner-, Personen-, Firmen- oder Kundennamen, echte Domains, Adressen, IP-Adressen); Beispiele sind ausgedacht.
 - Neues in den passenden bestehenden Abschnitt einordnen; Abschnitte nicht umbauen, zusammenlegen oder neu anlegen.
 -->
 
@@ -148,7 +149,7 @@ python run.py
 
 `run.py` startet die Datenbank, bringt sie auf den neuesten Stand und startet den Server mit dem mitgelieferten HTTPS-Proxy. Beenden mit `stop` und Enter (Strg+C geht als Notfall-Abbruch); danach werden auch Proxy und Datenbank gestoppt. Neustart mit `restart` und Enter: Server beendet sich sauber und startet neu, die Datenbank läuft weiter.
 
-1. **Öffentliche Adresse festlegen:** Marathon ist unter seiner öffentlichen Adresse erreichbar, z. B. https://laptop-martin-r. Den Startwert liefert `[proxy] public_url` (Standard `https://localhost`, siehe [Konfiguration](#konfiguration)); danach wird sie unter **Einstellungen → Proxy & HTTPS** geändert und gilt nach einem Neustart des Servers.
+1. **Öffentliche Adresse festlegen:** Marathon ist unter seiner öffentlichen Adresse erreichbar, z. B. https://workstation-07. Den Startwert liefert `[proxy] public_url` (Standard `https://localhost`, siehe [Konfiguration](#konfiguration)); danach wird sie unter **Einstellungen → Proxy & HTTPS** geändert und gilt nach einem Neustart des Servers.
 2. **Stammzertifikat importieren:** Beim ersten Start einmal das Stammzertifikat importieren (Server läuft dabei weiter, in einem zweiten Fenster):
 
    ```bash
@@ -167,7 +168,7 @@ python run.py
 Ablauf:
 
 1. Den Prod-Installer in Dev bauen (siehe unten).
-2. Prod unter Windows oder Linux einrichten. Als öffentliche Adresse den festen Dienstnamen angeben (z. B. `https://marathon.filma.de`), nie den Rechnernamen: Nur so finden die Worker-Clients Prod nach einem Rechnerwechsel wieder.
+2. Prod unter Windows oder Linux einrichten. Als öffentliche Adresse den festen Dienstnamen angeben (z. B. `https://marathon.example.com`), nie den Rechnernamen: Nur so finden die Worker-Clients Prod nach einem Rechnerwechsel wieder.
 3. In Dev `app_version` erhöhen, committen und das Update-Paket bauen (siehe [Update-Paket bauen](#update-paket-bauen)).
 4. Das Paket in Prod einspielen (siehe [Update einspielen](#update-einspielen)).
 
@@ -255,9 +256,9 @@ Versand per SMTP mit Anmeldung per Passwort:
 
 - SMTP-Server: `smtp.office365.com`
 - Port: `587`
-- Benutzername: `marathon@looks.film`
+- Benutzername: `marathon@example.com`
 - Verschlüsselung: `STARTTLS`
-- Absenderadresse: `marathon@looks.film`
+- Absenderadresse: `marathon@example.com`
 - Absendername: `Marathon`
 - Passwort: Passwort des Dienstpostfachs
 
@@ -267,11 +268,11 @@ Voraussetzung: Für das Postfach ist „Authentifiziertes SMTP“ eingeschaltet.
 
 Versand per SMTP an Microsoft 365 ohne Anmeldung, nur an Adressen der eigenen Domains:
 
-- SMTP-Server: `looks-film.mail.protection.outlook.com`
+- SMTP-Server: `example-com.mail.protection.outlook.com`
 - Port: `25`
 - Benutzername: leer
 - Verschlüsselung: `STARTTLS`
-- Absenderadresse: `marathon@looks.film`
+- Absenderadresse: `marathon@example.com`
 - Absendername: `Marathon`
 
 Voraussetzung: Der Server erreicht Port 25 nach außen, Direct Send ist im Tenant nicht gesperrt, und die öffentliche IP-Adresse des Standorts steht im SPF-Eintrag der Domain (sonst landen die Mails im Junk-Ordner).
@@ -289,8 +290,8 @@ Einmalig im Microsoft Entra Admin Center (Admin des Tenants):
 
 In Marathon:
 
-- „Versandart“ = Microsoft 365, „Tenant-ID“ (ID oder Domain, z. B. `looks-film.onmicrosoft.com`), „Client-ID“ und „Client-Secret“ eintragen und speichern.
-- „Mit Microsoft 365 verbinden“ öffnet ein Popup: mit dem Dienstpostfach (z. B. `marathon@looks.film`) anmelden, MFA bestätigen, Zugriff zulassen. Danach steht dort „Verbunden als marathon@looks.film“.
+- „Versandart“ = Microsoft 365, „Tenant-ID“ (ID oder Domain, z. B. `example.onmicrosoft.com`), „Client-ID“ und „Client-Secret“ eintragen und speichern.
+- „Mit Microsoft 365 verbinden“ öffnet ein Popup: mit dem Dienstpostfach (z. B. `marathon@example.com`) anmelden, MFA bestätigen, Zugriff zulassen. Danach steht dort „Verbunden als marathon@example.com“.
 - Absender ist das verbundene Postfach mit seinem Anzeigenamen aus Microsoft 365. Gesendete Mails landen nicht in „Gesendete Elemente“.
 - Marathon erneuert die Anmeldung selbst (5 Minuten nach dem Start, dann täglich). Neu verbinden („Neu verbinden“) nur, wenn unter „Verbindung“ ein Fehler steht, z. B. nach Widerruf durch einen Admin. Läuft das Client-Secret ab, ein neues anlegen und eintragen.
 - Client-Secret und Anmeldung liegen nur in `.data/microsoft365.json` (im Backup enthalten), nicht im Repo. „Trennen“ entfernt die Anmeldung, das Secret bleibt.
@@ -714,7 +715,7 @@ Kategorie „Medien“.
 
 Rechnet aus der Quelle alle Ausgänge in einem ffmpeg-Lauf. Jede erzeugte Datei läuft als neues Asset über ihren Ausgang weiter, die Quelle über „Original“. Scheitert der Lauf oder ist die Quelle nicht verarbeitbar (nicht lesbar, weder Bild noch Ton, Bildgröße oder Dauer unbekannt), läuft das Quell-Asset über „Fehler“ und die Teil-Dateien werden entfernt; eine nicht verarbeitbare Quelle wird nicht erneut versucht. Transcode wandelt die Bildrate nicht und führt kein Deinterlacing durch.
 
-- Unter „Ausgänge“ legst Du im Workflow 1 bis 8 Ausgänge an, im Preset 0 bis 8. Die Seitenleiste zeigt je Ausgang einen Kasten: oben der Name und daneben gedimmt das Profil, darunter in Orange der gesamte Ausgangspfad (Ordner, Dateiname und Endung des Formats, Platzhalter als `<name>`); rechts Pfeile zum Verschieben und der Papierkorb. Lange Pfade werden in der Mitte gekürzt, z. B. `\\10.0.77.11\Ingest\...\Proxy\<name>_<ausgang>.mp4`; der volle Pfad steht im Tooltip. Ein Klick auf den Kasten klappt den Ausgang auf und zeigt „Name“, „Profil“ (Auswahl und Stift), „Ordner“ (mit Ordnerauswahl) und „Dateiname“; es ist immer nur ein Ausgang aufgeklappt, ein zweiter Klick klappt ihn zu. In „Ordner“ und „Dateiname“ öffnet `<` die Liste der Platzhalter. „Neues Profil“ in der Profilauswahl öffnet die Profilmaske für ein neues Profil, der Stift das gewählte Profil unter „Profil bearbeiten“ (ohne Bearbeitungsrecht nur zum Ansehen). In der Kopfzeile überschreibt „Profil aktualisieren“ das Profil ohne Rückfrage (Name bleibt); alle Verweise des Moduls tragen danach den neuen Stand. „Neues Profil …“ fragt den Namen ab und legt ein eigenes Profil an, das danach dieser Ausgang nutzt. „Zurück“ verwirft die Eingaben. Solange die Maske offen ist, ist die Hauptmenüleiste gesperrt. „Ausgang hinzufügen“ legt einen Eintrag an und klappt ihn auf; Du tippst gleich den Namen ein. „← Zurück“ blättert zurück. Ein Profil kannst Du auch auf der Seite „Module“ anlegen.
+- Unter „Ausgänge“ legst Du im Workflow 1 bis 8 Ausgänge an, im Preset 0 bis 8. Die Seitenleiste zeigt je Ausgang einen Kasten: oben der Name und daneben gedimmt das Profil, darunter in Orange der gesamte Ausgangspfad (Ordner, Dateiname und Endung des Formats, Platzhalter als `<name>`); rechts Pfeile zum Verschieben und der Papierkorb. Lange Pfade werden in der Mitte gekürzt, z. B. `\\10.20.30.40\Ingest\...\Proxy\<name>_<ausgang>.mp4`; der volle Pfad steht im Tooltip. Ein Klick auf den Kasten klappt den Ausgang auf und zeigt „Name“, „Profil“ (Auswahl und Stift), „Ordner“ (mit Ordnerauswahl) und „Dateiname“; es ist immer nur ein Ausgang aufgeklappt, ein zweiter Klick klappt ihn zu. In „Ordner“ und „Dateiname“ öffnet `<` die Liste der Platzhalter. „Neues Profil“ in der Profilauswahl öffnet die Profilmaske für ein neues Profil, der Stift das gewählte Profil unter „Profil bearbeiten“ (ohne Bearbeitungsrecht nur zum Ansehen). In der Kopfzeile überschreibt „Profil aktualisieren“ das Profil ohne Rückfrage (Name bleibt); alle Verweise des Moduls tragen danach den neuen Stand. „Neues Profil …“ fragt den Namen ab und legt ein eigenes Profil an, das danach dieser Ausgang nutzt. „Zurück“ verwirft die Eingaben. Solange die Maske offen ist, ist die Hauptmenüleiste gesperrt. „Ausgang hinzufügen“ legt einen Eintrag an und klappt ihn auf; Du tippst gleich den Namen ein. „← Zurück“ blättert zurück. Ein Profil kannst Du auch auf der Seite „Module“ anlegen.
 - Am Modul stehen „Original“ und „Fehler“ in der ersten Zeile, die Ausgänge darunter zu zweit; ein einzelner Ausgang in einer Zeile steht mittig. Ein Ausgang ohne Namen bleibt am Modul leer; der Workflow läuft erst, wenn jeder Ausgang einen Namen hat.
 - „Ordner“ und „Dateiname“ unterstützen die Platzhalter `{name}` (Quelldateiname ohne Endung), `{profil}` (Profilname) und `{ausgang}` (Ausgangsname) sowie Metadaten. „Dateiname“ ist ein Muster ohne Endung; der Standard ist `{name}_{ausgang}`. Tippe `<`, um die Auswahl zu öffnen; Tab wählt einen Treffer, Enter fügt ihn ein. Eingesetzte Platzhalter erscheinen orange und lassen sich zum Ersetzen anklicken.
 - Ist ein Dateiname bereits vergeben, ergänzt Transcode still `_1`, `_2` und so weiter; bestehende Dateien werden nicht überschrieben.
@@ -761,7 +762,7 @@ Löscht die Datei oder den Ordner des Assets oder einen Pfad aus einem Metadatum
 
 Kategorie „Daten“.
 
-Liste von Einträgen mit Namen, z. B. „Kollektion Defa“, „Kollektion Cintec“. Die Position in der Liste ist die Priorität (Spalte „Prio“). Kein Eingang; der Ausgang „Prioliste“ wird zusätzlich zum Asset-Fluss mit dem Eingang des Moduls verbunden, das die Assets danach verarbeiten soll.
+Liste von Einträgen mit Namen, z. B. „Kollektion Nord“, „Kollektion Süd“. Die Position in der Liste ist die Priorität (Spalte „Prio“). Kein Eingang; der Ausgang „Prioliste“ wird zusätzlich zum Asset-Fluss mit dem Eingang des Moduls verbunden, das die Assets danach verarbeiten soll.
 
 - In den Moduleinstellungen: „Eintrag hinzufügen“, Name direkt bearbeiten, Pfeile zum Hoch- und Runtersetzen.
 - Drei-Punkte-Menü: „Bearbeiten“ (noch nicht verfügbar) und „Entfernen“.
@@ -783,7 +784,7 @@ Die Seite „Einstellungen“ speichert in die Datenbank. „Speichern“ steht 
 
 | Einstellung | Bedeutung | Standard |
 |---|---|---|
-| Dateiserver | Je Server Name, Rechnername oder IP-Adresse (z. B. `10.0.77.11`), Benutzername und Passwort; höchstens 20 Einträge. Unter Linux sind Zugangsdaten Pflicht: Marathon hängt die Freigaben ohne Eingriff ins Betriebssystem unter `/mnt/marathon/<adresse>/<freigabe>` ein. Der Datei-Dialog zeigt die Freigaben unter `\\<Adresse>`; angezeigt wird nur der Name. | aus `[folder_dialog] servers` |
+| Dateiserver | Je Server Name, Rechnername oder IP-Adresse (z. B. `10.20.30.40`), Benutzername und Passwort; höchstens 20 Einträge. Unter Linux sind Zugangsdaten Pflicht: Marathon hängt die Freigaben ohne Eingriff ins Betriebssystem unter `/mnt/marathon/<adresse>/<freigabe>` ein. Der Datei-Dialog zeigt die Freigaben unter `\\<Adresse>`; angezeigt wird nur der Name. | aus `[folder_dialog] servers` |
 | Proxy & HTTPS: Öffentliche Adresse | Adresse, unter der Marathon erreichbar ist (nur `https://`, ohne Pfad) | aus `[proxy] public_url` |
 | Proxy & HTTPS: Proxy verwenden | An: Ein externer Reverse-Proxy übernimmt HTTPS; aus: mitgelieferter Proxy | aus `[proxy] builtin` (umgekehrt) |
 | Proxy & HTTPS: Proxy | IP-Adressen externer Proxys, durch Komma getrennt | aus `[proxy] trusted_proxies` |
@@ -968,7 +969,7 @@ Befehle (mit sudo):
 
 ## Entwicklung
 
-Hinweise für Co-Agenten stehen in `AGENTS.md`. Änderungen an `ui/package.json` und `ui/package-lock.json` werden nicht über monarch geliefert; Martin nimmt sie lokal mit npm vor.
+Hinweise für Co-Agenten stehen in `AGENTS.md`. Änderungen an `ui/package.json` und `ui/package-lock.json` werden nicht über monarch geliefert; sie werden lokal mit npm vorgenommen.
 
 [↑ Inhaltsverzeichnis](#inhaltsverzeichnis)
 
