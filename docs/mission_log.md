@@ -42,6 +42,14 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - **E112** Name – Abfrage, solange der Name leer ist; `PUT /auth/me` nur bei leerem Namen – sonst ändern nur Admins
 - **E113** Name – Teile aus Buchstaben, innen `-` oder `'`, Leerraum normalisiert, höchstens 100 Zeichen
 
+### Release Bug Report
+
+- [ ] „Bug Report senden“ wird scharf geschaltet: Der Report geht per Mail an alle Admins (zentraler Mailversand); ist außer dem Konto „Server“ niemand Admin, meldet das Formular, dass kein Admin registriert ist und der Report deshalb nicht gesendet werden kann (Martin)
+- [ ] Formular: Eingabefelder bekommen mehr Breite, weniger Luft zwischen Beschriftung und Feld; Vorlage sind die Presets bzw. die UI-Regeln (Martin)
+- [ ] Drei größere Textfelder für die Fragen „Was wolltest Du machen?“, … „Was ist passiert?“ statt des bisherigen Textfelds (Martin)
+  - Offen: Wortlaut der dritten Frage – Vorschlag: „Was hast Du erwartet?“ in der Mitte
+- [ ] Dem Report werden Name und E-Mail-Adresse des Absenders beigefügt, damit der Admin weiß, von wem er kommt (Martin)
+
 ### Module – übergreifende Entscheidungen
 
 - **E2** Metadaten – Schlüssel – `snake_case`: `clip_id`, `identifier`, `title`, `collection`, `veritone_id`, `masters`, `ffe_tafel`, `silence_expected`, `restore_master`
