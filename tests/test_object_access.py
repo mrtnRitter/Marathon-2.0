@@ -196,6 +196,7 @@ def test_replace_shares_validates_all_rows_then_replaces_with_all_first(access_c
             "wf-a",
             [
                 {"user_id": users["editor"].id, "access": "edit"},
+                {"user_id": users["reader"].id, "access": "view"},
                 {"user_id": None, "access": "use"},
             ],
         )
@@ -203,12 +204,13 @@ def test_replace_shares_validates_all_rows_then_replaces_with_all_first(access_c
         shares = list_shares(connection, "workflow", "wf-a")
         assert shares == [
             {"user_id": None, "email": "", "display_name": "Alle", "access": "use"},
+            {"user_id": users["reader"].id, "email": "reader@access.test", "display_name": "Reader Name", "access": "view"},
             {"user_id": users["editor"].id, "email": "editor@access.test", "display_name": "", "access": "edit"},
         ]
         timestamps = connection.execute(
             text("SELECT updated_at FROM object_shares WHERE object_type = 'workflow' AND object_id = 'wf-a'")
         ).scalars().all()
-        assert len(timestamps) == 2 and all(timestamp is not None for timestamp in timestamps)
+        assert len(timestamps) == 3 and all(timestamp is not None for timestamp in timestamps)
 
 
 @pytest.mark.parametrize("user_id", ["missing-user", "emergency"])

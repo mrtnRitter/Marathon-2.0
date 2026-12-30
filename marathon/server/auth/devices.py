@@ -1,5 +1,6 @@
 # IMPORTS
 from collections.abc import Mapping
+import unicodedata
 
 
 # FUNC
@@ -120,4 +121,5 @@ def device_label(user_agent: str | None, hints: Mapping[str, object] | None) -> 
     browser = _browser_from_hints(cleaned) or _browser_from_user_agent(ua)
     system = _system_from_hints(cleaned) or _system_from_user_agent(ua)
     label = f"{browser} · {system}"
+    label = "".join(character for character in label if unicodedata.category(character) != "Cc")
     return f"{label[:79]}…" if len(label) > 80 else label

@@ -119,6 +119,9 @@ marathon/server/api/profiles.py Profile-API unter /api/v1
 marathon/server/db/profile_writes.py Profile und Profilstände schreiben
 marathon/server/db/migrations/versions/0011_profiles.py Profile und Profilstände
   auth/                     Anmeldung, Codes, Sitzungen
+marathon/server/auth/names.py Namensregel für Nutzerkonten
+marathon/server/auth/devices.py Gerätetext einer Sitzung
+marathon/server/mail_templates.py HTML- und Textfassung der Mails
   db/                       Abfragen und Schreibzugriffe; object_access.py = Freigaben, edit_locks.py = Sperren; dump.py = Datenbank-Export/-Import (python -m marathon.server.db export|import)
   db/share_checks.py       Freigabeprüfungen je Worker und Gültigkeitsdauer
   db/worker_path_mappings.py Gespeicherte Pfadzuordnungen je Worker
@@ -133,6 +136,7 @@ marathon/server/db/migrations/versions/0011_profiles.py Profile und Profilständ
   db/migrations/versions/0008_watch_scan_pages.py Seiten für Watchfolder-Scans
   db/migrations/versions/0009_worker_paths.py Plattformen, Pfadzuordnungen und Freigabestatus
   db/migrations/versions/0010_module_names.py Modulkennungen umbenennen
+marathon/server/db/migrations/versions/0015_session_devices.py Gerätedaten für Sitzungen
   engine/                   Weiterleiten (flow), Jobs, Takt (tick), Worker-Protokoll
 marathon/server/engine/watch_scan.py Watchfolder-Scans als Nebenanfrage an Worker
 marathon/server/engine/share_reach.py Freigabezugriff je Worker für Jobs und Scans
@@ -149,6 +153,11 @@ ui/src/data/notices.ts Hinweis-Speicher für `/notices`
 ui/src/lib/microsoft365.ts Status und Popup-Beobachtung
 ui/src/lib/certificate_banner.ts Bannertext
 ui/src/lib/users.ts         Anzeigename und Löschregeln der Nutzerseite
+ui/src/lib/user_names.ts    Namensregel und Namensabfrage
+ui/src/lib/user_panel.ts    Kontoeigenschaften und Sitzungen
+ui/src/lib/invitations.ts  Einladungen
+ui/src/lib/client_hints.ts Client Hints für Gerätedaten
+ui/src/lib/login_mode.ts   Auswahl des Anmeldemodus
 ui/src/lib/workflow_filter.ts Filterleiste der Workflow-Liste
 ui/src/lib/settings_changes.ts Änderungsvergleich für B5 bei Einstellungen
 ui/src/lib/workflow_form_changes.ts Änderungsvergleich für B5 bei Workflow-Formularen
@@ -160,6 +169,8 @@ ui/src/lib/worker_path_mappings.ts Pfadzuordnungen von Netzwerkfreigaben bearbei
 ui/src/pages/WorkerPresencePage.tsx /worker-presence
 ui/src/pages/ModulesPage.tsx Adminseite für bausteinbezogene Presets und Profile
 ui/src/features/profiles/ProfilePanel.tsx Profile anlegen und bearbeiten
+ui/src/features/users/UserPanel.tsx Nutzerkonten und Verbindungen verwalten
+ui/src/features/users/InvitePanel.tsx Nutzer einladen
 ui/src/lib/profiles.ts Profilbezüge und Profilregeln
 ui/src/lib/file_server_credentials.ts Dateiserver-Zugangsdaten verwalten
 ui/src/lib/file_servers.ts         Dateiserverstatus und -änderungen
@@ -192,9 +203,9 @@ docs/spec/ui-rules.md UI-Regelwerk (G, B, H)
 | Dev/Prod und Updates | `test_packaging.py`, `test_updater.py`, `test_api_update.py`, `test_update_waiter.py`, `test_dev_role.py`, `test_build_update_package.py`, `test_update_e2e.py` |
 | Prod-Installer | `test_prod_mount_helper.py`, `test_prod_bundle.py`, `test_prod_linux.py`, `test_prod_setup.py`, `test_prod_tray.py`, `test_prod_windows.py`, `test_build_install.py`, `test_run_service.py` |
 | Dateiserver-Zugangsdaten | `tests/test_share_mount.py`, `tests/test_share_access.py`, `tests/test_settings_release_mounts.py`, `tests/test_api_fs.py`, `tests/test_share_login.py`, `tests/test_api_file_server_check.py`, `ui/tests/file_server_credentials.test.mjs`, `ui/tests/file_servers.test.mjs` |
-| Konfiguration, Einstellungen, Mail, Proxy | `test_server_config.py`, `test_settings_validation.py`, `test_api_settings.py`, `test_api_smtp_settings.py`, `test_mail.py`, `test_proxy.py`, `test_app_proxy.py`, `test_microsoft365.py`, `test_microsoft365_keeper.py`, `test_mail_settings.py`, `test_api_microsoft365.py`, `ui/tests/microsoft365.test.mjs`, `ui/tests/certificate_banner.test.mjs`, `ui/tests/notices.test.mjs` |
-| Datenbank, Migrationen, Live-Kanal | `test_db_migrations.py`, `test_migration_0004.py`, `test_migration_0005.py`, `test_migration_0006.py`, `test_migration_0007.py`, `test_migration_0008.py`, `test_migration_0009.py`, `test_migration_0010.py`, `test_migration_0011.py`, `test_migration_0012.py`, `test_db_detail_progress.py`, `test_db_seed.py`, `test_db_dump.py`, `test_live.py`, `test_live_notify.py` |
-| Zugang, Nutzer | `test_api_auth.py`, `test_api_admin_code.py`, `test_auth_*.py`, `test_api_users.py` |
+| Konfiguration, Einstellungen, Mail, Proxy | `test_server_config.py`, `test_settings_validation.py`, `test_api_settings.py`, `test_api_smtp_settings.py`, `test_mail.py`, `test_proxy.py`, `test_app_proxy.py`, `test_microsoft365.py`, `test_microsoft365_keeper.py`, `test_mail_settings.py`, `test_api_microsoft365.py`, `test_mail_templates.py`, `ui/tests/microsoft365.test.mjs`, `ui/tests/certificate_banner.test.mjs`, `ui/tests/notices.test.mjs` |
+| Datenbank, Migrationen, Live-Kanal | `test_db_migrations.py`, `test_migration_0004.py`, `test_migration_0005.py`, `test_migration_0006.py`, `test_migration_0007.py`, `test_migration_0008.py`, `test_migration_0009.py`, `test_migration_0010.py`, `test_migration_0011.py`, `test_migration_0012.py`, `test_migration_0015.py`, `test_db_detail_progress.py`, `test_db_seed.py`, `test_db_dump.py`, `test_live.py`, `test_live_notify.py` |
+| Zugang, Nutzer | `test_api_auth.py`, `test_api_admin_code.py`, `test_auth_*.py`, `test_auth_names.py`, `test_api_invitations.py`, `test_api_users.py` |
 | Freigaben, Besitz, Sperren | `test_share_checks.py`, `test_share_reach.py`, `test_object_access.py`, `test_api_object_access.py`, `test_api_access.py`, `test_api_workflow_access.py`, `test_edit_locks.py`, `test_read_access.py` |
 | Profile | `tests/test_api_profiles.py`, `tests/test_profile_writes.py`, `ui/tests/profiles.test.mjs`, `ui/tests/module_filters.test.mjs` |
 | Workflows, Assets, Reports | `test_api_workflows.py`, `test_api_activity_progress.py`, `test_api_workflow_progress.py`, `test_api_workflow_graph.py`, `test_api_workflow_schedule.py`, `test_api_read.py`, `test_api_detail.py`, `test_api_assets.py`, `test_api_events.py`, `test_api_report.py`, `test_api_presets.py`, `test_api_graph_presets.py`, `test_presets_schema.py`, `test_report_csv.py`, `test_workflow_issues.py`, `test_workflow_engine_control.py`, `test_workflow_pause.py`, `test_workflow_stop.py`, `test_api_workflow_stop.py`, `test_history_module_id.py` |
@@ -208,7 +219,7 @@ docs/spec/ui-rules.md UI-Regelwerk (G, B, H)
 | Backup, Einspielen | `tests/test_backup_share_access.py`, `test_backup_archive.py`, `test_backup_settings.py`, `test_backup_service.py`, `test_backup_e2e.py`, `test_api_backup.py`, `test_restore_prepare.py`, `test_api_restore.py`, `test_restore.py`, `test_run_restore.py` |
 | Datei-Dialog und lokaler Rechner | `test_api_fs.py`, `test_api_local_fs.py`, `test_api_local_worker.py`, `test_api_worker_fs.py`, `test_worker_fs_requests.py`, `test_local_worker_e2e.py`, `test_api_restart.py` |
 | Lokaler Rechner | `test_api_workflow_bind.py`, `test_workflow_local_paths.py`, `test_engine_locality.py` |
-| Oberfläche | `ui/tests/edge_layers.test.mjs`, `ui/tests/*.test.mjs`, `ui/tests/worker_path_mappings.test.mjs`, `ui/tests/module_outputs.test.mjs`, `ui/tests/path_ref.test.mjs`, `ui/tests/local_hints.test.mjs`, `ui/tests/local_worker.test.mjs`, `ui/tests/workflow_control.test.mjs`, `ui/tests/workflow_view.test.mjs`, `ui/tests/edge_bridges.test.mjs`, `ui/tests/canvas_placement.test.mjs`, `ui/tests/settings_changes.test.mjs`, `ui/tests/workflow_form_changes.test.mjs`, `ui/tests/worker_form_changes.test.mjs`, `ui/tests/graph_changes.test.mjs` (Logik aus `ui/src/lib` und `ui/src/features`) |
+| Oberfläche | `ui/tests/user_names.test.mjs`, `ui/tests/user_panel.test.mjs`, `ui/tests/invitations.test.mjs`, `ui/tests/client_hints.test.mjs`, `ui/tests/login_mode.test.mjs`, `ui/tests/users.test.mjs`, `ui/tests/users_page_actions.test.mjs`, `ui/tests/edge_layers.test.mjs`, `ui/tests/*.test.mjs`, `ui/tests/worker_path_mappings.test.mjs`, `ui/tests/module_outputs.test.mjs`, `ui/tests/path_ref.test.mjs`, `ui/tests/local_hints.test.mjs`, `ui/tests/local_worker.test.mjs`, `ui/tests/workflow_control.test.mjs`, `ui/tests/workflow_view.test.mjs`, `ui/tests/edge_bridges.test.mjs`, `ui/tests/canvas_placement.test.mjs`, `ui/tests/settings_changes.test.mjs`, `ui/tests/workflow_form_changes.test.mjs`, `ui/tests/worker_form_changes.test.mjs`, `ui/tests/graph_changes.test.mjs` (Logik aus `ui/src/lib` und `ui/src/features`) |
 
 ## Grenzen
 

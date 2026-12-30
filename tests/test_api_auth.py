@@ -274,6 +274,24 @@ def test_confirm_client_hints_are_optional_and_listed_as_device(
     assert sessions.json()[0]["device"] == expected_device
 
 
+def test_confirm_strips_nul_from_client_hints_before_persisting(db_engine, app_factory):
+    _allow_domains(db_engine, ["looks.film"])
+    app, sender = app_factory(smtp=SmtpConfig(host="smtp.test", from_address="auth@test.invalid"))
+    hints = {"brands": ["Google Chrome\u0000"], "platform": "Windows\u0000"}
+
+    with TestClient(app, base_url="https://testserver", raise_server_exceptions=False) as client:
+        login = _login(client, sender, "max@looks.film", hints)
+
+    assert login.status_code == 200
+    with db_engine.connect() as connection:
+        label = connection.execute(
+            text("SELECT s.device_label FROM sessions AS s JOIN users AS u ON u.id = s.user_id WHERE u.email = :email"),
+            {"email": "max@looks.film"},
+        ).scalar_one_or_none()
+    assert label is not None
+    assert "\x00" not in label
+
+
 def test_admin_code_saves_client_hints_device_label(db_engine, app_factory):
     app, _ = app_factory()
     with db_engine.begin() as connection:
@@ -406,3 +424,32 @@ def test_request_code_microsoft365_without_account_returns_503(db_engine, app_fa
         "detail": "Anmeldung per E-Mail ist nicht eingerichtet. Bitte wende Dich an Deinen Administrator."
     }
     assert sender.snapshot() == []
+
+
+
+def test_initial_name_can_be_set_once_and_requires_a_session(db_engine, app_factory):
+    _allow_domains(db_engine, ["looks.film"])
+    app, sender = app_factory(smtp=SmtpConfig(host="smtp.test", from_address="auth@test.invalid"))
+
+    with TestClient(app, base_url="https://testserver") as client:
+        unauthenticated = client.put("/api/v1/auth/me", json={"name": "Max Muster"})
+        login = _login(client, sender, "max@looks.film")
+        first = client.put("/api/v1/auth/me", json={"name": "  Max   Muster "})
+        second = client.put("/api/v1/auth/me", json={"name": "Max Muster"})
+        invalid = client.put("/api/v1/auth/me", json={"name": "Max von Muster"})
+        current = client.get("/api/v1/auth/me")
+
+    assert unauthenticated.status_code == 401
+    assert login.status_code == 200
+    assert first.status_code == 200
+    assert first.json() == {
+        "id": login.json()["id"],
+        "email": "max@looks.film",
+        "display_name": "Max Muster",
+        "role": "user",
+    }
+    assert second.status_code == 409
+    assert second.json() == {"detail": "Der Name ist schon gesetzt"}
+    assert invalid.status_code == 422
+    assert invalid.json() == {"detail": "Name: Vor- und Nachname, z. B. Alex Beispiel"}
+    assert current.json()["display_name"] == "Max Muster"

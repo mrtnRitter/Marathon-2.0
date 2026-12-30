@@ -81,6 +81,8 @@ Workflow-Engine als Webanwendung (im Code `marathon`, Version 2.0.0).
   - [Datenbank zurücksetzen](#datenbank-zurücksetzen)
   - [Projektstruktur](#projektstruktur)
 
+[↑ Inhaltsverzeichnis](#inhaltsverzeichnis)
+
 ## Überblick
 
 - Die Oberfläche liest und speichert alle Inhalte in einer lokalen PostgreSQL-Datenbank. Alle Ansichten aktualisieren sich über einen Live-Kanal in Echtzeit; ist der Server nicht erreichbar, sperrt der Hinweis „Keine Verbindung zum Marathon-Server“ die Oberfläche, bis die Verbindung zurück ist.
@@ -229,8 +231,8 @@ Das Stammzertifikat des mitgelieferten Proxys liegt unter `.cert/caddy/pki/autho
 
 ### Ersteinrichtung
 
-1. **Admin-Code holen:** Während `python run.py` läuft, auf dem Server-Rechner `admin-code` und Enter eingeben oder `python run.py admin-code` ausführen (ohne Adresse; der Einzelbefehl startet die Datenbank bei Bedarf und stoppt sie danach wieder). In Prod: „Admin-Code anzeigen“ im Tray-Menü, `marathon.cmd admin-code` bzw. `sudo marathon admin-code`. Ausgegeben wird `Admin-Code: <code> (gültig 15 Minuten) – auf der Anmeldeseite unter „Mit Admin-Code anmelden“ eingeben`.
-2. **Anmelden:** Auf der Anmeldeseite „Mit Admin-Code anmelden“ wählen, den Code in „Admin-Code“ eingeben und „Anmelden“ wählen. Das Konto „Server“ ist auch ohne eingerichteten Mailversand über den Admin-Code erreichbar.
+1. **Admin-Code holen:** Während `python run.py` läuft, auf dem Server-Rechner `admin-code` und Enter eingeben oder `python run.py admin-code` ausführen (ohne Adresse; der Einzelbefehl startet die Datenbank bei Bedarf und stoppt sie danach wieder). In Prod: „Admin-Code anzeigen“ im Tray-Menü, `marathon.cmd admin-code` bzw. `sudo marathon admin-code`. Ausgegeben wird `Admin-Code: <code> (gültig 15 Minuten) – anmelden unter https://marathon.example/login?admin-code`; die Adresse stammt aus **Einstellungen → Proxy & HTTPS → Öffentliche Adresse**.
+2. **Anmelden:** Die vollständige Adresse aus der Ausgabe öffnen und den Code dort im Feld „Admin-Code“ eingeben. Nur unter dieser Adresse erscheint das Feld; das Konto „Server“ ist auch ohne eingerichteten Mailversand erreichbar.
 3. **Mailversand einrichten:** unter **Einstellungen → Mailversand** (siehe [Mailversand einrichten](#mailversand-einrichten)).
 4. **Erlaubte Domains eintragen:** unter **Einstellungen → Anmeldung**. Erlaubte E-Mail-Domains starten leer und werden nur dort gepflegt.
 5. **Eigenes Konto anlegen:** das eigene Konto per E-Mail registrieren und auf der Seite „Nutzer“ zum Admin machen.
@@ -361,7 +363,7 @@ Unter Windows „Apps“ → „Marathon-Worker“ → „Deinstallieren“. Das
 - **Ungespeicherte Änderungen:** Solange es sie gibt, ist „Starten“ gesperrt („Erst speichern oder verwerfen“).
 - **Bearbeitungssperre:** Wer bearbeitet, sperrt den Workflow für andere. Hebt ein Admin die Sperre auf, gehen die nicht gespeicherten Änderungen des Bearbeiters verloren (siehe [Teilen und Besitz](#teilen-und-besitz)).
 - **Watchfolder:** übernimmt jede Datei je Pfad einmal; eine unter gleichem Namen ersetzte Datei wird nicht erneut übernommen, eine Datei zu einem gelöschten Asset dagegen schon. Ordner mit mehr als 100.000 Dateien werden nicht gescannt (siehe [Watchfolder](#watchfolder)).
-- **Konten zum Testen:** Das Konto „Server“ meldet sich nur per Admin-Code an. Die Nutzersicht testest Du mit dem Test-Dummy, am besten in einem privaten Browserfenster (siehe [Test-Dummy](#test-dummy)).
+- **Konten zum Testen:** Das Konto „Server“ meldet sich unter der ausgegebenen Adresse `/login?admin-code` an. Die Nutzersicht testest Du mit dem Test-Dummy unter `/login?test-dummy`, am besten in einem privaten Browserfenster (siehe [Test-Dummy](#test-dummy)).
 - **Updates:** Server und Worker-Client immer gemeinsam aktualisieren (siehe [Updates](#updates)).
 - **Backup-Passwort:** Das Backup enthält Passwörter und Schlüssel; ein Backup-Passwort wird dringend empfohlen (siehe [Backup](#backup)).
 - **Noch ohne Funktion:** Der Bug-Report wird noch nicht versendet; „Version ausrollen“ auf der Worker-Seite und „Bearbeiten“ im Drei-Punkte-Menü der Prioliste sind noch nicht verfügbar.
@@ -372,9 +374,9 @@ Unter Windows „Apps“ → „Marathon-Worker“ → „Deinstallieren“. Das
 
 ### Anmeldung
 
-Die Anmeldeseite ist immer verfügbar. „Code senden“ verschickt einen sechsstelligen Code an eine berechtigte Adresse: ein bestehendes Konto oder eine Adresse aus einer erlaubten Domain. Der Code ist 15 Minuten gültig. Neue Konten erhalten immer die Rolle „Nutzer“; eine Anmeldung gilt bis zu 180 Tage und verlängert sich bei Aktivität.
+Die Anmeldeseite ist immer verfügbar. Die normale Anmeldung nutzt einen sechsstelligen Code per E-Mail. „Code senden“ verschickt ihn an eine berechtigte Adresse: ein bestehendes Konto oder eine Adresse aus einer erlaubten Domain. Der Code ist 15 Minuten gültig. Hat das Konto noch keinen Namen, fragt Marathon bei der ersten Anmeldung einmal nach „Vorname Nachname“; der Name muss aus genau zwei Teilen bestehen, Bindestriche und Apostrophe sind erlaubt. Neue Konten erhalten immer die Rolle „Nutzer“. Eine Anmeldung gilt bis zu 180 Tage und verlängert sich bei Aktivität; mehrere Browser können gleichzeitig angemeldet sein.
 
-Ist der Mailversand nicht eingerichtet, meldet erst die Auswahl von „Code senden“: „Anmeldung per E-Mail ist nicht eingerichtet. Bitte wende Dich an Deinen Administrator.“ Für das Konto „Server“ den Link „Mit Admin-Code anmelden“ verwenden; die erste Einrichtung ist unter [Ersteinrichtung](#ersteinrichtung) beschrieben.
+Ist der Mailversand nicht eingerichtet, meldet erst die Auswahl von „Code senden“: „Anmeldung per E-Mail ist nicht eingerichtet. Bitte wende Dich an Deinen Administrator.“ Für das Konto „Server“ die vollständige Adresse aus `admin-code` öffnen; den Code kannst Du nur unter `/login?admin-code` eingeben. Die erste Einrichtung ist unter [Ersteinrichtung](#ersteinrichtung) beschrieben.
 
 [↑ Inhaltsverzeichnis](#inhaltsverzeichnis)
 
@@ -382,19 +384,23 @@ Ist der Mailversand nicht eingerichtet, meldet erst die Auswahl von „Code send
 
 Admins verwalten Marathon vollständig. Normale Nutzer sehen weder „Einstellungen“ noch die Seite „Nutzer“ und sehen nur eigene oder freigegebene Workflows. Sie können Worker ansehen, aber nicht steuern oder bearbeiten.
 
-Auf der Seite „Nutzer“ kann ein Admin die Rolle „Nutzer“ oder „Admin“ ändern. „{n} Details“ öffnet die Sitzungen im Panel „Sitzungen von {Name}“. Jede Zeile hat die Symbole „Alle abmelden“, bei einer gesperrten Adresse „Sperre aufheben“, und „Löschen“; „Alle abmelden“ und „Löschen“ stehen auch in der Hauptmenüleiste für die Auswahl.
+Auf der Seite „Nutzer“ kann ein Admin die Rolle „Nutzer“ oder „Admin“ ändern und bei bearbeitbaren Konten Name und E-Mail-Adresse bearbeiten. Geänderte E-Mail-Adressen müssen zu freigegebenen Domains gehören; Name und E-Mail des Kontos „Server“ und des Test-Dummys sind gesperrt. Ein Klick auf den Namen oder ein Doppelklick auf die Zeile öffnet das Konto mit Name, E-Mail-Adresse und „Verbindungen“. In der Verbindungen-Tabelle lassen sich mehrere Sitzungen auswählen und über „Abmelden“ beenden. Geräte erscheinen als „Browser · System“; Windows 10 und 11 lassen sich nur mit Chromium-Browsern unterscheiden.
+
+Die Hauptmenüleiste bietet „Einladen“, „Eigenschaften“, „Sperre aufheben“, „Abmelden“ und „Löschen“. „Eigenschaften“ ist bei genau einem ausgewählten Konto verfügbar; „Sperre aufheben“ bei gesperrten Konten. „Abmelden“ beendet die Sitzungen der ausgewählten Konten.
+
+Über „Einladen“ kannst Du bis zu 50 E-Mail-Adressen mit `;` getrennt eingeben. Nur Adressen aus freigegebenen Domains sind zulässig. Die Einladungs-Mail führt zur Anmeldeseite mit vorausgefüllter Adresse; die Einladung wird dort mit einem E-Mail-Code angenommen. Adressen mit einem bestehenden Konto werden übersprungen.
 
 - Das geschützte Konto wird als „Server“ angezeigt und ist nicht herabstufbar oder löschbar; es erscheint nicht im Teilen-Dialog.
-- Das Konto „Server“ zählt als Admin, sobald es sich einmal angemeldet hat; danach lässt sich auch der letzte reguläre Admin herabstufen oder löschen. Geschützt bleibt der letzte Admin: „Der letzte Admin kann nicht herabgestuft oder gelöscht werden“.
-- Workflows und Presets eines gelöschten Nutzers gehen an „Admin“ über.
+- Das Konto „Server“ zählt nicht als letzter Admin. Der letzte reguläre Admin kann nicht herabgestuft oder gelöscht werden: „Der letzte Admin kann nicht herabgestuft oder gelöscht werden“.
+- Workflows eines gelöschten Nutzers haben danach keinen Nutzer-Besitzer und sind nur für Admins zugänglich.
 
 [↑ Inhaltsverzeichnis](#inhaltsverzeichnis)
 
 ### Test-Dummy
 
-Zum Testen der Nutzersicht: Während `python run.py` läuft, `test-dummy-code` und Enter eingeben oder `python run.py test-dummy-code` ausführen (in Prod: „Test-Dummy-Code anzeigen“ im Tray-Menü, `marathon.cmd test-dummy-code` bzw. `sudo marathon test-dummy-code`). Ausgegeben wird `Test-Dummy-Code: <code> (gültig 15 Minuten) – auf der Anmeldeseite unter „Mit Admin-Code anmelden“ eingeben`.
+Zum Testen der Nutzersicht: Während `python run.py` läuft, `test-dummy-code` und Enter eingeben oder `python run.py test-dummy-code` ausführen (in Prod: „Test-Dummy-Code anzeigen“ im Tray-Menü, `marathon.cmd test-dummy-code` bzw. `sudo marathon test-dummy-code`). Ausgegeben wird `Test-Dummy-Code: <code> (gültig 15 Minuten) – anmelden unter https://marathon.example/login?test-dummy`; die Adresse stammt aus **Einstellungen → Proxy & HTTPS → Öffentliche Adresse**. Den Code kannst Du nur unter dieser Adresse eingeben.
 
-- Der Code meldet nur das Konto „Test-Dummy“ (`test-dummy@marathon.local`, Rolle „Nutzer“) an, nie das Konto „Server“.
+- Der Code meldet nur das Konto „Test-Dummy“ (`test-dummy@marathon.local`, Rolle „Nutzer“) an, nie das Konto „Server“. Name und E-Mail-Adresse des Kontos sind fest.
 - Fehlt das Konto, legen es der Befehl bzw. die Anmeldung neu an. Es lässt sich auf der Seite „Nutzer“ wie jedes andere Konto löschen und erscheint im Teilen-Dialog.
 - Zum Testen am besten ein privates Browserfenster verwenden, damit die Admin-Anmeldung erhalten bleibt.
 
@@ -410,7 +416,7 @@ Einen bestehenden Workflow kannst Du duplizieren und ändern.
 
 Workflows gehören dem Nutzer, der sie anlegt oder dupliziert. Legt ein Admin einen Workflow an, ist der Besitzer „Server“ (nur Admins). Admins haben immer vollen Zugriff. Neue Workflows sind privat.
 
-Besitzer und Admins öffnen „Teilen“ in der Workflow-Liste. Geteilt ist ein Workflow, sobald jemand eine Stufe hat. Die Zeile „Alle“ und jeder Nutzer bekommen per Icon „Zur Ansicht“, „Zur Verwendung“ oder „Zur Bearbeitung“; „×“ entfernt die Freigabe eines Nutzers, bei „Alle“ sämtliche Freigaben. Weitere Nutzer fügst Du über „Name oder E-Mail hinzufügen“ hinzu (Tab wechselt zwischen den Vorschlägen, Enter übernimmt). Die Filterleiste zeigt alle Nutzer oder die Nutzer je Stufe. Nur Admins wählen den „Besitzer“. Änderungen gelten mit „Speichern“. Die Liste zeigt die Spalten „Besitzer“ und „Zugriff“. Ein freigegebener Workflow gibt alle darin enthaltenen Bausteine mit frei.
+Besitzer und Admins öffnen „Teilen“ in der Workflow-Liste. Geteilt ist ein Workflow, sobald jemand eine Stufe hat. Die Zeile „Alle“ und jeder Nutzer bekommen per Icon „Zur Ansicht“, „Zur Verwendung“ oder „Zur Bearbeitung“; „×“ entfernt die Freigabe eines Nutzers, bei „Alle“ sämtliche Freigaben. Weitere Nutzer fügst Du über „Name oder E-Mail hinzufügen“ hinzu; Vorschläge passen zum Anfang von Vorname, Nachname oder E-Mail-Adresse. Tab wechselt zwischen den Vorschlägen, Enter übernimmt. Die Filterleiste zeigt alle Nutzer oder die Nutzer je Stufe. Nur Admins wählen den „Besitzer“. Änderungen gelten mit „Speichern“. Die Liste zeigt die Spalten „Besitzer“ und „Zugriff“. Ein freigegebener Workflow gibt alle darin enthaltenen Bausteine mit frei.
 
 | Stufe | Workflow |
 |---|---|
@@ -928,14 +934,14 @@ Nach einem eingespielten Update kann der Server eine passende, neuere Worker-Cli
 | `python run.py --dev` | Datenbank, Server und Live-Vorschau starten |
 | `python run.py --trust` | Stammzertifikat des mitgelieferten Proxys für den angemeldeten Benutzer importieren (Windows); unter Linux Pfad und Vorgehen anzeigen |
 | `python run.py --tray` | Server und Datenbank mit Tray-Symbol starten (nur Windows); Log: `.data/run.log`, vorheriges Log: `.data/run.log.1` |
-| `python run.py admin-code` | Admin-Code ausgeben; startet die Datenbank bei Bedarf und stoppt sie danach wieder, wenn dieser Befehl sie gestartet hat |
-| `python run.py test-dummy-code` | Test-Dummy-Code ausgeben; startet die Datenbank bei Bedarf und stoppt sie danach wieder, wenn dieser Befehl sie gestartet hat |
+| `python run.py admin-code` | Admin-Code und vollständige Anmeldeadresse ausgeben; startet die Datenbank bei Bedarf und stoppt sie danach wieder, wenn dieser Befehl sie gestartet hat |
+| `python run.py test-dummy-code` | Test-Dummy-Code und vollständige Anmeldeadresse ausgeben; startet die Datenbank bei Bedarf und stoppt sie danach wieder, wenn dieser Befehl sie gestartet hat |
 | `python run.py mail-test <adresse>` | Testmail senden; startet die Datenbank bei Bedarf und stoppt sie danach wieder, wenn dieser Befehl sie gestartet hat |
 | `python run.py root-ca` | Stammzertifikat des mitgelieferten Proxys ausgeben; startet die Datenbank nicht |
 | `stop` + Enter (während `python run.py` läuft) | Server, Proxy und Datenbank beenden; Strg+C nur als Notfall-Abbruch |
 | `restart` + Enter (während `python run.py` läuft) | Server sauber neu starten; die Datenbank läuft weiter |
-| `admin-code` + Enter (während `python run.py` läuft) | Admin-Code für das Konto „Server“ ausgeben; keine Adresse angeben |
-| `test-dummy-code` + Enter (während `python run.py` läuft) | Anmeldecode für das Konto „Test-Dummy“ ausgeben, Konto bei Bedarf anlegen; keine Adresse angeben |
+| `admin-code` + Enter (während `python run.py` läuft) | Admin-Code und vollständige Anmeldeadresse für das Konto „Server“ ausgeben; keine Zieladresse angeben |
+| `test-dummy-code` + Enter (während `python run.py` läuft) | Test-Dummy-Code und vollständige Anmeldeadresse ausgeben, Konto bei Bedarf anlegen; keine Zieladresse angeben |
 | `help` + Enter (während `python run.py` läuft) | Konsolenbefehle anzeigen |
 | `python build.py --help` / `python run.py --help` | Hilfe anzeigen |
 
@@ -945,7 +951,7 @@ Nach einem eingespielten Update kann der Server eine passende, neuere Worker-Cli
 
 Das Tray-Menü enthält „Marathon öffnen“, „Admin-Code anzeigen“, „Test-Dummy-Code anzeigen“, „Neu starten“, „Log öffnen“ und „Beenden“ sowie die Statuszeile „Status: {zustand}“. Stoppen und Neustarten erfolgen über das Tray-Menü.
 
-Für Befehle wie `marathon.cmd admin-code`, `marathon.cmd test-dummy-code`, `marathon.cmd root-ca`, `marathon.cmd mail-test <adresse>` und `marathon.cmd --help` nutze `marathon.cmd` im Installationsordner.
+Für Befehle wie `marathon.cmd admin-code`, `marathon.cmd test-dummy-code`, `marathon.cmd root-ca`, `marathon.cmd mail-test <adresse>` und `marathon.cmd --help` nutze `marathon.cmd` im Installationsordner. Die Code-Befehle geben den Code samt vollständiger Anmeldeadresse aus; die Adresse stammt aus **Einstellungen → Proxy & HTTPS → Öffentliche Adresse**.
 
 [↑ Inhaltsverzeichnis](#inhaltsverzeichnis)
 
@@ -960,8 +966,8 @@ Befehle (mit sudo):
   stop                 Server und Datenbank beenden
   restart              Server sauber neu starten; die Datenbank läuft weiter
   logs                 Laufende Ausgabe des Dienstes anzeigen
-  admin-code           Einmal-Code für die Admin-Anmeldung ausgeben (15 Minuten gültig)
-  test-dummy-code      Einmal-Code für den Test-Dummy ausgeben (15 Minuten gültig)
+  admin-code           Admin-Code und vollständige Anmeldeadresse ausgeben (15 Minuten gültig)
+  test-dummy-code      Test-Dummy-Code und vollständige Anmeldeadresse ausgeben (15 Minuten gültig)
   root-ca              Stammzertifikat des mitgelieferten Proxys ausgeben
   mail-test <adresse>  Testmail senden
   help                 Diese Übersicht anzeigen

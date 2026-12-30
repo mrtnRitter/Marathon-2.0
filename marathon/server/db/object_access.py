@@ -9,6 +9,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Connection
 
 from marathon.server.auth.sessions import AuthUser
+from marathon.server.auth.names import user_sort_key
 
 
 # CONFIG
@@ -207,14 +208,13 @@ def prepare_entry_sharing(
 
 
 def list_shares(connection: Connection, object_type: str, object_id: str) -> list[dict[str, Any]]:
-    """List global access first, then user shares by email."""
+    """List global access first, then user shares by display name."""
     _object_table(object_type)
     rows = connection.execute(
         text(
             "SELECT share.user_id, shared_user.email, shared_user.display_name, share.access "
             "FROM object_shares AS share LEFT JOIN users AS shared_user ON shared_user.id = share.user_id "
-            "WHERE share.object_type = :object_type AND share.object_id = :object_id "
-            "ORDER BY CASE WHEN share.user_id IS NULL THEN 0 ELSE 1 END, shared_user.email, share.user_id"
+            "WHERE share.object_type = :object_type AND share.object_id = :object_id"
         ),
         {"object_type": object_type, "object_id": object_id},
     ).mappings()
@@ -224,7 +224,12 @@ def list_shares(connection: Connection, object_type: str, object_id: str) -> lis
         if share["user_id"] is None:
             share.update(email="", display_name="Alle")
         shares.append(share)
-    return shares
+    return sorted(
+        shares,
+        key=lambda share: (0, "", "", "", "")
+        if share["user_id"] is None
+        else (1, *user_sort_key(share["display_name"], share["email"]), share["user_id"]),
+    )
 
 
 def _owner_user_id(connection: Connection, object_type: str, object_id: str) -> str | None:

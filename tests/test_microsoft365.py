@@ -51,6 +51,7 @@ class FakeTransport:
 
 @pytest.fixture
 def setup_microsoft365(tmp_path, monkeypatch):
+    original_timeout = microsoft365.request_timeout_s
     monkeypatch.setattr(server_config, "microsoft365_file", tmp_path / ".data" / "microsoft365.json", raising=False)
     microsoft365.clear_connection()
     microsoft365.set_last_error(None)
@@ -58,6 +59,7 @@ def setup_microsoft365(tmp_path, monkeypatch):
     path = server_config.microsoft365_file
     microsoft365._update_data_bounded("refresh_token", REFRESH_TOKEN, microsoft365.request_timeout_s)
     yield path
+    monkeypatch.setattr(microsoft365, "request_timeout_s", original_timeout)
     microsoft365.clear_connection()
     microsoft365.set_last_error(None)
 

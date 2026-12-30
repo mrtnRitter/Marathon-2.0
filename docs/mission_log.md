@@ -21,9 +21,8 @@ Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht 
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt. Entscheidungen: F = Martin, E = CodeZilla.
 
-### Release Anmeldung & Nutzer
+### Anmeldung & Nutzer – Entscheidungen
 
-- [ ] Anmeldeseite nach dem UI-Regelwerk, Namensabfrage bei der Erstanmeldung, Nutzer-Seite mit Konto-Panel und Einladungen, HTML-Mails (Spec: `docs/spec/access.md`, `docs/spec/ui.md`)
 - **F96** Anmeldung – Admin-Code nur unter `/login?admin-code`, Test-Dummy nur unter `/login?test-dummy`; die Konsole nennt die vollständige Adresse aus `proxy.public_url` (Martin)
 - **F97** Anmeldung – „Neuen Code senden“ und „Andere Adresse“ sind normale Knöpfe statt oranger Textlinks (G4, H1) (Martin)
 - **F98** Name – ein Feld „Name“ nach Schema „{Vorname} {Nachname}“, genau zwei Teile; Abfrage bei der ersten Anmeldung; Admins ändern Name und E-Mail im Konto-Panel; nur freigegebene Domains (Martin)

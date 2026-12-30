@@ -38,7 +38,7 @@ def test_list_users_reports_active_sessions_locks_and_sorted_roles(admin_client,
     with db_engine.begin() as connection:
         alpha = create_test_user(connection, "alpha@test.local")
         zeta = create_test_user(connection, "zeta@test.local", "admin")
-        create_test_user(connection, "expired@test.local")
+        expired = create_test_user(connection, "expired@test.local")
         _insert_session(connection, alpha.id)
         expired_session, _ = _insert_session(connection, zeta.id)
         connection.execute(text("UPDATE sessions SET expires_at = now() - interval '1 second' WHERE id = :id"), {"id": expired_session})
@@ -54,11 +54,18 @@ def test_list_users_reports_active_sessions_locks_and_sorted_roles(admin_client,
             {"email": PROTECTED_EMAIL},
         )
 
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE users SET display_name = CASE id "
+                 "WHEN :zeta_id THEN 'Otto Name' WHEN :alpha_id THEN 'Özil Name' "
+                 "WHEN :expired_id THEN 'Paul Name' ELSE '' END"),
+            {"zeta_id": zeta.id, "alpha_id": alpha.id, "expired_id": expired.id},
+        )
     response = client.get("/api/v1/users")
 
     assert response.status_code == 200
     users = response.json()
-    assert [user["email"] for user in users] == sorted(user["email"] for user in users)
+    assert [user["id"] for user in users] == [zeta.id, alpha.id, expired.id, "protected-user"]
     assert set(users[0]) == {
         "id", "email", "display_name", "role", "protected", "created_at", "last_login_at", "session_count", "locked_until"
     }
@@ -180,8 +187,13 @@ def test_unlock_and_directory_for_signed_in_user(admin_client, db_engine):
     app, client, _ = admin_client
     with db_engine.begin() as connection:
         locked = create_test_user(connection, "locked@test.local")
-        create_test_user(connection, "z-directory@test.local")
-        create_test_user(connection, "a-directory@test.local")
+        z_directory = create_test_user(connection, "z-directory@test.local")
+        a_directory = create_test_user(connection, "a-directory@test.local")
+        connection.execute(
+            text("UPDATE users SET display_name = CASE id WHEN :z_id THEN 'Özil Name' "
+                 "WHEN :a_id THEN 'Otto Name' ELSE display_name END"),
+            {"z_id": z_directory.id, "a_id": a_directory.id},
+        )
         connection.execute(
             text("INSERT INTO auth_locks (email, locked_until) VALUES (:email, now() + interval '1 hour')"),
             {"email": locked.email},
@@ -199,7 +211,9 @@ def test_unlock_and_directory_for_signed_in_user(admin_client, db_engine):
     sign_in(app, user)
     directory = client.get("/api/v1/users/directory")
     assert directory.status_code == 200
-    assert [entry["email"] for entry in directory.json()] == sorted(entry["email"] for entry in directory.json())
+    ordered = directory.json()
+    assert [entry["id"] for entry in ordered[:2]] == [a_directory.id, z_directory.id]
+    assert [entry["email"] for entry in ordered[2:]] == sorted(entry["email"] for entry in ordered[2:])
     assert all(set(entry) == {"id", "email", "display_name"} for entry in directory.json())
 
 
@@ -297,3 +311,140 @@ def test_emergency_lock_can_be_lifted(admin_client, db_engine):
         assert connection.execute(text("SELECT count(*) FROM auth_locks WHERE email = ''")).scalar_one() == 0
         assert connection.execute(text("SELECT count(*) FROM auth_failures WHERE email = ''")).scalar_one() == 0
 
+
+
+
+def _set_allowed_domains(db_engine, domains):
+    import json
+
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO settings (key, value) VALUES ('auth.allowed_domains', CAST(:domains AS jsonb)) "
+                 "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"),
+            {"domains": json.dumps(domains)},
+        )
+
+
+def test_admin_updates_name_email_and_role_and_allows_unchanged_email_domain(db_engine, admin_client):
+    _, client, _ = admin_client
+    _set_allowed_domains(db_engine, ["allowed.local"])
+    with db_engine.begin() as connection:
+        target = create_test_user(connection, "target@test.local")
+
+    changed = client.put(
+        f"/api/v1/users/{target.id}",
+        json={"name": " Hans-Peter   Müller ", "email": "New@allowed.local", "role": "admin"},
+    )
+    assert changed.status_code == 200
+    assert changed.json()["email"] == "new@allowed.local"
+    assert changed.json()["display_name"] == "Hans-Peter Müller"
+    assert changed.json()["role"] == "admin"
+
+    _set_allowed_domains(db_engine, [])
+    unchanged_email = client.put(f"/api/v1/users/{target.id}", json={"email": "NEW@ALLOWED.LOCAL"})
+    assert unchanged_email.status_code == 200
+    assert unchanged_email.json()["email"] == "new@allowed.local"
+
+
+def test_admin_user_update_validation_and_failures_are_atomic(db_engine, admin_client):
+    _, client, _ = admin_client
+    _set_allowed_domains(db_engine, ["allowed.local"])
+    with db_engine.begin() as connection:
+        target = create_test_user(connection, "target@test.local")
+        existing = create_test_user(connection, "existing@allowed.local")
+
+    duplicate = client.put(
+        f"/api/v1/users/{target.id}",
+        json={"name": "Alex Beispiel", "email": existing.email, "role": "admin"},
+    )
+    foreign_domain = client.put(
+        f"/api/v1/users/{target.id}",
+        json={"name": "Alex Beispiel", "email": "person@foreign.local", "role": "admin"},
+    )
+    invalid_name = client.put(f"/api/v1/users/{target.id}", json={"name": "Alex von Beispiel", "role": "admin"})
+    invalid_email = client.put(f"/api/v1/users/{target.id}", json={"email": "not-an-email"})
+
+    assert duplicate.status_code == 409
+    assert duplicate.json() == {"detail": "Diese E-Mail-Adresse gehört schon zu einem Konto"}
+    assert foreign_domain.status_code == 422
+    assert foreign_domain.json() == {
+        "detail": "E-Mail-Adresse: Domain ist nicht freigegeben (Einstellungen → Anmeldung)"
+    }
+    assert invalid_name.status_code == 422
+    assert invalid_name.json() == {"detail": "Name: Vor- und Nachname, z. B. Alex Beispiel"}
+    assert invalid_email.status_code == 422
+    assert invalid_email.json() == {"detail": "Bitte eine gültige E-Mail-Adresse eingeben"}
+    with db_engine.connect() as connection:
+        current = connection.execute(
+            text("SELECT email, display_name, role FROM users WHERE id = :id"), {"id": target.id}
+        ).mappings().one()
+    assert dict(current) == {"email": target.email, "display_name": "", "role": "user"}
+
+
+@pytest.mark.parametrize("payload", [{}, {"name": None}, {"email": None, "role": None}])
+def test_admin_user_update_requires_a_non_null_change(admin_client, payload):
+    _, client, _ = admin_client
+    response = client.put("/api/v1/users/not-found", json=payload)
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Keine Änderung angegeben"}
+
+
+def test_server_and_test_dummy_protection_keeps_role_editable(db_engine, admin_client):
+    _, client, _ = admin_client
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO users (id, email, display_name, role) VALUES "
+                 "('emergency', '', 'Server', 'admin'), ('test-dummy', 'test-dummy@marathon.local', 'Test-Dummy', 'user')")
+        )
+
+    server = client.put("/api/v1/users/emergency", json={"name": "Alex Beispiel"})
+    dummy_name = client.put("/api/v1/users/test-dummy", json={"name": "Alex Beispiel"})
+    dummy_email = client.put("/api/v1/users/test-dummy", json={"email": "new@test.local"})
+    dummy_role = client.put("/api/v1/users/test-dummy", json={"role": "admin"})
+
+    assert server.status_code == 409
+    assert server.json() == {"detail": "Das Konto „Server“ lässt sich nicht ändern oder löschen"}
+    assert dummy_name.status_code == dummy_email.status_code == 409
+    assert dummy_name.json() == dummy_email.json() == {
+        "detail": "Das Konto „Test-Dummy“ lässt sich nicht ändern"
+    }
+    assert dummy_role.status_code == 200
+    assert dummy_role.json()["role"] == "admin"
+
+
+def test_email_change_invalidates_old_code_but_keeps_existing_session(db_engine, admin_client):
+    from marathon.server.auth.codes import hash_code
+
+    _, admin, _ = admin_client
+    _set_allowed_domains(db_engine, ["allowed.local"])
+    with db_engine.begin() as connection:
+        target = create_test_user(connection, "old@allowed.local")
+        session_id, token = _insert_session(connection, target.id)
+        connection.execute(
+            text("INSERT INTO auth_codes (id, email, code_hash, expires_at) "
+                 "VALUES ('old-code', :email, :code_hash, now() + interval '10 minutes')"),
+            {"email": target.email, "code_hash": hash_code(target.email, "123456")},
+        )
+
+    changed = admin.put(f"/api/v1/users/{target.id}", json={"email": "new@allowed.local"})
+    assert changed.status_code == 200
+    with db_engine.connect() as connection:
+        consumed = connection.execute(
+            text("SELECT consumed_at IS NOT NULL FROM auth_codes WHERE id = 'old-code'")
+        ).scalar_one()
+        saved_session = connection.execute(
+            text("SELECT count(*) FROM sessions WHERE id = :id AND user_id = :user_id"),
+            {"id": session_id, "user_id": target.id},
+        ).scalar_one()
+    assert consumed is True
+    assert saved_session == 1
+
+    app = create_app(engine=db_engine, auth_config=AuthConfig())
+    with TestClient(app, base_url="https://testserver") as client:
+        cookie = {"Cookie": f"{cookie_name}={token}"}
+        current = client.get("/api/v1/auth/me", headers=cookie)
+        old_code = client.post("/api/v1/auth/confirm", json={"email": target.email, "code": "123456"})
+    assert current.status_code == 200
+    assert current.json()["email"] == "new@allowed.local"
+    assert old_code.status_code == 400
+    assert old_code.json() == {"detail": "Code ungültig oder abgelaufen"}

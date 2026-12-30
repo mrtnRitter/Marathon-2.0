@@ -12,6 +12,7 @@ test('selects the requested login mode from query parameter presence', () => {
 
 test('prefills a trimmed email address', () => {
   assert.equal(prefill_email('?email=%20a%40b.de%20'), 'a@b.de')
+  assert.equal(prefill_email('?email=a%2Btag%40example.com'), 'a+tag@example.com')
   assert.equal(prefill_email(''), '')
 })
 

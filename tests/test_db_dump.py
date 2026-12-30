@@ -7,11 +7,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from psycopg import Error as PsycopgError
 from sqlalchemy import inspect, text
 
 from marathon.server.db.dump import DumpCancelled, DumpError, export_database, import_database
-from marathon.server.db.engine import create_db_engine
+from marathon.server.db.engine import create_db_engine, migrations_dir
 from marathon.server.db.__main__ import main
 
 
@@ -130,6 +132,34 @@ def test_export_import_round_trip_and_remove_extra_table(db_engine, tmp_path: Pa
     assert profile == ({"value": 1}, 2)
     assert profile_revision == {"value": 0}
     assert next_id > maximum
+
+
+def test_import_0014_export_uses_legacy_schema(db_engine, tmp_path: Path):
+    with db_engine.begin() as connection:
+        config = Config()
+        config.set_main_option("script_location", str(migrations_dir))
+        config.attributes["connection"] = connection
+        command.downgrade(config, "0014")
+        connection.execute(
+            text("INSERT INTO users (id, email, role) VALUES ('legacy-user', 'legacy@example.test', 'user')")
+        )
+        connection.execute(
+            text(
+                "INSERT INTO sessions (id, user_id, token_hash, expires_at, last_seen_at, user_agent) "
+                "VALUES ('legacy-session', 'legacy-user', :token_hash, now() + interval '1 day', now(), 'legacy-agent')"
+            ),
+            {"token_hash": "b" * 64},
+        )
+
+    path = tmp_path / "legacy-0014.zip"
+    manifest = export_database(db_engine, path)
+    assert manifest["revision"] == "0014"
+    assert import_database(db_engine, path) == "0014"
+    assert "device_label" not in {column["name"] for column in inspect(db_engine).get_columns("sessions")}
+    with db_engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT user_agent FROM sessions WHERE id = 'legacy-session'")
+        ).scalar_one() == "legacy-agent"
 
 
 def test_unknown_revision_and_column_mismatch_leave_database_unchanged(db_engine, tmp_path: Path):

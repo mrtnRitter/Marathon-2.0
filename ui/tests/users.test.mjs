@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { account_label, can_delete_users } from '../src/lib/users.ts'
 
-test('account_label uses Server for protected accounts and email before display name', () => {
+test('account_label prefers the trimmed display name and falls back to email', () => {
   assert.equal(account_label({ protected: true, email: 'server@example.test', display_name: 'Server Account' }), 'Server')
-  assert.equal(account_label({ protected: false, email: 'user@example.test', display_name: 'User Name' }), 'user@example.test')
-  assert.equal(account_label({ protected: false, email: '', display_name: 'User Name' }), 'User Name')
+  assert.equal(account_label({ protected: false, email: 'user@example.test', display_name: ' User Name ' }), 'User Name')
+  assert.equal(account_label({ protected: false, email: 'user@example.test', display_name: '  ' }), 'user@example.test')
 })
 
 test('can_delete_users requires an unprotected selection without the current user', () => {

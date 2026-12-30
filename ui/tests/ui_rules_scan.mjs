@@ -24,7 +24,6 @@ export const non_button_classes = [
   'sidebar-toggle',
   'status-tab',
   'tab',
-  'users-session-toggle',
 ]
 
 const rules = ['G1', 'G2', 'G3', 'G4', 'G5', 'G6']

@@ -1,21 +1,34 @@
 """Administrator user-management endpoints."""
 
+import re
 from typing import Literal
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
+from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Engine
 
+from marathon.server import mail, mail_templates
 from marathon.server.api.deps import current_user, get_engine, require_admin
+from marathon.server.auth import codes
+from marathon.server.auth.names import name_error, normalize_name
 from marathon.server.auth.sessions import AuthUser
-from marathon.server.db import user_writes
+from marathon.server.config import email_error, normalize_email
+from marathon.server.db import settings_writes, user_writes
 
 
 router = APIRouter(tags=["users"])
 
 
-class UserRoleInput(BaseModel):
-    role: Literal["user", "admin"]
+class UserUpdateInput(BaseModel):
+    role: Literal["user", "admin"] | None = None
+    name: str | None = None
+    email: str | None = None
+
+
+class UserInvitationsInput(BaseModel):
+    emails: str
 
 
 def _raise_user_error(error: Exception) -> None:
@@ -27,9 +40,88 @@ def _raise_user_error(error: Exception) -> None:
         raise HTTPException(status_code=409, detail="Das Konto „Server“ lässt sich nicht ändern oder löschen") from error
     if isinstance(error, user_writes.LastAdmin):
         raise HTTPException(status_code=409, detail="Der letzte Admin kann nicht herabgestuft oder gelöscht werden") from error
+    if isinstance(error, user_writes.TestDummyProtected):
+        raise HTTPException(status_code=409, detail="Das Konto „Test-Dummy“ lässt sich nicht ändern") from error
+    if isinstance(error, user_writes.EmailDomainNotAllowed):
+        raise HTTPException(
+            status_code=422,
+            detail="E-Mail-Adresse: Domain ist nicht freigegeben (Einstellungen → Anmeldung)",
+        ) from error
+    if isinstance(error, user_writes.EmailTaken):
+        raise HTTPException(status_code=409, detail="Diese E-Mail-Adresse gehört schon zu einem Konto") from error
     if isinstance(error, user_writes.UserShareConflict):
         raise HTTPException(status_code=409, detail="Die Freigaben werden gerade geändert. Versuche es erneut.") from error
     raise error
+
+
+@router.post("/users/invitations")
+def create_user_invitations(
+    payload: UserInvitationsInput,
+    request: Request,
+    admin: AuthUser = Depends(require_admin),
+    engine: Engine = Depends(get_engine),
+) -> dict[str, list[str]]:
+    """Queue invitations for valid addresses that do not already have accounts."""
+    raw_addresses = [address for address in re.split(r"[;,\s]+", payload.emails) if address]
+    addresses: list[str] = []
+    invalid: list[str] = []
+    for address in raw_addresses:
+        try:
+            normalized = normalize_email(address)
+        except ValueError:
+            invalid.append(address)
+            continue
+        if normalized not in addresses:
+            addresses.append(normalized)
+
+    if not addresses and not invalid:
+        raise HTTPException(status_code=422, detail="Einladen: mindestens eine Adresse eintragen")
+    if len(addresses) + len(invalid) > 50:
+        raise HTTPException(status_code=422, detail="Einladen: höchstens 50 Adressen auf einmal")
+    if invalid:
+        raise HTTPException(status_code=422, detail=f"Einladen: ungültige Adresse {', '.join(invalid)}")
+
+    with engine.connect() as connection:
+        allowed_domains = codes.get_allowed_domains(connection)
+        not_allowed = [
+            address for address in addresses if address.rsplit("@", 1)[1] not in allowed_domains
+        ]
+        if not_allowed:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Einladen: Domain nicht freigegeben bei {', '.join(not_allowed)}",
+            )
+
+        existing_addresses = set(
+            connection.execute(
+                text("SELECT email FROM users WHERE email IN :emails").bindparams(
+                    bindparam("emails", expanding=True)
+                ),
+                {"emails": addresses},
+            ).scalars()
+        )
+        existing = [address for address in addresses if address in existing_addresses]
+        invited = [address for address in addresses if address not in existing_addresses]
+        settings = None
+        public_url = None
+        if invited:
+            settings = settings_writes.get_mail_settings(connection)
+            if not settings.configured:
+                raise HTTPException(status_code=409, detail=mail.not_configured_error)
+            public_url = settings_writes.get_proxy_config(connection).public_url
+
+    if invited:
+        inviter_name = (
+            None
+            if admin.id == codes.emergency_user_id or not admin.display_name.strip()
+            else admin.display_name
+        )
+        for address in invited:
+            link = f"{public_url.rstrip('/')}/login?email={quote(address, safe='')}"
+            content = mail_templates.invitation_mail(inviter_name, address, link)
+            request.app.state.mail_sender.submit(settings, address, content)
+
+    return {"invited": invited, "existing": existing}
 
 
 @router.get("/users")
@@ -55,15 +147,36 @@ def get_user_directory(
 @router.put("/users/{user_id}")
 def put_user(
     user_id: str,
-    payload: UserRoleInput,
+    payload: UserUpdateInput,
     _admin: AuthUser = Depends(require_admin),
     engine: Engine = Depends(get_engine),
 ) -> dict:
-    """Change a user role and return the updated record."""
+    """Update a user's name, email, or role and return the complete record."""
+    if payload.role is None and payload.name is None and payload.email is None:
+        raise HTTPException(status_code=422, detail="Keine Änderung angegeben")
+
+    try:
+        name = normalize_name(payload.name) if payload.name is not None else None
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=name_error) from error
+    try:
+        email = normalize_email(payload.email) if payload.email is not None else None
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=email_error) from error
+
     try:
         with engine.begin() as connection:
-            return user_writes.set_user_role(connection, user_id, payload.role)
-    except (user_writes.UserNotFound, user_writes.UserProtected, user_writes.LastAdmin) as error:
+            return user_writes.update_user(
+                connection, user_id, role=payload.role, name=name, email=email
+            )
+    except (
+        user_writes.UserNotFound,
+        user_writes.UserProtected,
+        user_writes.LastAdmin,
+        user_writes.TestDummyProtected,
+        user_writes.EmailDomainNotAllowed,
+        user_writes.EmailTaken,
+    ) as error:
         _raise_user_error(error)
 
 

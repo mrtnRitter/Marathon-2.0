@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { transformSync } from 'rolldown/utils'
 import { button_class_name } from '../src/lib/button.ts'
+import { compare_users } from '../src/lib/user_names.ts'
 
 const jsx = (type, props) => ({ type, props })
+class TestApiError extends Error { constructor(detail) { super(detail); this.detail = detail } }
 
 function load_component(path, name, dependencies) {
   const source = transformSync(path, readFileSync(new URL(path, import.meta.url), 'utf8'), { jsx: { runtime: 'automatic' } }).code
@@ -27,9 +29,20 @@ function path_to(node, matches) {
   return path && [...path, node]
 }
 
+function find_nodes(node, matches, found = []) {
+  if (Array.isArray(node)) {
+    for (const child of node) find_nodes(child, matches, found)
+  } else if (node?.props) {
+    if (matches(node)) found.push(node)
+    find_nodes(node.props.children, matches, found)
+  }
+  return found
+}
+
 function page_fixture(name, data, bindings = {}) {
   const values = []
   let cursor = 0
+  const counters = { reloads: 0 }
   const Page = load_component(`../src/pages/${name}.tsx`, name, {
     react: {
       Fragment: 'Fragment', useMemo: compute => compute(),
@@ -40,36 +53,48 @@ function page_fixture(name, data, bindings = {}) {
       },
     },
     auth: { use_auth_user: () => ({ id: 'admin' }) },
-    use_data: { use_data: () => ({ data, reload() {} }) },
-    users: { account_label: record => record.email, can_delete_users: records => records.length > 0 },
+    use_data: { use_data: () => ({ data, loading: false, error: null, reload() { counters.reloads++ } }) },
+    users: {
+      account_label: user => user.protected ? 'Server' : user.display_name.trim() || user.email,
+      can_delete_users: records => records.length > 0 && records.every(user => !user.protected && user.id !== 'admin'),
+    },
+    user_names: { compare_users },
     format: { format_datetime: value => value },
     ...bindings,
   })
-  return () => { cursor = 0; return Page() }
-}
-
-function users_page({ locked = true, api = {} } = {}) {
-  const user = { id: 'user-1', email: 'user@example.test', role: 'user', session_count: 1, locked_until: locked ? '2026-12-22' : null }
-  return page_fixture('UsersPage', [user], {
-    api: { get_user_sessions: async () => [{ id: 'session-1' }], ...api },
-    Toast: { notify() {} },
-  })
-}
-
-function assert_stops_at_row(path, handler, label) {
-  let stopped = false
-  const event = { target: path[0], stopPropagation() { stopped = true } }
-  for (const node of path) {
-    if (node.type === 'tr') break
-    node.props[handler]?.({ ...event, currentTarget: node })
-    if (stopped) break
-  }
-  assert.ok(stopped, `${label}: ${handler} darf nicht zur Zeile gelangen`)
+  return { render: () => { cursor = 0; return Page() }, counters }
 }
 
 const Button = load_component('../src/components/Button.tsx', 'Button', { button: { button_class_name } })
 const children = node => node.props.children.flat().filter(child => child?.props)
-const action_path = (tree, label) => path_to(tree, node => node.type === 'Button' && node.props.label === label)
+const toolbar_actions = tree => path_to(tree, node => node.type === 'PageHeader')[0].props.actions
+const account = (id, overrides = {}) => ({ id, email: `${id}@example.test`, display_name: id, role: 'user', protected: false, session_count: 0, locked_until: null, last_login_at: null, ...overrides })
+
+function users_page(records = [account('user-1', { session_count: 1, locked_until: '2026-12-22' })], api = {}) {
+  return page_fixture('UsersPage', records, {
+    api: { ApiError: TestApiError, async get_users() { return records }, async delete_user_sessions() {}, async unlock_user() {}, async update_user_role() {}, async delete_user() {}, ...api },
+    Toast: { notify() {} },
+  })
+}
+
+function select_all(tree) {
+  const checkbox = find_nodes(tree, node => node.type === 'input' && node.props.type === 'checkbox')[0]
+  checkbox.props.onChange()
+}
+
+function row_for(tree, id) {
+  return path_to(tree, node => node.type === 'button' && node.props.className === 'list-name' && node.props.children === id)
+    .find(node => node.type === 'tr')
+}
+
+function assert_toolbar(tree, expected) {
+  const actions = toolbar_actions(tree)
+  assert.deepEqual(actions.map(({ label, icon }) => [label, icon]), expected)
+  for (const { danger, primary } of actions) {
+    assert.ok(!danger, 'Leistenaktion darf nicht als Gefahr markiert sein')
+    if (primary && actions[0].label !== 'Einladen') assert.ok(false, 'Nur Einladen darf hervorgehoben sein')
+  }
+}
 
 function assert_icon_button({ props }, label, icon) {
   assert.deepEqual([props.label, props.icon, props.icon_only, props.size], [label, icon, true, 'sm'])
@@ -78,67 +103,113 @@ function assert_icon_button({ props }, label, icon) {
   assert.equal(button.props['aria-label'], label)
 }
 
-test('Nutzer-Zeile zeigt die Symbolaktionen in Reihenfolge und ruft dieselben Handler auf', async () => {
-  const calls = []
-  const render = users_page({ api: {
-    async delete_user_sessions(id) { calls.push(['delete_user_sessions', id]) },
-    async unlock_user(id) { calls.push(['unlock_user', id]) },
-    async delete_user(id) { calls.push(['delete_user', id]) },
-  } })
-  const actions = [['Alle abmelden', 'log-out'], ['Sperre aufheben', 'lock-open'], ['Löschen', 'trash']]
-  for (const [tree, expected] of [[render(), actions], [users_page({ locked: false })(), [actions[0], actions[2]]]]) {
-    const [group] = path_to(tree, node => node.props.className === 'users-actions')
-    const buttons = children(group).map(child => path_to(child, node => node.type === 'Button')[0])
-    assert.deepEqual(buttons.map(button => button.props.label), expected.map(([label]) => label))
-    for (const [label, icon] of expected) {
-      const path = action_path(tree, label)
-      assert.ok(path.some(node => node.type === 'tr'))
-      assert_icon_button(path[0], label, icon)
-      assert_stops_at_row(path, 'onClick', label)
-      assert_stops_at_row(path, 'onDoubleClick', label)
-    }
-  }
-
+test('Nutzer-Leiste enthält fünf Aktionen und die Tabelle keine Status- oder Aktionsspalten', () => {
+  const { render } = users_page()
   const tree = render()
-  for (const [label] of actions) action_path(tree, label)[0].props.on_click()
-  assert.deepEqual(calls, [['delete_user_sessions', 'user-1'], ['unlock_user', 'user-1']])
-  const [panel] = path_to(render(), node => node.type === 'SlidePanel')
-  assert.equal(panel.props.open, true)
-  const confirm = panel.props.actions.find(action => action.label === 'Löschen')
-  assert.equal(confirm.danger, true)
-  await confirm.on_click()
-  assert.deepEqual(calls.at(-1), ['delete_user', 'user-1'])
+  const expected = [['Einladen', 'plus'], ['Eigenschaften', 'settings'], ['Sperre aufheben', 'lock-open'], ['Abmelden', 'log-out'], ['Löschen', 'trash']]
+  assert_toolbar(tree, expected)
+  assert.equal(toolbar_actions(tree)[0].primary, true)
+  const headings = find_nodes(tree, node => node.type === 'th').map(node => node.props.children)
+  assert.deepEqual(headings.slice(1).map(value => Array.isArray(value) ? value[0] : value), ['Name', 'E-Mail', 'Rolle', 'Letzte Anmeldung', 'Sitzungen'])
+  assert.equal(toolbar_actions(tree)[1].disabled, true)
+  assert.equal(toolbar_actions(tree)[2].disabled, true)
+  assert.equal(toolbar_actions(tree)[3].disabled, true)
+  const lock = find_nodes(tree, node => node.type === 'span' && node.props.title === 'Gesperrt bis 2026-12-22')[0]
+  assert.equal(find_nodes(lock, node => node.type === 'Icon' && node.props.name === 'lock').length, 1)
 })
 
-test('Einzelne Sitzung behält den neutralen Textknopf ohne Zeilenklick', async () => {
-  const render = users_page()
-  path_to(render(), node => node.type === 'button' && node.props.children === 'Details')[0].props.onClick({ stopPropagation() {} })
-  await Promise.resolve()
-  const path = action_path(render(), 'Abmelden')
-  assert.ok(path?.some(node => node.type === 'tr'))
-  const { props } = path[0]
-  assert.equal(props.size, 'sm')
-  for (const key of ['icon_only', 'icon', 'variant']) assert.ok(!Object.hasOwn(props, key), `Abmelden: unerwartetes ${key}`)
-  assert_stops_at_row(path, 'onClick', 'Abmelden')
-  assert_stops_at_row(path, 'onDoubleClick', 'Abmelden')
+test('Sperre aufheben wirkt nur auf ausgewählte gesperrte Konten und sperrt die Leiste währenddessen', async () => {
+  const calls = []
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const records = [account('free'), account('locked', { locked_until: '2026-12-22' }), account('locked-2', { locked_until: '2026-12-23' })]
+  const { render } = users_page(records, { async unlock_user(id) { calls.push(id); await gate } })
+  let tree = render()
+  assert.equal(toolbar_actions(tree)[2].disabled, true)
+  row_for(tree, 'free').props.onClick()
+  tree = render()
+  assert.equal(toolbar_actions(tree)[2].disabled, true)
+  row_for(tree, 'locked').props.onClick()
+  tree = render()
+  assert.equal(toolbar_actions(tree)[2].disabled, false)
+  select_all(tree)
+  tree = render()
+  toolbar_actions(tree)[2].on_click()
+  tree = render()
+  assert.equal(toolbar_actions(tree)[2].disabled, true)
+  assert.equal(toolbar_actions(tree)[3].disabled, true)
+  assert.equal(toolbar_actions(tree)[4].disabled, true)
+  release()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.deepEqual(calls, ['locked', 'locked-2'])
+  tree = render()
+  assert.equal(find_nodes(tree, node => node.type === 'tr' && node.props.className === 'selected').length, records.length)
 })
 
-function assert_toolbar(tree, expected) {
-  const [header] = path_to(tree, node => node.type === 'PageHeader')
-  assert.deepEqual(header.props.actions.map(({ label, icon }) => [label, icon]), expected)
-  for (const { danger, primary } of header.props.actions) {
-    assert.ok(!danger, 'Leistenaktion darf nicht als Gefahr markiert sein')
-    assert.ok(!primary, 'Leistenaktion darf nicht hervorgehoben sein')
-  }
-}
+test('Klick auf Namen und Doppelklick auf Zeile öffnen das richtige Konto; Auswahl und Rollenklick öffnen nichts', () => {
+  const records = [account('user-1'), account('user-2')]
+  const { render } = users_page(records)
+  let tree = render()
+  const name = path_to(tree, node => node.type === 'button' && node.props.className === 'list-name' && node.props.children === 'user-1')[0]
+  let stopped = false
+  name.props.onClick({ stopPropagation() { stopped = true } })
+  assert.equal(stopped, true)
+  tree = render()
+  assert.equal(path_to(tree, node => node.type === 'UserPanel')[0].props.user, records[0])
+  assert.equal(row_for(tree, 'user-1').props.className, 'selected')
 
-test('Nutzer-Leiste zeigt Abmelden vor neutralem Löschen', () => {
-  assert_toolbar(users_page()(), [['Alle abmelden', 'log-out'], ['Löschen', 'trash']])
+  const second = users_page(records)
+  row_for(second.render(), 'user-2').props.onDoubleClick()
+  tree = second.render()
+  assert.equal(path_to(tree, node => node.type === 'UserPanel')[0].props.user, records[1])
+  assert.equal(row_for(tree, 'user-2').props.className, 'selected')
+
+  const interactive = users_page(records)
+  tree = interactive.render()
+  const check_cell = find_nodes(tree, node => node.type === 'td' && node.props.className === 'data-table-check')[1]
+  check_cell.props.onDoubleClick({ stopPropagation() {} })
+  const role = find_nodes(tree, node => node.type === 'select')[0]
+  role.props.onDoubleClick({ stopPropagation() {} })
+  assert.equal(path_to(interactive.render(), node => node.type === 'UserPanel')[0].props.user, null)
+})
+
+test('Eigenschaften öffnet das ausgewählte Konto und Einladen schließt es zuerst', () => {
+  const { render } = users_page([account('user-1')])
+  let tree = render()
+  assert.equal(toolbar_actions(tree)[1].disabled, true)
+  row_for(tree, 'user-1').props.onClick()
+  tree = render()
+  assert.equal(toolbar_actions(tree)[1].disabled, false)
+  toolbar_actions(tree)[1].on_click()
+  tree = render()
+  assert.equal(path_to(tree, node => node.type === 'UserPanel')[0].props.user.id, 'user-1')
+  assert.equal(path_to(tree, node => node.type === 'InvitePanel')[0].props.open, false)
+  toolbar_actions(tree)[0].on_click()
+  tree = render()
+  assert.equal(path_to(tree, node => node.type === 'InvitePanel')[0].props.open, true)
+  assert.equal(path_to(tree, node => node.type === 'UserPanel')[0].props.user, null)
+})
+
+test('Abmelden verarbeitet nur Konten mit Sitzungen und lädt nach Teilfehler neu', async () => {
+  const calls = []
+  const records = [account('none'), account('first', { session_count: 2 }), account('second', { session_count: 1 }), account('last', { session_count: 3 })]
+  const { render, counters } = users_page(records, { async delete_user_sessions(id) { calls.push(id); if (id === 'second') throw new TestApiError('session failure') } })
+  let tree = render()
+  select_all(tree)
+  tree = render()
+  assert.equal(toolbar_actions(tree)[3].disabled, false)
+  toolbar_actions(tree)[3].on_click()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  tree = render()
+  assert.deepEqual(calls, ['first', 'second'])
+  assert.equal(counters.reloads, 1)
+  assert.ok(find_nodes(tree, node => node.props?.className === 'users-error').some(node => node.props.children === 'session failure'))
+  assert.equal(find_nodes(tree, node => node.type === 'tr' && node.props.className === 'selected').length, records.length)
 })
 
 test('Papierkorb-Leiste und -Zeile haben dieselben Symbole und die Leiste ist neutral', () => {
   const item = { id: 'item-1', type: 'workflow' }
-  const tree = page_fixture('TrashPage', [item], { trash: { trash_purge_confirmation: () => '' } })()
+  const tree = page_fixture('TrashPage', [item], { trash: { trash_purge_confirmation: () => '' } }).render()
   const [table] = path_to(tree, node => node.type === 'DataTable')
   const row = table.props.columns.find(column => column.key === 'actions').render(item)
   const expected = [['Wiederherstellen', 'restore'], ['Endgültig löschen', 'trash']]
@@ -155,10 +226,146 @@ test('Papierkorb-Leiste und -Zeile haben dieselben Symbole und die Leiste ist ne
 
 test('H0: Endgültig löschen zeigt in der Papierkorbzeile ein rotes Symbol', () => {
   const item = { id: 'item-1', type: 'workflow' }
-  const tree = page_fixture('TrashPage', [item], { trash: { trash_purge_confirmation: () => '' } })()
+  const tree = page_fixture('TrashPage', [item], { trash: { trash_purge_confirmation: () => '' } }).render()
   const [table] = path_to(tree, node => node.type === 'DataTable')
   const row = table.props.columns.find(column => column.key === 'actions').render(item)
   const action = children(row).find(button => button.props.label === 'Endgültig löschen')
   assert.equal(action.props.variant, 'danger')
   assert.ok(Button(action.props).props.className.split(' ').includes('button-danger-symbol'))
+})
+
+
+function user_panel_fixture(api = {}) {
+  const hooks = []
+  let cursor = 0
+  const panel = load_component('../src/features/users/UserPanel.tsx', 'UserPanel', {
+    react: {
+      useRef(initial) {
+        const index = cursor++
+        if (!(index in hooks)) hooks[index] = { current: initial }
+        return hooks[index]
+      },
+      useState(initial) {
+        const index = cursor++
+        if (!(index in hooks)) hooks[index] = initial
+        return [hooks[index], next => { hooks[index] = typeof next === 'function' ? next(hooks[index]) : next }]
+      },
+      useEffect(effect, dependencies) {
+        const index = cursor++
+        const previous = hooks[index]
+        if (previous && dependencies.every((value, item) => value === previous.dependencies[item])) return
+        previous?.cleanup?.()
+        hooks[index] = { dependencies, cleanup: effect() }
+      },
+    },
+    api: {
+      ApiError: TestApiError,
+      async delete_user_session() {},
+      async get_user_sessions() { return [] },
+      async update_user() {},
+      ...api,
+    },
+    format: { format_datetime: value => value },
+    user_names: { name_error: () => '' },
+    user_panel: {
+      can_save_user: () => false,
+      panel_title: user => user.display_name || user.email,
+      toggle_all: () => [],
+      toggle_id: () => [],
+      user_changes: () => ({}),
+      user_locked: () => false,
+    },
+    Button: { Button: 'Button' },
+    FormField: { FormSection: 'FormSection' },
+    SlidePanel: { SlidePanel: 'SlidePanel' },
+  })
+  return {
+    render(user) {
+      cursor = 0
+      return panel({ user, on_close() {}, on_saved() {}, on_sessions_changed() {} })
+    },
+  }
+}
+
+const panel_user = (id, display_name, email) => ({
+  id, display_name, email, role: 'user', protected: false,
+  created_at: '2026-12-01T00:00:00Z', last_login_at: null, session_count: 0, locked_until: null,
+})
+
+test('Live-Neuladen ersetzt keine offenen Konto-Eingaben', () => {
+  const fixture = user_panel_fixture()
+  const first = panel_user('account-1', 'Ada Lovelace', 'ada@example.test')
+  fixture.render(first)
+  let tree = fixture.render(first)
+  const name_input = find_nodes(tree, node => node.type === 'input' && node.props.id === 'user-panel-name')[0]
+  const email_input = find_nodes(tree, node => node.type === 'input' && node.props.id === 'user-panel-email')[0]
+  name_input.props.onChange({ target: { value: 'Draft Name' } })
+  email_input.props.onChange({ target: { value: 'draft@example.test' } })
+
+  tree = fixture.render(panel_user('account-1', 'Server Name', 'server@example.test'))
+  assert.equal(find_nodes(tree, node => node.type === 'input' && node.props.id === 'user-panel-name')[0].props.value, 'Draft Name')
+  assert.equal(find_nodes(tree, node => node.type === 'input' && node.props.id === 'user-panel-email')[0].props.value, 'draft@example.test')
+})
+
+test('verspätete Sitzungen eines vorherigen Kontos erscheinen nicht im offenen Panel', async () => {
+  let release_old_sessions
+  const fixture = user_panel_fixture({
+    get_user_sessions(id) {
+      if (id === 'account-1') return new Promise(resolve => { release_old_sessions = resolve })
+      return Promise.resolve([{ id: 'new-session', device: 'Neuer Browser', user_agent: 'New UA', created_at: '2026-12-01T00:00:00Z', last_seen_at: '2026-12-01T00:00:00Z', expires_at: '2027-01-01T00:00:00Z', current: false }])
+    },
+  })
+  const first = panel_user('account-1', 'Ada Lovelace', 'ada@example.test')
+  const second = panel_user('account-2', 'Grace Hopper', 'grace@example.test')
+  fixture.render(first)
+  fixture.render(first)
+  fixture.render(second)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  let tree = fixture.render(second)
+  assert.ok(find_nodes(tree, node => node.type === 'td' && String(node.props.children).includes('Neuer Browser')).length)
+
+  release_old_sessions([{ id: 'old-session', device: 'Alter Browser', user_agent: 'Old UA', created_at: '2026-11-01T00:00:00Z', last_seen_at: '2026-11-01T00:00:00Z', expires_at: '2026-12-01T00:00:00Z', current: false }])
+  await new Promise(resolve => setTimeout(resolve, 0))
+  tree = fixture.render(second)
+  assert.equal(find_nodes(tree, node => node.type === 'td' && String(node.props.children).includes('Alter Browser')).length, 0)
+  assert.equal(find_nodes(tree, node => node.type === 'td' && String(node.props.children).includes('Neuer Browser')).length, 1)
+})
+
+test('Namenssortierung hält Konten ohne Namen unten und ordnet Namen mit E-Mail als Tie-Breaker', () => {
+  const records = [
+    account('berta', { display_name: 'Berta Beispiel', email: 'berta@example.com' }),
+    account('anna-b', { display_name: 'anna muster', email: 'anna.b@example.com' }),
+    account('anna-a', { display_name: 'anna muster', email: 'anna.a@example.com' }),
+    account('server', { display_name: 'Server Account', email: 'server@example.com', protected: true }),
+    account('unnamed', { display_name: '  ', email: 'aaa@example.com' }),
+  ]
+  const { render } = users_page(records)
+  const ordered_rows = tree => {
+    const body = find_nodes(tree, node => node.type === 'tbody')[0]
+    return find_nodes(body, node => node.type === 'tr').map(row => {
+      const name = find_nodes(row, node => node.type === 'button' && node.props.className === 'list-name')[0].props.children
+      const cells = row.props.children.flat()
+      return [name, cells[2].props.children]
+    })
+  }
+  let tree = render()
+  const name_header = find_nodes(tree, node => node.type === 'th')[1]
+  name_header.props.onClick()
+  tree = render()
+  assert.deepEqual(ordered_rows(tree), [
+    ['anna muster', 'anna.a@example.com'],
+    ['anna muster', 'anna.b@example.com'],
+    ['Berta Beispiel', 'berta@example.com'],
+    ['Server', 'server@example.com'],
+    ['aaa@example.com', 'aaa@example.com'],
+  ])
+  find_nodes(tree, node => node.type === 'th')[1].props.onClick()
+  tree = render()
+  assert.deepEqual(ordered_rows(tree), [
+    ['Server', 'server@example.com'],
+    ['Berta Beispiel', 'berta@example.com'],
+    ['anna muster', 'anna.b@example.com'],
+    ['anna muster', 'anna.a@example.com'],
+    ['aaa@example.com', 'aaa@example.com'],
+  ])
 })

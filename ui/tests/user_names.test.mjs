@@ -34,3 +34,15 @@ test('sorts empty names last and names and emails case-insensitively', () => {
   assert.ok(compare_users(user('Anna B', 'a@example.com'), user('anna b', 'z@example.com')) < 0)
   assert.ok(compare_users(user('', 'a@example.com'), user('Zed User', 'z@example.com')) > 0)
 })
+
+test('counts supplementary Unicode letters like the server', () => {
+  const letter = String.fromCodePoint(0x10400)
+  assert.equal(name_error(letter.repeat(50) + ' A'), '')
+})
+
+test('uses the server whitespace set for name normalization', () => {
+  assert.deepEqual(
+    [name_error('Ada\u001cLovelace'), name_error('Ada\uFEFFLovelace')],
+    ['', name_error_text],
+  )
+})

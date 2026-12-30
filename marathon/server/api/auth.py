@@ -13,7 +13,9 @@ from marathon.server.api.deps import current_user, get_engine
 from marathon.server.auth.codes import AuthError, neutral_text
 from marathon.server.auth.provider import EmailCodeProvider
 from marathon.server.auth.sessions import AuthUser, cookie_name, delete_session
+from marathon.server.auth.names import name_error, normalize_name
 from marathon.server.config import AuthConfig, MailSettings
+from marathon.server.db import user_writes
 from marathon.server.db.settings_writes import get_mail_settings
 from marathon.server.mail import MailSender
 from marathon.server.mail_templates import MailContent, login_code_mail
@@ -40,6 +42,10 @@ class ConfirmRequest(BaseModel):
 class AdminCodeRequest(BaseModel):
     code: str
     client_hints: Any = None
+
+
+class InitialNameInput(BaseModel):
+    name: str
 
 
 # FUNC
@@ -171,3 +177,22 @@ def logout(
 @router.get("/auth/me")
 def get_me(user: AuthUser = Depends(current_user)) -> dict[str, str]:
     return {"id": user.id, "email": user.email, "display_name": user.display_name, "role": user.role}
+
+
+@router.put("/auth/me")
+def put_initial_name(
+    payload: InitialNameInput,
+    user: AuthUser = Depends(current_user),
+    engine: Engine = Depends(get_engine),
+) -> dict[str, str]:
+    """Set the signed-in user's name once during first sign-in."""
+    try:
+        name = normalize_name(payload.name)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=name_error) from error
+
+    with engine.begin() as connection:
+        updated = user_writes.set_initial_name(connection, user.id, name)
+        if updated is None:
+            raise HTTPException(status_code=409, detail="Der Name ist schon gesetzt")
+    return _user_payload(updated)

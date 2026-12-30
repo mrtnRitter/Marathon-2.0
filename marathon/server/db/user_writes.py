@@ -7,8 +7,9 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import OperationalError
 
-from marathon.server.auth.codes import emergency_user_id, unlock
+from marathon.server.auth.codes import emergency_user_id, get_allowed_domains, test_dummy_user_id, unlock
 from marathon.server.auth.devices import device_label
+from marathon.server.auth.names import user_sort_key
 
 
 class UserShareConflict(Exception):
@@ -25,6 +26,18 @@ class UserProtected(Exception):
 
 class LastAdmin(Exception):
     """Raised when an operation would remove the last administrator."""
+
+
+class EmailTaken(Exception):
+    """Raised when another account already owns the requested email address."""
+
+
+class EmailDomainNotAllowed(Exception):
+    """Raised when an email domain is not configured for sign-in."""
+
+
+class TestDummyProtected(Exception):
+    """Raised when the test-dummy account's name or email would change."""
 
 
 class SessionNotFound(Exception):
@@ -73,31 +86,87 @@ def get_user(connection: Connection, user_id: str) -> dict | None:
 
 
 def list_users(connection: Connection) -> list[dict]:
-    """List users by email with active-session and lock summaries."""
+    """List users by display name with active-session and lock summaries."""
     rows = connection.execute(
-        text(_USER_SELECT + "GROUP BY u.id, l.locked_until ORDER BY u.email ASC")
+        text(_USER_SELECT + "GROUP BY u.id, l.locked_until")
     ).mappings()
-    return [_user_payload(row) for row in rows]
+    users = [_user_payload(row) for row in rows]
+    return sorted(
+        users, key=lambda user: (*user_sort_key(user["display_name"], user["email"]), user["id"])
+    )
 
 
-def set_user_role(connection: Connection, user_id: str, role: str) -> dict:
-    """Set an account role while protecting the emergency and last administrators."""
+def set_initial_name(connection: Connection, user_id: str, name: str) -> dict | None:
+    """Set a user's name only while its stored name is empty."""
+    row = connection.execute(
+        text(
+            "UPDATE users SET display_name = :name WHERE id = :id AND display_name = '' "
+            "RETURNING id, email, display_name, role"
+        ),
+        {"name": name, "id": user_id},
+    ).mappings().one_or_none()
+    return dict(row) if row is not None else None
+
+
+def update_user(
+    connection: Connection,
+    user_id: str,
+    *,
+    role: str | None = None,
+    name: str | None = None,
+    email: str | None = None,
+) -> dict:
+    """Atomically update user details while enforcing account protection rules."""
     connection.execute(text("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE"))
     row = connection.execute(
-        text("SELECT id, email, role FROM users WHERE id = :id FOR UPDATE"), {"id": user_id}
+        text("SELECT id, email, display_name, role FROM users WHERE id = :id FOR UPDATE"), {"id": user_id}
     ).mappings().one_or_none()
     if row is None:
         raise UserNotFound
     if row["id"] == emergency_user_id:
         raise UserProtected
+    if row["id"] == test_dummy_user_id and (name is not None or email is not None):
+        raise TestDummyProtected
     if role == "user" and row["role"] == "admin":
         admin_count = connection.execute(
             text("SELECT count(*) FROM users WHERE role = 'admin'"),
         ).scalar_one()
         if admin_count <= 1:
             raise LastAdmin
-    connection.execute(text("UPDATE users SET role = :role WHERE id = :id"), {"role": role, "id": user_id})
+
+    old_email = row["email"]
+    new_email = email if email is not None else old_email
+    if email is not None and email != old_email:
+        domain = email.rsplit("@", 1)[1]
+        if domain not in get_allowed_domains(connection):
+            raise EmailDomainNotAllowed
+        email_exists = connection.execute(
+            text("SELECT EXISTS (SELECT 1 FROM users WHERE email = :email AND id <> :id)"),
+            {"email": email, "id": user_id},
+        ).scalar_one()
+        if email_exists:
+            raise EmailTaken
+
+    connection.execute(
+        text("UPDATE users SET role = :role, display_name = :name, email = :email WHERE id = :id"),
+        {
+            "role": role if role is not None else row["role"],
+            "name": name if name is not None else row["display_name"],
+            "email": new_email,
+            "id": user_id,
+        },
+    )
+    if new_email != old_email:
+        connection.execute(
+            text("UPDATE auth_codes SET consumed_at = now() WHERE email = :email AND consumed_at IS NULL"),
+            {"email": old_email},
+        )
     return get_user(connection, user_id)
+
+
+def set_user_role(connection: Connection, user_id: str, role: str) -> dict:
+    """Set an account role while protecting the emergency and last administrators."""
+    return update_user(connection, user_id, role=role)
 
 
 def delete_user(connection: Connection, user_id: str) -> None:
@@ -183,9 +252,12 @@ def revoke_user_sessions(connection: Connection, user_id: str) -> None:
 
 
 def list_user_directory(connection: Connection) -> list[dict]:
-    """List the minimal user directory in email order."""
+    """List the minimal user directory in display-name order."""
     rows = connection.execute(
-        text("SELECT id, email, display_name FROM users WHERE id <> :emergency_id ORDER BY email ASC"),
+        text("SELECT id, email, display_name FROM users WHERE id <> :emergency_id"),
         {"emergency_id": emergency_user_id},
     ).mappings()
-    return [dict(row) for row in rows]
+    users = [dict(row) for row in rows]
+    return sorted(
+        users, key=lambda user: (*user_sort_key(user["display_name"], user["email"]), user["id"])
+    )

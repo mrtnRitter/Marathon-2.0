@@ -1,4 +1,6 @@
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 from sqlalchemy import text
 
@@ -85,6 +87,33 @@ def test_session_does_not_renew_at_or_above_eighty_percent_remaining(db_engine):
 
     assert resolved is not None and resolved[1] is False
     assert unchanged is True
+
+
+def test_concurrent_session_resolution_waits_for_row_lock_without_error(db_engine):
+    with db_engine.begin() as connection:
+        _insert_user(connection)
+        token = create_session(connection, "session-user", "test", 180)
+
+    with db_engine.connect() as locked_connection:
+        transaction = locked_connection.begin()
+        first_result = resolve_session(locked_connection, token, 180)
+        started = Event()
+
+        def resolve_waiting_session():
+            started.set()
+            with db_engine.begin() as connection:
+                return resolve_session(connection, token, 180)
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(resolve_waiting_session)
+            try:
+                assert started.wait(timeout=5)
+            finally:
+                transaction.commit()
+            second_result = future.result(timeout=10)
+
+    assert first_result is not None
+    assert second_result is not None
 
 
 def test_delete_session_removes_row(db_engine):
