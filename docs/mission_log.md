@@ -58,38 +58,6 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - **E76** Hinweise auf neue Stände – ein ausgeblendetes `_preset` unterdrückt den Preset-Hinweis nicht, weder in der Liste noch im Editor (Martin)
 - Entschieden: Die Fachlogik aus `TOOLBOX`, Searcher und `ES-ARK-API` wird als Marathon-Code nachgebaut, ohne Abhängigkeit auf diese Tools (Martin); neue Fremdpakete kommen mit Kern und Worker-Client oder als Zusatzprogramm (Entscheidung Dev & Prod: neue Abhängigkeiten = Kern-Update)
 
-### Release Microsoft 365 per Zertifikat & Speichern nur mit Änderungen
-
-- **F86** Mailversand – Microsoft 365 meldet sich nur noch per Zertifikat an; das Client-Secret entfällt ohne Abwärtskompatibilität – nur so kann Marathon vor dem Ablauf warnen (Martin)
-- **F87** Zertifikat – die Laufzeit wählt der Admin beim Erzeugen (1, 2 oder 3 Jahre); der private Schlüssel liegt in `.data/microsoft365.json` und damit im Backup, wie heute Passwörter und Secrets (Martin)
-- **F88** Hinweis – Banner oben über allen Inhalten, nicht wegklickbar, auch für Nutzer: vor dem Ablauf „läuft in … Tagen ab und muss erneuert werden“, danach „abgelaufen“ mit „Zertifikat erneuern oder Versandart ändern“ (Martin)
-- **F89** Bedienung – Speichern- und Aktualisieren-Knöpfe sind überall nur aktiv, wenn es Änderungen gibt (Martin; `docs/spec/ui-rules.md`, B5)
-- **E91** Zertifikat – eigenes, selbst signiertes Schlüsselpaar (RSA 2048, Anmeldung per PS256-Assertion), getrennt vom HTTPS-Zertifikat – anderer Zweck, eigene Laufzeit
-- **E92** Zertifikat – das erste Zertifikat ist sofort aktiv, jedes weitere wartet als „neues Zertifikat“ auf „Aktivieren“ – so lässt es sich vorher in Entra hochladen, ohne dass der Versand ausfällt
-- **E93** Hinweis – ab 30 Tagen vor dem Ablauf, nur in der angemeldeten Oberfläche, nicht auf der Anmeldeseite; das Banner verdeckt nichts, der übrige Rahmen beginnt darunter – Fremde erfahren nichts über den Server, kein Inhalt wird verdeckt
-- **E94** Hinweis – „ändere die Versandart“ statt „ändere die Methode“ – mit F86 bleibt SMTP die einzige andere Methode
-- **E95** B5 – gilt für Knöpfe, die einen bestehenden Stand speichern; Anlegen, sofort wirkende Aktionen und Neuladen sind ausgenommen, eine zurückgenommene Änderung zählt nicht als Änderung – sonst wären „Anlegen“ und Neuladen ohne Eingabe gesperrt
-
-### Release Zertifikatliste
-
-- **F90** Einstellungen → Mailversand – Zertifikate als Liste (Fingerabdruck · Ablaufdatum, dahinter „Herunterladen“, sonst linksbündig darunter); „Zertifikat erzeugen“ blendet erst „Laufzeit“ und „OK“ ein; Löschen geht immer (Martin)
-- **F91** Hinweis – ohne Zertifikat kein Banner: das Setup ist dann unvollständig, Verbinden und Testmail scheitern sichtbar (Martin)
-- **F92** Zertifikatliste – kein Hilfetext (Vorgehen steht in der README); 16 px Abstand zwischen den Einträgen und zum Knopf „Zertifikat erzeugen“ (Martin)
-- **E96** Zertifikatliste – „gültig bis“ vor dem Datum, sonst ließe es sich als Erstelldatum lesen
-- **E97** Zertifikatliste – neben „OK“ steht „Abbrechen“; „Zertifikat erzeugen“ ist gesperrt, solange ein neues Zertifikat wartet – höchstens ein aktives und ein neues Zertifikat
-- **E99** Zertifikatliste – 16 px auch zwischen „Zertifikat erzeugen“ und der Auswahl „Laufzeit“ – „für alle Einträge“
-- **E98** Zertifikatliste – „Löschen“ mit Rückfrage (Muster der übrigen Löschaktionen); beim aktiven Zertifikat mit dem Hinweis, dass der Versand danach nicht funktioniert
-
-### Release Feinschliff Mailversand & Checkboxen
-
-- **F93** Einstellungen → Mailversand – keine Hilfetexte; „Rückleitungsadresse“ nur lesbar mit Kopieren-Symbol dahinter und Meldung „In die Zwischenablage kopiert“; „Testmail senden“ direkt hinter dem kürzeren Feld „Testmail an“; Abstände im Raster (Martin)
-- **F94** Bedienung – keine Schalter (Slider), nur Checkboxen, z. B. „Automatisch sichern“ und „Proxy verwenden“ (Martin; `docs/spec/ui-rules.md`, B6)
-- **E100** B6 – gilt überall: auch Moduleinstellungen und Presets, „Zeitgesteuert starten“ und „Dieses Passwort für künftige Backups verwenden“ – wie schon in der Profilmaske, eine Regel ohne Ausnahmen
-- **E101** Rückleitungsadresse – als Text statt als Feld, Symbol `clipboard-copy` – ein Feld wirkt bearbeitbar; `copy` steht schon für „Duplizieren“ (H3)
-- **E102** Mailversand – in „Verbindung“ 16 px zwischen Status und Knöpfen, Textzeilen auf Höhe der Beschriftung – wie in „Zertifikat“ (16 px ersetzt durch F95)
-- **E103** Testmail – Feld 40 Zeichen breit – reicht für übliche Adressen (ersetzt durch F95)
-- **F95** Mailversand – „Neu verbinden“ und „Trennen“ gehören zur bestehenden Verbindung und stehen eng unter dem Status; „Testmail an“ mit Knopf über die ganze Breite wie „Backup-Ordner“; „Kopieren“ als Knopf mit Text eng unter der Rückleitungsadresse (Martin)
-- **E104** Verbindung – „Mit Microsoft 365 verbinden“ (nicht verbunden) steht an derselben Stelle eng unter „Nicht verbunden“ – Knöpfe springen nicht (H4)
 
 ### Release Modul „Wenn“ (Weiche)
 
@@ -274,3 +242,4 @@ Niedrige Priorität, ganz hinten (F1).
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
+. 
