@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import './AutoTextarea.css'
 
-export function AutoTextarea({ id, value, on_change, disabled = false, className }: { id?: string; value: string; on_change: (value: string) => void; disabled?: boolean; className?: string }) {
+export function AutoTextarea({ id, value, on_change, disabled = false, className, rows = 1 }: { id?: string; value: string; on_change: (value: string) => void; disabled?: boolean; className?: string; rows?: number }) {
   const textarea_ref = useRef<HTMLTextAreaElement>(null)
 
   useLayoutEffect(() => {
@@ -16,7 +16,7 @@ export function AutoTextarea({ id, value, on_change, disabled = false, className
       ref={textarea_ref}
       id={id}
       className={`input auto-textarea${className ? ` ${className}` : ''}`}
-      rows={1}
+      rows={rows}
       value={value}
       disabled={disabled}
       onChange={event => on_change(event.target.value)}

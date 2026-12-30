@@ -3,7 +3,8 @@
 from collections.abc import Mapping
 from datetime import datetime
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import OperationalError
 
@@ -21,11 +22,11 @@ class UserNotFound(Exception):
 
 
 class UserProtected(Exception):
-    """Raised when the fixed emergency account cannot be changed."""
+    """Raised when the fixed emergency account cannot be deleted."""
 
 
-class LastAdmin(Exception):
-    """Raised when an operation would remove the last administrator."""
+class ServerAccountFieldsConflict(Exception):
+    """Raised when fields other than the server email are changed."""
 
 
 class EmailTaken(Exception):
@@ -42,6 +43,9 @@ class TestDummyProtected(Exception):
 
 class SessionNotFound(Exception):
     """Raised when a session does not belong to the requested user."""
+
+
+_server_email_setting_key = "auth.server_email"
 
 
 _USER_SELECT = """
@@ -72,6 +76,36 @@ def _user_payload(row: Mapping[str, object]) -> dict:
     }
 
 
+def server_email(connection: Connection) -> str:
+    """Return the configured email address for the protected server account."""
+    value = connection.execute(
+        text("SELECT value FROM settings WHERE key = :key"), {"key": _server_email_setting_key}
+    ).scalar_one_or_none()
+    return value if isinstance(value, str) else ""
+
+
+def set_server_email(connection: Connection, email: str) -> None:
+    """Save the protected server account email as a JSON string setting."""
+    statement = text(
+        "INSERT INTO settings (key, value) VALUES (:key, :value) "
+        "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()"
+    ).bindparams(bindparam("value", type_=JSONB))
+    connection.execute(statement, {"key": _server_email_setting_key, "value": email})
+
+
+def bug_report_recipients(connection: Connection) -> list[str]:
+    """Return distinct, sorted bug-report recipients from admins and the server setting."""
+    admin_emails = connection.execute(
+        text("SELECT email FROM users WHERE role = 'admin' AND id NOT IN (:emergency_id, :test_dummy_id)"),
+        {"emergency_id": emergency_user_id, "test_dummy_id": test_dummy_user_id},
+    ).scalars()
+    recipients = {email for email in admin_emails if isinstance(email, str) and email}
+    configured_server_email = server_email(connection)
+    if configured_server_email:
+        recipients.add(configured_server_email)
+    return sorted(recipients)
+
+
 def user_exists(connection: Connection, user_id: str) -> bool:
     """Return whether an account exists."""
     return bool(connection.execute(text("SELECT EXISTS (SELECT 1 FROM users WHERE id = :id)"), {"id": user_id}).scalar_one())
@@ -82,7 +116,12 @@ def get_user(connection: Connection, user_id: str) -> dict | None:
     row = connection.execute(
         text(_USER_SELECT + "WHERE u.id = :id GROUP BY u.id, l.locked_until"), {"id": user_id}
     ).mappings().one_or_none()
-    return _user_payload(row) if row is not None else None
+    if row is None:
+        return None
+    user = _user_payload(row)
+    if row["id"] == emergency_user_id:
+        user["email"] = server_email(connection)
+    return user
 
 
 def list_users(connection: Connection) -> list[dict]:
@@ -91,6 +130,10 @@ def list_users(connection: Connection) -> list[dict]:
         text(_USER_SELECT + "GROUP BY u.id, l.locked_until")
     ).mappings()
     users = [_user_payload(row) for row in rows]
+    configured_server_email = server_email(connection)
+    for user in users:
+        if user["id"] == emergency_user_id:
+            user["email"] = configured_server_email
     return sorted(
         users, key=lambda user: (*user_sort_key(user["display_name"], user["email"]), user["id"])
     )
@@ -124,16 +167,9 @@ def update_user(
     if row is None:
         raise UserNotFound
     if row["id"] == emergency_user_id:
-        raise UserProtected
+        raise ServerAccountFieldsConflict
     if row["id"] == test_dummy_user_id and (name is not None or email is not None):
         raise TestDummyProtected
-    if role == "user" and row["role"] == "admin":
-        admin_count = connection.execute(
-            text("SELECT count(*) FROM users WHERE role = 'admin'"),
-        ).scalar_one()
-        if admin_count <= 1:
-            raise LastAdmin
-
     old_email = row["email"]
     new_email = email if email is not None else old_email
     if email is not None and email != old_email:
@@ -164,11 +200,6 @@ def update_user(
     return get_user(connection, user_id)
 
 
-def set_user_role(connection: Connection, user_id: str, role: str) -> dict:
-    """Set an account role while protecting the emergency and last administrators."""
-    return update_user(connection, user_id, role=role)
-
-
 def delete_user(connection: Connection, user_id: str) -> None:
     """Delete an account and clean up its transitive delegations in the same transaction."""
     connection.execute(text("SET LOCAL lock_timeout = '5s'"))
@@ -189,12 +220,6 @@ def _delete_user(connection: Connection, user_id: str) -> None:
         raise UserNotFound
     if row["id"] == emergency_user_id:
         raise UserProtected
-    if row["role"] == "admin":
-        admin_count = connection.execute(
-            text("SELECT count(*) FROM users WHERE role = 'admin'"),
-        ).scalar_one()
-        if admin_count <= 1:
-            raise LastAdmin
     connection.execute(text("DELETE FROM users WHERE id = :id"), {"id": user_id})
 
 

@@ -697,3 +697,15 @@ export interface GraphInput {
   modules: ModuleInput[]
   connections: ConnectionInput[]
 }
+
+export interface BugReportStatus {
+  available: boolean
+  detail: string | null
+}
+
+export interface BugReportInput {
+  subject: string
+  goal: string
+  expected: string
+  actual: string
+}

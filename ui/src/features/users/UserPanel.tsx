@@ -6,9 +6,8 @@ import { notify } from '../../components/Toast'
 import type { ToolbarAction } from '../../components/Toolbar'
 import { ApiError, delete_user_session, get_user_sessions, update_user } from '../../data/api'
 import type { UserRecord, UserSession } from '../../data/types'
-import { format_datetime } from '../../lib/format'
 import { name_error } from '../../lib/user_names'
-import { can_save_user, panel_title, toggle_all, toggle_id, user_changes, user_locked } from '../../lib/user_panel'
+import { can_save_user, email_locked, last_active_text, name_locked, panel_title, toggle_all, toggle_id, user_changes } from '../../lib/user_panel'
 import '../../components/DataTable.css'
 import './UserPanel.css'
 
@@ -85,12 +84,13 @@ export function UserPanel({ user, on_close, on_saved, on_sessions_changed }: Pro
   if (user === null) return null
 
   const busy = saving || ending_sessions
-  const locked = user_locked(user)
+  const locked_name = name_locked(user)
+  const locked_email = email_locked(user)
   const sessions_ready = sessions_user_id === user.id
   const visible_sessions = sessions_ready ? sessions : []
   const all_session_ids = visible_sessions.map(session => session.id)
   const all_selected = all_session_ids.length > 0 && all_session_ids.every(id => selected_ids.includes(id))
-  const shown_name_error = name.trim() !== '' ? name_error(name) : ''
+  const shown_name_error = !locked_name && name.trim() !== '' ? name_error(name) : ''
   const title = panel_title(user)
   const show_email = user.email !== '' && user.email !== title
 
@@ -164,7 +164,7 @@ export function UserPanel({ user, on_close, on_saved, on_sessions_changed }: Pro
         <div className="form-field">
           <label htmlFor="user-panel-name" className="form-field-label">Name</label>
           <div className="form-field-control">
-            <input id="user-panel-name" className="input" value={name} disabled={locked || saving}
+            <input id="user-panel-name" className="input" value={name} disabled={locked_name || saving}
               aria-invalid={Boolean(shown_name_error) || undefined}
               onChange={event => { set_name(event.target.value); set_panel_error('') }} />
             {shown_name_error && <div className="form-field-error">{shown_name_error}</div>}
@@ -173,7 +173,7 @@ export function UserPanel({ user, on_close, on_saved, on_sessions_changed }: Pro
         <div className="form-field">
           <label htmlFor="user-panel-email" className="form-field-label">E-Mail-Adresse</label>
           <div className="form-field-control">
-            <input id="user-panel-email" className="input" type="email" value={email} disabled={locked || saving}
+            <input id="user-panel-email" className="input" type="email" value={email} disabled={locked_email || saving}
               onChange={event => { set_email(event.target.value); set_panel_error('') }} />
           </div>
         </div>
@@ -181,25 +181,26 @@ export function UserPanel({ user, on_close, on_saved, on_sessions_changed }: Pro
       <FormSection title="Verbindungen">
         <div className="data-table-frame">
           <div className="data-table-wrap">
-            <table className="data-table">
+            <table className="data-table user-panel-session-table">
               <thead><tr>
                 <th className="data-table-check"><input type="checkbox" aria-label="Alle Verbindungen auswählen"
                   checked={all_selected} disabled={!sessions_ready || loading_sessions || busy}
                   onChange={() => set_selected_ids(current => toggle_all(current, all_session_ids))} /></th>
-                <th>Gerät</th><th>Angemeldet</th><th>Zuletzt aktiv</th>
+                <th>Gerät</th>
               </tr></thead>
               <tbody>
                 {loading_sessions || !sessions_ready
-                  ? <tr><td colSpan={4} className="data-table-empty">Lädt</td></tr>
+                  ? <tr><td colSpan={2} className="data-table-empty">Lädt</td></tr>
                   : visible_sessions.length === 0
-                    ? <tr><td colSpan={4} className="data-table-empty">Keine Verbindungen</td></tr>
+                    ? <tr><td colSpan={2} className="data-table-empty">Keine Verbindungen</td></tr>
                     : visible_sessions.map(session => <tr key={session.id}>
                       <td className="data-table-check"><input type="checkbox" aria-label={`${session.device} auswählen`}
                         checked={selected_ids.includes(session.id)} disabled={busy}
                         onChange={() => set_selected_ids(current => toggle_id(current, session.id))} /></td>
-                      <td title={session.user_agent ?? undefined}>{session.device}{session.current ? ' (diese Sitzung)' : ''}</td>
-                      <td>{format_datetime(session.created_at)}</td>
-                      <td>{format_datetime(session.last_seen_at)}</td>
+                      <td title={session.user_agent ?? undefined} className="user-panel-session-device">
+                        <div>{session.device}{session.current ? ' (diese Sitzung)' : ''}</div>
+                        <div className="user-panel-session-activity">{last_active_text(session.last_seen_at)}</div>
+                      </td>
                     </tr>)}
               </tbody>
             </table>

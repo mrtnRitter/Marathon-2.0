@@ -1,6 +1,8 @@
 """Tests for Marathon SMTP delivery without network access."""
 
 # IMPORTS
+import base64
+import json
 import logging
 import re
 import smtplib
@@ -14,7 +16,7 @@ import pytest
 
 from marathon.server.config import SmtpConfig
 from marathon.server import mail
-from marathon.server.mail_templates import MailContent, test_mail as build_test_mail
+from marathon.server.mail_templates import MailContent, bug_report_mail, test_mail as build_test_mail
 
 
 # FUNC
@@ -42,6 +44,7 @@ class FakeSMTP:
         self.calls.append(("send_message", message))
         if self.error:
             raise self.error
+        return getattr(self, "refused", {})
 
     def quit(self):
         self.calls.append(("quit",))
@@ -712,3 +715,153 @@ def test_mail_sender_uses_deliver_mail_by_default(monkeypatch):
     assert delivered.wait(1)
     sender.close()
     assert calls == [((settings.microsoft365, "to@example.test", "Subject", "Body"), {"html": "<p>Body</p>"})]
+
+
+def test_send_mail_attaches_inline_logo_as_related_html_alternative():
+    FakeSMTP.instances.clear()
+    mail.send_mail(
+        mail_settings(), "to@example.test", "Subject", "Body",
+        html='<img src="cid:marathon-logo">', password="geheim", smtp_factory=FakeSMTP,
+    )
+    message = FakeSMTP.instances[-1].calls[3][1]
+    assert message.get_content_type() == "multipart/alternative"
+    alternatives = list(message.iter_parts())
+    assert [part.get_content_type() for part in alternatives] == ["text/plain", "multipart/related"]
+    related = list(alternatives[1].iter_parts())
+    assert [part.get_content_type() for part in related] == ["text/html", "image/png"]
+    assert related[1].get_content_disposition() == "inline"
+    assert related[1].get_filename() == "marathon.png"
+    assert related[1]["Content-ID"] == "<marathon-logo>"
+    assert related[1].get_payload(decode=True) == mail._logo_path.read_bytes()
+
+
+def test_send_mail_multiple_recipients_and_logs_refusals(caplog):
+    FakeSMTP.instances.clear()
+    caplog.set_level(logging.WARNING, logger="marathon.server.mail")
+    mail.send_mail(
+        mail_settings(username="", encryption="none"), ["one@example.test", "two@example.test"],
+        "Subject", "Body", password="", smtp_factory=FakeSMTP,
+    )
+    smtp = FakeSMTP.instances[-1]
+    assert smtp.calls[1][1]["To"] == "one@example.test, two@example.test"
+
+
+def test_send_mail_partial_refusal_is_logged_as_sent(caplog, monkeypatch):
+    FakeSMTP.instances.clear()
+    smtp = FakeSMTP(timeout=10)
+    smtp.refused = {"two@example.test": (550, b"rejected")}
+    monkeypatch.setattr(FakeSMTP, "send_message", lambda self, message: (self.calls.append(("send_message", message)), self.refused)[1])
+    caplog.set_level(logging.WARNING, logger="marathon.server.mail")
+
+    mail.send_mail(
+        mail_settings(username="", encryption="none"), ["one@example.test", "two@example.test"],
+        "Subject", "Body", password="", smtp_factory=lambda **kwargs: smtp,
+    )
+
+    assert any("1" in record.getMessage() and "abgelehnt" in record.getMessage() for record in caplog.records)
+    assert [call[0] for call in smtp.calls].count("send_message") == 1
+
+
+def test_send_mail_continues_when_logo_file_is_unreadable(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(mail, "_logo_path", tmp_path / "missing.png")
+    FakeSMTP.instances.clear()
+    caplog.set_level(logging.WARNING, logger="marathon.server.mail")
+
+    mail.send_mail(
+        mail_settings(), "to@example.test", "Subject", "Body",
+        html='<img src="cid:marathon-logo">', password="geheim", smtp_factory=FakeSMTP,
+    )
+
+    message = FakeSMTP.instances[-1].calls[3][1]
+    assert [part.get_content_type() for part in message.iter_parts()] == ["text/plain", "text/html"]
+    assert any("Logo" in record.getMessage() for record in caplog.records)
+
+
+def test_deliver_mail_passes_recipient_sequence_unchanged(monkeypatch):
+    from marathon.server.config import MailSettings, Microsoft365Config
+
+    recipients = ["one@example.test", "two@example.test"]
+    calls = []
+    monkeypatch.setattr(mail, "send_mail", lambda *args, **kwargs: calls.append(("smtp", args, kwargs)))
+    monkeypatch.setattr(mail, "send_graph_mail", lambda *args, **kwargs: calls.append(("microsoft365", args, kwargs)))
+    smtp = mail_settings()
+    m365 = Microsoft365Config("tenant", "client", "admin@example.test")
+    content = bug_report_mail("Oops", "Ada", "ada@example.test", "goal", "expected", "actual")
+
+    mail.deliver_mail(MailSettings("smtp", smtp, m365), recipients, content)
+    mail.deliver_mail(MailSettings("microsoft365", smtp, m365), recipients, content)
+
+    assert calls[0][1][1] is recipients
+    assert calls[1][1][1] is recipients
+
+
+def test_send_graph_mail_multiple_recipients_and_inline_logo(monkeypatch):
+    import json
+    from marathon.server import microsoft365
+    from marathon.server.config import Microsoft365Config
+
+    monkeypatch.setattr(microsoft365, "access_token", lambda *args, **kwargs: "token")
+    requests = []
+
+    def transport(method, url, headers, body, timeout_s):
+        requests.append(json.loads(body))
+        return 202, b""
+
+    html = '<img src="cid:marathon-logo">'
+    mail.send_graph_mail(
+        Microsoft365Config("tenant", "client", "admin@example.test"),
+        ["one@example.test", "two@example.test"], "Subject", "Body", html=html, transport=transport,
+    )
+    message = requests[0]["message"]
+    assert message["toRecipients"] == [
+        {"emailAddress": {"address": "one@example.test"}},
+        {"emailAddress": {"address": "two@example.test"}},
+    ]
+    assert message["attachments"] == [{
+        "@odata.type": "#microsoft.graph.fileAttachment",
+        "name": "marathon.png",
+        "contentType": "image/png",
+        "contentBytes": base64.b64encode(mail._logo_path.read_bytes()).decode("ascii"),
+        "contentId": "marathon-logo",
+        "isInline": True,
+    }]
+
+
+def test_send_graph_mail_omits_attachments_without_logo_cid(monkeypatch):
+    from marathon.server import microsoft365
+    from marathon.server.config import Microsoft365Config
+
+    monkeypatch.setattr(microsoft365, "access_token", lambda *args, **kwargs: "token")
+    requests = []
+
+    def transport(method, url, headers, body, timeout_s):
+        requests.append(json.loads(body))
+        return 202, b""
+
+    mail.send_graph_mail(
+        Microsoft365Config("tenant", "client", "admin@example.test"),
+        "one@example.test", "Subject", "Body", html="<p>plain html</p>", transport=transport,
+    )
+    assert "attachments" not in requests[0]["message"]
+
+
+def test_send_graph_mail_continues_when_logo_file_is_unreadable(tmp_path, monkeypatch, caplog):
+    from marathon.server import microsoft365
+    from marathon.server.config import Microsoft365Config
+
+    monkeypatch.setattr(mail, "_logo_path", tmp_path / "missing.png")
+    monkeypatch.setattr(microsoft365, "access_token", lambda *args, **kwargs: "token")
+    requests = []
+    caplog.set_level(logging.WARNING, logger="marathon.server.mail")
+
+    def transport(method, url, headers, body, timeout_s):
+        requests.append(json.loads(body))
+        return 202, b""
+
+    mail.send_graph_mail(
+        Microsoft365Config("tenant", "client", "admin@example.test"),
+        "one@example.test", "Subject", "Body", html='<img src="cid:marathon-logo">',
+        transport=transport,
+    )
+    assert "attachments" not in requests[0]["message"]
+    assert any("Logo" in record.getMessage() for record in caplog.records)

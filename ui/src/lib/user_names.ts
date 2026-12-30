@@ -1,4 +1,4 @@
-export const name_error_text = 'Name: Vor- und Nachname, z. B. Alex Beispiel'
+export const name_error_text = 'Name: Vor- und Nachname'
 const valid_name = /^\p{L}+(?:[-']\p{L}+)* \p{L}+(?:[-']\p{L}+)*$/u
 
 export function normalize_name(value: string): string {

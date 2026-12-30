@@ -37,9 +37,11 @@ def _raise_user_error(error: Exception) -> None:
     if isinstance(error, user_writes.SessionNotFound):
         raise HTTPException(status_code=404, detail="Sitzung nicht gefunden") from error
     if isinstance(error, user_writes.UserProtected):
-        raise HTTPException(status_code=409, detail="Das Konto „Server“ lässt sich nicht ändern oder löschen") from error
-    if isinstance(error, user_writes.LastAdmin):
-        raise HTTPException(status_code=409, detail="Der letzte Admin kann nicht herabgestuft oder gelöscht werden") from error
+        raise HTTPException(status_code=409, detail="Das Konto „Server“ lässt sich nicht löschen") from error
+    if isinstance(error, user_writes.ServerAccountFieldsConflict):
+        raise HTTPException(
+            status_code=409, detail="Beim Konto „Server“ lässt sich nur die E-Mail-Adresse ändern"
+        ) from error
     if isinstance(error, user_writes.TestDummyProtected):
         raise HTTPException(status_code=409, detail="Das Konto „Test-Dummy“ lässt sich nicht ändern") from error
     if isinstance(error, user_writes.EmailDomainNotAllowed):
@@ -152,6 +154,42 @@ def put_user(
     engine: Engine = Depends(get_engine),
 ) -> dict:
     """Update a user's name, email, or role and return the complete record."""
+    if user_id == codes.emergency_user_id:
+        try:
+            with engine.begin() as connection:
+                if user_writes.get_user(connection, user_id) is None:
+                    raise user_writes.UserNotFound
+                if {"role", "name"} & payload.model_fields_set:
+                    raise user_writes.ServerAccountFieldsConflict
+                if "email" not in payload.model_fields_set or payload.email is None:
+                    raise HTTPException(status_code=422, detail="Keine Änderung angegeben")
+                raw_email = payload.email
+                if not raw_email.strip():
+                    email = ""
+                else:
+                    try:
+                        email = normalize_email(raw_email)
+                    except ValueError as error:
+                        raise HTTPException(status_code=422, detail=email_error) from error
+                current_email = user_writes.server_email(connection)
+                if email and email != current_email:
+                    domain = email.rsplit("@", 1)[1]
+                    if domain not in codes.get_allowed_domains(connection):
+                        raise user_writes.EmailDomainNotAllowed
+                user_writes.set_server_email(connection, email)
+                return user_writes.get_user(connection, user_id)
+        except (
+            user_writes.UserNotFound,
+            user_writes.ServerAccountFieldsConflict,
+            user_writes.EmailDomainNotAllowed,
+        ) as error:
+            _raise_user_error(error)
+
+    if _admin.id == user_id and _admin.role == "admin" and payload.role == "user":
+        raise HTTPException(
+            status_code=409,
+            detail="Deine eigene Admin-Rolle kann nur ein anderer Admin oder das Konto „Server“ ändern",
+        )
     if payload.role is None and payload.name is None and payload.email is None:
         raise HTTPException(status_code=422, detail="Keine Änderung angegeben")
 
@@ -172,7 +210,7 @@ def put_user(
     except (
         user_writes.UserNotFound,
         user_writes.UserProtected,
-        user_writes.LastAdmin,
+        user_writes.ServerAccountFieldsConflict,
         user_writes.TestDummyProtected,
         user_writes.EmailDomainNotAllowed,
         user_writes.EmailTaken,
@@ -192,7 +230,7 @@ def delete_user(
     try:
         with engine.begin() as connection:
             user_writes.delete_user(connection, user_id)
-    except (user_writes.UserNotFound, user_writes.UserProtected, user_writes.LastAdmin, user_writes.UserShareConflict) as error:
+    except (user_writes.UserNotFound, user_writes.UserProtected, user_writes.UserShareConflict) as error:
         _raise_user_error(error)
     return Response(status_code=204)
 

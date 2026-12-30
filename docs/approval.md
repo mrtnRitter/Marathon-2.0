@@ -3,6 +3,10 @@ Prüfplan Martin
 
 Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. Hier steht nur, was kein Test zeigen kann: Bedienung, Darstellung, Verständlichkeit und Verhalten auf echten Windows-Rechnern. Es gibt keine Klickfolgen. Sieh Dir den Bereich an, wie Du ihn im Alltag nutzen würdest; was anders ist als erwartet, kommt unter „Änderungen Martin“.
 
+- [ ] **Release Bug Report & Nachtrag Anmeldung**
+  - Bug-Report als Test-Dummy und als Admin senden; danach ohne Empfänger (kein Admin außer „Server“, dort keine Adresse) das Formular öffnen. Beim Konto „Server“ eine Adresse hinterlegen und wieder leeren. Bug-Report-, Anmelde-, Einladungs- und Testmail in Outlook (Desktop und Web) und auf dem Handy ansehen, hell und dunkel.
+  - Worauf achten: Ist das Logo überall zu sehen, sitzt es mittig und wirkt die Karte ohne dunkle Fläche dahinter? Ist der Bug-Report in der Mail gut lesbar? Sind die drei Textfelder groß genug und ist der rote Hinweis verständlich? Passen lange Geräteangaben unter „Verbindungen“ ohne Scrollbalken? Ist das Feld „Testmail an“ immer leer, auch mit Autofill des Browsers?
+
 - [ ] **Anmeldung & Nutzer**
   - Mit neuem Konto anmelden (Namensabfrage), mit bestehendem Konto anmelden; `admin-code` und `test-dummy-code` in der Konsole ausgeben und die angezeigte Adresse öffnen; auf der Seite „Nutzer“ ein Konto öffnen, Name und E-Mail ändern, einzelne Verbindungen abmelden; jemanden einladen. Anmelde-, Einladungs- und Testmail in Outlook (Desktop und Web) und auf dem Handy ansehen, auch im dunklen Modus.
   - Worauf achten: Wirkt die Anmeldeseite stimmig zu den übrigen Seiten? Ist in den Mails klar, dass sie von Marathon kommen? Lässt sich der Code bequem kopieren? Sind die Geräteangaben verständlich (Comet, Edge, Firefox, Windows 10/11)?

@@ -16,3 +16,6 @@
 .form-field-unit { flex-shrink: 0; color: var(--text-muted); font-size: var(--font-size-sm); }
 
 .form-field-path-chip { flex-shrink: 0; padding: var(--space-0-5) var(--space-1-5); border: 1px solid var(--border); border-radius: var(--radius-full); color: var(--text-muted); font-size: var(--font-size-xs); white-space: nowrap; }
+
+.form-field-stacked { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+.form-field-stacked .form-field-label { padding-top: 0; }

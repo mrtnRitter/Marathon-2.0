@@ -14,7 +14,6 @@ import { format_proxy_addresses, parse_proxy_addresses } from '../lib/proxy_sett
 import { settings_changed } from '../lib/settings_changes'
 import type { SettingsDraft } from '../lib/settings_changes'
 import { can_add_server, file_server_status, remove_file_server, upsert_file_server } from '../lib/file_servers'
-import { use_auth_user } from '../data/auth'
 import { activate_microsoft365_certificate, delete_microsoft365_certificate, generate_microsoft365_certificate } from '../data/api'
 import { certificate_delete_text, watch_popup as watch_microsoft365_popup } from '../lib/microsoft365'
 import { FileServerPanel } from '../features/settings/FileServerPanel'
@@ -22,6 +21,7 @@ import { Microsoft365Fields } from '../features/settings/Microsoft365Fields'
 import { BackupSection } from '../features/settings/BackupSection'
 import { RestorePanel } from '../features/settings/RestorePanel'
 import { use_backup } from '../features/settings/use_backup'
+import { use_auth_user } from '../data/auth'
 import { UpdatePanel } from '../features/settings/UpdatePanel'
 import type { ToolbarAction } from '../components/Toolbar'
 import './SettingsPage.css'
@@ -82,7 +82,6 @@ export function SettingsPage() {
   const settings_page_active = useRef(true)
   const [test_address, set_test_address] = useState('')
   const [sending_test, set_sending_test] = useState(false)
-  const test_address_initialized = useRef(false)
   const update_upload_controller = useRef<AbortController | null>(null)
   const update_upload_run = useRef(0)
   const [update_panel_open, set_update_panel_open] = useState(false)
@@ -124,10 +123,6 @@ export function SettingsPage() {
         // The request already reports errors.
       } finally {
         if (active) {
-          if (!test_address_initialized.current) {
-            set_test_address(user?.email ?? '')
-            test_address_initialized.current = true
-          }
           set_loading(false)
         }
       }
@@ -294,6 +289,7 @@ export function SettingsPage() {
     set_sending_test(true)
     try {
       const response = await send_smtp_test(test_address.trim())
+      set_test_address('')
       notify(response.detail)
     } catch {
       // The API client already reports the error.
@@ -762,8 +758,9 @@ export function SettingsPage() {
                       id="settings-smtp-test-address"
                       className="input"
                       type="email"
+                      autoComplete="off"
                       value={test_address}
-                      disabled={disabled}
+                      disabled={disabled || sending_test}
                       onChange={event => set_test_address(event.target.value)}
                     />
                     <Button

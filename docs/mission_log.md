@@ -42,16 +42,7 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - **E113** Name – Teile aus Buchstaben, innen `-` oder `'`, Leerraum normalisiert, höchstens 100 Zeichen
 - **E114** Nutzer – eine geänderte E-Mail macht offene Codes der alten Adresse ungültig, Sitzungen bleiben – sonst könnte ein alter Code ein neues Konto anlegen
 
-### Release Bug Report & Nachtrag Anmeldung
-
-- [ ] Bug-Report senden: Mail an alle Admins und an die beim Konto „Server“ hinterlegte Adresse, mit Name und E-Mail des Absenders; ohne Empfänger roter Hinweis im Formular (Martin)
-- [ ] Bug-Formular: Beschriftung über dem Feld, volle Breite, drei größere Textfelder (Martin)
-- [ ] Mails: kein dunkler Hintergrund außerhalb der Karte, Logo statt Schriftzug, ohne „Gesendet von Marathon“ (Martin)
-- [ ] Nutzer: eigene Admin-Rolle nicht selbst ablegen; Regel „letzter Admin“ entfällt; E-Mail-Adresse beim Konto „Server“ (Martin)
-- [ ] Kontopanel: „Verbindungen“ zweizeilig ohne Scrollbalken (Martin)
-- [ ] Anmeldeseite „Zurück“, Namenshinweis ohne Beispiel, „Testmail an“ wird nie behalten (Martin)
-
-Entscheidungen:
+### Bug Report & Nachtrag Anmeldung – Entscheidungen
 
 - **F104** Mails – kein Hintergrund außerhalb der dunklen Karte, zentriertes Logo wie auf `/download` statt „marathon“, keine Fußzeile (ändert F103) (Martin)
 - **F105** Anmeldung – „Andere Adresse“ heißt „Zurück“ (ändert F97) (Martin)

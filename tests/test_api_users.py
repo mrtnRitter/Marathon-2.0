@@ -1,6 +1,7 @@
 """User-management API tests backed by local PostgreSQL."""
 
 import hashlib
+import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,6 +9,7 @@ from sqlalchemy import text
 
 from auth_helpers import create_test_user, sign_in
 from marathon.server.app import create_app
+from marathon.server.auth.names import name_error
 from marathon.server.auth.sessions import cookie_name, create_session
 from marathon.server.config import AuthConfig
 from records import insert_records
@@ -93,17 +95,18 @@ def test_list_users_reports_active_sessions_locks_and_sorted_roles(admin_client,
     assert missing.json() == {"detail": "Nutzer nicht gefunden"}
 
 
-def test_last_admin_conflicts_and_self_delete(admin_client, db_engine):
+def test_admin_can_demote_or_delete_another_admin_and_cannot_self_delete(admin_client, db_engine):
     _, client, _ = admin_client
     with db_engine.begin() as connection:
-        only_admin = create_test_user(connection, "last-admin@test.local", "admin")
+        only_admin = create_test_user(connection, "single-admin@test.local", "admin")
 
-    last_admin_demotion = client.put(f"/api/v1/users/{only_admin.id}", json={"role": "user"})
-    assert last_admin_demotion.status_code == 409
-    assert last_admin_demotion.json() == {"detail": "Der letzte Admin kann nicht herabgestuft oder gelöscht werden"}
-    last_admin_delete = client.delete(f"/api/v1/users/{only_admin.id}")
-    assert last_admin_delete.status_code == 409
-    assert last_admin_delete.json() == {"detail": "Der letzte Admin kann nicht herabgestuft oder gelöscht werden"}
+    demoted = client.put(f"/api/v1/users/{only_admin.id}", json={"role": "user"})
+    assert demoted.status_code == 200
+    assert demoted.json()["role"] == "user"
+    with db_engine.begin() as connection:
+        connection.execute(text("UPDATE users SET role = 'admin' WHERE id = :id"), {"id": only_admin.id})
+    deleted = client.delete(f"/api/v1/users/{only_admin.id}")
+    assert deleted.status_code == 204
 
     with db_engine.begin() as connection:
         connection.execute(
@@ -243,10 +246,10 @@ def test_emergency_account_is_protected(admin_client, db_engine):
 
     changed = client.put("/api/v1/users/emergency", json={"role": "user"})
     assert changed.status_code == 409
-    assert changed.json() == {"detail": "Das Konto „Server“ lässt sich nicht ändern oder löschen"}
+    assert changed.json() == {"detail": "Beim Konto „Server“ lässt sich nur die E-Mail-Adresse ändern"}
     deleted = client.delete("/api/v1/users/emergency")
     assert deleted.status_code == 409
-    assert deleted.json() == {"detail": "Das Konto „Server“ lässt sich nicht ändern oder löschen"}
+    assert deleted.json() == {"detail": "Das Konto „Server“ lässt sich nicht löschen"}
     assert any(user["id"] == ordinary.id for user in users)
 
 
@@ -254,17 +257,8 @@ def test_emergency_admin_counts_as_admin(admin_client, db_engine):
     _, client, _ = admin_client
     with db_engine.begin() as connection:
         only_real_admin = create_test_user(connection, "real-admin@test.local", "admin")
-
-    rejected_demotion = client.put(f"/api/v1/users/{only_real_admin.id}", json={"role": "user"})
-    assert rejected_demotion.status_code == 409
-    assert rejected_demotion.json() == {"detail": "Der letzte Admin kann nicht herabgestuft oder gelöscht werden"}
-    rejected_delete = client.delete(f"/api/v1/users/{only_real_admin.id}")
-    assert rejected_delete.status_code == 409
-    assert rejected_delete.json() == {"detail": "Der letzte Admin kann nicht herabgestuft oder gelöscht werden"}
-
-    with db_engine.begin() as connection:
         connection.execute(
-            text("INSERT INTO users (id, email, display_name, role) VALUES ('emergency', '', 'Notfallzugang', 'admin')")
+            text("INSERT INTO users (id, email, display_name, role) VALUES ('emergency', '', 'Server', 'admin')")
         )
 
     accepted_demotion = client.put(f"/api/v1/users/{only_real_admin.id}", json={"role": "user"})
@@ -371,7 +365,7 @@ def test_admin_user_update_validation_and_failures_are_atomic(db_engine, admin_c
         "detail": "E-Mail-Adresse: Domain ist nicht freigegeben (Einstellungen → Anmeldung)"
     }
     assert invalid_name.status_code == 422
-    assert invalid_name.json() == {"detail": "Name: Vor- und Nachname, z. B. Alex Beispiel"}
+    assert invalid_name.json() == {"detail": name_error}
     assert invalid_email.status_code == 422
     assert invalid_email.json() == {"detail": "Bitte eine gültige E-Mail-Adresse eingeben"}
     with db_engine.connect() as connection:
@@ -389,7 +383,7 @@ def test_admin_user_update_requires_a_non_null_change(admin_client, payload):
     assert response.json() == {"detail": "Keine Änderung angegeben"}
 
 
-def test_server_and_test_dummy_protection_keeps_role_editable(db_engine, admin_client):
+def test_server_email_only_and_test_dummy_protection(db_engine, admin_client):
     _, client, _ = admin_client
     with db_engine.begin() as connection:
         connection.execute(
@@ -398,12 +392,15 @@ def test_server_and_test_dummy_protection_keeps_role_editable(db_engine, admin_c
         )
 
     server = client.put("/api/v1/users/emergency", json={"name": "Alex Beispiel"})
+    deleted_server = client.delete("/api/v1/users/emergency")
     dummy_name = client.put("/api/v1/users/test-dummy", json={"name": "Alex Beispiel"})
     dummy_email = client.put("/api/v1/users/test-dummy", json={"email": "new@test.local"})
     dummy_role = client.put("/api/v1/users/test-dummy", json={"role": "admin"})
 
     assert server.status_code == 409
-    assert server.json() == {"detail": "Das Konto „Server“ lässt sich nicht ändern oder löschen"}
+    assert server.json() == {"detail": "Beim Konto „Server“ lässt sich nur die E-Mail-Adresse ändern"}
+    assert deleted_server.status_code == 409
+    assert deleted_server.json() == {"detail": "Das Konto „Server“ lässt sich nicht löschen"}
     assert dummy_name.status_code == dummy_email.status_code == 409
     assert dummy_name.json() == dummy_email.json() == {
         "detail": "Das Konto „Test-Dummy“ lässt sich nicht ändern"
@@ -448,3 +445,213 @@ def test_email_change_invalidates_old_code_but_keeps_existing_session(db_engine,
     assert current.json()["email"] == "new@allowed.local"
     assert old_code.status_code == 400
     assert old_code.json() == {"detail": "Code ungültig oder abgelaufen"}
+
+
+
+def _set_server_email(db_engine, email):
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO settings (key, value) VALUES ('auth.server_email', CAST(:value AS jsonb)) "
+                 "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()"),
+            {"value": json.dumps(email)},
+        )
+
+
+def test_admin_cannot_demote_self_with_other_changes(admin_client, db_engine):
+    _, client, _ = admin_client
+    _set_allowed_domains(db_engine, ["allowed.local"])
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO users (id, email, display_name, role) "
+                 "VALUES ('test-admin', 'self@allowed.local', 'Original Name', 'admin')")
+        )
+
+    response = client.put(
+        "/api/v1/users/test-admin",
+        json={"role": "user", "name": "Changed Name", "email": "changed@allowed.local"},
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "Deine eigene Admin-Rolle kann nur ein anderer Admin oder das Konto „Server“ ändern"
+    }
+    with db_engine.connect() as connection:
+        saved = connection.execute(
+            text("SELECT email, display_name, role FROM users WHERE id = 'test-admin'")
+        ).mappings().one()
+    assert dict(saved) == {"email": "self@allowed.local", "display_name": "Original Name", "role": "admin"}
+
+
+def test_server_email_normalizes_validates_clears_and_may_match_an_account(admin_client, db_engine):
+    _, client, _ = admin_client
+    _set_allowed_domains(db_engine, ["allowed.local"])
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO users (id, email, display_name, role) VALUES ('emergency', '', 'Server', 'admin')")
+        )
+        duplicate = create_test_user(connection, "duplicate@allowed.local")
+
+    changed = client.put("/api/v1/users/emergency", json={"email": "  SUPPORT@Allowed.Local  "})
+    assert changed.status_code == 200
+    assert changed.json()["email"] == "support@allowed.local"
+    assert next(user for user in client.get("/api/v1/users").json() if user["id"] == "emergency")["email"] == "support@allowed.local"
+
+    _set_allowed_domains(db_engine, [])
+    unchanged = client.put("/api/v1/users/emergency", json={"email": " SUPPORT@Allowed.Local "})
+    assert unchanged.status_code == 200
+    assert unchanged.json()["email"] == "support@allowed.local"
+    invalid = client.put("/api/v1/users/emergency", json={"email": "not-an-email"})
+    assert invalid.status_code == 422
+    assert invalid.json() == {"detail": "Bitte eine gültige E-Mail-Adresse eingeben"}
+
+    _set_allowed_domains(db_engine, ["allowed.local"])
+    duplicate_address = client.put("/api/v1/users/emergency", json={"email": duplicate.email})
+    assert duplicate_address.status_code == 200
+    assert duplicate_address.json()["email"] == duplicate.email
+
+    rejected = client.put("/api/v1/users/emergency", json={"email": "person@foreign.local"})
+    assert rejected.status_code == 422
+    assert rejected.json() == {
+        "detail": "E-Mail-Adresse: Domain ist nicht freigegeben (Einstellungen → Anmeldung)"
+    }
+    assert next(user for user in client.get("/api/v1/users").json() if user["id"] == "emergency")["email"] == duplicate.email
+
+    cleared = client.put("/api/v1/users/emergency", json={"email": " 	 "})
+    assert cleared.status_code == 200
+    assert cleared.json()["email"] == ""
+    with db_engine.connect() as connection:
+        stored_user_email = connection.execute(text("SELECT email FROM users WHERE id = 'emergency'")).scalar_one()
+        stored_setting = connection.execute(
+            text("SELECT value FROM settings WHERE key = 'auth.server_email'")
+        ).scalar_one()
+    assert stored_user_email == ""
+    assert stored_setting == ""
+
+
+def test_server_rejects_role_or_name_without_changing_email(admin_client, db_engine):
+    _, client, _ = admin_client
+    _set_allowed_domains(db_engine, ["allowed.local"])
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO users (id, email, display_name, role) VALUES ('emergency', '', 'Server', 'admin')")
+        )
+    _set_server_email(db_engine, "before@allowed.local")
+
+    for payload in (
+        {"role": "user"},
+        {"name": "Changed Name"},
+        {"email": "after@allowed.local", "role": "user"},
+        {"email": "after@allowed.local", "name": "Changed Name"},
+    ):
+        response = client.put("/api/v1/users/emergency", json=payload)
+        assert response.status_code == 409
+        assert response.json() == {"detail": "Beim Konto „Server“ lässt sich nur die E-Mail-Adresse ändern"}
+        server = next(user for user in client.get("/api/v1/users").json() if user["id"] == "emergency")
+        assert server["email"] == "before@allowed.local"
+        assert server["display_name"] == "Server"
+        assert server["role"] == "admin"
+
+
+def test_missing_server_account_stays_not_found(admin_client):
+    _, client, _ = admin_client
+    response = client.put("/api/v1/users/emergency", json={"role": "user"})
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Nutzer nicht gefunden"}
+
+
+def test_server_email_does_not_change_email_code_login_identity(admin_client, db_engine):
+    from marathon.server.auth.codes import hash_code
+
+    _, client, _ = admin_client
+    _set_allowed_domains(db_engine, ["allowed.local"])
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO users (id, email, display_name, role) VALUES ('emergency', '', 'Server', 'admin')")
+        )
+        account = create_test_user(connection, "login@allowed.local")
+    saved = client.put("/api/v1/users/emergency", json={"email": account.email})
+    assert saved.status_code == 200
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO auth_codes (id, email, code_hash, expires_at) "
+                 "VALUES ('server-address-code', :email, :code_hash, now() + interval '10 minutes')"),
+            {"email": account.email, "code_hash": hash_code(account.email, "123456")},
+        )
+
+    login = client.post("/api/v1/auth/confirm", json={"email": account.email, "code": "123456"})
+
+    assert login.status_code == 200
+    assert login.json()["id"] == account.id
+    with db_engine.connect() as connection:
+        emergency_email = connection.execute(text("SELECT email FROM users WHERE id = 'emergency'")).scalar_one()
+    assert emergency_email == ""
+
+
+def test_bug_report_recipients_deduplicate_sort_and_exclude_special_accounts(db_engine):
+    from marathon.server.db.user_writes import bug_report_recipients
+
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO users (id, email, display_name, role) VALUES "
+                 "('emergency', '', 'Server', 'admin'), "
+                 "('test-dummy', 'test-dummy@marathon.local', 'Test-Dummy', 'admin'), "
+                 "('admin-z', 'zeta@test.local', '', 'admin'), "
+                 "('admin-a', 'alpha@test.local', '', 'admin'), "
+                 "('ordinary', 'user@test.local', '', 'user')")
+        )
+        connection.execute(
+            text("INSERT INTO settings (key, value) VALUES ('auth.server_email', CAST(:value AS jsonb))"),
+            {"value": json.dumps("alpha@test.local")},
+        )
+        recipients = bug_report_recipients(connection)
+
+    assert recipients == ["alpha@test.local", "zeta@test.local"]
+
+
+def test_bug_report_recipients_without_admins_returns_server_or_empty(db_engine):
+    from marathon.server.db.user_writes import bug_report_recipients
+
+    with db_engine.begin() as connection:
+        server_only = bug_report_recipients(connection)
+        connection.execute(
+            text("INSERT INTO settings (key, value) VALUES ('auth.server_email', CAST(:value AS jsonb))"),
+            {"value": json.dumps("server@test.local")},
+        )
+        configured = bug_report_recipients(connection)
+        connection.execute(text("UPDATE settings SET value = '[]'::jsonb WHERE key = 'auth.server_email'"))
+        non_text = bug_report_recipients(connection)
+
+    assert server_only == []
+    assert configured == ["server@test.local"]
+    assert non_text == []
+
+
+def test_server_remains_last_admin_when_another_admin_is_demoted_and_deleted(admin_client, db_engine):
+    _, client, signed_in_admin = admin_client
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO users (id, email, display_name, role) VALUES ('emergency', '', 'Server', 'admin')")
+        )
+        other_admin = create_test_user(connection, "last-admin@test.local", "admin")
+        other_admin_count = connection.execute(
+            text("SELECT count(*) FROM users WHERE role = 'admin' AND id NOT IN (:admin_id, 'emergency')"),
+            {"admin_id": signed_in_admin.id},
+        ).scalar_one()
+    assert other_admin_count == 1
+
+    demoted = client.put(f"/api/v1/users/{other_admin.id}", json={"role": "user"})
+    assert demoted.status_code == 200
+    assert demoted.json()["role"] == "user"
+
+    with db_engine.begin() as connection:
+        connection.execute(text("UPDATE users SET role = 'admin' WHERE id = :id"), {"id": other_admin.id})
+    deleted = client.delete(f"/api/v1/users/{other_admin.id}")
+    assert deleted.status_code == 204
+
+    with db_engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT role FROM users WHERE id = 'emergency'")
+        ).scalar_one() == "admin"
+        assert connection.execute(
+            text("SELECT EXISTS (SELECT 1 FROM users WHERE id = :id)"), {"id": other_admin.id}
+        ).scalar_one() is False

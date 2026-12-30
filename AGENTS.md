@@ -122,6 +122,8 @@ marathon/server/db/migrations/versions/0011_profiles.py Profile und Profilständ
 marathon/server/auth/names.py Namensregel für Nutzerkonten
 marathon/server/auth/devices.py Gerätetext einer Sitzung
 marathon/server/mail_templates.py HTML- und Textfassung der Mails
+marathon/server/mail_logo.png Logo der Mails (Inline-Anhang)
+marathon/server/api/bug_report.py /bug-reports und /bug-reports/status
   db/                       Abfragen und Schreibzugriffe; object_access.py = Freigaben, edit_locks.py = Sperren; dump.py = Datenbank-Export/-Import (python -m marathon.server.db export|import)
   db/share_checks.py       Freigabeprüfungen je Worker und Gültigkeitsdauer
   db/worker_path_mappings.py Gespeicherte Pfadzuordnungen je Worker
@@ -156,6 +158,8 @@ ui/src/lib/users.ts         Anzeigename und Löschregeln der Nutzerseite
 ui/src/lib/user_names.ts    Namensregel und Namensabfrage
 ui/src/lib/user_panel.ts    Kontoeigenschaften und Sitzungen
 ui/src/lib/invitations.ts  Einladungen
+ui/src/lib/bug_report.ts   Fragen und Sendebedingung des Bug-Reports
+ui/src/components/BugReportPanel.tsx Formular „Bug-Report“
 ui/src/lib/client_hints.ts Client Hints für Gerätedaten
 ui/src/lib/login_mode.ts   Auswahl des Anmeldemodus
 ui/src/lib/workflow_filter.ts Filterleiste der Workflow-Liste
@@ -203,7 +207,7 @@ docs/spec/ui-rules.md UI-Regelwerk (G, B, H)
 | Dev/Prod und Updates | `test_packaging.py`, `test_updater.py`, `test_api_update.py`, `test_update_waiter.py`, `test_dev_role.py`, `test_build_update_package.py`, `test_update_e2e.py` |
 | Prod-Installer | `test_prod_mount_helper.py`, `test_prod_bundle.py`, `test_prod_linux.py`, `test_prod_setup.py`, `test_prod_tray.py`, `test_prod_windows.py`, `test_build_install.py`, `test_run_service.py` |
 | Dateiserver-Zugangsdaten | `tests/test_share_mount.py`, `tests/test_share_access.py`, `tests/test_settings_release_mounts.py`, `tests/test_api_fs.py`, `tests/test_share_login.py`, `tests/test_api_file_server_check.py`, `ui/tests/file_server_credentials.test.mjs`, `ui/tests/file_servers.test.mjs` |
-| Konfiguration, Einstellungen, Mail, Proxy | `test_server_config.py`, `test_settings_validation.py`, `test_api_settings.py`, `test_api_smtp_settings.py`, `test_mail.py`, `test_proxy.py`, `test_app_proxy.py`, `test_microsoft365.py`, `test_microsoft365_keeper.py`, `test_mail_settings.py`, `test_api_microsoft365.py`, `test_mail_templates.py`, `ui/tests/microsoft365.test.mjs`, `ui/tests/certificate_banner.test.mjs`, `ui/tests/notices.test.mjs` |
+| Konfiguration, Einstellungen, Mail, Proxy | `test_server_config.py`, `test_settings_validation.py`, `test_api_settings.py`, `test_api_smtp_settings.py`, `test_mail.py`, `test_proxy.py`, `test_app_proxy.py`, `test_microsoft365.py`, `test_microsoft365_keeper.py`, `test_mail_settings.py`, `test_api_microsoft365.py`, `test_mail_templates.py`, `test_api_bug_report.py`, `ui/tests/bug_report.test.mjs`, `ui/tests/microsoft365.test.mjs`, `ui/tests/certificate_banner.test.mjs`, `ui/tests/notices.test.mjs` |
 | Datenbank, Migrationen, Live-Kanal | `test_db_migrations.py`, `test_migration_0004.py`, `test_migration_0005.py`, `test_migration_0006.py`, `test_migration_0007.py`, `test_migration_0008.py`, `test_migration_0009.py`, `test_migration_0010.py`, `test_migration_0011.py`, `test_migration_0012.py`, `test_migration_0015.py`, `test_db_detail_progress.py`, `test_db_seed.py`, `test_db_dump.py`, `test_live.py`, `test_live_notify.py` |
 | Zugang, Nutzer | `test_api_auth.py`, `test_api_admin_code.py`, `test_auth_*.py`, `test_auth_names.py`, `test_api_invitations.py`, `test_api_users.py` |
 | Freigaben, Besitz, Sperren | `test_share_checks.py`, `test_share_reach.py`, `test_object_access.py`, `test_api_object_access.py`, `test_api_access.py`, `test_api_workflow_access.py`, `test_edit_locks.py`, `test_read_access.py` |

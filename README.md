@@ -94,7 +94,7 @@ Workflow-Engine als Webanwendung (im Code `marathon`, Version 2.0.0).
 - Worker lassen sich starten, auf „Keine neuen Jobs“ setzen (laufende Jobs laufen zu Ende) und mit „Jobs abbrechen“ sofort stoppen; ihre Fähigkeiten stehen in einer Rangliste. Der Worker-Client wird auf der Worker-Seite heruntergeladen, installiert sich selbst und wird ohne Marathon-Anmeldung über das Tray-Symbol eingestellt.
 - Im Modus „Überwachen“ zeigt der Modul-Kopf den Fortschritt und per Klick Tempo, Restzeit oder Prozent.
 - Die Einstellungsseite speichert in die Datenbank (siehe [Einstellungen](#einstellungen)).
-- Über den Katzenkopf unten links lässt sich ein Bug-Report erfassen; er wird noch nicht versendet. Schaltflächen ohne echte Funktion zeigen den Hinweis „Noch nicht verfügbar“.
+- Über den Katzenkopf unten links lässt sich ein Bug-Report mit Betreff und drei Fragen senden. Er geht per E-Mail an alle Admins und an die beim Konto „Server“ hinterlegte Adresse; Name und E-Mail-Adresse des Absenders stehen in der Mail. Voraussetzung ist ein eingerichteter Mailversand (siehe [Mailversand einrichten](#mailversand-einrichten)) und mindestens ein Empfänger; fehlt etwas davon, nennt das Formular den Grund. Schaltflächen ohne echte Funktion zeigen den Hinweis „Noch nicht verfügbar“.
 
 [↑ Inhaltsverzeichnis](#inhaltsverzeichnis)
 
@@ -303,7 +303,7 @@ In Marathon:
 
 #### Testmail
 
-- „Testmail senden“ schickt mit den gespeicherten Einstellungen eine Testmail an die Adresse unter „Testmail an“.
+- „Testmail senden“ schickt mit den gespeicherten Einstellungen eine Testmail an die Adresse unter „Testmail an“. Die Adresse wird nicht gespeichert; nach dem Versand ist das Feld wieder leer.
 - Per Konsole: `python run.py mail-test <adresse>`. Der Befehl startet die Datenbank bei Bedarf und stoppt sie danach wieder, wenn er sie selbst gestartet hat.
 
 [↑ Inhaltsverzeichnis](#inhaltsverzeichnis)
@@ -366,7 +366,7 @@ Unter Windows „Apps“ → „Marathon-Worker“ → „Deinstallieren“. Das
 - **Konten zum Testen:** Das Konto „Server“ meldet sich unter der ausgegebenen Adresse `/login?admin-code` an. Die Nutzersicht testest Du mit dem Test-Dummy unter `/login?test-dummy`, am besten in einem privaten Browserfenster (siehe [Test-Dummy](#test-dummy)).
 - **Updates:** Server und Worker-Client immer gemeinsam aktualisieren (siehe [Updates](#updates)).
 - **Backup-Passwort:** Das Backup enthält Passwörter und Schlüssel; ein Backup-Passwort wird dringend empfohlen (siehe [Backup](#backup)).
-- **Noch ohne Funktion:** Der Bug-Report wird noch nicht versendet; „Version ausrollen“ auf der Worker-Seite und „Bearbeiten“ im Drei-Punkte-Menü der Prioliste sind noch nicht verfügbar.
+- **Noch ohne Funktion:** „Version ausrollen“ auf der Worker-Seite und „Bearbeiten“ im Drei-Punkte-Menü der Prioliste sind noch nicht verfügbar.
 
 [↑ Inhaltsverzeichnis](#inhaltsverzeichnis)
 
@@ -384,14 +384,15 @@ Ist der Mailversand nicht eingerichtet, meldet erst die Auswahl von „Code send
 
 Admins verwalten Marathon vollständig. Normale Nutzer sehen weder „Einstellungen“ noch die Seite „Nutzer“ und sehen nur eigene oder freigegebene Workflows. Sie können Worker ansehen, aber nicht steuern oder bearbeiten.
 
-Auf der Seite „Nutzer“ kann ein Admin die Rolle „Nutzer“ oder „Admin“ ändern und bei bearbeitbaren Konten Name und E-Mail-Adresse bearbeiten. Geänderte E-Mail-Adressen müssen zu freigegebenen Domains gehören; Name und E-Mail des Kontos „Server“ und des Test-Dummys sind gesperrt. Ein Klick auf den Namen oder ein Doppelklick auf die Zeile öffnet das Konto mit Name, E-Mail-Adresse und „Verbindungen“. In der Verbindungen-Tabelle lassen sich mehrere Sitzungen auswählen und über „Abmelden“ beenden. Geräte erscheinen als „Browser · System“; Windows 10 und 11 lassen sich nur mit Chromium-Browsern unterscheiden.
+Auf der Seite „Nutzer“ kann ein Admin die Rolle „Nutzer“ oder „Admin“ anderer Konten ändern und bei bearbeitbaren Konten Name und E-Mail-Adresse bearbeiten. Geänderte E-Mail-Adressen müssen zu freigegebenen Domains gehören; beim Test-Dummy sind Name und E-Mail gesperrt, beim Konto „Server“ nur der Name. Ein Klick auf den Namen oder ein Doppelklick auf die Zeile öffnet das Konto mit Name, E-Mail-Adresse und „Verbindungen“. Die Verbindungen-Tabelle zeigt je Sitzung das Gerät und die letzte Aktivität; mehrere Sitzungen lassen sich auswählen und über „Abmelden“ beenden. Geräte erscheinen als „Browser · System“; Windows 10 und 11 lassen sich nur mit Chromium-Browsern unterscheiden.
 
 Die Hauptmenüleiste bietet „Einladen“, „Eigenschaften“, „Sperre aufheben“, „Abmelden“ und „Löschen“. „Eigenschaften“ ist bei genau einem ausgewählten Konto verfügbar; „Sperre aufheben“ bei gesperrten Konten. „Abmelden“ beendet die Sitzungen der ausgewählten Konten.
 
 Über „Einladen“ kannst Du bis zu 50 E-Mail-Adressen mit `;` getrennt eingeben. Nur Adressen aus freigegebenen Domains sind zulässig. Die Einladungs-Mail führt zur Anmeldeseite mit vorausgefüllter Adresse; die Einladung wird dort mit einem E-Mail-Code angenommen. Adressen mit einem bestehenden Konto werden übersprungen.
 
 - Das geschützte Konto wird als „Server“ angezeigt und ist nicht herabstufbar oder löschbar; es erscheint nicht im Teilen-Dialog.
-- Das Konto „Server“ zählt nicht als letzter Admin. Der letzte reguläre Admin kann nicht herabgestuft oder gelöscht werden: „Der letzte Admin kann nicht herabgestuft oder gelöscht werden“.
+- Beim Konto „Server“ lässt sich eine E-Mail-Adresse hinterlegen. Sie empfängt nur Bug-Reports und ist kein Anmeldeweg; das Feld darf leer sein.
+- Die eigene Admin-Rolle kann nur ein anderer Admin oder das Konto „Server“ ändern.
 - Workflows eines gelöschten Nutzers haben danach keinen Nutzer-Besitzer und sind nur für Admins zugänglich.
 
 [↑ Inhaltsverzeichnis](#inhaltsverzeichnis)
@@ -809,7 +810,7 @@ Die Seite „Einstellungen“ speichert in die Datenbank. „Speichern“ steht 
 | Mailversand: Client-ID | Anwendungs-ID der App-Registrierung | leer |
 | Mailversand: Zertifikat | Zertifikat für die Anmeldung bei Microsoft 365 (erzeugen, herunterladen, aktivieren, löschen); nur lokal gespeichert, nicht im Repo | `.data/microsoft365.json` |
 | Mailversand: Rückleitungsadresse | nur lesbar; mit „Kopieren“ in die Zwischenablage übernehmen und in der App-Registrierung als Umleitungs-URI („Web“) eintragen | aus der öffentlichen Adresse |
-| Mailversand: Testmail an | Empfängeradresse für „Testmail senden“; verwendet die gespeicherten Einstellungen | kein Standard |
+| Mailversand: Testmail an | Empfängeradresse für „Testmail senden“; verwendet die gespeicherten Einstellungen; wird nicht gespeichert | kein Standard |
 
 - Einrichtung des Mailversands siehe [Mailversand einrichten](#mailversand-einrichten).
 - Ist Windows bereits mit einem anderen Konto am Dateiserver angemeldet (Fehler 1219), trennt Marathon `\\server\IPC$` und meldet sich einmal neu an. Bleibt der Kontokonflikt bestehen, erscheint „Anmeldung an {server} nicht möglich: Windows ist bereits mit einem anderen Konto verbunden“.

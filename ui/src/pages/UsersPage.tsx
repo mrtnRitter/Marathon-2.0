@@ -142,7 +142,8 @@ export function UsersPage() {
     {
       key: 'role', label: 'Rolle', render: user => <select className="input users-role-select"
         aria-label={'Rolle für ' + account_label(user)} value={user.role}
-        disabled={user.protected || busy}
+        disabled={user.protected || busy || user.id === current_user?.id}
+        title={user.id === current_user?.id ? 'Deine eigene Rolle kann nur ein anderer Admin oder das Konto „Server“ ändern' : undefined}
         onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
         onChange={event => { event.stopPropagation(); void change_role(user.id, event.currentTarget.value as UserRole) }}>
         <option value="user">Nutzer</option>

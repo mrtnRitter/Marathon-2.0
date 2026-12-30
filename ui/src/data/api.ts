@@ -2,7 +2,7 @@ import { get_local_presence_headers } from './local_worker'
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
 import { activity_query, default_activity_windows, type ActivityWindows } from '../lib/activity_rates'
-import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, ClientHints, AvailabilityConfig, BackupRestoreCheck, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleNotice, ModuleType, NoticeModuleInput, ObjectEvent, ObjectType, PathMapping, Preset, PresetRevision, Profile, ProfileRef, FieldValue, ReprocessResult, Settings, SettingsInput, FileServerCheckInput, FileServerCheckResult, ShareAccess, SmtpSettings, SmtpSettingsInput, MailSettings, Microsoft365Settings, Microsoft365SettingsInput, Notices, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, UserChanges, InvitationResult, Worker, WorkerInput, WorkerPathMappings, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
+import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, ClientHints, AvailabilityConfig, BackupRestoreCheck, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleNotice, ModuleType, NoticeModuleInput, ObjectEvent, ObjectType, PathMapping, Preset, PresetRevision, Profile, ProfileRef, FieldValue, ReprocessResult, Settings, SettingsInput, FileServerCheckInput, FileServerCheckResult, ShareAccess, SmtpSettings, SmtpSettingsInput, MailSettings, Microsoft365Settings, Microsoft365SettingsInput, Notices, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, UserChanges, InvitationResult, BugReportInput, BugReportStatus, Worker, WorkerInput, WorkerPathMappings, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
 
 export type LocalPathCheck = { module_id: string; key: string; path: string; status: 'ok' | 'missing' | 'error'; message: string | null }
 export type BindLocalWorkerResult = { graph: WorkflowGraph; checks: LocalPathCheck[] }
@@ -547,3 +547,9 @@ export const save_workflow_graph = (id: string, input: GraphInput, lock_token?: 
     body: input,
     ...(lock_token ? { headers: { 'X-Edit-Lock': lock_token } } : {}),
   }).then(data => data!)
+
+export const get_bug_report_status = (signal?: AbortSignal): Promise<BugReportStatus> =>
+  request<BugReportStatus>('/bug-reports/status', { quiet: true, signal }).then(data => data!)
+
+export const send_bug_report = (input: BugReportInput): Promise<{ detail: string }> =>
+  request<{ detail: string }>('/bug-reports', { method: 'POST', body: input, quiet: true }).then(data => data!)

@@ -131,8 +131,9 @@ def test_request_code_sends_authorized_email_with_neutral_response(db_engine, ap
     assert address == "max@looks.film"
     assert re.fullmatch(r"\d{6} ist Dein Marathon-Code", content.subject)
     assert content.text.startswith("Dein Anmeldecode für Marathon:")
-    assert "Gesendet von Marathon" in content.text
-    assert "Gesendet von Marathon" in content.html
+    assert "Gesendet von Marathon" not in content.text
+    assert "Gesendet von Marathon" not in content.html
+    assert content.text.endswith("\n") and not content.text.endswith("\n\n")
     assert sender.closed is True
 
 
@@ -451,5 +452,5 @@ def test_initial_name_can_be_set_once_and_requires_a_session(db_engine, app_fact
     assert second.status_code == 409
     assert second.json() == {"detail": "Der Name ist schon gesetzt"}
     assert invalid.status_code == 422
-    assert invalid.json() == {"detail": "Name: Vor- und Nachname, z. B. Alex Beispiel"}
+    assert invalid.json() == {"detail": "Name: Vor- und Nachname"}
     assert current.json()["display_name"] == "Max Muster"

@@ -2,6 +2,7 @@
 
 # IMPORTS
 import argparse
+import base64
 import json
 import logging
 import os
@@ -12,6 +13,7 @@ import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Sequence
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 from pathlib import Path
@@ -38,6 +40,7 @@ from marathon.server.db.settings_writes import get_mail_settings
 app_name = "marathon-mail"
 app_version = "2.0.0"
 smtp_timeout_s = 10.0
+_logo_path = Path(__file__).with_name("mail_logo.png")
 not_configured_error = "Mailversand ist nicht eingerichtet (Einstellungen → Mailversand)"
 graph_send_url = "https://graph.microsoft.com/v1.0/me/sendMail"
 
@@ -45,6 +48,22 @@ graph_send_url = "https://graph.microsoft.com/v1.0/me/sendMail"
 # FUNC
 class MailError(Exception):
     """An SMTP delivery failure safe to show without exposing credentials."""
+
+
+def _recipient_list(to_address: str | Sequence[str]) -> list[str]:
+    return [to_address] if isinstance(to_address, str) else list(to_address)
+
+
+def _read_inline_logo(html: str | None) -> bytes | None:
+    if html is None or f"cid:{mail_templates.logo_cid}" not in html:
+        return None
+    try:
+        return _logo_path.read_bytes()
+    except OSError as error:
+        logging.getLogger("marathon.server.mail").warning(
+            "Mail-Logo nicht lesbar (%s); Versand ohne Logo", type(error).__name__
+        )
+        return None
 
 
 def read_smtp_password(file: Path | None = None) -> str:
@@ -95,7 +114,7 @@ def write_smtp_password(password: str) -> None:
 
 def send_mail(
     config: SmtpConfig,
-    to_address: str,
+    to_address: str | Sequence[str],
     subject: str,
     body: str,
     *,
@@ -115,15 +134,26 @@ def send_mail(
     if config.username and not password:
         raise MailError("SMTP-Passwort fehlt (Einstellungen → Mailversand)")
 
+    recipients = _recipient_list(to_address)
+    logo = _read_inline_logo(html)
     message = EmailMessage()
     message["From"] = formataddr((config.from_name, config.from_address))
-    message["To"] = to_address
+    message["To"] = ", ".join(recipients)
     message["Subject"] = subject
     message["Date"] = formatdate(localtime=True)
     message["Message-ID"] = make_msgid()
     message.set_content(body)
     if html is not None:
         message.add_alternative(html, subtype="html")
+        if logo is not None:
+            message.get_payload()[-1].add_related(
+                logo,
+                maintype="image",
+                subtype="png",
+                cid=f"<{mail_templates.logo_cid}>",
+                filename="marathon.png",
+                disposition="inline",
+            )
 
     started = time.monotonic()
     smtp = None
@@ -161,7 +191,11 @@ def send_mail(
             smtp.starttls(context=ssl.create_default_context())
         if config.username:
             smtp.login(config.username, password)
-        smtp.send_message(message)
+        refused = smtp.send_message(message)
+        if isinstance(refused, dict) and refused:
+            logging.getLogger("marathon.server.mail").warning(
+                "Mailversand: %d Empfänger abgelehnt", len(refused)
+            )
         smtp.quit()
         if timed_out.is_set():
             raise MailError(timeout_message)
@@ -180,10 +214,9 @@ def send_mail(
             smtp.close()
 
 
-
 def send_graph_mail(
     config: Microsoft365Config,
-    to_address: str,
+    to_address: str | Sequence[str],
     subject: str,
     body: str,
     *,
@@ -194,6 +227,8 @@ def send_graph_mail(
     """Send a plain-text email through Microsoft Graph within one deadline."""
     deadline = time.monotonic() + timeout_s
     request_transport = microsoft365.http_request if transport is None else transport
+    recipients = _recipient_list(to_address)
+    logo = _read_inline_logo(html)
 
     def remaining_time() -> float:
         remaining = deadline - time.monotonic()
@@ -202,17 +237,28 @@ def send_graph_mail(
         return remaining
 
     def request(token: str) -> tuple[int, bytes]:
-        payload = {
-            "message": {
-                "subject": subject,
-                "body": {
-                    "contentType": "HTML" if html is not None else "Text",
-                    "content": html if html is not None else body,
-                },
-                "toRecipients": [{"emailAddress": {"address": to_address}}],
+        message = {
+            "subject": subject,
+            "body": {
+                "contentType": "HTML" if html is not None else "Text",
+                "content": html if html is not None else body,
             },
-            "saveToSentItems": False,
+            "toRecipients": [
+                {"emailAddress": {"address": address}} for address in recipients
+            ],
         }
+        if logo is not None:
+            message["attachments"] = [
+                {
+                    "@odata.type": "#microsoft.graph.fileAttachment",
+                    "name": "marathon.png",
+                    "contentType": "image/png",
+                    "contentBytes": base64.b64encode(logo).decode("ascii"),
+                    "contentId": mail_templates.logo_cid,
+                    "isInline": True,
+                }
+            ]
+        payload = {"message": message, "saveToSentItems": False}
         return request_transport(
             "POST",
             graph_send_url,
@@ -248,7 +294,7 @@ def send_graph_mail(
         raise MailError(str(error)) from error
 
 
-def deliver_mail(settings: MailSettings, to_address: str, content: MailContent) -> None:
+def deliver_mail(settings: MailSettings, to_address: str | Sequence[str], content: MailContent) -> None:
     """Send a mail content object through the configured transport."""
     if settings.method == "smtp":
         send_mail(settings.smtp, to_address, content.subject, content.text, html=content.html)
@@ -274,7 +320,7 @@ class MailSender:
         self._closed = False
         self._logger = logging.getLogger("marathon.server.mail")
 
-    def submit(self, settings: MailSettings, to_address: str, content: MailContent) -> None:
+    def submit(self, settings: MailSettings, to_address: str | Sequence[str], content: MailContent) -> None:
         """Queue a message without waiting for delivery, logging failures."""
         def deliver() -> None:
             try:

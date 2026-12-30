@@ -52,7 +52,7 @@ function page_fixture(name, data, bindings = {}) {
         return [values[index], next => { values[index] = typeof next === 'function' ? next(values[index]) : next }]
       },
     },
-    auth: { use_auth_user: () => ({ id: 'admin' }) },
+    auth: { use_auth_user: () => ({ id: bindings.current_user_id ?? 'admin' }) },
     use_data: { use_data: () => ({ data, loading: false, error: null, reload() { counters.reloads++ } }) },
     users: {
       account_label: user => user.protected ? 'Server' : user.display_name.trim() || user.email,
@@ -70,10 +70,11 @@ const children = node => node.props.children.flat().filter(child => child?.props
 const toolbar_actions = tree => path_to(tree, node => node.type === 'PageHeader')[0].props.actions
 const account = (id, overrides = {}) => ({ id, email: `${id}@example.test`, display_name: id, role: 'user', protected: false, session_count: 0, locked_until: null, last_login_at: null, ...overrides })
 
-function users_page(records = [account('user-1', { session_count: 1, locked_until: '2026-12-22' })], api = {}) {
+function users_page(records = [account('user-1', { session_count: 1, locked_until: '2026-12-22' })], api = {}, current_user_id = 'admin') {
   return page_fixture('UsersPage', records, {
     api: { ApiError: TestApiError, async get_users() { return records }, async delete_user_sessions() {}, async unlock_user() {}, async update_user_role() {}, async delete_user() {}, ...api },
     Toast: { notify() {} },
+    current_user_id,
   })
 }
 
@@ -116,6 +117,34 @@ test('Nutzer-Leiste enthält fünf Aktionen und die Tabelle keine Status- oder A
   assert.equal(toolbar_actions(tree)[3].disabled, true)
   const lock = find_nodes(tree, node => node.type === 'span' && node.props.title === 'Gesperrt bis 2026-12-22')[0]
   assert.equal(find_nodes(lock, node => node.type === 'Icon' && node.props.name === 'lock').length, 1)
+})
+
+test('Rollenauswahl sperrt Server und eigenes Konto; fremde Rolle bleibt frei', () => {
+  const records = [account('admin'), account('other'), account('emergency', { protected: true })]
+  const tree = users_page(records).render()
+  const roles = find_nodes(tree, node => node.type === 'select')
+  const own_role = roles.find(node => node.props['aria-label'] === 'Rolle für admin')
+  const other_role = roles.find(node => node.props['aria-label'] === 'Rolle für other')
+  const server_role = roles.find(node => node.props['aria-label'] === 'Rolle für Server')
+  assert.equal(own_role.props.disabled, true)
+  assert.equal(own_role.props.title, 'Deine eigene Rolle kann nur ein anderer Admin oder das Konto „Server“ ändern')
+  assert.equal(other_role.props.disabled, false)
+  assert.equal(other_role.props.title, undefined)
+  assert.equal(server_role.props.disabled, true)
+  assert.equal(server_role.props.title, undefined)
+})
+
+test('Rollenauswahl sperrt während einer laufenden Rollenänderung', async () => {
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const { render } = users_page([account('other')], { async update_user_role() { await gate } })
+  let tree = render()
+  const role = find_nodes(tree, node => node.type === 'select')[0]
+  role.props.onChange({ stopPropagation() {}, currentTarget: { value: 'admin' } })
+  tree = render()
+  assert.equal(find_nodes(tree, node => node.type === 'select')[0].props.disabled, true)
+  release()
+  await new Promise(resolve => setTimeout(resolve, 0))
 })
 
 test('Sperre aufheben wirkt nur auf ausgewählte gesperrte Konten und sperrt die Leiste währenddessen', async () => {
@@ -266,14 +295,16 @@ function user_panel_fixture(api = {}) {
       ...api,
     },
     format: { format_datetime: value => value },
-    user_names: { name_error: () => '' },
+    user_names: { name_error: name => name === 'Bad Name' ? 'Ungültiger Name' : '' },
     user_panel: {
       can_save_user: () => false,
+      email_locked: user => user.id === 'test-dummy',
+      last_active_text: () => 'vor 5 Min aktiv',
+      name_locked: user => user.protected || user.id === 'test-dummy',
       panel_title: user => user.display_name || user.email,
       toggle_all: () => [],
       toggle_id: () => [],
       user_changes: () => ({}),
-      user_locked: () => false,
     },
     Button: { Button: 'Button' },
     FormField: { FormSection: 'FormSection' },
@@ -322,13 +353,52 @@ test('verspätete Sitzungen eines vorherigen Kontos erscheinen nicht im offenen 
   fixture.render(second)
   await new Promise(resolve => setTimeout(resolve, 0))
   let tree = fixture.render(second)
-  assert.ok(find_nodes(tree, node => node.type === 'td' && String(node.props.children).includes('Neuer Browser')).length)
+  assert.ok(find_nodes(tree, node => node.type === 'div' && Array.isArray(node.props.children) && node.props.children[0] === 'Neuer Browser').length)
 
   release_old_sessions([{ id: 'old-session', device: 'Alter Browser', user_agent: 'Old UA', created_at: '2026-11-01T00:00:00Z', last_seen_at: '2026-11-01T00:00:00Z', expires_at: '2026-12-01T00:00:00Z', current: false }])
   await new Promise(resolve => setTimeout(resolve, 0))
   tree = fixture.render(second)
-  assert.equal(find_nodes(tree, node => node.type === 'td' && String(node.props.children).includes('Alter Browser')).length, 0)
-  assert.equal(find_nodes(tree, node => node.type === 'td' && String(node.props.children).includes('Neuer Browser')).length, 1)
+  assert.equal(find_nodes(tree, node => node.type === 'div' && Array.isArray(node.props.children) && node.props.children[0] === 'Alter Browser').length, 0)
+  assert.equal(find_nodes(tree, node => node.type === 'div' && Array.isArray(node.props.children) && node.props.children[0] === 'Neuer Browser').length, 1)
+})
+
+test('gesperrter Kontoname zeigt weder Fehlertext noch aria-invalid', () => {
+  const fixture = user_panel_fixture()
+  const locked_user = { ...panel_user('emergency', 'Bad Name', 'server@example.test'), protected: true }
+  fixture.render(locked_user)
+  const tree = fixture.render(locked_user)
+  const name_input = find_nodes(tree, node => node.type === 'input' && node.props.id === 'user-panel-name')[0]
+  assert.equal(name_input.props.disabled, true)
+  assert.equal(name_input.props['aria-invalid'], undefined)
+  assert.equal(find_nodes(tree, node => node.props?.className === 'form-field-error').length, 0)
+  assert.equal(find_nodes(tree, node => node.type === 'input' && node.props.id === 'user-panel-email')[0].props.disabled, false)
+
+  fixture.render(panel_user('test-dummy', 'Test Dummy', 'dummy@example.test'))
+  const dummy_tree = fixture.render(panel_user('test-dummy', 'Test Dummy', 'dummy@example.test'))
+  assert.equal(find_nodes(dummy_tree, node => node.type === 'input' && node.props.id === 'user-panel-name')[0].props.disabled, true)
+  assert.equal(find_nodes(dummy_tree, node => node.type === 'input' && node.props.id === 'user-panel-email')[0].props.disabled, true)
+})
+
+test('Verbindungstabelle zeigt Aktivität in der Gerätezelle ohne Anmeldespalte', async () => {
+  const session = {
+    id: 'session-1', device: 'Langer Gerätetext', user_agent: 'Test user agent',
+    created_at: '2026-12-01T00:00:00Z', last_seen_at: '2026-12-30T00:00:00Z',
+    expires_at: '2027-01-01T00:00:00Z', current: true,
+  }
+  const fixture = user_panel_fixture({ async get_user_sessions() { return [session] } })
+  fixture.render(panel_user('account-1', 'Ada Lovelace', 'ada@example.test'))
+  await new Promise(resolve => setTimeout(resolve, 0))
+  const tree = fixture.render(panel_user('account-1', 'Ada Lovelace', 'ada@example.test'))
+  const headings = find_nodes(tree, node => node.type === 'th')
+  assert.equal(headings.length, 2)
+  assert.equal(headings[1].props.children, 'Gerät')
+  const device_cell = find_nodes(tree, node => node.type === 'td' && node.props.className === 'user-panel-session-device')[0]
+  assert.equal(device_cell.props.title, 'Test user agent')
+  assert.ok(find_nodes(device_cell, node => node.type === 'div' && Array.isArray(node.props.children)
+    && node.props.children.includes(' (diese Sitzung)')).length)
+  assert.ok(find_nodes(device_cell, node => node.props?.className === 'user-panel-session-activity'
+    && node.props.children === 'vor 5 Min aktiv').length)
+  assert.equal(find_nodes(tree, node => node.type === 'th' && node.props.children === 'Angemeldet').length, 0)
 })
 
 test('Namenssortierung hält Konten ohne Namen unten und ordnet Namen mit E-Mail als Tie-Breaker', () => {

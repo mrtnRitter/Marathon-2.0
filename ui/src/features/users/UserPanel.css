@@ -2,5 +2,8 @@
 .user-panel-name, .user-panel-email { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .user-panel-email { color: var(--text-dim); font-size: var(--font-size-xs); font-weight: 400; }
 .user-panel-fields { margin-bottom: var(--space-5); }
+.user-panel-session-table { width: 100%; table-layout: fixed; }
+.data-table td.user-panel-session-device { white-space: normal; overflow-wrap: anywhere; }
+.user-panel-session-activity { color: var(--text-dim); font-size: var(--font-size-xs); }
 .user-panel-session-actions { display: flex; justify-content: flex-start; margin-top: var(--space-3); }
 .user-panel-error { margin-top: var(--space-3); color: var(--status-failed); font-size: var(--font-size-sm); }

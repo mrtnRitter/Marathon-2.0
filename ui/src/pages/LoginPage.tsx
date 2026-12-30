@@ -111,7 +111,7 @@ export function LoginPage() {
               </form>
               {error && <p className="login-error" role="alert">{error}</p>}
               <div className="login-actions">
-                <Button label="Andere Adresse" variant="normal" size="lg" disabled={submitting} on_click={() => { set_sent_detail(''); set_code(''); set_error('') }} />
+                <Button label="Zurück" variant="normal" size="lg" disabled={submitting} on_click={() => { set_sent_detail(''); set_code(''); set_error('') }} />
                 <div className="login-actions-end">
                   <Button label="Neuen Code senden" variant="normal" size="lg" disabled={submitting} on_click={() => { void send_code() }} />
                   <Button label="Anmelden" variant="primary" size="lg" disabled={sign_in_disabled} on_click={submit_form} />
