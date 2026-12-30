@@ -42,13 +42,32 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - **E113** Name – Teile aus Buchstaben, innen `-` oder `'`, Leerraum normalisiert, höchstens 100 Zeichen
 - **E114** Nutzer – eine geänderte E-Mail macht offene Codes der alten Adresse ungültig, Sitzungen bleiben – sonst könnte ein alter Code ein neues Konto anlegen
 
-### Release Bug Report
+### Release Bug Report & Nachtrag Anmeldung
 
-- [ ] „Bug Report senden“ wird scharf geschaltet: Der Report geht per Mail an alle Admins (zentraler Mailversand); ist außer dem Konto „Server“ niemand Admin, meldet das Formular, dass kein Admin registriert ist und der Report deshalb nicht gesendet werden kann (Martin)
-- [ ] Formular: Eingabefelder bekommen mehr Breite, weniger Luft zwischen Beschriftung und Feld; Vorlage sind die Presets bzw. die UI-Regeln (Martin)
-- [ ] Drei größere Textfelder für die Fragen „Was wolltest Du machen?“, … „Was ist passiert?“ statt des bisherigen Textfelds (Martin)
-  - Offen: Wortlaut der dritten Frage – Vorschlag: „Was hast Du erwartet?“ in der Mitte - ja, passt
-- [ ] Dem Report werden Name und E-Mail-Adresse des Absenders beigefügt, damit der Admin weiß, von wem er kommt (Martin)
+- [ ] Bug-Report senden: Mail an alle Admins und an die beim Konto „Server“ hinterlegte Adresse, mit Name und E-Mail des Absenders; ohne Empfänger roter Hinweis im Formular (Martin)
+- [ ] Bug-Formular: Beschriftung über dem Feld, volle Breite, drei größere Textfelder (Martin)
+- [ ] Mails: kein dunkler Hintergrund außerhalb der Karte, Logo statt Schriftzug, ohne „Gesendet von Marathon“ (Martin)
+- [ ] Nutzer: eigene Admin-Rolle nicht selbst ablegen; Regel „letzter Admin“ entfällt; E-Mail-Adresse beim Konto „Server“ (Martin)
+- [ ] Kontopanel: „Verbindungen“ zweizeilig ohne Scrollbalken (Martin)
+- [ ] Anmeldeseite „Zurück“, Namenshinweis ohne Beispiel, „Testmail an“ wird nie behalten (Martin)
+
+Entscheidungen:
+
+- **F104** Mails – kein Hintergrund außerhalb der dunklen Karte, zentriertes Logo wie auf `/download` statt „marathon“, keine Fußzeile (ändert F103) (Martin)
+- **F105** Anmeldung – „Andere Adresse“ heißt „Zurück“ (ändert F97) (Martin)
+- **F106** Nutzer – ein Admin kann sich nicht selbst zum Nutzer machen, nur ein anderer Admin oder „Server“ (Martin)
+- **F107** Name – Hinweis ohne „z. B. …“ (Martin)
+- **F108** Bug-Report – drei Fragen: „Was wolltest Du machen?“, „Was hast Du erwartet?“, „Was ist passiert?“; Absender mit Name und E-Mail (Martin)
+- **F109** Nutzer – letzter Admin ist immer „Server“; jeder andere Admin kann herabgestuft oder gelöscht werden; „Server“ bekommt eine E-Mail-Adresse, änderbar durch Admins und „Server“, Name fest (ändert E109) (Martin)
+- **F110** Bug-Report – ohne Admin und ohne Adresse bei „Server“ kein Versand, roter Hinweis im Formular (Martin)
+- **F111** Einstellungen – „Testmail an“ wird nie gespeichert oder vorbelegt und nach dem Versand geleert (Martin)
+- **F112** Nutzer – „Verbindungen“ ohne „Angemeldet“, Aktivität als „vor x Min …“ gedimmt in der zweiten Zeile (Martin)
+- **E115** Mails – Logo als Inline-Anhang (PNG) – SVG und Bilder von der internen Adresse zeigen Mailprogramme nicht zuverlässig
+- **E116** „Server“ – die hinterlegte Adresse ist kein Anmeldeweg – sonst käme jeder mit Zugriff auf dieses Postfach als Admin hinein
+- **E117** „Server“ – Domain-Regel wie bei anderen Konten, Adresse darf leer sein und auch einem anderen Konto gehören
+- **E118** Bug-Report – Versand innerhalb der Anfrage, eine Mail an alle Empfänger; Fehler sichtbar, Eingaben bleiben – ein Report soll nicht still verloren gehen
+- **E119** Bug-Report – „Senden“ braucht Betreff und mindestens eine Antwort
+- **E120** Bug-Formular – Beschriftung über dem Feld statt daneben – die Fragen passen nicht in die Beschriftungsspalte
 
 ### Module – übergreifende Entscheidungen
 
@@ -239,8 +258,6 @@ Niedrige Priorität, ganz hinten (F1).
 - [ ] „Preset aktualisieren“ und „Profil aktualisieren“ senden keinen erwarteten Stand: Ändert jemand das Preset oder Profil zwischen dem Laden der Liste und dem Speichern, überschreibt der Editor diese Änderung. Abhilfe wäre ein erwarteter Stand im `PUT` mit `409` bei Abweichung (CodeZilla, aus T9c1)
 - [ ] Warnzeichen am Modul für ungespeicherte Entwürfe: Nach einem Preset-Wechsel oder einer Übernahme im Editor und bei neu eingefügten Modulen fehlen bis zum Speichern die Graphdaten des Presets; das Warnzeichen am Modul erscheint dann erst nach dem Speichern, die Meldungen in den Moduleinstellungen sind vorhanden (CodeZilla, aus T9d)
 - [ ] Einstellungen → Mailversand: Schließt man das Popup ohne neue Anmeldung, erscheint „Microsoft 365 verbunden“, solange schon eine Verbindung besteht; die Meldung sollte nur nach einer neuen Anmeldung kommen (CodeZilla, aus der Sachprüfung C1)
-- [ ] Letzter Admin: Laut Spec zählt das Konto „Server“ nicht mit, der letzte echte Admin ist also geschützt; der Code zählt „Server“ mit, sobald es sich einmal angemeldet hat, und lässt sein Herabstufen oder Löschen zu (`user_writes.py`, `test_emergency_admin_counts_as_admin`) (CodeZilla, aus C1; bestand schon vor dem Release Anmeldung & Nutzer)
-  - Offen: Schutz wie in der Spec, oder reicht der Zugang über „Server“?
 - [ ] Anbindung an übergeordnetes Ökosystem (SSO / Landingpage mit Tool-Übersicht ohne zweiten Login in Marathon; nutzt `AuthProvider` und `users.external_subject` aus dem Release Zugang & Nutzer)
   - Offen: Übernimmt der übergeordnete Server nur den Login oder auch mehrere Instanzen/Mandanten?
 - [ ] Geführte Ersteinrichtung: Der erste Admin hinterlegt seine E-Mail-Adresse und erhält darüber den Code; der Zugang über das Konto „Server“ per `admin-code` bleibt
@@ -254,10 +271,6 @@ Niedrige Priorität, ganz hinten (F1).
 
 - [ ] Reparaturmodule: Ton belegen (hörbare Kanäle, Dubletten), schwarze Ränder entfernen, Deinterlacing mit Analyse; Transcode repariert nichts (Martin; Vorlage: Fixes im `PROGRESS-MAM/Transcoder`)
 - [ ] Bildrate wandeln: eigenes Modul, erst bei Bedarf (Martin)
-
-### Doku
-
-- [ ] Versionsregel vereinheitlichen: `AGENTS.md` (2.0.0 bis zum Produktivbetrieb) widerspricht `docs/spec/dev-prod.md` und README (ab 0.1.0, je Release letzte Stelle +1) – Offen: welche gilt (Martin) -- martin: versionsregel 2.0.0 bis Prod gilt, Regel 0.1.0 war mein Fehler, bitte verwerfen
 
 ### Dateiserver
 
@@ -273,16 +286,4 @@ Niedrige Priorität, ganz hinten (F1).
 ### Änderungen Martin (diesen Bereich immer im Doc belassen!)
 
 Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
-. Nachtrag Mailversand und Useranmeldung:
-    . mails von maraton bekommen keinen dunklen Hintergrund, aber der block mit der Nachricht bleibt dunkel und textfarben wie heute
-    . statt marathon fügen wir oben zentriet nur das m - logo ein - vorlage ist die Seite /download
-    . "gesendet von" entfällt - das ergibt sich ja aus dem Logo und inhalt
-. Wenn ich Admin bin, kann ich mich nicht selbst zum User machen, das kann nur ein andere Admin oder der Serveruser. 
-. Tooltip Name: wir entfernen das "z.B...." 
-. anmeldungsseite: button "andere adresse" nennen wir zurück -> damit kommt man auf die verherige Seite und kann einen andere Mailadresse eingeben
-. user details verbindungen: die tabelle zu breit und hat ein Scrollbalken. Lass uns die Informationen kompakter darstellen, so dass es zu keinem Scrollbalken kommt - wir können Angemeldet entfernen und "zuletzt aktiv" als  "vor x Min, Stunden, Tagen, Wochen, ..." darstellen und wir können zweizeilig arbeiten, wobei die zweite Zeile (vor x Min aktiv) dann gedimmt und etwas kleiner ist. 
-. Frage zum letzten Admin: Der letzte echte Admin ist der Server und der kann nicht verändert werden. Jeder User, der zum Admin gemacht wurde, kann herabgestuft oder gelöscht werden. Es gibt keinen Konflikt. Gibt es jedoch keinen User als Admin, geht der Bug Report auch ins leere.
-Wir ändern das so: der Server-User hat doch eine Mailadresse. Diese kann ich in den Nutzersettings hinterlegen. Das können nur Admins und der Serveruser selbst - der Name kann nicht geändert werden
-. ist für den Serveruser keine Mail hinterlegt und gibt es keinen Admin sonst, kann ich den Bug Report nicht senden. Dort steht dann in rot, dass ein Admin als Mailempfänger hinterlegt sein muss. (formuliere es gerne um, für bessere klarheit).
-. Einstellungen: wenn ich eine Mailadresse in das Feld Testmail senden eintrage und die Einstellungen speichere, dann die Adresse wieder rauslösche, kann ich nicht speichern, da Änderungen an dem Feld nicht als Änderungen an Settings erwertet werden - das feld bleibt dauerhaft befüllt - wir ändern das so: das feld gilt weiterhin nicht als geändertes Setting, aber wir speichern auch nie die Adresse, die dort eingetragen wird. Verlasse ich die Seite, wird das Feld geleert, bzw. ist leer, wenn ich wieder zurückkomme. Aktualisiere ich die Seite, passiert das gleiche. Trage ich eine Adresse ein und gehe auf Testmail senden, wird nach dem Versenden der Mail das Feld geleert. 
-
+. 

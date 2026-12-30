@@ -895,7 +895,7 @@ Aktualisiere Server und Worker-Client immer gemeinsam. Den Gesamtablauf von Dev 
 In Dev:
 
 1. Den Signierschlüssel bei Bedarf mit `python build.py --package-key` erzeugen und den ausgegebenen öffentlichen Schlüssel in Prod unter `[packages] trusted_keys` eintragen.
-2. `app_version` erhöhen: Sie beginnt bei `0.1.0`; jede Iteration erhöht die letzte Stelle (`0.1.1`, `0.1.2`, …).
+2. `app_version` prüfen: Sie steht bis zum Produktivbetrieb auf `2.0.0`; danach erhöht jede Iteration die letzte Stelle (`2.0.1`, `2.0.2`, …).
 3. Die Änderungen committen; vor dem Paketbau müssen sie committet sein.
 4. Das signierte Paket mit `python build.py --update-package` bauen. Es liegt danach unter `.data/packages/out/marathon-<version>.mpkg`.
 
