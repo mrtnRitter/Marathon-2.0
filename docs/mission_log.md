@@ -21,6 +21,27 @@ Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht 
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt. Entscheidungen: F = Martin, E = CodeZilla.
 
+### Release Anmeldung & Nutzer
+
+- [ ] Anmeldeseite nach dem UI-Regelwerk, Namensabfrage bei der Erstanmeldung, Nutzer-Seite mit Konto-Panel und Einladungen, HTML-Mails (Spec: `docs/spec/access.md`, `docs/spec/ui.md`)
+- **F96** Anmeldung – Admin-Code nur unter `/login?admin-code`, Test-Dummy nur unter `/login?test-dummy`; die Konsole nennt die vollständige Adresse aus `proxy.public_url` (Martin)
+- **F97** Anmeldung – „Neuen Code senden“ und „Andere Adresse“ sind normale Knöpfe statt oranger Textlinks (G4, H1) (Martin)
+- **F98** Name – ein Feld „Name“ nach Schema „{Vorname} {Nachname}“, genau zwei Teile; Abfrage bei der ersten Anmeldung; Admins ändern Name und E-Mail im Konto-Panel; nur freigegebene Domains (Martin)
+- **F99** Teilen – Vorschläge per Wortanfang von Vorname, Nachname oder E-Mail; Vorname vor Nachname vor E-Mail (Martin)
+- **F100** Nutzer – Tabelle wie die Presets: Name bzw. Doppelklick öffnet das Konto-Panel; „Status“, „Aktionen“ und „Details“ entfallen; Leiste „Einladen“, „Eigenschaften“, „Sperre aufheben“, „Abmelden“, „Löschen“ (Martin)
+- **F101** Sitzungen – parallel in mehreren Browsern erlaubt, kein automatisches Beenden; „Verbindungen“ als Tabelle mit Mehrfachauswahl und einem „Abmelden“ darunter (Martin)
+- **F102** Einladen – Adressen mit „;“ getrennt, Mail mit Knopf „Einladung annehmen“ zur Anmeldeseite mit vorausgefüllter Adresse (Martin)
+- **F103** Mails – HTML im Stil von Marathon, Code in eigener Zeile, keine Serveradresse in der Fußzeile (Martin)
+- **E105** Gerät – „{Browser} · {System}“ aus Client Hints, sonst aus dem User-Agent; Windows 11 nur über Client Hints (Chromium) erkennbar, Comet meldet sich wie Chrome
+- **E106** Sitzungen – „Zuletzt aktiv“ höchstens alle 5 Minuten aktualisiert – vorher nur bei der Verlängerung, also etwa alle 36 Tage
+- **E107** Einladen – nur freigegebene Domains, kein Konto vorab, bestehende Konten übersprungen, Trenner auch „,“ und Zeilenumbruch, höchstens 50 – dieselbe Regel wie beim Bearbeiten
+- **E108** Nutzer – „Eigenschaften“ statt „Details“ und „Abmelden“ statt „Alle abmelden“ – H3, wie bei Workflows
+- **E109** Nutzer – Name und E-Mail von „Server“ und Test-Dummy sind fest – Systemkonten
+- **E110** Nutzer – Domain nur bei geänderter E-Mail prüfen; doppelte Adresse abgelehnt
+- **E111** Einladung – Link in der HTML-Fassung nur als Knopf, die Textfassung nennt ihn – Serveradresse möglichst wenig sichtbar (F103)
+- **E112** Name – Abfrage, solange der Name leer ist; `PUT /auth/me` nur bei leerem Namen – sonst ändern nur Admins
+- **E113** Name – Teile aus Buchstaben, innen `-` oder `'`, Leerraum normalisiert, höchstens 100 Zeichen
+
 ### Module – übergreifende Entscheidungen
 
 - **E2** Metadaten – Schlüssel – `snake_case`: `clip_id`, `identifier`, `title`, `collection`, `veritone_id`, `masters`, `ffe_tafel`, `silence_expected`, `restore_master`

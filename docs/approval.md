@@ -3,6 +3,10 @@ Prüfplan Martin
 
 Logik, Rechte, Zählregeln und Schnittstellen sichern die automatischen Tests. Hier steht nur, was kein Test zeigen kann: Bedienung, Darstellung, Verständlichkeit und Verhalten auf echten Windows-Rechnern. Es gibt keine Klickfolgen. Sieh Dir den Bereich an, wie Du ihn im Alltag nutzen würdest; was anders ist als erwartet, kommt unter „Änderungen Martin“.
 
+- [ ] **Anmeldung & Nutzer**
+  - Mit neuem Konto anmelden (Namensabfrage), mit bestehendem Konto anmelden; `admin-code` und `test-dummy-code` in der Konsole ausgeben und die angezeigte Adresse öffnen; auf der Seite „Nutzer“ ein Konto öffnen, Name und E-Mail ändern, einzelne Verbindungen abmelden; jemanden einladen. Anmelde-, Einladungs- und Testmail in Outlook (Desktop und Web) und auf dem Handy ansehen, auch im dunklen Modus.
+  - Worauf achten: Wirkt die Anmeldeseite stimmig zu den übrigen Seiten? Ist in den Mails klar, dass sie von Marathon kommen? Lässt sich der Code bequem kopieren? Sind die Geräteangaben verständlich (Comet, Edge, Firefox, Windows 10/11)?
+
 - [ ] **Feinschliff Mailversand & Checkboxen**
   - Einstellungen → Mailversand mit SMTP und mit Microsoft 365 ansehen; „Rückleitungsadresse“ kopieren und in ein Textfeld einfügen; eine Testmail senden. Danach „Automatisch sichern“, „Proxy verwenden“, „Zeitgesteuert starten“ in den Workflow-Eigenschaften, Ein/Aus-Einstellungen in Moduleinstellungen und Presets sowie „Backup einspielen“ mit verschlüsseltem Backup ansehen.
   - Worauf achten: Wirken die Abstände unter Mailversand gleichmäßig? Ist klar, dass die Rückleitungsadresse nicht bearbeitbar ist? Sitzen alle Checkboxen sauber auf Höhe ihrer Beschriftung?
