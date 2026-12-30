@@ -147,10 +147,20 @@ test('visible_share_users filters by access and always excludes owner or missing
   assert.deepEqual(visible_share_users(order, access, 'view', 'owner'), ['a'])
 })
 
-test('suggest_users matches display names or email without case sensitivity and limits to eight', () => {
-  assert.deepEqual(suggest_users(directory, 'PeRsOn', new Set()).map(user => user.id), [
-    'user_0', 'user_1', 'user_2', 'user_3', 'user_4', 'user_5', 'user_6', 'user_7',
-  ])
+test('suggest_users ranks first name, last name, and email prefixes without case sensitivity', () => {
+  const ranked_directory = [
+    { id: 'volker', display_name: 'Volker Schulze', email: 'schulze@example.com' },
+    { id: 'anna', display_name: 'Anna Volkmann', email: 'anna@example.com' },
+    { id: 'bernd', display_name: 'Bernd Meier', email: 'vol@example.com' },
+  ]
+  assert.deepEqual(suggest_users(ranked_directory, 'vol', new Set()).map(user => user.id), ['volker', 'anna', 'bernd'])
+  assert.deepEqual(suggest_users(ranked_directory, 'schul', new Set()).map(user => user.id), ['volker'])
+  assert.deepEqual(suggest_users(ranked_directory, 'lker', new Set()), [])
+  assert.deepEqual(suggest_users(ranked_directory, '  VOL ', new Set()).map(user => user.id), ['volker', 'anna', 'bernd'])
+  assert.deepEqual(suggest_users(ranked_directory, 'vol', new Set(), 2).map(user => user.id), ['volker', 'anna'])
+  assert.deepEqual(suggest_users([
+    { id: 'unnamed', display_name: '  ', email: 'volker@example.com' },
+  ], 'vol', new Set()).map(user => user.id), ['unnamed'])
   assert.deepEqual(suggest_users(directory, 'ALICE', new Set()).map(user => user.id), ['user_0'])
 })
 

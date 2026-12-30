@@ -41,6 +41,7 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - **E111** Einladung – Link in der HTML-Fassung nur als Knopf, die Textfassung nennt ihn – Serveradresse möglichst wenig sichtbar (F103)
 - **E112** Name – Abfrage, solange der Name leer ist; `PUT /auth/me` nur bei leerem Namen – sonst ändern nur Admins
 - **E113** Name – Teile aus Buchstaben, innen `-` oder `'`, Leerraum normalisiert, höchstens 100 Zeichen
+- **E114** Nutzer – eine geänderte E-Mail macht offene Codes der alten Adresse ungültig, Sitzungen bleiben – sonst könnte ein alter Code ein neues Konto anlegen
 
 ### Release Bug Report
 

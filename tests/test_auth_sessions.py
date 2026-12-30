@@ -16,7 +16,7 @@ def test_create_session_hashes_token_limits_user_agent_and_resolves(db_engine):
         _insert_user(connection)
         token = create_session(connection, "session-user", "x" * 350, 180)
         row = connection.execute(
-            text("SELECT id, token_hash, user_agent FROM sessions WHERE user_id = 'session-user'")
+            text("SELECT id, token_hash, user_agent, device_label FROM sessions WHERE user_id = 'session-user'")
         ).mappings().one()
         resolved = resolve_session(connection, token, 180)
 
@@ -24,6 +24,7 @@ def test_create_session_hashes_token_limits_user_agent_and_resolves(db_engine):
     assert row["token_hash"] == hashlib.sha256(token.encode("utf-8")).hexdigest()
     assert token not in row["token_hash"]
     assert len(row["user_agent"]) == 300
+    assert row["device_label"] == ""
     assert resolved is not None
     user, renewed = resolved
     assert (user.id, user.email, user.display_name, user.role) == (
@@ -98,3 +99,41 @@ def test_delete_session_removes_row(db_engine):
 
     assert token
     assert count == 0
+
+
+def test_stale_session_updates_last_seen_at(db_engine):
+    with db_engine.begin() as connection:
+        _insert_user(connection)
+        token = create_session(connection, "session-user", "test", 180)
+        connection.execute(
+            text("UPDATE sessions SET last_seen_at = now() - interval '6 minutes' WHERE user_id = 'session-user'")
+        )
+        old_seen = connection.execute(
+            text("SELECT last_seen_at FROM sessions WHERE user_id = 'session-user'")
+        ).scalar_one()
+        resolved = resolve_session(connection, token, 180)
+        new_seen = connection.execute(
+            text("SELECT last_seen_at FROM sessions WHERE user_id = 'session-user'")
+        ).scalar_one()
+
+    assert resolved is not None and resolved[1] is False
+    assert new_seen > old_seen
+
+
+def test_recent_session_keeps_last_seen_at_unchanged(db_engine):
+    with db_engine.begin() as connection:
+        _insert_user(connection)
+        token = create_session(connection, "session-user", "test", 180)
+        connection.execute(
+            text("UPDATE sessions SET last_seen_at = now() - interval '1 minute' WHERE user_id = 'session-user'")
+        )
+        old_seen = connection.execute(
+            text("SELECT last_seen_at FROM sessions WHERE user_id = 'session-user'")
+        ).scalar_one()
+        resolved = resolve_session(connection, token, 180)
+        new_seen = connection.execute(
+            text("SELECT last_seen_at FROM sessions WHERE user_id = 'session-user'")
+        ).scalar_one()
+
+    assert resolved is not None and resolved[1] is False
+    assert new_seen == old_seen

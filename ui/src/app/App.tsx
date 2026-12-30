@@ -7,7 +7,8 @@ import { ConnectionOverlay } from '../components/ConnectionOverlay'
 import { use_server_connected } from '../data/use_connection'
 import { routes } from './routes'
 import { AuthProvider, use_auth_user } from '../data/auth'
-import { LoginPage } from '../pages/LoginPage'
+import { LoginPage, NamePrompt } from '../pages/LoginPage'
+import { needs_name } from '../lib/user_names'
 import { WorkerControlPage } from '../pages/WorkerControlPage'
 import { WorkerPresencePage } from '../pages/WorkerPresencePage'
 import { DownloadPage } from '../pages/DownloadPage'
@@ -28,6 +29,7 @@ function AppContent() {
   const location = useLocation()
 
   if (user === undefined) return <div className="loading" role="status">Lädt</div>
+  if (user && needs_name(user)) return <NamePrompt />
   if (location.pathname === '/login') return user ? <Navigate to="/" replace /> : <LoginPage />
   if (!user) {
     const next = `${location.pathname}${location.search}`

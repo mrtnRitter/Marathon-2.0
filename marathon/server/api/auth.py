@@ -2,6 +2,7 @@
 
 # IMPORTS
 import logging
+from typing import Any
 from threading import Thread
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -14,7 +15,8 @@ from marathon.server.auth.provider import EmailCodeProvider
 from marathon.server.auth.sessions import AuthUser, cookie_name, delete_session
 from marathon.server.config import AuthConfig, MailSettings
 from marathon.server.db.settings_writes import get_mail_settings
-from marathon.server.mail import MailSender, login_code_mail
+from marathon.server.mail import MailSender
+from marathon.server.mail_templates import MailContent, login_code_mail
 
 # CONFIG
 app_name = "marathon-api-auth"
@@ -32,21 +34,23 @@ class EmailRequest(BaseModel):
 class ConfirmRequest(BaseModel):
     email: str
     code: str
+    client_hints: Any = None
 
 
 class AdminCodeRequest(BaseModel):
     code: str
+    client_hints: Any = None
 
 
 # FUNC
 def _submit_mail(
-    sender: MailSender, settings: MailSettings, address: str, subject: str, body: str, should_send: bool
+    sender: MailSender, settings: MailSettings, address: str, content: MailContent, should_send: bool
 ) -> None:
     """Hand submission to a daemon thread so even a slow sender cannot delay HTTP."""
     def submit() -> None:
         try:
             if should_send:
-                sender.submit(settings, address, subject, body)
+                sender.submit(settings, address, content)
         except Exception as error:
             _logger.warning("Anmelde-Mail konnte nicht eingereiht werden (%s)", type(error).__name__)
 
@@ -93,13 +97,12 @@ def request_login_code(
     except AuthError as error:
         raise HTTPException(status_code=error.status_code, detail=error.detail) from error
 
-    subject, body = login_code_mail(result.code or "000000", auth.code_ttl_minutes)
+    content = login_code_mail(result.code or "000000", auth.code_ttl_minutes)
     _submit_mail(
         request.app.state.mail_sender,
         settings,
         result.email,
-        subject,
-        body,
+        content,
         result.code is not None,
     )
     return {"detail": neutral_text}
@@ -116,7 +119,7 @@ def confirm_login(
     provider = EmailCodeProvider(auth)
     with engine.begin() as connection:
         outcome, token = provider.complete_login(
-            connection, payload.email, payload.code, request.headers.get("user-agent", "")
+            connection, payload.email, payload.code, request.headers.get("user-agent", ""), payload.client_hints
         )
 
     if outcome.user is None or token is None:
@@ -137,7 +140,7 @@ def confirm_admin_login(
     provider = EmailCodeProvider(auth)
     with engine.begin() as connection:
         outcome, token = provider.complete_admin_login(
-            connection, payload.code, request.headers.get("user-agent", "")
+            connection, payload.code, request.headers.get("user-agent", ""), payload.client_hints
         )
 
     if outcome.user is None or token is None:

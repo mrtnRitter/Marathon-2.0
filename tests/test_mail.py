@@ -14,6 +14,7 @@ import pytest
 
 from marathon.server.config import SmtpConfig
 from marathon.server import mail
+from marathon.server.mail_templates import MailContent, test_mail as build_test_mail
 
 
 # FUNC
@@ -140,7 +141,7 @@ def mail_settings(**changes):
 
 def test_send_mail_starttls():
     FakeSMTP.instances.clear()
-    mail.send_mail(mail_settings(), "to@example.test", "Subject", "Body", password="geheim", smtp_factory=FakeSMTP)
+    mail.send_mail(mail_settings(), "to@example.test", "Subject", "Body", html="<p>HTML body</p>", password="geheim", smtp_factory=FakeSMTP)
     smtp = FakeSMTP.instances[-1]
     assert smtp.created == (10.0, None)
     assert [call[0] for call in smtp.calls] == [
@@ -153,6 +154,11 @@ def test_send_mail_starttls():
     assert message["From"] == "Marathon <marathon@example.test>"
     assert message["To"] == "to@example.test"
     assert message["Subject"] == "Subject"
+    assert message.get_content_type() == "multipart/alternative"
+    parts = list(message.iter_parts())
+    assert [part.get_content_type() for part in parts] == ["text/plain", "text/html"]
+    assert parts[0].get_content().strip() == "Body"
+    assert parts[1].get_content().strip() == "<p>HTML body</p>"
 
 
 def test_send_mail_without_encryption():
@@ -415,13 +421,6 @@ def test_send_mail_total_timeout_with_trickling_server(local_smtp_server):
     assert str(caught[0]) == "Zeitlimit von 0.5 s überschritten"
 
 
-def test_login_code_mail():
-    assert mail.login_code_mail("123456", 15) == (
-        "123456 ist Dein Marathon-Code",
-        "Dein Anmeldecode für Marathon: 123456\n\n"
-        "Der Code gilt 15 Minuten. Falls Du keine Anmeldung angefordert hast, ignoriere diese E-Mail.\n",
-    )
-
 
 def test_mail_sender_submit_returns_immediately():
     started = threading.Event()
@@ -434,7 +433,7 @@ def test_mail_sender_submit_returns_immediately():
     sender = mail.MailSender(send=blocked_send)
     try:
         before = time.monotonic()
-        sender.submit(mail_settings(), "to@example.test", "Subject", "Body")
+        sender.submit(mail_settings(), "to@example.test", MailContent("Subject", "Body", "<p>Body</p>"))
         elapsed = time.monotonic() - before
         assert elapsed < 0.5
         assert started.wait(1)
@@ -458,7 +457,7 @@ def test_mail_sender_logs_failure_without_exception_details(caplog):
 
     sender = mail.MailSender(send=fail)
     with caplog.at_level(logging.WARNING, logger="marathon.server.mail"):
-        sender.submit(mail_settings(), "to@example.test", "Subject", "Body")
+        sender.submit(mail_settings(), "to@example.test", MailContent("Subject", "Body", "<p>Body</p>"))
         assert done.wait(1)
         deadline = time.monotonic() + 1
         expected = "Mailversand an to@example.test fehlgeschlagen (MailError)"
@@ -492,13 +491,11 @@ def test_mail_main_test_command(tmp_path, monkeypatch, capsys):
     database_settings = MailSettings(smtp=database_smtp)
     monkeypatch.setattr(mail, "get_mail_settings", lambda connection: database_settings)
     sent = []
-    monkeypatch.setattr(mail, "deliver_mail", lambda settings, address, subject, body: sent.append((settings, address, subject, body)))
+    monkeypatch.setattr(mail, "deliver_mail", lambda settings, address, content: sent.append((settings, address, content)))
     assert mail.main(["test", "Max@Example.Test"], config_file=config_file) == 0
     assert capsys.readouterr().out.strip() == "Testmail an max@example.test gesendet"
     assert sent[0][0] == database_settings
-    assert sent[0][1:] == (
-        "max@example.test", mail.test_mail_subject, mail.test_mail_body
-    )
+    assert sent[0] == (database_settings, "max@example.test", build_test_mail())
 
     def fail(*args, **kwargs):
         raise mail.MailError("SMTP abgelehnt")
@@ -542,15 +539,18 @@ def test_deliver_mail_routes_smtp_and_microsoft365(monkeypatch):
     from marathon.server.config import MailSettings, Microsoft365Config
 
     calls = []
-    monkeypatch.setattr(mail, "send_mail", lambda *args: calls.append(("smtp", args)))
-    monkeypatch.setattr(mail, "send_graph_mail", lambda *args: calls.append(("microsoft365", args)))
+    monkeypatch.setattr(mail, "send_mail", lambda *args, **kwargs: calls.append(("smtp", args, kwargs)))
+    monkeypatch.setattr(mail, "send_graph_mail", lambda *args, **kwargs: calls.append(("microsoft365", args, kwargs)))
     smtp = mail_settings()
     m365 = Microsoft365Config("tenant", "client", "admin@example.test")
-    mail.deliver_mail(MailSettings("smtp", smtp, m365), "to@example.test", "Subject", "Body")
-    mail.deliver_mail(MailSettings("microsoft365", smtp, m365), "to@example.test", "Subject", "Body")
+    content = MailContent("Subject", "Body", "<p>Body</p>")
+    mail.deliver_mail(MailSettings("smtp", smtp, m365), "to@example.test", content)
+    mail.deliver_mail(MailSettings("microsoft365", smtp, m365), "to@example.test", content)
     assert [call[0] for call in calls] == ["smtp", "microsoft365"]
-    assert calls[0][1][0] == smtp
-    assert calls[1][1][0] == m365
+    assert calls[0][1] == (smtp, "to@example.test", "Subject", "Body")
+    assert calls[0][2] == {"html": "<p>Body</p>"}
+    assert calls[1][1] == (m365, "to@example.test", "Subject", "Body")
+    assert calls[1][2] == {"html": "<p>Body</p>"}
 
 
 def test_deliver_mail_microsoft365_requires_connection():
@@ -558,7 +558,7 @@ def test_deliver_mail_microsoft365_requires_connection():
 
     settings = MailSettings("microsoft365", mail_settings(), Microsoft365Config("tenant", "client", ""))
     with pytest.raises(mail.MailError, match=r"Mailversand ist nicht eingerichtet"):
-        mail.deliver_mail(settings, "to@example.test", "Subject", "Body")
+        mail.deliver_mail(settings, "to@example.test", MailContent("Subject", "Body", "<p>Body</p>"))
 
 
 def test_send_graph_mail_accepts_202_and_sets_success(monkeypatch):
@@ -586,6 +586,25 @@ def test_send_graph_mail_accepts_202_and_sets_success(monkeypatch):
         "saveToSentItems": False,
     }
     assert timeout_s <= mail.smtp_timeout_s
+
+
+def test_send_graph_mail_uses_html_body_when_provided(monkeypatch):
+    import json
+    from marathon.server import microsoft365
+    from marathon.server.config import Microsoft365Config
+
+    monkeypatch.setattr(microsoft365, "access_token", lambda *args, **kwargs: "token")
+    requests = []
+
+    def transport(method, url, headers, body, timeout_s):
+        requests.append(json.loads(body))
+        return 202, b""
+
+    mail.send_graph_mail(
+        Microsoft365Config("tenant", "client", "admin@example.test"),
+        "to@example.test", "Subject", "Body", html="<p>HTML body</p>", transport=transport,
+    )
+    assert requests[0]["message"]["body"] == {"contentType": "HTML", "content": "<p>HTML body</p>"}
 
 
 def test_send_graph_mail_refreshes_once_after_401(monkeypatch):
@@ -683,10 +702,13 @@ def test_mail_sender_uses_deliver_mail_by_default(monkeypatch):
 
     delivered = threading.Event()
     calls = []
-    monkeypatch.setattr(mail, "send_graph_mail", lambda *args: (calls.append(args), delivered.set()))
+    monkeypatch.setattr(
+        mail, "send_graph_mail", lambda *args, **kwargs: (calls.append((args, kwargs)), delivered.set())
+    )
     sender = mail.MailSender()
     settings = MailSettings("microsoft365", microsoft365=Microsoft365Config("tenant", "client", "admin@example.test"))
-    sender.submit(settings, "to@example.test", "Subject", "Body")
+    content = MailContent("Subject", "Body", "<p>Body</p>")
+    sender.submit(settings, "to@example.test", content)
     assert delivered.wait(1)
     sender.close()
-    assert calls == [(settings.microsoft365, "to@example.test", "Subject", "Body")]
+    assert calls == [((settings.microsoft365, "to@example.test", "Subject", "Body"), {"html": "<p>Body</p>"})]

@@ -11,6 +11,7 @@ from sqlalchemy import text
 from auth_helpers import sign_in
 from marathon.server import config as server_config
 from marathon.server import mail
+from marathon.server.mail_templates import test_mail as build_test_mail
 from marathon.server.app import create_app
 from marathon.server.auth.sessions import AuthUser
 
@@ -164,7 +165,7 @@ def test_smtp_test_mail_sends_with_saved_settings(api_app, monkeypatch):
     from marathon.server.config import SmtpConfig
 
     sent = []
-    monkeypatch.setattr(mail, "send_mail", lambda *args: sent.append(args))
+    monkeypatch.setattr(mail, "send_mail", lambda *args, **kwargs: sent.append((args, kwargs)))
     expected_config = SmtpConfig(
         "smtp.example.test", 587, "mailer", "starttls", "mailer@example.test", "Marathon"
     )
@@ -177,8 +178,10 @@ def test_smtp_test_mail_sends_with_saved_settings(api_app, monkeypatch):
     assert saved.status_code == 200
     assert response.status_code == 200
     assert response.json() == {"detail": "Testmail an admin@example.test gesendet"}
+    content = build_test_mail()
     assert sent == [(
-        expected_config, "admin@example.test", mail.test_mail_subject, mail.test_mail_body
+        (expected_config, "admin@example.test", content.subject, content.text),
+        {"html": content.html},
     )]
 
 
@@ -201,7 +204,7 @@ def test_smtp_test_mail_not_configured(api_app):
 
 
 def test_smtp_test_mail_failure(api_app, monkeypatch):
-    def fail(*args):
+    def fail(*args, **kwargs):
         raise mail.MailError("SMTPAuthenticationError: bad")
 
     monkeypatch.setattr(mail, "send_mail", fail)

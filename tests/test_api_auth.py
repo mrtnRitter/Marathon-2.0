@@ -8,11 +8,12 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import event, text
 
+from auth_helpers import sign_in
 from marathon.server.api import auth as auth_api
 
 from marathon.server.api.deps import get_engine, require_admin
 from marathon.server.app import create_app
-from marathon.server.auth.codes import neutral_text
+from marathon.server.auth.codes import create_admin_code, neutral_text
 from marathon.server.auth.sessions import cookie_name, create_session
 from marathon.server.config import AuthConfig, SmtpConfig
 from marathon.server.db.settings_writes import save_mail_method, save_microsoft365_config, save_smtp_config
@@ -26,9 +27,9 @@ class FakeMailSender:
         self._lock = threading.Lock()
         self.closed = False
 
-    def submit(self, config, to_address, subject, body):
+    def submit(self, config, to_address, content):
         with self._lock:
-            self.submissions.append((config, to_address, subject, body))
+            self.submissions.append((config, to_address, content))
             self.started.set()
         if self.delay:
             time.sleep(self.delay)
@@ -87,17 +88,20 @@ def _allow_domains(db_engine, domains):
         )
 
 
-def _login(client, sender, email):
+def _login(client, sender, email, client_hints=None, user_agent=None):
     previous_count = len(sender.snapshot())
     requested = client.post("/api/v1/auth/request-code", json={"email": email})
     assert requested.status_code == 200
     assert requested.json() == {"detail": neutral_text}
     assert sender.wait_for_count(previous_count + 1)
-    subject = sender.snapshot()[-1][2]
+    subject = sender.snapshot()[-1][2].subject
     match = re.fullmatch(r"(\d{6}) ist Dein Marathon-Code", subject)
     assert match is not None
-    confirmed = client.post("/api/v1/auth/confirm", json={"email": email, "code": match.group(1)})
-    return confirmed
+    payload = {"email": email, "code": match.group(1)}
+    if client_hints is not None:
+        payload["client_hints"] = client_hints
+    headers = {"user-agent": user_agent} if user_agent else None
+    return client.post("/api/v1/auth/confirm", json=payload, headers=headers)
 
 
 def test_request_code_requires_configured_mail(app_factory):
@@ -122,11 +126,13 @@ def test_request_code_sends_authorized_email_with_neutral_response(db_engine, ap
     assert response.status_code == 200
     assert response.json() == {"detail": neutral_text}
     assert sender.wait_for_count(1)
-    config, address, subject, body = sender.snapshot()[0]
+    config, address, content = sender.snapshot()[0]
     assert config.smtp == smtp
     assert address == "max@looks.film"
-    assert re.fullmatch(r"\d{6} ist Dein Marathon-Code", subject)
-    assert body.startswith("Dein Anmeldecode für Marathon: ")
+    assert re.fullmatch(r"\d{6} ist Dein Marathon-Code", content.subject)
+    assert content.text.startswith("Dein Anmeldecode für Marathon:")
+    assert "Gesendet von Marathon" in content.text
+    assert "Gesendet von Marathon" in content.html
     assert sender.closed is True
 
 
@@ -243,6 +249,53 @@ def test_confirm_success_sets_secure_cookie_and_me_returns_user(db_engine, app_f
     assert set(me.json()) == {"id", "email", "display_name", "role"}
 
 
+@pytest.mark.parametrize(
+    ("client_hints", "expected_device"),
+    [
+        ({"brands": ["Google Chrome"], "platform": "Windows", "platform_version": "15.0.0"}, "Chrome · Windows 11"),
+        ("kaputt", "Chrome · Windows"),
+        ({"brands": 5}, "Chrome · Windows"),
+    ],
+)
+def test_confirm_client_hints_are_optional_and_listed_as_device(
+    db_engine, app_factory, client_hints, expected_device
+):
+    _allow_domains(db_engine, ["looks.film"])
+    app, sender = app_factory(smtp=SmtpConfig(host="smtp.test", from_address="auth@test.invalid"))
+    sign_in(app)
+    user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+
+    with TestClient(app, base_url="https://testserver") as client:
+        login = _login(client, sender, "max@looks.film", client_hints, user_agent)
+        sessions = client.get(f"/api/v1/users/{login.json()['id']}/sessions")
+
+    assert login.status_code == 200
+    assert sessions.status_code == 200
+    assert sessions.json()[0]["device"] == expected_device
+
+
+def test_admin_code_saves_client_hints_device_label(db_engine, app_factory):
+    app, _ = app_factory()
+    with db_engine.begin() as connection:
+        code = create_admin_code(connection, app.state.auth_config)
+    user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+
+    with TestClient(app, base_url="https://testserver") as client:
+        login = client.post(
+            "/api/v1/auth/admin-code",
+            json={
+                "code": code,
+                "client_hints": {"brands": ["Google Chrome"], "platform": "Windows", "platform_version": "15.0.0"},
+            },
+            headers={"user-agent": user_agent},
+        )
+        sessions = client.get("/api/v1/users/emergency/sessions")
+
+    assert login.status_code == 200
+    assert sessions.status_code == 200
+    assert sessions.json()[0]["device"] == "Chrome · Windows 11"
+
+
 def test_invalid_confirms_commit_lockout_before_error_response(db_engine, app_factory):
     _allow_domains(db_engine, ["looks.film"])
     app, sender = app_factory(smtp=SmtpConfig(host="smtp.test", from_address="auth@test.invalid"))
@@ -251,7 +304,7 @@ def test_invalid_confirms_commit_lockout_before_error_response(db_engine, app_fa
         requested = client.post("/api/v1/auth/request-code", json={"email": "max@looks.film"})
         assert requested.status_code == 200
         assert sender.wait_for_count(1)
-        code = re.match(r"(\d{6})", sender.snapshot()[0][2]).group(1)
+        code = re.match(r"(\d{6})", sender.snapshot()[0][2].subject).group(1)
         wrong_code = "000000" if code != "000000" else "000001"
         responses = [
             client.post("/api/v1/auth/confirm", json={"email": "max@looks.film", "code": wrong_code})

@@ -14,6 +14,7 @@ from sqlalchemy.engine import Connection
 app_name = "marathon-auth-sessions"
 app_version = "1.0"
 cookie_name = "marathon_session"
+last_seen_interval = timedelta(minutes=5)
 
 
 # TYPES
@@ -31,13 +32,15 @@ class AuthUser:
 
 
 # FUNC
-def create_session(connection: Connection, user_id: str, user_agent: str, session_days: int) -> str:
+def create_session(
+    connection: Connection, user_id: str, user_agent: str, session_days: int, device_label: str = ""
+) -> str:
     """Create a session and return its one-time plaintext token."""
     token = secrets.token_urlsafe(32)
     connection.execute(
         text(
-            "INSERT INTO sessions (id, user_id, token_hash, expires_at, last_seen_at, user_agent) "
-            "VALUES (:id, :user_id, :token_hash, now() + (:session_days * interval '1 day'), now(), :user_agent)"
+            "INSERT INTO sessions (id, user_id, token_hash, expires_at, last_seen_at, user_agent, device_label) "
+            "VALUES (:id, :user_id, :token_hash, now() + (:session_days * interval '1 day'), now(), :user_agent, :device_label)"
         ),
         {
             "id": uuid4().hex,
@@ -45,6 +48,7 @@ def create_session(connection: Connection, user_id: str, user_agent: str, sessio
             "token_hash": hashlib.sha256(token.encode("utf-8")).hexdigest(),
             "session_days": session_days,
             "user_agent": (user_agent or "")[:300],
+            "device_label": device_label,
         },
     )
     return token
@@ -55,7 +59,7 @@ def resolve_session(connection: Connection, token: str, session_days: int) -> tu
     token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
     row = connection.execute(
         text(
-            "SELECT s.id AS session_id, s.expires_at, now() AS current_time, "
+            "SELECT s.id AS session_id, s.expires_at, s.last_seen_at, now() AS current_time, "
             "u.id, u.email, u.display_name, u.role "
             "FROM sessions AS s JOIN users AS u ON u.id = s.user_id "
             "WHERE s.token_hash = :token_hash AND s.expires_at > now() "
@@ -75,6 +79,11 @@ def resolve_session(connection: Connection, token: str, session_days: int) -> tu
     )
     threshold = timedelta(days=session_days * 0.8)
     if row["expires_at"] - row["current_time"] >= threshold:
+        if row["last_seen_at"] < row["current_time"] - last_seen_interval:
+            connection.execute(
+                text("UPDATE sessions SET last_seen_at = now() WHERE id = :session_id"),
+                {"session_id": user.session_id},
+            )
         return user, False
 
     connection.execute(

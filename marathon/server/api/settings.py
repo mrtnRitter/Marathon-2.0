@@ -17,6 +17,7 @@ from marathon.server.api import fs as fs_api
 from marathon.server.api.deps import get_engine, require_admin
 from marathon.server.config import _server_address_pattern, email_error, normalize_email
 from marathon.server import mail
+from marathon.server import mail_templates
 from marathon.server.auth.sessions import AuthUser
 from marathon.server.db.settings_writes import (
     SettingsValidationError,
@@ -340,7 +341,7 @@ def send_smtp_test_mail(
         raise HTTPException(status_code=409, detail=mail.not_configured_error)
 
     try:
-        mail.deliver_mail(settings, address, mail.test_mail_subject, mail.test_mail_body)
+        mail.deliver_mail(settings, address, mail_templates.test_mail())
     except mail.MailError as error:
         raise HTTPException(status_code=502, detail=f"Testmail nicht gesendet: {error}") from error
     return {"detail": f"Testmail an {address} gesendet"}

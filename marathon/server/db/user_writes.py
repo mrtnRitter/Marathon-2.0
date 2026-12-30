@@ -8,6 +8,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.exc import OperationalError
 
 from marathon.server.auth.codes import emergency_user_id, unlock
+from marathon.server.auth.devices import device_label
 
 
 class UserShareConflict(Exception):
@@ -143,7 +144,7 @@ def list_user_sessions(connection: Connection, user_id: str, current_session_id:
         raise UserNotFound
     rows = connection.execute(
         text(
-            "SELECT id, user_agent, created_at, last_seen_at, expires_at FROM sessions "
+            "SELECT id, user_agent, device_label, created_at, last_seen_at, expires_at FROM sessions "
             "WHERE user_id = :user_id AND expires_at > now() ORDER BY created_at DESC"
         ),
         {"user_id": user_id},
@@ -152,6 +153,7 @@ def list_user_sessions(connection: Connection, user_id: str, current_session_id:
         {
             "id": row["id"],
             "user_agent": row["user_agent"],
+            "device": row["device_label"] or device_label(row["user_agent"], None),
             "created_at": _timestamp(row["created_at"]),
             "last_seen_at": _timestamp(row["last_seen_at"]),
             "expires_at": _timestamp(row["expires_at"]),

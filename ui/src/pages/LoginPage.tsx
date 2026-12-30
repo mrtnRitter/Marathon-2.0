@@ -1,31 +1,23 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '../components/Button'
-import { ApiError, confirm_admin_code, confirm_auth_code, request_auth_code } from '../data/api'
+import { ApiError, confirm_admin_code, confirm_auth_code, request_auth_code, set_own_name } from '../data/api'
 import { use_auth_actions } from '../data/auth'
-import type { AuthUser } from '../data/types'
+import { read_client_hints } from '../lib/client_hints'
+import { login_destination, login_mode, prefill_email } from '../lib/login_mode'
+import { name_error, needs_name, normalize_name } from '../lib/user_names'
 import './LoginPage.css'
 
 function get_error_detail(error: unknown): string {
   return error instanceof ApiError ? error.detail : String(error)
 }
 
-function login_destination(search: string): string {
-  const next = new URLSearchParams(search).get('next')
-  if (!next?.startsWith('/') || next.startsWith('//')) return '/'
-  try {
-    return new URL(next, window.location.origin).origin === window.location.origin ? next : '/'
-  } catch {
-    return '/'
-  }
-}
-
 export function LoginPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const { set_authenticated_user } = use_auth_actions()
-  const [view, set_view] = useState<'email' | 'admin'>('email')
-  const [email, set_email] = useState('')
+  const mode = login_mode(location.search)
+  const [email, set_email] = useState(() => prefill_email(location.search))
   const [code, set_code] = useState('')
   const [sent_detail, set_sent_detail] = useState('')
   const [error, set_error] = useState('')
@@ -51,18 +43,18 @@ export function LoginPage() {
     }
   }
 
-  const complete_sign_in = (user: AuthUser) => {
-    set_authenticated_user(user)
-    navigate(login_destination(location.search), { replace: true })
-  }
-
-  const sign_in = async (event: FormEvent, verify_code: () => Promise<AuthUser>) => {
+  const sign_in = async (event: FormEvent) => {
     event.preventDefault()
     if (sign_in_disabled) return
     set_error('')
     set_submitting(true)
     try {
-      complete_sign_in(await verify_code())
+      const hints = await read_client_hints()
+      const user = mode === 'email'
+        ? await confirm_auth_code(email, code, hints ?? undefined)
+        : await confirm_admin_code(code, hints ?? undefined)
+      set_authenticated_user(user)
+      if (!needs_name(user)) navigate(login_destination(location.search, window.location.origin), { replace: true })
     } catch (reason) {
       set_error(get_error_detail(reason))
     } finally {
@@ -70,19 +62,31 @@ export function LoginPage() {
     }
   }
 
-  const switch_view = (next_view: 'email' | 'admin') => {
-    set_view(next_view)
-    set_error('')
-    set_code('')
-  }
+  const render_code_field = (label: string) => (
+    <>
+      <label htmlFor="login-code">{label}</label>
+      <input
+        id="login-code"
+        className="input login-code-input"
+        type="text"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        maxLength={6}
+        placeholder="123456"
+        value={code}
+        disabled={submitting}
+        onChange={event => set_code(event.target.value.replace(/\D/g, '').slice(0, 6))}
+      />
+    </>
+  )
 
   return (
     <main className="login-page">
       <section className="login-card panel">
         <h1>Bei Marathon anmelden</h1>
-        {view === 'email' ? (
-          <>
-            {!sent_detail ? (
+        {mode === 'email' ? (
+          !sent_detail ? (
+            <>
               <form ref={form_ref} className="login-form" onSubmit={event => { void send_code(event) }}>
                 <label htmlFor="login-email">E-Mail-Adresse</label>
                 <input
@@ -97,60 +101,82 @@ export function LoginPage() {
                 />
                 <Button label="Code senden" variant="primary" size="lg" disabled={send_disabled} on_click={submit_form} />
               </form>
-            ) : (
-              <>
-                <p className="login-detail">{sent_detail}</p>
-                <form ref={form_ref} className="login-form" onSubmit={event => { void sign_in(event, () => confirm_auth_code(email, code)) }}>
-                  <label htmlFor="login-code">Code</label>
-                  <input
-                    id="login-code"
-                    className="input login-code-input"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                    placeholder="123456"
-                    value={code}
-                    disabled={submitting}
-                    onChange={event => set_code(event.target.value.replace(/\D/g, '').slice(0, 6))}
-                  />
+              {error && <p className="login-error" role="alert">{error}</p>}
+            </>
+          ) : (
+            <>
+              <p className="login-detail">{sent_detail}</p>
+              <form ref={form_ref} className="login-form" onSubmit={event => { void sign_in(event) }}>
+                {render_code_field('Code')}
+              </form>
+              {error && <p className="login-error" role="alert">{error}</p>}
+              <div className="login-actions">
+                <Button label="Andere Adresse" variant="normal" size="lg" disabled={submitting} on_click={() => { set_sent_detail(''); set_code(''); set_error('') }} />
+                <div className="login-actions-end">
+                  <Button label="Neuen Code senden" variant="normal" size="lg" disabled={submitting} on_click={() => { void send_code() }} />
                   <Button label="Anmelden" variant="primary" size="lg" disabled={sign_in_disabled} on_click={submit_form} />
-                </form>
-                <div className="login-links">
-                  <button type="button" className="login-link" disabled={submitting} onClick={() => { void send_code() }}>Neuen Code senden</button>
-                  <button type="button" className="login-link" disabled={submitting} onClick={() => { set_sent_detail(''); set_code(''); set_error('') }}>Andere Adresse</button>
                 </div>
-              </>
-            )}
-            {error && <p className="login-error" role="alert">{error}</p>}
-            <div className="login-links">
-              <button type="button" className="login-link" disabled={submitting} onClick={() => switch_view('admin')}>Mit Admin-Code anmelden</button>
-            </div>
-          </>
+              </div>
+            </>
+          )
         ) : (
           <>
-            <form ref={form_ref} className="login-form" onSubmit={event => { void sign_in(event, () => confirm_admin_code(code)) }}>
-              <label htmlFor="login-admin-code">Admin-Code</label>
-              <input
-                id="login-admin-code"
-                className="input login-code-input"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                placeholder="123456"
-                value={code}
-                disabled={submitting}
-                onChange={event => set_code(event.target.value.replace(/\D/g, '').slice(0, 6))}
-              />
+            <form ref={form_ref} className="login-form" onSubmit={event => { void sign_in(event) }}>
+              {render_code_field(mode === 'admin' ? 'Admin-Code' : 'Test-Dummy-Code')}
               <Button label="Anmelden" variant="primary" size="lg" disabled={sign_in_disabled} on_click={submit_form} />
             </form>
             {error && <p className="login-error" role="alert">{error}</p>}
-            <div className="login-links">
-              <button type="button" className="login-link" disabled={submitting} onClick={() => switch_view('email')}>Zurück zur Anmeldung per E-Mail</button>
-            </div>
           </>
         )}
+      </section>
+    </main>
+  )
+}
+
+export function NamePrompt() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const { set_authenticated_user } = use_auth_actions()
+  const [value, set_value] = useState('')
+  const [api_error, set_api_error] = useState('')
+  const [submitting, set_submitting] = useState(false)
+  const validation_error = value ? name_error(value) : ''
+
+  const save_name = async (event?: FormEvent) => {
+    event?.preventDefault()
+    if (submitting || name_error(value)) return
+    set_api_error('')
+    set_submitting(true)
+    try {
+      const updated = await set_own_name(normalize_name(value))
+      navigate(login_destination(location.search, window.location.origin), { replace: true })
+      set_authenticated_user(updated)
+    } catch (reason) {
+      set_api_error(get_error_detail(reason))
+    } finally {
+      set_submitting(false)
+    }
+  }
+
+  return (
+    <main className="login-page">
+      <section className="login-card panel">
+        <h1>Wie heißt Du?</h1>
+        <form className="login-form" onSubmit={event => { void save_name(event) }}>
+          <label htmlFor="login-name">Name</label>
+          <input
+            id="login-name"
+            className="input"
+            type="text"
+            autoComplete="name"
+            placeholder="Vorname Nachname"
+            value={value}
+            disabled={submitting}
+            onChange={event => { set_value(event.target.value); set_api_error('') }}
+          />
+          {(validation_error || api_error) && <p className="login-error" role="alert">{validation_error || api_error}</p>}
+          <Button label="Weiter" variant="primary" size="lg" disabled={submitting || Boolean(name_error(value))} on_click={() => { void save_name() }} />
+        </form>
       </section>
     </main>
   )

@@ -161,6 +161,6 @@ def test_test_dummy_code_cli_prints_login_instructions(tmp_path, db_engine, caps
     assert main(["test-dummy-code"], config_file=config_file, engine=db_engine) == 0
     output = capsys.readouterr().out
     assert re.fullmatch(
-        r"Test-Dummy-Code: \d{6} \(gültig 15 Minuten\) – auf der Anmeldeseite unter „Mit Admin-Code anmelden“ eingeben\n",
+        r"Test-Dummy-Code: \d{6} \(gültig 15 Minuten\) – anmelden unter https://localhost/login\?test-dummy\n",
         output,
     )

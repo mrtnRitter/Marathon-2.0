@@ -21,11 +21,15 @@ def test_admin_code_creates_emergency_login_code(tmp_path, db_engine, capsys):
         connection.execute(
             text("INSERT INTO auth_locks (email, locked_until) VALUES ('', now() + interval '1 hour')")
         )
+        connection.execute(
+            text("INSERT INTO settings (key, value) VALUES ('proxy.public_url', CAST(:value AS jsonb))"),
+            {"value": '"https://marathon.example/"'},
+        )
 
     assert main(["admin-code"], config_file=config_file, engine=db_engine) == 0
     output = capsys.readouterr().out
     match = re.fullmatch(
-        r"Admin-Code: (\d{6}) \(gültig 15 Minuten\) – auf der Anmeldeseite unter „Mit Admin-Code anmelden“ eingeben\n",
+        r"Admin-Code: (\d{6}) \(gültig 15 Minuten\) – anmelden unter https://marathon\.example/login\?admin-code\n",
         output,
     )
     assert match

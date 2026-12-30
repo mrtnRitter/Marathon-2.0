@@ -17,6 +17,7 @@ from marathon.server.config import (
     pg_password_file,
 )
 from marathon.server.db.engine import create_db_engine, read_password
+from marathon.server.db.settings_writes import get_proxy_config
 
 
 # CONFIG
@@ -51,9 +52,12 @@ def main(
             if arguments.command == "admin-code":
                 code = create_admin_code(connection, AuthConfig())
                 code_label = "Admin-Code"
+                query = "admin-code"
             else:
                 code = create_test_dummy_code(connection, AuthConfig())
                 code_label = "Test-Dummy-Code"
+                query = "test-dummy"
+            public_url = get_proxy_config(connection).public_url.rstrip("/")
     except ConfigError as error:
         print(f"Fehler: {error}", file=sys.stderr)
         return 1
@@ -66,7 +70,7 @@ def main(
 
     print(
         f"{code_label}: {code} (gültig {AuthConfig().code_ttl_minutes} Minuten) "
-        "– auf der Anmeldeseite unter „Mit Admin-Code anmelden“ eingeben"
+        f"– anmelden unter {public_url}/login?{query}"
     )
     return 0
 

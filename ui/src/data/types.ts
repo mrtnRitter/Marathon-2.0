@@ -83,6 +83,23 @@ export interface PrioEntry { name: string; metadata: Record<string, unknown> }
 
 export type UserRole = 'user' | 'admin'
 
+export interface ClientHints {
+  brands: string[]
+  platform: string
+  platform_version: string
+}
+
+export interface InvitationResult {
+  invited: string[]
+  existing: string[]
+}
+
+export interface UserChanges {
+  role?: UserRole
+  name?: string
+  email?: string
+}
+
 export interface WorkflowOwner {
   id: string
   email: string
@@ -155,6 +172,7 @@ export interface UserRecord extends AuthUser {
 
 export interface UserSession {
   id: string
+  device: string
   user_agent: string | null
   created_at: string
   last_seen_at: string

@@ -5,6 +5,7 @@ from typing import Protocol
 
 from sqlalchemy.engine import Connection
 
+from marathon.server.auth.devices import clean_client_hints, device_label
 from marathon.server.auth.codes import (
     CodeRequest,
     ConfirmOutcome,
@@ -27,7 +28,11 @@ class AuthProvider(Protocol):
     def start_login(self, connection: Connection, email: str) -> CodeRequest: ...
 
     def complete_login(
-        self, connection: Connection, email: str, code: str, user_agent: str
+        self, connection: Connection, email: str, code: str, user_agent: str, client_hints: object = None
+    ) -> tuple[ConfirmOutcome, str | None]: ...
+
+    def complete_admin_login(
+        self, connection: Connection, code: str, user_agent: str, client_hints: object = None
     ) -> tuple[ConfirmOutcome, str | None]: ...
 
 
@@ -44,19 +49,21 @@ class EmailCodeProvider:
         return request_code(connection, email, self.auth)
 
     def complete_login(
-        self, connection: Connection, email: str, code: str, user_agent: str
+        self, connection: Connection, email: str, code: str, user_agent: str, client_hints: object = None
     ) -> tuple[ConfirmOutcome, str | None]:
         outcome = confirm_code(connection, email, code, self.auth)
         if outcome.user is None:
             return outcome, None
-        token = create_session(connection, outcome.user["id"], user_agent, self.auth.session_days)
+        label = device_label(user_agent, clean_client_hints(client_hints))
+        token = create_session(connection, outcome.user["id"], user_agent, self.auth.session_days, label)
         return outcome, token
 
     def complete_admin_login(
-        self, connection: Connection, code: str, user_agent: str
+        self, connection: Connection, code: str, user_agent: str, client_hints: object = None
     ) -> tuple[ConfirmOutcome, str | None]:
         outcome = confirm_admin_code(connection, code, self.auth)
         if outcome.user is None:
             return outcome, None
-        token = create_session(connection, outcome.user["id"], user_agent, self.auth.session_days)
+        label = device_label(user_agent, clean_client_hints(client_hints))
+        token = create_session(connection, outcome.user["id"], user_agent, self.auth.session_days, label)
         return outcome, token

@@ -18,7 +18,9 @@ from pathlib import Path
 from threading import Event, Lock, Timer
 
 from marathon.server import config as server_config
+from marathon.server import mail_templates
 from marathon.server import microsoft365
+from marathon.server.mail_templates import MailContent
 from marathon.server.config import (
     ConfigError,
     MailSettings,
@@ -37,8 +39,6 @@ app_name = "marathon-mail"
 app_version = "2.0.0"
 smtp_timeout_s = 10.0
 not_configured_error = "Mailversand ist nicht eingerichtet (Einstellungen → Mailversand)"
-test_mail_subject = "Marathon: Testmail"
-test_mail_body = "Der Mailversand von Marathon funktioniert."
 graph_send_url = "https://graph.microsoft.com/v1.0/me/sendMail"
 
 
@@ -99,6 +99,7 @@ def send_mail(
     subject: str,
     body: str,
     *,
+    html: str | None = None,
     password: str | None = None,
     smtp_factory=smtplib.SMTP,
     smtp_ssl_factory=smtplib.SMTP_SSL,
@@ -120,7 +121,9 @@ def send_mail(
     message["Subject"] = subject
     message["Date"] = formatdate(localtime=True)
     message["Message-ID"] = make_msgid()
-    message.set_content(body, subtype="plain", charset="utf-8")
+    message.set_content(body)
+    if html is not None:
+        message.add_alternative(html, subtype="html")
 
     started = time.monotonic()
     smtp = None
@@ -184,6 +187,7 @@ def send_graph_mail(
     subject: str,
     body: str,
     *,
+    html: str | None = None,
     transport: microsoft365.Transport | None = None,
     timeout_s: float = smtp_timeout_s,
 ) -> None:
@@ -201,7 +205,10 @@ def send_graph_mail(
         payload = {
             "message": {
                 "subject": subject,
-                "body": {"contentType": "Text", "content": body},
+                "body": {
+                    "contentType": "HTML" if html is not None else "Text",
+                    "content": html if html is not None else body,
+                },
                 "toRecipients": [{"emailAddress": {"address": to_address}}],
             },
             "saveToSentItems": False,
@@ -241,26 +248,20 @@ def send_graph_mail(
         raise MailError(str(error)) from error
 
 
-def deliver_mail(settings: MailSettings, to_address: str, subject: str, body: str) -> None:
-    """Send email through the configured SMTP or Microsoft 365 transport."""
+def deliver_mail(settings: MailSettings, to_address: str, content: MailContent) -> None:
+    """Send a mail content object through the configured transport."""
     if settings.method == "smtp":
-        send_mail(settings.smtp, to_address, subject, body)
+        send_mail(settings.smtp, to_address, content.subject, content.text, html=content.html)
         return
     if settings.method == "microsoft365":
         if not settings.microsoft365.configured or not settings.microsoft365.account:
             raise MailError(not_configured_error)
-        send_graph_mail(settings.microsoft365, to_address, subject, body)
+        send_graph_mail(
+            settings.microsoft365, to_address, content.subject, content.text, html=content.html
+        )
         return
     raise MailError(not_configured_error)
 
-
-def login_code_mail(code: str, ttl_minutes: int) -> tuple[str, str]:
-    """Build the subject and plain-text body for a sign-in code email."""
-    return (
-        f"{code} ist Dein Marathon-Code",
-        f"Dein Anmeldecode für Marathon: {code}\n\n"
-        f"Der Code gilt {ttl_minutes} Minuten. Falls Du keine Anmeldung angefordert hast, ignoriere diese E-Mail.\n",
-    )
 
 
 class MailSender:
@@ -273,11 +274,11 @@ class MailSender:
         self._closed = False
         self._logger = logging.getLogger("marathon.server.mail")
 
-    def submit(self, settings: MailSettings, to_address: str, subject: str, body: str) -> None:
+    def submit(self, settings: MailSettings, to_address: str, content: MailContent) -> None:
         """Queue a message without waiting for delivery, logging failures."""
         def deliver() -> None:
             try:
-                self._send(settings, to_address, subject, body)
+                self._send(settings, to_address, content)
             except Exception as error:
                 self._logger.warning("Mailversand an %s fehlgeschlagen (%s)", to_address, type(error).__name__)
 
@@ -330,7 +331,7 @@ def main(argv: list[str] | None = None, config_file: Path = default_config_file)
         print(f"Fehler: {not_configured_error}", file=sys.stderr)
         return 1
     try:
-        deliver_mail(settings, address, test_mail_subject, test_mail_body)
+        deliver_mail(settings, address, mail_templates.test_mail())
     except MailError as error:
         if str(error) == not_configured_error:
             print(f"Fehler: {error}", file=sys.stderr)

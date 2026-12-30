@@ -24,8 +24,8 @@ def admin_client(db_engine):
         yield app, client, admin
 
 
-def _insert_session(connection, user_id, user_agent="test-agent"):
-    token = create_session(connection, user_id, user_agent, 180)
+def _insert_session(connection, user_id, user_agent="test-agent", device_label=""):
+    token = create_session(connection, user_id, user_agent, 180, device_label)
     token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
     session_id = connection.execute(
         text("SELECT id FROM sessions WHERE token_hash = :token_hash"), {"token_hash": token_hash}
@@ -132,8 +132,12 @@ def test_session_listing_marks_real_current_cookie_and_revokes_sessions(db_engin
     with db_engine.begin() as connection:
         admin = create_test_user(connection, "session-admin@test.local", "admin")
         target = create_test_user(connection, "session-target@test.local")
-        current_id, token = _insert_session(connection, admin.id, "current-browser")
-        other_id, _ = _insert_session(connection, admin.id, "other-browser")
+        current_id, token = _insert_session(
+            connection,
+            admin.id,
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+        )
+        other_id, _ = _insert_session(connection, admin.id, "other-browser", "Saved device")
         connection.execute(text("UPDATE sessions SET created_at = now() - interval '1 minute' WHERE id = :id"), {"id": current_id})
         first_target_id, _ = _insert_session(connection, target.id, "target-first")
         second_target_id, _ = _insert_session(connection, target.id, "target-second")
@@ -152,7 +156,9 @@ def test_session_listing_marks_real_current_cookie_and_revokes_sessions(db_engin
         assert sessions[0]["current"] is False
         assert sessions[1]["current"] is True
         assert sessions[0]["user_agent"] == "other-browser"
-        assert all(set(item) == {"id", "user_agent", "created_at", "last_seen_at", "expires_at", "current"} for item in sessions)
+        assert sessions[0]["device"] == "Saved device"
+        assert sessions[1]["device"] == "Chrome · Windows"
+        assert all(set(item) == {"id", "user_agent", "device", "created_at", "last_seen_at", "expires_at", "current"} for item in sessions)
 
         deleted = client.delete(f"/api/v1/users/{target.id}/sessions/{first_target_id}", headers={"Cookie": f"{cookie_name}={token}"})
         assert deleted.status_code == 204

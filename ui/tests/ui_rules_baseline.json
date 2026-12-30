@@ -22,9 +22,5 @@
   {
     "key": "G1|ui/src/features/workflow-editor/editor.css|.module-output { position: relative; flex: 1; padding: var(--space-0-5) var(--space-1) 7px; text-align: center; font-size: var(--font-size-xs); cursor: help; }",
     "count": 1
-  },
-  {
-    "key": "G1|ui/src/pages/LoginPage.css|.login-code-input { letter-spacing: 0.3em; }",
-    "count": 1
   }
 ]

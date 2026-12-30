@@ -6,8 +6,7 @@
 .login-form label { color: var(--text-muted); font-size: var(--font-size-sm); }
 .login-form .button { justify-content: center; margin-top: var(--space-2); }
 .login-detail { margin: 0 0 var(--space-4); }
-.login-code-input { letter-spacing: 0.3em; }
-.login-links { display: flex; justify-content: space-between; gap: var(--space-3); margin-top: var(--space-3); }
-.login-link { padding: 0; background: none; border: 0; color: var(--accent); font: inherit; font-size: var(--font-size-sm); cursor: pointer; }
-.login-link:disabled { cursor: default; }
+.login-code-input { letter-spacing: var(--letter-spacing-code); }
+.login-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-top: var(--space-3); }
+.login-actions-end { display: flex; gap: var(--space-3); }
 .login-error { color: var(--status-failed) !important; }

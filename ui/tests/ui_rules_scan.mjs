@@ -12,7 +12,6 @@ export const non_button_classes = [
   'file-browser-view-option',
   'form-section-toggle',
   'list-name',
-  'login-link',
   'module-node-lock',
   'module-node-progress',
   'module-output-toggle',

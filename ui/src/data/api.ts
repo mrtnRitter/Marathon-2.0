@@ -2,7 +2,7 @@ import { get_local_presence_headers } from './local_worker'
 // Single data access point for all pages; talks to the server API.
 import { notify } from '../components/Toast'
 import { activity_query, default_activity_windows, type ActivityWindows } from '../lib/activity_rates'
-import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, AvailabilityConfig, BackupRestoreCheck, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleNotice, ModuleType, NoticeModuleInput, ObjectEvent, ObjectType, PathMapping, Preset, PresetRevision, Profile, ProfileRef, FieldValue, ReprocessResult, Settings, SettingsInput, FileServerCheckInput, FileServerCheckResult, ShareAccess, SmtpSettings, SmtpSettingsInput, MailSettings, Microsoft365Settings, Microsoft365SettingsInput, Notices, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, Worker, WorkerInput, WorkerPathMappings, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
+import type { AccessShares, Asset, AssetDetail, AssetStatus, AuthUser, ClientHints, AvailabilityConfig, BackupRestoreCheck, BackupRestoreInput, BackupSettings, BackupStatus, ClientInfo, DashboardData, EntryListing, EditLock, EditLockStatus, GraphImpact, GraphInput, Health, JobStatusReport, ModuleActivity, ModuleNotice, ModuleType, NoticeModuleInput, ObjectEvent, ObjectType, PathMapping, Preset, PresetRevision, Profile, ProfileRef, FieldValue, ReprocessResult, Settings, SettingsInput, FileServerCheckInput, FileServerCheckResult, ShareAccess, SmtpSettings, SmtpSettingsInput, MailSettings, Microsoft365Settings, Microsoft365SettingsInput, Notices, TrashItem, UpdateStatus, UserDirectoryEntry, UserRecord, UserSession, UserRole, UserChanges, InvitationResult, Worker, WorkerInput, WorkerPathMappings, Workflow, WorkflowGraph, WorkflowInput, WorkflowProgress } from './types'
 
 export type LocalPathCheck = { module_id: string; key: string; path: string; status: 'ok' | 'missing' | 'error'; message: string | null }
 export type BindLocalWorkerResult = { graph: WorkflowGraph; checks: LocalPathCheck[] }
@@ -78,14 +78,17 @@ export async function get_health(): Promise<Health | null> {
 export const request_auth_code = (email: string): Promise<{ detail: string }> =>
   request<{ detail: string }>('/auth/request-code', { method: 'POST', body: { email }, quiet: true }).then(data => data!)
 
-export const confirm_auth_code = (email: string, code: string): Promise<AuthUser> =>
-  request<AuthUser>('/auth/confirm', { method: 'POST', body: { email, code }, quiet: true }).then(data => data!)
+export const confirm_auth_code = (email: string, code: string, client_hints?: ClientHints | null): Promise<AuthUser> =>
+  request<AuthUser>('/auth/confirm', { method: 'POST', body: { email, code, ...(client_hints == null ? {} : { client_hints }) }, quiet: true }).then(data => data!)
 
-export const confirm_admin_code = (code: string): Promise<AuthUser> =>
-  request<AuthUser>('/auth/admin-code', { method: 'POST', body: { code }, quiet: true }).then(data => data!)
+export const confirm_admin_code = (code: string, client_hints?: ClientHints | null): Promise<AuthUser> =>
+  request<AuthUser>('/auth/admin-code', { method: 'POST', body: { code, ...(client_hints == null ? {} : { client_hints }) }, quiet: true }).then(data => data!)
 
 export const get_auth_me = (): Promise<AuthUser> =>
   request<AuthUser>('/auth/me', { quiet: true }).then(data => data!)
+
+export const set_own_name = (name: string): Promise<AuthUser> =>
+  request<AuthUser>('/auth/me', { method: 'PUT', body: { name } }).then(data => data!)
 
 export async function logout(): Promise<void> {
   await request<null>('/auth/logout', { method: 'POST' })
@@ -104,9 +107,15 @@ export const purge_trash_item = (type: TrashItem['type'], id: string): Promise<{
 export const get_user_directory = (signal?: AbortSignal): Promise<UserDirectoryEntry[]> =>
   request<UserDirectoryEntry[]>('/users/directory', { signal }).then(data => data!)
 
+export const update_user = (id: string, changes: UserChanges): Promise<UserRecord> =>
+  request<UserRecord>(`/users/${encodeURIComponent(id)}`, { method: 'PUT', body: changes }).then(data => data!)
+
 export const update_user_role = async (id: string, role: UserRole): Promise<void> => {
-  await request<unknown>(`/users/${encodeURIComponent(id)}`, { method: 'PUT', body: { role } })
+  await update_user(id, { role })
 }
+
+export const invite_users = (emails: string): Promise<InvitationResult> =>
+  request<InvitationResult>('/users/invitations', { method: 'POST', body: { emails } }).then(data => data!)
 
 export async function delete_user(id: string): Promise<void> {
   await request<null>(`/users/${encodeURIComponent(id)}`, { method: 'DELETE' })

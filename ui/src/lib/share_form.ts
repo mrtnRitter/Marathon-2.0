@@ -160,13 +160,26 @@ export function suggest_users(
   excluded_ids: ReadonlySet<string>,
   limit = 8,
 ): UserDirectoryEntry[] {
-  const normalized_query = query.trim().toLowerCase()
+  const normalized_query = query.trim().toLocaleLowerCase('de')
   if (!normalized_query || limit <= 0) return []
-  return directory.filter(user =>
-    !excluded_ids.has(user.id)
-      && (user.display_name.toLowerCase().includes(normalized_query)
-        || user.email.toLowerCase().includes(normalized_query)),
-  ).slice(0, limit)
+
+  const ranked: { user: UserDirectoryEntry; rank: number; index: number }[] = []
+  directory.forEach((user, index) => {
+    if (excluded_ids.has(user.id)) return
+
+    const normalized_name = user.display_name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('de')
+    const [first_name = '', ...last_name_parts] = normalized_name.split(' ')
+    const last_name = last_name_parts.join(' ')
+    const email = user.email.toLocaleLowerCase('de')
+    const rank = first_name.startsWith(normalized_query) ? 0
+      : last_name.startsWith(normalized_query) ? 1
+        : email.startsWith(normalized_query) ? 2 : -1
+    if (rank >= 0) ranked.push({ user, rank, index })
+  })
+
+  return ranked.sort((left, right) => left.rank - right.rank || left.index - right.index)
+    .slice(0, limit)
+    .map(({ user }) => user)
 }
 
 export function cycle_index(index: number, length: number, backwards: boolean): number {
