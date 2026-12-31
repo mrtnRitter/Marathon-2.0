@@ -48,3 +48,12 @@ Jede Verbindung enthält `source_module_id`, `source_output_id` und `target_modu
 ## Ausgabe und Zählung
 
 Ein unbekannter oder nicht zugänglicher Workflow bleibt in Listen, Dashboard, Assets und Reports unsichtbar. Ein Zähler `done` schließt Fehlerausgänge aus; Ergebnisse ohne Ausgangs-ID zählen als erledigt. Fehlerhafte Moduleinstellungen erscheinen in `issues` nur als Modulnamen.
+
+## Geplant für Release Analyse: Asset-Aufbewahrung
+
+„Asset-Aufbewahrung“ in den Workflow-Eigenschaften: je Workflow eine Frist in ganzen Tagen oder „Unbegrenzt“. Standard ist „Unbegrenzt“ (keine automatische Löschung ohne bewusst gesetzte Frist). Die Einstellung betrifft Marathon-Datensätze, nie Mediendateien. Die Aktivitäts-Zeitfenster bleiben unverändert und filtern weiterhin nur die Ansicht.
+
+- Die Frist beginnt beim Eintritt in einen Endzustand (`done`, `failed`, `cancelled`), nicht beim Anlegen oder Ändern von Metadaten. Bei Wiederaufnahme ist das Asset nicht löschbar; bei erneutem Abschluss beginnt die Frist neu. Wartende, laufende und angehaltene Assets sowie Assets mit noch nicht endgültig beendeten Jobs bleiben erhalten.
+- Abgelaufene Asset-Datensätze samt Messwerten und zugehöriger Asset-Historie begrenzt und in kleinen Blöcken serverseitig bereinigen. Vor dem Löschen den Zustand erneut prüfen. Geteilte Job-Daten anderer Assets und die allgemeine Log-Aufbewahrung bleiben unberührt. Eine Verkürzung der Frist muss vor dem Speichern ausdrücklich auf die mögliche endgültige Löschung bereits abgeschlossener Einträge hinweisen.
+- Quellerkennung und Asset-Datensatz entkoppeln: Unveränderte Dateien im Watchfolder dürfen nach der Bereinigung nicht wieder als neue Assets erscheinen. Die Wiedererkennung einer tatsächlich geänderten Datei und die vorhandenen Stopp-Regeln dürfen sich dadurch nicht ändern.
+- Abnahme: Zwei Workflows mit verschiedenen Fristen; vor der Frist bleibt das abgeschlossene Asset sichtbar, danach greift nur die eigene Workflow-Frist. „Unbegrenzt“, laufende Assets, verbundene aktive Jobs, Mediendateien und die Wiedererkennung im Watchfolder bleiben unverändert.

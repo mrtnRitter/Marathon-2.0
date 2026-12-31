@@ -2,6 +2,16 @@
 
 Release B, Teil B5 (R6). Vorlage: `PROGRESS-MAM/AQC` (Prüftools, Prüfplanlogik); Marathon baut die Prüfungen selbst nach, Ergebnisse dürfen von AQC abweichen ([index.md](index.md), 1.1). FFE-Tafel (`reference_frame`) und erwartete Stille folgen im Release Analyse des Marathon-Nachbaus.
 
+## Zielvertrag für den nächsten Release Analyse
+
+Dieser Abschnitt beschreibt den geplanten Zielstand und ersetzt bei der Umsetzung die nachfolgende Beschreibung des bisherigen Prüfmoduls. Keine Übernahme alter Analyse-Ausgänge, Prüfpläne oder Berichtsformate erforderlich; der Release verarbeitet neue Assets.
+
+- Ein Messplan nutzt die vorhandene Preset- und Profilverwaltung. Profile legen Messumfang und Verfahren fest, keine Sollanforderungen. Die Ausgänge sind „Gemessen“ und „Fehler“; keine Ausgänge je Profil, keine automatische Auswahl eines Transcode-Profils. Das sichtbare Fragezeichen bleibt vorerst.
+- Befunde stehen direkt in `assets.metadata.analysis`, nicht in einem Freitextfeld und nicht nur im Job-Bericht. Der Messbericht im Asset-Detail ist eine Ansicht derselben Befunde. Ein nachfolgendes Modul bekommt die Daten über die vorhandenen Asset-Metadaten im Job. Der Server übernimmt Befunde vor der Weiterleitung, gemeinsam mit dem erfolgreichen Modulergebnis.
+- Die Metadaten erhalten **nur für diesen reservierten Bereich** verschachtelte, serverseitig validierte Daten. Der allgemeine Schreibvertrag für beliebige Schlüssel bleibt unverändert ([metadata.md](metadata.md)). Analyse befüllt nur fehlende Befundfelder der aktuellen Datei; sie überschreibt weder vorhandene Befunde noch sonstige Asset-Metadaten. Keine Zeichenkette mit eingebettetem JSON. Fehlende Werte werden nicht als `0`, `false` oder Stille ausgegeben.
+- Audio als Beispiel: `analysis.audio.tracks` ist eine Liste mit einem eigenen Objekt je Audiospur. Jedes Objekt trägt die explizite nullbasierte Audiospur-Kennung `track_index` (nicht den Index des Gesamtstreams). Beispiel für die zweite Audiospur: `track_index: 1`, `peak_dbfs: -58.2`. Einzelne Kanäle sind separat referenzierbar. Ein optionaler messmethodischer Befund wie `audible` ist ein eigenes Bool-Feld, kein Sollurteil; `peak_dbfs` allein entscheidet nicht über Hörbarkeit. Die UI zählt Spuren ab 1. Messdaten für Video und FFE analog nach Messart gruppieren; Einheiten stehen im Feldnamen oder im typisierten Messobjekt.
+- Befunde gelten für die gemessene Datei. Ein neu erzeugtes Asset übernimmt `analysis` nicht implizit. Ändert ein Modul die zugrunde liegende Mediendatei eines bestehenden Assets, darf dessen alter Befund nicht weiter als aktuell lesbar bleiben. Die Modulfehler „unlesbar“ oder „Messung abgebrochen“ sind keine fachlichen Ablehnungen.
+
 ## Baustein
 
 - `id = "analyse"`, Name „Analyse“, Kategorie „Medien“, Icon `shield-check`, `execution = "worker"`, `has_input = True`, `sort_order = 75`. Dateien unter `marathon/modules/analyse/`: `__init__.py` (Deskriptor, Prüfung, `prepare_job_settings`, `run`), `plan.py` (Profile, Prüfplan, Bewertung; reine Funktionen), `media.py` (ffprobe, Dekodieren über ffmpeg-Pipe), je Prüftool eine Datei. numpy ist erlaubt (Laufzeit und `.venv`).

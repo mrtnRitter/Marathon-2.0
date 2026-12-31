@@ -1,0 +1,208 @@
+
+# Mission-Log Marathon 2.0
+
+Laufendes Protokoll: Hier planen wir die Releases.
+
+- Ein Release ist ein kleiner, lauffähiger Schritt.
+- `[ ]` offen. Umgesetzte Punkte werden gestrichen, nicht abgehakt; die Historie liegt in Git.
+- Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
+- Prüfpläne für Martin stehen in `docs/approval.md`; alle neuen Prüfpläne kommen dorthin (Martin)
+- Abgeglichen mit dem Code: 24.12.2026
+
+---
+
+## Fahrplan
+Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht sich jedes Modul an, Detailänderungen folgen später (Martin).
+
+---
+
+## Geplant
+
+Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt. Entscheidungen: F = Martin, E = CodeZilla.
+
+Die gemeinsamen Regeln stehen in [Leitplanken](spec/index.md#11-ziel-rahmen-und-leitplanken), [Presets](spec/presets.md), [Profilen](spec/profiles.md) und im [UI-Regelwerk](spec/ui-rules.md). Der Fahrplan wiederholt sie nicht.
+
+### Release Analyse
+
+Nächster Release – geplant. Analyse misst den Ist-Zustand. Ein separates Modul entscheidet später über Sollwerte und Routing; ob das QC oder Wenn übernimmt, bleibt offen. Vorlagen: bestehende [Analyse](spec/analyse.md), `PROGRESS-MAM/AQC` und `PROGRESS-MAM/Transcoder`. Das sichtbare Fragezeichen bleibt vorerst; die Lupe bleibt für Suche vorgesehen.
+
+- [ ] Messplan und Profildialog auf Basis der vorhandenen Preset- und Profilverwaltung überarbeiten. **Vorschlag:** Tabelle „Messart | Profil“. Das Profil legt Messumfang und Verfahren fest, keine Sollwerte und kein „Muss scheitern“.
+- [ ] Bestehende Stream- und Tonverfahren als Messungen ausgeben; aus dem Transcoder Bildabtastung, Schwarzränder und Kanalvergleich ableiten. Bei `ffe_tafel` die AQC-Referenzmessung ergänzen: Referenzbild aus dem Preset-Ordner, Ähnlichkeit und Fundzeit statt Bestanden/Nicht bestanden. `silence_expected` ist Kontext für ein späteres Urteil; es unterdrückt keine Messung.
+- [ ] Typisierte Befundfelder direkt im Asset befüllen und vor der Weiterleitung speichern, siehe [Analyse-Zielvertrag](spec/analyse.md#zielvertrag-für-den-nächsten-release-analyse). Der sichtbare Messbericht verwendet dieselben Daten. Befunde sind dateigebunden; fehlende Werte bleiben fehlend.
+- [ ] Feste Ausgänge „Gemessen“ und „Fehler“; keine Profil- oder Sammelausgänge und keine Bild-/Ton-Priorität in Analyse. Die unveränderte Eingabedatei wird mit ihren Befunden weitergegeben. Spätere Routing-Regeln können Bild und Ton kombinieren und mehrere Regeln auf dasselbe Ziel führen.
+- [ ] Neues Analyse-Verhalten ohne Kompatibilitätsschicht für alte Analyse-Workflows einsetzen. Der Release verarbeitet neue Assets.
+- [ ] [Asset-Aufbewahrung pro Workflow](spec/workflows.md#geplant-für-release-analyse-asset-aufbewahrung) als getrenntes Paket umsetzen: Frist ab Abschluss, keine Mediendateien löschen, Watchfolder-Wiedererkennung erhalten.
+- [ ] Abnahme: Eine Testdatei mit Bild- und Tonbefunden liefert einen verständlichen Bericht auch ohne Folgemodul. Fehlende Tonspur und nicht lesbare Datei sind unterscheidbar. Eine nachfolgende Rendition erbt keine Master-Messwerte. Ein Folgemodul kann die Befunde ohne Auswertung des Berichtstextes lesen.
+
+Außerhalb dieses Releases: automatische Transcode-Auswahl, QC/Wenn und Reparaturen. Für die spätere FTP-Freigabe bleibt der Tonplan offen: beide Kanäle, keine Stille, kein Rauschen; „Stille erwartet“ ist dabei keine Ausnahme (bisher E18).
+
+### Release Modul „Wenn“ (Weiche)
+
+- [ ] Weiche nach Metadaten und Dateisystem, z. B. `ffe_tafel`, Kollektion, Präfix des Identifiers, `veritone_id` vorhanden, Datei vorhanden
+  - **E4** Regeln von oben nach unten: Feld, Bedingung (gleich, beginnt mit, enthält, vorhanden, leer), optional ohne Groß-/Kleinschreibung; je Regel ein Ausgang plus „Sonst“; die erste passende Regel gilt
+  - **E29** Bedingungen auf Metadaten (E4), Listen (E28) und Dateisystem („Datei vorhanden“); je Regel ein Ausgang plus „Sonst“. Die Bedingung „steht auf Liste“ kommt mit dem Release Modul „Liste“ (CodeZilla)
+  - **E5** Beispiel Clip ohne Veritone-ID: Weiche „`veritone_id` vorhanden“ → nein → Warten → zurück zur Weiche; die ID ergänzt die wiederholte Suche (F9)
+
+### Release Modul „Liste“
+
+- [ ] Benannte Liste für alle Workflows: Assets auf eine Liste setzen, Liste als Quelle, Bedingung „steht auf Liste“ im Wenn-Modul (Martin)
+  - **F3** Zweck – zum Ansehen und zum Übergeben an andere Workflows oder Module (Sammeln); Beispiel: 200 Restores scheitern am fehlenden Band, genau diese Assets sammeln, Band einlegen, nur sie neu restoren; Listen erlauben weitere Sortierungen: eine große Suche, dann mehrfach filtern über Weichen in verschiedene Pfade
+  - **E28** Modell – benannte Liste in der Datenbank, für alle Workflows; Einträge mit Asset-Bezug oder Schlüssel und Status; Module „Auf Liste setzen“, Liste als Quelle und Bedingung „steht auf Liste“ im Wenn-Modul; der Interpreter füllt eine Liste aus Excel, CSV oder JSON (ersetzt E6, E7)
+  - **F11** FTP – zweiter Durchgang: Ausgabeordner als Quelle (Fileingest, manuell), Analyse und Kopieren; welche Clips schon auf dem FTP sind, hält eine Liste fest (auf Liste „fertig“ und Datei vorhanden → Analyse → separater Entscheider gibt frei → Kopieren → Eintrag „auf FTP“); beliebig wiederholbar ohne Dubletten, auch aus einem anderen Workflow
+  - **E20** Test-Modus – eigener Workflow mit Liste als Quelle und ohne ausliefernde Module; keine Wirkung auf die Produktion
+  - Anwendungsfälle: FFE-Liste als Bedingung (F4), Zielordner je Kollektion, Testliste als Quelle (E20), Liste „auf FTP“ (F11)
+
+### Release Modul „Interpreter“
+
+- [ ] Liest externe Dateien (Excel, CSV, JSON), füllt daraus eine Liste und speist die Werte als Bedingung ins Wenn-Modul ein (Martin)
+  - **F4** Beispiel FFE: „Name ist Element von Liste FFE“ → Merge mit Preset „ffe_filmtafel“ → Transcode (Release Merge); setzt `ffe_tafel` (Vorlage: FFE-Abgleich im alten Marathon)
+  - **E18** (Teil) „Stille erwartet“ ist das Metadatum `silence_expected`, gesetzt über Interpreter und Wenn-Modul nach Kollektion und Identifier-Präfix (Vorlage: `expected_silence`/`silent_clips`)
+  - `silence_expected` beschreibt eine Erwartung, keinen Befund; Transcode wertet sie nicht aus (Martin). Die neue Analyse misst unabhängig davon; die spätere Entscheidung kann das Metadatum berücksichtigen.
+
+### Release Modul „Fileingest“
+
+- [ ] Quelle, die einmal mit dem Workflowstart oder manuell einen Ordner einliest und Assets erzeugt; sie bekommt keine Assets
+  - **F5** Vorarbeiten (vorhandene Master und Proxys) erfasst der Fileingest; ersetzt „Datei finden nach Muster“ (Vorlage: `ingest-master`, `ingest-proxy` über die DEFA-ID)
+  - Ausgabeordner als Quelle für einen zweiten FTP-Durchgang (F11)
+
+### Release Prioliste nach Metadaten
+
+Erweiterung der bestehenden Prioliste.
+
+- [ ] Reihenfolge je Modul nach Metadatum (z. B. Kollektion; Vorlage `res/priority.txt`), Metadaten je Eintrag bearbeiten
+  - **E11** Einträge sind Werte eines gewählten Metadatums (z. B. `collection`); nicht aufgeführte Werte folgen nach Eingangszeit; je Modul eine Prioliste über den bestehenden Datenausgang
+- [ ] Das Modul Prioliste bekommt einen Eingang und wirkt als Filter: Alle Assets gehen hinein, werden nach der Prio neu sortiert und gehen in neuer Reihenfolge hinaus (Martin)
+  - Offen: Verhältnis zu E11 (Prioliste je Modul über den Datenausgang), geklärt bei der Überarbeitung des Moduls
+- [ ] „Bearbeiten“ und „Entfernen“ nur als Symbol (Martin)
+
+### Release Modul „API“
+
+Vorlagen: `PROGRESS-MAM/ES-Search`, `TOOLBOX`, altes Marathon (`core/editshare.py`, `veritone.py`).
+
+- [ ] Baustein „API“ mit Adaptern je System im Kern: EditShare, Veritone und „REST allgemein“ für fremde Systeme; Anbindungen unter Einstellungen → „Anbindungen“ (E24)
+  - **E24** Zugangsdaten – Ort und Rechte – Einstellungen → neuer Abschnitt „Anbindungen“ (EditShare, Veritone, später ARK), nur für Admins wie SMTP, nur in der Datenbank; der Worker erhält sie nur mit dem Job, speichert sie nicht und schreibt sie nie ins Log
+- [ ] Preset bzw. Variante „EditShare“ mit der Aktion „Felder lesen“ (EditShare-Feld → Metadatum) oder „Felder schreiben“ (Muster → EditShare-Feld); Feldliste, Zuordnung und „Clip finden über“ im Preset
+  - Anwendungsfall: EditShare-Feld `39d 10 Mbit Proxy Path` mit dem Pfad des Proxys setzen
+- [ ] Preset „Veritone – Felder lesen“
+- [ ] Fehler beim Schreiben: Versuchsregel, danach „Fehler“
+  - **E23** Versuchsregel, danach Ausgang „Fehler“; im Workflow führt „Fehler“ über Warten zurück zum Modul (wie das alte Wiederholen je Zyklus), wiederholte Fehler stehen im Modul-Log
+- Entschieden: ein Baustein „API“; je System ein Adapter im Kern (EditShare, Veritone, dazu „REST allgemein“ für fremde Systeme); die spezifische Ausprägung ist ein Preset bzw. eine Variante; ersetzt „ein Baustein je System“ (Martin, Schnitt CodeZilla)
+- Entschieden: Prüfen übernimmt das nachgeschaltete Wenn-Modul (F10); die Suche ist ein eigener Quellbaustein ohne Eingang auf denselben Adaptern (CodeZilla)
+
+### Release Quelle „EditShare-Suche“
+
+Vorlagen: `PROGRESS-MAM/ES-Search`, Searcher, altes Marathon (`update-index`; `core/search.py`, `veritone.py`, `index.py`). Nutzt die Adapter aus dem Release Modul „API“.
+
+- [ ] EditShare-Suche ∩ Veritone (Barcode = Identifier in derselben Kollektion); legt je Clip ein Asset mit Metadaten an (`clip_id`, Identifier, Titel, Kollektion, `veritone_id`, Masterdateien mit Hash, Größe und Bändern) und erkennt schon erfasste Clips an der `clip_id`
+  - **F8** Zeitpunkt – eigener Zeitplan, bei jedem Workflow-Lauf (auch nach Zeitplan) und manuell
+  - **F9** wiederholte Suche – wie heute
+  - **F10** unvollständige Metadaten – Suche wie heute (der Searcher ist Vorlage), sie liefert leere Felder; ein nachgeschaltetes Wenn-Modul prüft die kritischen Metadaten und gibt die Assets frei
+  - **E21** Umfang – Kollektionen als Einstellung der Quelle; Kriterien und Feldzuordnung wie `core/search.py` und `core/index.py`; je neuer `clip_id` ein Asset, eine vorhandene `clip_id` (auch erledigt) ergibt kein neues Asset
+
+### Release Modul „Letzte Prüfung“
+
+Vorlagen: altes Marathon (`send-to-ftp`; `core/ftpcheck.py`).
+
+- [ ] Prüft je Asset neu in EditShare und Veritone, z. B. vor dem FTP
+  - **E22** Kriterien wie alt (genau ein EditShare-Clip, Kollektion, Identifier, Titel und Veritone-ID wie in den Metadaten, Identifier eindeutig in der Kollektion, Barcode genau ein Veritone-Asset); Ausgänge „Bestanden“, „Nicht bestanden“, „Fehler“ (Dienst nicht erreichbar)
+  - FTP-Durchgang siehe F11
+
+### Release Modul „Restore (ARK)“
+
+Vorlagen: `PROGRESS-MAM/ES-Restore`, `ES-ARK-API`, altes Marathon (`core/restore.py`, README „Restore-Sammeljobs“).
+
+- [ ] Sammeljobs im Kern: Ein Modul fasst wartende Assets nach einem Schlüssel zu einem Job zusammen; Ergebnisse je Asset schon während des Jobs (alt: Teilberichte)
+- Entschieden: Baustein „ARK Restorer“, aufgesetzt als universeller Restore-Baustein, der über eine API Daten von LTO herstellt; die Besonderheiten von EditShare ARK (große Jobs, Bandsperren) liegen im ARK-Teil; eine allgemeine Ableitung erst, wenn andere Restore-Systeme bekannt sind (Martin)
+- [ ] Baustein „Restore (ARK)“: kleine Sammeljobs nach Hauptband, Anzahl und Größe aus dem Preset; Hauptbänder laufender Jobs sind gesperrt; ein Versuch je Asset; vollständig, wenn jede Datei restauriert und so groß wie in EditShare ist
+  - **F12** Jobs – große Jobs lohnen sich nicht; 2 kleine Jobs, weil es 2 Laufwerke gibt
+  - **E30** Jobs – nur kleine Sammeljobs; Anzahl gleichzeitiger Jobs und Dateien je Job kommen aus dem Preset (z. B. 2 × 50); keine Höchstzahl im Kern
+  - **E25** Bandauswahl – im Baustein; der Kern liefert die wartenden Assets mit Metadaten und die Sammeljob-Schnittstelle
+  - **E26** Datei des Assets – nach dem Restore der Clip-Ordner; aufgeräumt wird mit dem Baustein „Löschen“ (Datei oder Ordner des Assets)
+  - **E27** Stopp – Stopp bricht den laufenden ARK-Auftrag ab, soweit die ARK API es erlaubt; bei Pause läuft er zu Ende wie jeder Job
+- [ ] Speicherreserve, Stillstand und gesperrte Bänder regelt der Baustein wie ES-Restore heute
+
+### Release Modul „Mail senden“
+
+- [ ] Modul, das aus einem Workflow eine Mail versendet; nutzt den zentralen Mailversand (Martin)
+  - Offen: Empfänger, Betreff und Inhalt (z. B. mit Metadaten), Versand je Asset oder gesammelt
+
+### Release Modul „Merge“
+
+Eigener Release, später, keine Prio (Martin). Vorlage: `PROGRESS-MAM/Transcoder` (Abschnitt „Merge und Timecode“, FFE-Regeln im Marathon-Adapter).
+
+- [ ] Neues Modul „Merge“: macht aus mehreren Quellen einen Stream; dieser geht in Transcode als Quelle, Transcode speichert ihn als Datei (Martin)
+  - Vorschlag: Merge schreibt keine Datei, sondern legt die Zusammenstellung (Segmente in Reihenfolge) am Asset ab; Transcode rendert sie in seinem einen ffmpeg-Lauf (wie `merge` im Transcoder). Segmente: Datei, Schwarzbild mit Sekunden, die Quelle selbst. Ausgänge „Erfolg“, „Abgelehnt“ (Segment fehlt, mehrdeutig oder passt nicht), „Fehler“
+  - Offen: Merge allgemein (Segmente frei im Preset) oder nur FFE; Assets ohne `ffe_tafel` (durchreichen oder Weiche über das Wenn-Modul)
+- [ ] FFE-Filmtafel: Merge liest `ffe_tafel` (FFE-Tafel bzw. Referenzclips); bei `true` Tafel-Clip + 1 s Schwarz + Film, der Film beginnt beim alten Start-TC (Vorlage: 9 s Tafel + 1 s Schwarz = 10 s vor dem Film); daraus entsteht im Transcode der neue Master mit FFE-Tafel
+  - **E13** Referenzdateien – Tafel-PNG und FFE-Clips liegen in einem Ordner auf einer Freigabe, der im Preset steht; der Worker liest sie dort; angepasst: der Ordner steht im Merge-Preset (CodeZilla)
+  - Auswahl wie Vorlage: genau der FFE-Clip mit Bildgröße und fps der Quelle; keiner oder mehrere → „Abgelehnt“; Segmente ohne Ton → Stille
+  - Vorlage: `silence_expected` zusammen mit `ffe_tafel` → „Abgelehnt“ zur manuellen Prüfung; ist das Interlacing für den neuen Master unklar, „Abgelehnt“ ohne Rendern
+  - **E14** eigenes Asset über den Ausgang „Neuer Master“ mit kopierten Metadaten (wie „Original“ beim Kopieren); der Proxy läuft über „Erfolg“ und trägt den Restore-Master als `restore_master` für Löschen oder Verschieben nach der Analyse
+  - E14 angepasst: „Erfolg“ ist der Ausgang des jeweiligen Profils; der neue Master ist ein Ausgang mit Master-Profil statt eines festen Ausgangs „Neuer Master“ (CodeZilla)
+  - **F6** Prüfungsablage – der Restore-Master wartet vor einer Weiche, ein separater Entscheider gibt sie anhand der Messwerte frei, dann Löschen; alte Master sammeln = Löschen durch Verschieben ersetzen; Aufräumen von Hand oder mit einem eigenen Flow
+  - Anwendungsfall: Interpreter/Wenn setzt `ffe_tafel` (F4) → Merge (Preset „ffe_filmtafel“) → Transcode (Ausgänge Proxy und Master) → Analyse mit Referenzbild (Release Analyse)
+
+### Release Modul „Reports“
+
+Niedrige Priorität, ganz hinten (F1).
+
+- [ ] **F1** ein Modul „Reports“ als Sammler für Assets und deren Status, dazu die Seite „Reports“
+- [ ] Berichte: Tagesbericht (Zahlen je Stufe und Kollektion, FTP), Detailbericht je Stufe mit den Fehlern je Asset und den häufigsten Analyse-Kriterien, Fehlerlisten von Suche, Abgleich und Ingest (Vorlage: Berichte des alten Marathon)
+
+## Backlog
+
+### Assets und Daten
+
+- [ ] Assets hinzufügen: manuell und einfacher Listenimport
+  - Über ein Modul oder die Workflow-Ansicht, nicht über die Asset-Liste des Workflows (Martin)
+- [ ] Asset-Aktionen im Workflow und in der Asset-Ansicht: Nach oben, Abbrechen, Anhalten/Freigeben, Entfernen
+- [ ] Allgemeine Job-/Log-Aufbewahrung getrennt von der Asset-Aufbewahrung klären: Größenordnung, Frist und blockweise Bereinigung.
+
+
+### Reports
+
+- [ ] Reports ausbauen: weitere Filter und Kennzahlen
+
+### Worker
+
+- [ ] Workereinstellungen: Oberfläche überarbeiten und Rangfolge der Bedingungen klären (Martin)
+  - Erst nach Inbetriebnahme von Prod: Dev nimmt keine Worker-Clients an, die Einstellungen lassen sich erst dort wieder ansehen (Martin)
+  - Stand: Reihenfolge Zeitplan, dann Programme, dann Leerlauf; der Leerlauf zählt nur, wenn der Zeitplan es erlaubt und kein gesperrtes Programm läuft
+  - Offen: was an der Oberfläche geändert wird und ob die Rangfolge so bleibt (Martin)
+
+### Zugang und Sicherheit
+
+- [ ] Ausgeblendete Preset-Einstellungen: Die Graphdaten eines Workflows (`GET …/graph`) enthalten deren Werte weiterhin für alle mit Leserecht; die Oberfläche zeigt sie Nutzern nicht. Eine Bereinigung braucht auch die Prüfung der Einstellungen in der Oberfläche (fehlende Pflichtwerte) (CodeZilla, aus E67)
+- [ ] Sperren in den Moduleinstellungen bei stillem Neuladen der Preset-Liste: Liefert der Preset-Stand eines noch nicht gespeicherten Moduls 404, während die Liste im Hintergrund neu lädt, kann kurz „Preset wurde gelöscht.“ erscheinen, und die Einstellungen sind frei. Der Server setzt Sperren beim Speichern durch, ausgeblendete Werte sind für Nutzer schon gefiltert (E67); `use_data` meldet das stille Neuladen nicht als laufend (CodeZilla, aus T8c)
+- [ ] „Preset aktualisieren“ und „Profil aktualisieren“ senden keinen erwarteten Stand: Ändert jemand das Preset oder Profil zwischen dem Laden der Liste und dem Speichern, überschreibt der Editor diese Änderung. Abhilfe wäre ein erwarteter Stand im `PUT` mit `409` bei Abweichung (CodeZilla, aus T9c1)
+- [ ] Warnzeichen am Modul für ungespeicherte Entwürfe: Nach einem Preset-Wechsel oder einer Übernahme im Editor und bei neu eingefügten Modulen fehlen bis zum Speichern die Graphdaten des Presets; das Warnzeichen am Modul erscheint dann erst nach dem Speichern, die Meldungen in den Moduleinstellungen sind vorhanden (CodeZilla, aus T9d)
+- [ ] Einstellungen → Mailversand: Schließt man das Popup ohne neue Anmeldung, erscheint „Microsoft 365 verbunden“, solange schon eine Verbindung besteht; die Meldung sollte nur nach einer neuen Anmeldung kommen (CodeZilla, aus der Sachprüfung C1)
+- [ ] Anbindung an übergeordnetes Ökosystem (SSO / Landingpage mit Tool-Übersicht ohne zweiten Login in Marathon; nutzt `AuthProvider` und `users.external_subject` aus dem Release Zugang & Nutzer)
+  - Offen: Übernimmt der übergeordnete Server nur den Login oder auch mehrere Instanzen/Mandanten?
+- [ ] Geführte Ersteinrichtung: Der erste Admin hinterlegt seine E-Mail-Adresse und erhält darüber den Code; der Zugang über das Konto „Server“ per `admin-code` bleibt
+  - Erst nach Klärung des Mail-Wegs (SMTP, Graph API) und nach wichtigeren Releases
+- [ ] Öffentlicher Zugang aus dem Internet (HTTPS im LAN kommt mit Release HTTPS)
+  - Offen: Übernimmt den Zugang von außen ein übergeordneter Server / Reverse-Proxy?
+- [ ] Papierkorb auch für Nutzer, aber nur mit deren Elementen; der Papierkorb des Admins zeigt alles (Martin)
+  - Stand: Seite und Schnittstelle des Papierkorbs sind nur für Admins freigegeben
+
+### Medien
+
+- [ ] Reparaturmodule: Ton belegen (hörbare Kanäle, Dubletten), schwarze Ränder entfernen, Deinterlacing mit Analyse; Transcode repariert nichts (Martin; Vorlage: Fixes im `PROGRESS-MAM/Transcoder`)
+- [ ] Bildrate wandeln: eigenes Modul, erst bei Bedarf (Martin)
+
+### Dateiserver
+
+- [ ] Datei-Dialog unter Windows: Die Anmeldung an den Dateiserver liegt außerhalb des Zeitlimits von 10 s; ein hängender Server lässt den Dialog länger warten (bestand schon vor dem Release Dateiserver-Zugang & Feinschliff)
+- [ ] Datei-Dialog unter Linux: Eine fehlende Freigabe meldet „nicht lesbar“ (502) statt „nicht gefunden“ (404), weil der Helfer „nicht gefunden“ und „nicht erreichbar“ nicht unterscheidet
+- [ ] Linux: Ein Passwort mit Zeilenumbruch lässt sich nicht einhängen (der Helfer liest Benutzername und Passwort zeilenweise); die Prüfung der Zugangsdaten lässt Zeilenumbrüche bisher zu
+- [ ] Linux-Scan: Während des ersten Einhängens (bis 45 s) sendet der Worker noch keine Lebenszeichen; der Server kann den ersten Scan abbrechen, der nächste läuft mit bestehendem Einhängepunkt
+- [ ] Einstellungen → Dateiserver → Bearbeiten: „Passwort löschen“ wird ein rotes Papierkorb-Symbol hinter dem Auge-Symbol; heute ist der Knopf größer als der Text (Martin)
+- [ ] Windows: Dateiserver hinzufügen, erste Anmeldung gelingt, Verbindung löschen, erneut anmelden → „Zugriff verweigert“ (Fehler 5) (Martin)
+  - Vorschlag: Ursache im Log prüfen; beim Löschen die von Marathon aufgebaute Sitzung zum Server trennen und vor einer neuen Anmeldung eine verbliebene Sitzung abbauen (Windows hält die alte Anmeldung je Server)
+  - Offen: welcher Weg gilt, klären wir mit dem Log (Martin)
+
+### Änderungen Martin (diesen Bereich immer im Doc belassen!)
+
+Eingang für neue Punkte; einsortierte Punkte tragen den Vermerk „(Martin)“.
+. 
