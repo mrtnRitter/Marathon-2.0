@@ -7,7 +7,6 @@ Laufendes Protokoll: Hier planen wir die Releases.
 - `[ ]` offen. Umgesetzte Punkte werden gestrichen, nicht abgehakt; die Historie liegt in Git.
 - Architektur & Vertrag: `docs/spec/` (Einstieg `docs/spec/index.md`); Hinweise für Co-Agenten: `AGENTS.md`
 - Prüfpläne für Martin stehen in `docs/approval.md`; alle neuen Prüfpläne kommen dorthin (Martin)
-- Marathon 2.0 assimiliert alle bestehenden Tools (Searcher, Restorer, Transcoder, AQC u. a.) als eigene Module; die Tools und Marathon 1 sind nur Vorlagen, übernommen werden die Erkenntnisse, nicht der Code. Abweichende Ergebnisse sind zulässig, solange Marathon 1 produktiv läuft (Martin; Regel in `docs/spec/index.md`, 1.1)
 - Abgeglichen mit dem Code: 24.12.2026
 
 ---
@@ -21,82 +20,20 @@ Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht 
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt. Entscheidungen: F = Martin, E = CodeZilla.
 
-### Anmeldung & Nutzer – Entscheidungen
+Die gemeinsamen Regeln stehen in [Leitplanken](spec/index.md#11-ziel-rahmen-und-leitplanken), [Presets](spec/presets.md), [Profilen](spec/profiles.md) und im [UI-Regelwerk](spec/ui-rules.md). Der Fahrplan wiederholt sie nicht.
 
-- **F96** Anmeldung – Admin-Code nur unter `/login?admin-code`, Test-Dummy nur unter `/login?test-dummy`; die Konsole nennt die vollständige Adresse aus `proxy.public_url` (Martin)
-- **F97** Anmeldung – „Neuen Code senden“ und „Andere Adresse“ sind normale Knöpfe statt oranger Textlinks (G4, H1) (Martin)
-- **F98** Name – ein Feld „Name“ nach Schema „{Vorname} {Nachname}“, genau zwei Teile; Abfrage bei der ersten Anmeldung; Admins ändern Name und E-Mail im Konto-Panel; nur freigegebene Domains (Martin)
-- **F99** Teilen – Vorschläge per Wortanfang von Vorname, Nachname oder E-Mail; Vorname vor Nachname vor E-Mail (Martin)
-- **F100** Nutzer – Tabelle wie die Presets: Name bzw. Doppelklick öffnet das Konto-Panel; „Status“, „Aktionen“ und „Details“ entfallen; Leiste „Einladen“, „Eigenschaften“, „Sperre aufheben“, „Abmelden“, „Löschen“ (Martin)
-- **F101** Sitzungen – parallel in mehreren Browsern erlaubt, kein automatisches Beenden; „Verbindungen“ als Tabelle mit Mehrfachauswahl und einem „Abmelden“ darunter (Martin)
-- **F102** Einladen – Adressen mit „;“ getrennt, Mail mit Knopf „Einladung annehmen“ zur Anmeldeseite mit vorausgefüllter Adresse (Martin)
-- **F103** Mails – HTML im Stil von Marathon, Code in eigener Zeile, keine Serveradresse in der Fußzeile (Martin)
-- **E105** Gerät – „{Browser} · {System}“ aus Client Hints, sonst aus dem User-Agent; Windows 11 nur über Client Hints (Chromium) erkennbar, Comet meldet sich wie Chrome
-- **E106** Sitzungen – „Zuletzt aktiv“ höchstens alle 5 Minuten aktualisiert – vorher nur bei der Verlängerung, also etwa alle 36 Tage
-- **E107** Einladen – nur freigegebene Domains, kein Konto vorab, bestehende Konten übersprungen, Trenner auch „,“ und Zeilenumbruch, höchstens 50 – dieselbe Regel wie beim Bearbeiten
-- **E108** Nutzer – „Eigenschaften“ statt „Details“ und „Abmelden“ statt „Alle abmelden“ – H3, wie bei Workflows
-- **E109** Nutzer – Name und E-Mail von „Server“ und Test-Dummy sind fest – Systemkonten
-- **E110** Nutzer – Domain nur bei geänderter E-Mail prüfen; doppelte Adresse abgelehnt
-- **E111** Einladung – Link in der HTML-Fassung nur als Knopf, die Textfassung nennt ihn – Serveradresse möglichst wenig sichtbar (F103)
-- **E112** Name – Abfrage, solange der Name leer ist; `PUT /auth/me` nur bei leerem Namen – sonst ändern nur Admins
-- **E113** Name – Teile aus Buchstaben, innen `-` oder `'`, Leerraum normalisiert, höchstens 100 Zeichen
-- **E114** Nutzer – eine geänderte E-Mail macht offene Codes der alten Adresse ungültig, Sitzungen bleiben – sonst könnte ein alter Code ein neues Konto anlegen
+### Release Analyse
 
-### Bug Report & Nachtrag Anmeldung – Entscheidungen
+Nächster Release – geplant. Analyse misst den Ist-Zustand. Ein separates Modul entscheidet später über Sollwerte und Routing; ob das QC oder Wenn übernimmt, bleibt offen. Vorlagen: bestehende [Analyse](spec/analyse.md), `PROGRESS-MAM/AQC` und `PROGRESS-MAM/Transcoder`. Das sichtbare Fragezeichen bleibt vorerst; die Lupe bleibt für Suche vorgesehen.
 
-- **F104** Mails – kein Hintergrund außerhalb der dunklen Karte, zentriertes Logo wie auf `/download` statt „marathon“, keine Fußzeile (ändert F103) (Martin)
-- **F105** Anmeldung – „Andere Adresse“ heißt „Zurück“ (ändert F97) (Martin)
-- **F106** Nutzer – ein Admin kann sich nicht selbst zum Nutzer machen, nur ein anderer Admin oder „Server“ (Martin)
-- **F107** Name – Hinweis ohne „z. B. …“ (Martin)
-- **F108** Bug-Report – drei Fragen: „Was wolltest Du machen?“, „Was hast Du erwartet?“, „Was ist passiert?“; Absender mit Name und E-Mail (Martin)
-- **F109** Nutzer – letzter Admin ist immer „Server“; jeder andere Admin kann herabgestuft oder gelöscht werden; „Server“ bekommt eine E-Mail-Adresse, änderbar durch Admins und „Server“, Name fest (ändert E109) (Martin)
-- **F110** Bug-Report – ohne Admin und ohne Adresse bei „Server“ kein Versand, roter Hinweis im Formular (Martin)
-- **F111** Einstellungen – „Testmail an“ wird nie gespeichert oder vorbelegt und nach dem Versand geleert (Martin)
-- **F112** Nutzer – „Verbindungen“ ohne „Angemeldet“, Aktivität als „vor x Min …“ gedimmt in der zweiten Zeile (Martin)
-- **E115** Mails – Logo als Inline-Anhang (PNG) – SVG und Bilder von der internen Adresse zeigen Mailprogramme nicht zuverlässig
-- **E116** „Server“ – die hinterlegte Adresse ist kein Anmeldeweg – sonst käme jeder mit Zugriff auf dieses Postfach als Admin hinein
-- **E117** „Server“ – Domain-Regel wie bei anderen Konten, Adresse darf leer sein und auch einem anderen Konto gehören
-- **E118** Bug-Report – Versand innerhalb der Anfrage, eine Mail an alle Empfänger; Fehler sichtbar, Eingaben bleiben – ein Report soll nicht still verloren gehen
-- **E119** Bug-Report – „Senden“ braucht Betreff und mindestens eine Antwort
-- **E120** Bug-Formular – Beschriftung über dem Feld statt daneben – die Fragen passen nicht in die Beschriftungsspalte
+- [ ] Messplan und Profildialog auf Basis der vorhandenen Preset- und Profilverwaltung überarbeiten. **Vorschlag:** Tabelle „Messart | Profil“. Das Profil legt Messumfang und Verfahren fest, keine Sollwerte und kein „Muss scheitern“.
+- [ ] Bestehende Stream- und Tonverfahren als Messungen ausgeben; aus dem Transcoder Bildabtastung, Schwarzränder und Kanalvergleich ableiten. Bei `ffe_tafel` die AQC-Referenzmessung ergänzen: Referenzbild aus dem Preset-Ordner, Ähnlichkeit und Fundzeit statt Bestanden/Nicht bestanden. `silence_expected` ist Kontext für ein späteres Urteil; es unterdrückt keine Messung.
+- [ ] Strukturierte Messwerte für Folgemodule und als sichtbaren Messbericht im Asset-Detail bereitstellen. Werte an die gemessene Datei binden (z. B. Master ≠ Rendition); Einheit, Spur/Kanal und Zeitbezug ausgeben, wo sie für das Verständnis nötig sind. Fehlende Spur bzw. fehlender Messwert sind keine Nullwerte und nicht automatisch technische Fehler.
+- [ ] **Vorschlag:** feste Ausgänge „Gemessen“ und „Fehler“; keine Profil- oder Sammelausgänge und keine Bild-/Ton-Priorität in Analyse. Die unveränderte Eingabedatei wird mit ihren Befunden weitergegeben. Spätere Routing-Regeln können Bild und Ton kombinieren und mehrere Regeln auf dasselbe Ziel führen.
+- [ ] Kompatibilität klären: bestehende Prüf-Workflows bis zur bewussten Umstellung unverändert ausführen und alte Berichte lesbar halten. „Bestanden“/„Nicht bestanden“ nicht automatisch auf „Gemessen“ legen. Übergang vor FTP oder Löschen ausdrücklich absichern.
+- [ ] Abnahme: Eine Testdatei mit Bild- und Tonbefunden liefert einen verständlichen Bericht auch ohne Folgemodul. Fehlende Tonspur und nicht lesbare Datei sind unterscheidbar. Eine nachfolgende Rendition erbt keine Master-Messwerte. Bestehende Freigabepfade ändern sich nicht stillschweigend.
 
-### Module – übergreifende Entscheidungen
-
-- **E2** Metadaten – Schlüssel – `snake_case`: `clip_id`, `identifier`, `title`, `collection`, `veritone_id`, `masters`, `ffe_tafel`, `silence_expected`, `restore_master`
-- **E24** Zugangsdaten – Ort und Rechte – Einstellungen → neuer Abschnitt „Anbindungen“ (EditShare, Veritone, später ARK), nur für Admins wie SMTP, nur in der Datenbank; der Worker erhält sie nur mit dem Job, speichert sie nicht und schreibt sie nie ins Log
-- **F2** Bestand – kein Bestand aus Marathon 1; nichts darf den Stand von Marathon 1 überschreiben
-- **E31** Schutz – Marathon 2.0 schreibt nie in Felder, Dateien oder Aufträge, die Marathon 1 nutzt; schreibende Module gegen EditShare, Veritone und ARK laufen bis zur Inbetriebnahme nur gegen Testfelder oder bleiben ausgeschaltet
-- **F71** Teilen – Presets und Profile teilen nur Besitzer und Admins, nur „Verwendung“; Weiterteilen entfällt ohne Abwärtskompatibilität; ein Workflow geht nur an Empfänger, die alle seine Presets und Profile verwenden dürfen (Regel W); Duplizieren ab „Bearbeitung“ (Martin)
-- **E72** Teilen – aus dem Standard-Preset darf jeder ableiten, dem es freigegeben ist – sonst könnten Nutzer keine Presets mehr anlegen
-- **F72** Presets – ein Preset darf leere Pflichtfelder und Ausgänge ohne Profil haben; „Neues Preset anlegen“ und „Preset aktualisieren“ sperren dafür nicht (Martin)
-- **F73** Editor – gelöschtes oder nicht mehr freigegebenes Preset am Modul: Auswahl aus den für den Nutzer freigegebenen Presets (keins → gesperrt mit „Preset wählen“), „Neues Preset anlegen“ mit den aktuellen Werten auf Basis des Standard-Presets, der Name des gelöschten Presets ist frei; die Einstellungen bleiben bis dahin ausgegraut (Martin)
-- **F74** Teilen – Freigaben lassen sich wieder entziehen: Entzug einer Preset- oder Profilfreigabe und Besitzerwechsel wirken sofort, verletzende Workflow-Freigaben entfallen nach Rückfrage; Workflows, Presets, Profile und alle teilbaren Elemente werden gleich behandelt; ersetzt E77 (Martin)
-- **F75** Editor – Knopf „Preset aktualisieren“/„Neues Preset anlegen“ im Panelkopf links von „Schließen“, „Profil bearbeiten“ ebenso mit „Zurück“ links; orange nur, wenn klickbar; Hauptmenüleiste gesperrt, solange Moduleinstellungen offen sind; H1 für Panelköpfe verfeinert (Martin)
-- **F76** Editor – beim Öffnen der Einstellungen wandert das Modul einmal in die Mitte zwischen den Seitenleisten (Martin)
-- **F77** Teilen – Tooltip und Meldung „Dieser Besitzer kann nicht geändert werden“ statt „Einträge von „Server“ behalten ihren Besitzer“ (Martin)
-- **E79** Presets – formal ungültige Werte sperren weiter (Regel des Preset-Panels); Profile unverändert – leer ist erlaubt, falsch nicht
-- **E80** Editor – bei offenen Moduleinstellungen sind „Speichern“, „Verwerfen“, „Starten“/„Pause“ und „Abbrechen“ gesperrt, die Reiter bleiben; „Überwachen“ unverändert – Schließen ist ein Klick, der Moduswechsel hat eigene Schutzregeln
-- **E81** Editor (Knopf ersetzt durch F79) – neuer Knopf „Schließen“ im Panelkopf, wirkt wie ein Klick auf die freie Fläche; auf der Profilseite verwirft er den Entwurf wie „Zurück“; Titel bleibt „Profil bearbeiten“ – der Kopf braucht ein Ende rechts (H1)
-- **E82** Teilen – Rückfrage als Seite im Teilen-Panel mit Vorschau über einen zurückgerollten Probelauf; Hinweis „nicht mehr freigegeben“ am Modul des Workflow-Besitzers – dieselbe Logik für Vorschau und Speichern, nur ein Seitenpanel (B1)
-- **E83** Teilen – Einträge im Besitz des geschützten Kontos „Server“ gelten als Einträge von „Server“ – das Konto ist im Teilen-Dialog nicht wählbar
-- **E84** Editor – Zentrieren in 300 ms ohne Zoomänderung, auch beim Modulwechsel und in „Überwachen“ – ruhiger Übergang
-- **F78** Module – ein Klick auf den Namen eines Presets oder Profils wählt genau diese Zeile und öffnet sie, wie ein Doppelklick (Martin)
-- **F79** Editor – „Verwerfen“ ersetzt „Schließen“ im Panelkopf; aktiv nur bei ungespeicherten Änderungen, setzt die Einstellungen auf den zuletzt gespeicherten Stand zurück; geschlossen wird per Klick in den Editor (Martin)
-- **E85** Editor – ein seit dem letzten Speichern eingefügtes Modul gilt mit dem Stand beim Einfügen als gespeichert – sonst gäbe es für neue Module nichts zum Zurücksetzen
-- **E86** Editor – „Verwerfen“ im Panel setzt Einstellungen, Name und Beschreibung des Moduls zurück und verwirft den Entwurf von „Presetname“/„Beschreibung“; Position, Größe, Sperre und Verbindungen bleiben, entfernte Verbindungen stellt „Verwerfen“ der Hauptmenüleiste wieder her – ein Preset-Wechsel ändert auch Name und Beschreibung; Verbindungen gehören zum Graphen, nicht zu den Einstellungen
-- **E87** Editor – „Verwerfen“ auch auf „Profil bearbeiten“: setzt Profilname und Werte auf den geladenen Stand zurück und bleibt auf der Seite – derselbe Panelkopf, „Zurück“ bleibt die Navigation
-- **F80** Profile – „Speichern“/„Anlegen“ auf der Seite „Module“ und „Profil aktualisieren“/„Neues Profil anlegen“ im Editor warten nicht auf die Prüfung beim Tippen; nur gemeldete Fehler sperren, der Server prüft beim Speichern (Martin)
-- **F81** Editor – „Verwerfen“ in den Moduleinstellungen setzt auf den Speicherpunkt zurück: Stand nach dem letzten „Preset aktualisieren“/„Neues Preset anlegen“/„Profil aktualisieren“/„Neues Profil anlegen“, sonst der gespeicherte Workflow; „Übernehmen“ setzt keinen, Hauptmenüleiste löscht alle (Martin)
-- **F82** Editor – nach „Profil aktualisieren“ bzw. „Neues Profil anlegen“ bleibt „Profil bearbeiten“ offen; zurück nur über „Zurück“ (Martin)
-- **F83** Workflow-Ansicht – alle Reiter verhalten sich gleich: ungespeicherte Änderungen bleiben auch beim Wechsel nach „Assets“ erhalten, dort mit Hinweis „ungespeichert“ (Martin)
-- **F84** Editor – nur ein Klick auf ein Modul wählt aus, öffnet die Einstellungen und zentriert; Ziehen eines Moduls nicht – Ziehen dient dem Layout (Martin)
-- **E78** Editor – „Presetname“ und „Beschreibung“ sind ein Entwurf und ändern den Workflow nicht – der Server setzt Name und Beschreibung eines Moduls ohnehin aus dem Preset
-- **E73** Teilen – Profile: Sperre von „Neues Profil …“ nur in der Oberfläche – der Server kennt die Herkunft eines Profils nicht, sichtbare Werte sind ohnehin abschreibbar
-- **E74** Teilen – Mehrfach-Teilen über eine Batch-Route in einer Transaktion – keine halb gespeicherte Auswahl
-- **E75** Hinweise auf neue Stände – der Server entscheidet für Workflow-Liste und Editor mit einer Regel (`POST …/notices`), der Editor blendet nur übernommene Verweise aus – zwei Umsetzungen derselben Regel waren auseinandergelaufen (Martin)
-- **E76** Hinweise auf neue Stände – ein ausgeblendetes `_preset` unterdrückt den Preset-Hinweis nicht, weder in der Liste noch im Editor (Martin)
-- Entschieden: Die Fachlogik aus `TOOLBOX`, Searcher und `ES-ARK-API` wird als Marathon-Code nachgebaut, ohne Abhängigkeit auf diese Tools (Martin); neue Fremdpakete kommen mit Kern und Worker-Client oder als Zusatzprogramm (Entscheidung Dev & Prod: neue Abhängigkeiten = Kern-Update)
-
+Außerhalb dieses Releases: automatische Transcode-Auswahl, QC/Wenn und Reparaturen. Für die spätere FTP-Freigabe bleibt der Tonplan offen: beide Kanäle, keine Stille, kein Rauschen; „Stille erwartet“ ist dabei keine Ausnahme (bisher E18).
 
 ### Release Modul „Wenn“ (Weiche)
 
@@ -110,7 +47,7 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - [ ] Benannte Liste für alle Workflows: Assets auf eine Liste setzen, Liste als Quelle, Bedingung „steht auf Liste“ im Wenn-Modul (Martin)
   - **F3** Zweck – zum Ansehen und zum Übergeben an andere Workflows oder Module (Sammeln); Beispiel: 200 Restores scheitern am fehlenden Band, genau diese Assets sammeln, Band einlegen, nur sie neu restoren; Listen erlauben weitere Sortierungen: eine große Suche, dann mehrfach filtern über Weichen in verschiedene Pfade
   - **E28** Modell – benannte Liste in der Datenbank, für alle Workflows; Einträge mit Asset-Bezug oder Schlüssel und Status; Module „Auf Liste setzen“, Liste als Quelle und Bedingung „steht auf Liste“ im Wenn-Modul; der Interpreter füllt eine Liste aus Excel, CSV oder JSON (ersetzt E6, E7)
-  - **F11** FTP – zweiter Durchgang: Ausgabeordner als Quelle (Fileingest, manuell), Analyse und Kopieren; welche Clips schon auf dem FTP sind, hält eine Liste fest (auf Liste „fertig“ und Datei vorhanden → Analyse → Kopieren → Eintrag „auf FTP“); beliebig wiederholbar ohne Dubletten, auch aus einem anderen Workflow
+  - **F11** FTP – zweiter Durchgang: Ausgabeordner als Quelle (Fileingest, manuell), Analyse und Kopieren; welche Clips schon auf dem FTP sind, hält eine Liste fest (auf Liste „fertig“ und Datei vorhanden → Analyse → separater Entscheider gibt frei → Kopieren → Eintrag „auf FTP“); beliebig wiederholbar ohne Dubletten, auch aus einem anderen Workflow
   - **E20** Test-Modus – eigener Workflow mit Liste als Quelle und ohne ausliefernde Module; keine Wirkung auf die Produktion
   - Anwendungsfälle: FFE-Liste als Bedingung (F4), Zielordner je Kollektion, Testliste als Quelle (E20), Liste „auf FTP“ (F11)
 
@@ -119,7 +56,7 @@ Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für 
 - [ ] Liest externe Dateien (Excel, CSV, JSON), füllt daraus eine Liste und speist die Werte als Bedingung ins Wenn-Modul ein (Martin)
   - **F4** Beispiel FFE: „Name ist Element von Liste FFE“ → Merge mit Preset „ffe_filmtafel“ → Transcode (Release Merge); setzt `ffe_tafel` (Vorlage: FFE-Abgleich im alten Marathon)
   - **E18** (Teil) „Stille erwartet“ ist das Metadatum `silence_expected`, gesetzt über Interpreter und Wenn-Modul nach Kollektion und Identifier-Präfix (Vorlage: `expected_silence`/`silent_clips`)
-  - `silence_expected` liest nur noch die Analyse, nicht Transcode (Martin)
+  - `silence_expected` beschreibt eine Erwartung, keinen Befund; Transcode wertet sie nicht aus (Martin). Die neue Analyse misst unabhängig davon; die spätere Entscheidung kann das Metadatum berücksichtigen.
 
 ### Release Modul „Fileingest“
 
@@ -137,20 +74,12 @@ Erweiterung der bestehenden Prioliste.
   - Offen: Verhältnis zu E11 (Prioliste je Modul über den Datenausgang), geklärt bei der Überarbeitung des Moduls
 - [ ] „Bearbeiten“ und „Entfernen“ nur als Symbol (Martin)
 
-### Release Analyse
-
-Erweiterung der bestehenden Analyse. Vorlage: `PROGRESS-MAM/AQC`.
-
-- [ ] Mit `ffe_tafel` prüft die Analyse gegen das Referenzbild der FFE-Tafel aus dem Preset-Ordner
-- [ ] Prüfplan „Ton“, z. B. für die Prüfung vor dem FTP: beide Kanäle, keine Stille, kein Rauschen
-  - **E18** Prüfplan-Preset wie AQC `qc_plan`; `ffe_tafel` schaltet die FFE-Tools zu, Referenzbild aus dem Preset-Ordner; im Prüfplan „Ton“ gilt die Ausnahme „Stille erwartet“ nicht (wie AQC)
-- [ ] Profildialog überarbeiten (Martin)
-
 ### Release Modul „API“
 
 Vorlagen: `PROGRESS-MAM/ES-Search`, `TOOLBOX`, altes Marathon (`core/editshare.py`, `veritone.py`).
 
 - [ ] Baustein „API“ mit Adaptern je System im Kern: EditShare, Veritone und „REST allgemein“ für fremde Systeme; Anbindungen unter Einstellungen → „Anbindungen“ (E24)
+  - **E24** Zugangsdaten – Ort und Rechte – Einstellungen → neuer Abschnitt „Anbindungen“ (EditShare, Veritone, später ARK), nur für Admins wie SMTP, nur in der Datenbank; der Worker erhält sie nur mit dem Job, speichert sie nicht und schreibt sie nie ins Log
 - [ ] Preset bzw. Variante „EditShare“ mit der Aktion „Felder lesen“ (EditShare-Feld → Metadatum) oder „Felder schreiben“ (Muster → EditShare-Feld); Feldliste, Zuordnung und „Clip finden über“ im Preset
   - Anwendungsfall: EditShare-Feld `39d 10 Mbit Proxy Path` mit dem Pfad des Proxys setzen
 - [ ] Preset „Veritone – Felder lesen“
@@ -209,7 +138,7 @@ Eigener Release, später, keine Prio (Martin). Vorlage: `PROGRESS-MAM/Transcoder
   - Vorlage: `silence_expected` zusammen mit `ffe_tafel` → „Abgelehnt“ zur manuellen Prüfung; ist das Interlacing für den neuen Master unklar, „Abgelehnt“ ohne Rendern
   - **E14** eigenes Asset über den Ausgang „Neuer Master“ mit kopierten Metadaten (wie „Original“ beim Kopieren); der Proxy läuft über „Erfolg“ und trägt den Restore-Master als `restore_master` für Löschen oder Verschieben nach der Analyse
   - E14 angepasst: „Erfolg“ ist der Ausgang des jeweiligen Profils; der neue Master ist ein Ausgang mit Master-Profil statt eines festen Ausgangs „Neuer Master“ (CodeZilla)
-  - **F6** Prüfungsablage – der Restore-Master wartet vor einer Weiche, die bestandene Analyse gibt sie frei, dann Löschen; alte Master sammeln = Löschen durch Verschieben ersetzen; Aufräumen von Hand oder mit einem eigenen Flow
+  - **F6** Prüfungsablage – der Restore-Master wartet vor einer Weiche, ein separater Entscheider gibt sie anhand der Messwerte frei, dann Löschen; alte Master sammeln = Löschen durch Verschieben ersetzen; Aufräumen von Hand oder mit einem eigenen Flow
   - Anwendungsfall: Interpreter/Wenn setzt `ffe_tafel` (F4) → Merge (Preset „ffe_filmtafel“) → Transcode (Ausgänge Proxy und Master) → Analyse mit Referenzbild (Release Analyse)
 
 ### Release Modul „Reports“
