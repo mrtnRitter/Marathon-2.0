@@ -37,26 +37,26 @@ Dieser Vertrag gilt für den laufenden Release. Bestehende Spezifikationen unter
 
 Jede Messart zeigt eine Kurzbeschreibung, und jedes Profilfeld besitzt einen erklärenden Tooltip (`tooltip`). Alle Bezeichnungen und Auswahlwerte sind durchgängig deutsch.
 
-1. **Bitrate** (`tool = "bitrate"`, Label „Bitrate“):
+1. **Bitrate** (`Art = "Bitrate"`):
    - Misst ausschließlich die Bitrate (`bitrate_bps`), keine sonstigen Stream-Eigenschaften.
    - Felder: `bitrate.stream` („Spurart“: `Video und Audio`, `Nur Video`, `Nur Audio`), `bitrate.source` („Bitrate ermitteln“: `Aus Datei-Header lesen`, `Aus Datenstrom messen`).
    - Befund: `video.tracks` bzw. `audio.tracks` mit `{track_index, stream_index, bitrate_bps}`.
-2. **Tonpegel** (`tool = "audio_level"`, Label „Tonpegel“ – vereinheitlicht Digitale Stille, Hörbarer Ton und Tonqualität):
+2. **Tonpegel** (`Art = "Tonpegel"` – vereinheitlicht Digitale Stille, Hörbarer Ton und Tonqualität):
    - Misst in einem gemeinsamen PCM-Durchlauf je Kanal `digital_silence`, `peak_dbfs` und `active_percent` (`audio.threshold_db` in dBFS, `audio.window_s` in s).
    - Optional per Checkbox `audio.check_dynamics` („Dynamik & Höhen prüfen“, mit `audio.min_dynamics_db` in dB): ergänzt im selben Durchlauf `audible`, `dynamic_active_percent`, `median_dynamics_db` und `high_band_share_db` (ab 2,8 kHz).
    - Optional per Checkbox `audio.check_loudness` („Lautheit & True Peak (EBU R128)“): ergänzt `integrated_lufs` je Spur und `true_peak_dbtp` je Kanal.
    - Stichproben: `audio.sample_mode` (`Gesamte Datei` | `Verteilte Abschnitte` mit `audio.samples_per_min` und `audio.sample_duration_s`).
-3. **Kanalvergleich** (`tool = "channel_compare"`, Label „Kanalvergleich“):
+3. **Kanalvergleich** (`Art = "Kanalvergleich"`):
    - Parameter: `compare.threshold_db` (dBFS), `compare.max_offset_ms` (ms) sowie Stichproben (`Verteilte Abschnitte` | `Gesamte Datei` mit `compare.samples_per_min` und `compare.sample_duration_s`).
    - Befund unter `audio.tracks[i].channel_pairs`: `{left_channel_index, right_channel_index, correlation, level_diff_db, offset_ms, phase_inverted}`; im Messbericht am Asset sichtbar als Kanalpaar `1–2`.
-4. **Schwarzränder** (`tool = "black_bars"`, Label „Schwarzränder“):
+4. **Schwarzränder** (`Art = "Schwarzränder"`):
    - Parameter: `bars.edges` („Prüfbereich“: `Alle Seiten`, `Nur oben und unten`, `Nur links und rechts`), `bars.black_threshold` („Schwarz-Schwelle“: `0–64` auf 8-Bit-Luma `0–255`, Standard `18`), unter „Erweitert“ `bars.line_coverage_percent` (`50–100 %`, Standard `95`).
    - Stichproben: `bars.sample_mode` (`Feste Rate (Bilder/s)` | `Verteilte Messpunkte`), `bars.samples_per_s`, optional `bars.max_samples`.
    - Befund unter `video.tracks[i].black_bars`: `top_px`/`bottom_px` und/oder `left_px`/`right_px` passend zum Prüfbereich sowie `samples`.
-5. **Halbbild-Erkennung (Interlace)** (`tool = "field_scan"`, Label „Halbbild-Erkennung (Interlace)“):
+5. **Halbbild-Erkennung (Interlace)** (`Art = "Halbbild-Erkennung (Interlace)"`):
    - Stichproben: `scan.sample_mode` (`Stichproben pro Sekunde` | `Alle Bilder prüfen`), `scan.samples_per_s` (`1–25`, Standard `10`), optional `scan.max_samples`.
    - Befund unter `video.tracks[i].field_scan`: `{interlaced_frames, progressive_frames, undetermined_frames, samples}`.
-6. **Referenzbild** (`tool = "reference_frame"`, Label „Referenzbild“):
+6. **Referenzbild** (`Art = "Referenzbild"`):
    - Ein einziges Dateipfad-Feld `ref.path` (`type = "file"`, nutzt `FileBrowserDialog` im Modus `file` samt Pfadübersetzung für Worker; darf beim Zwischenspeichern leer bleiben, Pflicht vor Job-Ausführung).
    - Suchbereich `ref.search_mode`: `Am Anfang`, `Am Ende`, `Nach Zeitversatz (Offset)` (`ref.offset_s`), `In Intervallen (gesamter Clip)` (`ref.interval_s`), jeweils mit `ref.duration_s` („Prüfdauer“ in s) und `ref.samples_per_s` („Samples pro Sekunde“).
    - Befund unter `reference_frame`: `{stream_index, similarity, time_s, samples}` mit realem Clip-Zeitpunkt `time_s`.
