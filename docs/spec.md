@@ -1,18 +1,68 @@
-# Releasevertrag – Analyse
+# Releasevertrag – Asset-Aufbewahrung & Modul Analyse
 
-Dieser Vertrag gilt für den laufenden Release. Bestehende Spezifikationen unter `docs/spec/` gelten weiter, soweit dieser Vertrag sie nicht ausdrücklich ändert. Im Release werden neue Assets verarbeitet; keine Migration alter Analyse-Workflows oder Berichtsformate.
+Dieser Vertrag gilt für den laufenden Release. Bestehende Spezifikationen unter `docs/spec/` gelten weiter, soweit dieser Vertrag sie nicht ausdrücklich ändert. Keine Migration alter Analyse-Profile oder Analyse-Workflows.
 
-## Analyse
+## 1. Asset-Aufbewahrung im Workflow
 
-- Ein Worker-Modul „Analyse“, sichtbares Fragezeichen beibehalten; die Lupe bleibt für Suche vorgesehen. Feste Ausgänge `measured` („Gemessen“) und `error` („Fehler“). Preset enthält einen Messplan, je Zeile Messart und Profil. Bestehende Versionierung, Freigaben und UI-Regeln übernehmen. Keine fachliche Sollbewertung, kein `must_fail`, keine Profil-Ausgänge, kein QC/Wenn, keine Reparatur.
-- Aufbau auf vorhandenen Marathon-Messungen: Stream-Eigenschaften und Ton (Pegel, Aktivität, Dynamik, Spektrum, Lautheit/True Peak); ergänzend Bildabtastung, Schwarzränder und Kanalvergleich nach dem Transcoder als fachlicher Vorlage sowie Referenzbildmessung. Eine Vorspanntafel (FFE) kann hierfür als fachliches Anwendungsbeispiel dienen. Kein Import von Altcode. Die Messart `reference_frame` läuft ausschließlich aufgrund ihrer Konfiguration im Messplan und benötigt keine besondere Asset-Kennzeichnung. Ihr Befund liegt unter `metadata.analysis.reference_frame` und enthält `similarity`, `time_s` und `samples`: gemessene Ähnlichkeit, Zeitpunkt und Stichprobenzahl, kein Trefferurteil. `silence_expected` beeinflusst die Messung nicht.
-- Quelle für Folgemodule und für den Messbericht ist `assets.metadata.analysis`. Der Server validiert und speichert den reservierten strukturierten Befund vor der Weiterleitung atomar. Allgemeine Metadaten behalten ihren bisherigen Vertrag. Zahlen und Bool-Werte sind typisiert; unbekannte Werte fehlen und werden nicht als nullwertige Messung oder Stille behauptet. Spur- und Kanalidentität sind explizit; Audiospurkennung `track_index` ist nullbasiert relativ zu den Audiospuren, Anzeige ab 1. Beispiele: `analysis.audio.tracks` mit Objekten `{track_index, peak_dbfs, audible}`; `audible` nur aus einer passenden Messmethode, nicht aus Peak allein. Feldnamen mit Einheiten (`peak_dbfs`, Dauer in Sekunden, Lautheit in LUFS); kein Freitext als Datenquelle.
-- Die jeweils neueste erfolgreich abgeschlossene Messung für die aktuelle Datei ersetzt den bisherigen `analysis`-Befund vollständig, auch bei zweimaliger Messung ohne Dateiänderung. Es gibt kein Feld-für-Feld-Mischen mit alten Messwerten. Andere Asset-Metadaten bleiben unverändert. Fehlerhafte, abgebrochene oder verspätet für einen älteren Job bzw. eine überholte Dateiversion eintreffende Ergebnisse veröffentlichen nichts. Eine durch ein Modul belegte Inhaltsänderung invalidiert bisherige Befunde für die aktuelle Datei bis zur Neumessung; dieser Vertrag gilt auch für In-place-Schreiber, einen solchen Schreiber gibt es in diesem Release jedoch nicht. Nicht beobachtete externe Dateiänderungen kann Analyse nicht erkennen; es gibt keine pauschale Erkennungsgarantie und dieser Vertrag behauptet kein zusätzliches Worker-Signal. Bei einem erkannten Watchfolder-Ersatz bleibt der bisherige Analysebefund am alten Asset als historischem Asset. Die neu erfasste Datei erhält eine neue Asset-ID ohne übernommenen Analysebefund. Andere neu erzeugte Assets übernehmen `analysis` nicht automatisch. Ob eine sonstige Verarbeitung ein neues Asset erzeugt, bleibt Sache des verarbeitenden Moduls.
-- Abnahme: Zwei Messungen mit unterschiedlichen Resultaten; nur die neuere erfolgreiche Messung ist anschließend sichtbar und im Folgejob lesbar. Fehlende Tonspur ist ein Befund, unlesbare Datei ein technischer Fehler. Ein Bericht ist auch bei unverbundenem Messausgang nutzbar. Renditionen tragen keine veralteten Master-Befunde.
+- Keine Radiobuttons und keine Vorauswahl mit festen Optionen (wie „3 Monate (Standard)“).
+- Layout analog zu „Zeitgesteuert starten“ in den Workflow-Eigenschaften:
+  - Checkbox **„Assets aufbewahren“** (`enabled: bool`, beim Anlegen eines neuen Workflows standardmäßig nicht gewählt).
+  - **Checkbox nicht gewählt (`enabled = false`, `unit = null`, `value = null`):** Abgeschlossene Assets (`done`, `failed`, `cancelled` mit `retention_finished_at` und ohne offene Jobs oder aktive Kind-Assets) werden im nächsten Bereinigungslauf sofort automatisch entfernt.
+  - **Checkbox gewählt (`enabled = true`):** Darunter erscheint die Zeile **„Dauer“** mit einem Zahleneingabefeld samt Schaltflächen zum Verringern/Erhöhen (`−` / `+` über `Button`) und dahinter einem Dropdown mit den Optionen **„Tage“** (`days`), **„Wochen“** (`weeks`), **„Monate“** (`months`) und **„Unbegrenzt“** (`unlimited`).
+  - Beim Aktivieren der Checkbox ist keine Zahl vorausgewählt (Zahlenfeld leer, Einheit `Tage`; Speichern bleibt gesperrt, bis eine Zahl `1–9999` eingetragen oder `Unbegrenzt` gewählt wird).
+  - Im Zahlenfeld sind maximal **4 Ziffern** erlaubt, zulässiger Wertebereich **1 bis 9999** (ganze Zahlen).
+  - **Option „Unbegrenzt“ (`unit = "unlimited"`, `value = null`):** Deaktiviert das Zahlenfeld samt `−`/`+`-Schaltflächen und leert seinen Inhalt vollständig (leeres Feld, niemals `0`). Assets werden nie automatisch entfernt, sondern nur manuell.
+- Berechnung der Frist ab `retention_finished_at` in UTC:
+  - `days`: `+ value * 24 Stunden`
+  - `weeks`: `+ value * 7 Tage`
+  - `months`: `+ value Kalendermonate` in UTC (fehlt der Kalendertag im Zielmonat, gilt dessen letzter Tag bei gleicher Uhrzeit)
+  - `unlimited`: kein Ablaufdatum
+  - `enabled = false`: sofort fällig ab `retention_finished_at`
+- Bestehende Workflows werden in Migration `0018` verlustfrei überführt (`default` → `enabled=true, unit='months', value=3`; `days` → `enabled=true, unit='days', value=LEAST(days, 9999)`; `unlimited` → `enabled=true, unit='unlimited', value=null`).
+- Mediendateien bleiben unberührt; `watch_files.retention_purged` verhindert weiterhin das erneute Einlesen unveränderter Watchfolder-Dateien. Vor einer möglichen Verkürzung der Frist warnt weiterhin der Bestätigungsdialog („Verkürzen und speichern“).
 
-## Asset-Aufbewahrung
+## 2. Modul Analyse
 
-- Workflow-Eigenschaft „Asset-Aufbewahrung“; Standard drei Kalendermonate (nicht 90 Tage), daneben benutzerdefinierte Frist in ganzen positiven Tagen oder „Unbegrenzt“. Drei Kalendermonate ab Abschluss in UTC; falls der Zieltageswert im Zielmonat fehlt, auf dessen letzten Tag begrenzen, Uhrzeit erhalten. Explizit verkürzte Fristen können bestehende abgeschlossene Einträge betreffen; davor warnen und eine ausdrückliche Bestätigung verlangen. Kein globales Setting.
-- Aufbewahrung beginnt bei `done`, `failed` oder `cancelled`; aktive bzw. erneut aufgenommene Assets sowie Assets mit offenen oder nicht endgültig beendeten Jobs sind geschützt. Bei erneutem Abschluss startet die Frist neu. Keine automatische Löschung bereits vor dem Upgrade abgeschlossener Assets allein durch das Upgrade.
-- Bereinigung serverseitig in begrenzten Blöcken; Zustand, Ablauf und Workflow-Frist in der Löschtransaktion nachprüfen. Nur abgelaufene Asset-Datensätze und ihre assetgebundenen Befunde/Verläufe entfernen, keine Mediendateien, keine globalen Logs und keine gemeinsamen Job-Daten anderer Assets. Quellmarker für unveränderte Watchfolder-Dateien erhalten, damit sie nicht allein durch Bereinigung neu eingelesen werden. Geänderte Datei und Stopp-Regeln behalten ihr bisheriges Verhalten.
-- Abnahme: Unterschiedliche Fristen zweier Workflows, Ende eines verkürzten Monats, Wiederaufnahme, „Unbegrenzt“, offene Jobs, keine Altbestandslöschung beim Upgrade, keine erneute Erfassung unveränderter Dateien und keine Änderung an Mediendateien.
+### 2.1 Baustein, Messplan und Profile (analog Transcode)
+
+- Baustein **„Analyse“** (`id = "analyse"`, Kategorie „Medien“) trägt wieder das Fragezeichen-Symbol (`icon = "help"`). Feste Ausgänge bleiben `measured` („Gemessen“) und `error` („Fehler“).
+- Es gibt keine Trennung zwischen Messungsart im Modul und Profil mehr:
+  - `Analyse` deklariert genau **eine** Profilart (`kind = "analyse"`, Label „Analyse-Profil“).
+  - Auf der Seite „Module“ entfällt die Spalte **„Art“** in der Profiltabelle.
+  - Im Profil selbst wird eingestellt: **Profilname**, **Art** (`key = "tool"`) und die zur gewählten Art gehörenden **Parameter** (`visible_if`). Die **Art** eines Profils kann auch nachträglich in den Eigenschaften jederzeit geändert werden.
+  - Im Modul hat der **Messplan** (`key = "plan"`, `type = "rows"`, `layout = "blocks"`, `max_rows = 20`, `add_label = "Messung hinzufügen"`) je Zeile direkt die Profil-Auswahl (`profile_kind = "analyse"`). Im Workflow-Editor lässt sich wie bei `Transcode` direkt aus der Zeile heraus ein **neues Profil anlegen** oder das gewählte **Profil bearbeiten** (Seitenstapel in der Seitenleiste).
+  - Im Preset-/Moduleditor (`validate_settings(..., allow_empty=True)`) und beim Zwischenspeichern des Workflow-Graphen dürfen Pflichtfelder (leerer Messplan, Zeile ohne Profil, leeres Referenzbild) unbefüllt bleiben; erst der Workflow-Start bzw. Job-Start verlangt vollständige Angaben.
+
+### 2.2 Tooltips, Wording, Stichproben und Messarten
+
+Jede Messart zeigt eine Kurzbeschreibung, und jedes Profilfeld besitzt einen erklärenden Tooltip (`tooltip`). Alle Bezeichnungen und Auswahlwerte sind durchgängig deutsch.
+
+1. **Bitrate** (`tool = "bitrate"`, Label „Bitrate“):
+   - Misst ausschließlich die Bitrate (`bitrate_bps`), keine sonstigen Stream-Eigenschaften.
+   - Felder: `bitrate.stream` („Spurart“: `Video und Audio`, `Nur Video`, `Nur Audio`), `bitrate.source` („Bitrate ermitteln“: `Aus Datei-Header lesen`, `Aus Datenstrom messen`).
+   - Befund: `video.tracks` bzw. `audio.tracks` mit `{track_index, stream_index, bitrate_bps}`.
+2. **Tonpegel** (`tool = "audio_level"`, Label „Tonpegel“ – vereinheitlicht Digitale Stille, Hörbarer Ton und Tonqualität):
+   - Misst in einem gemeinsamen PCM-Durchlauf je Kanal `digital_silence`, `peak_dbfs` und `active_percent` (`audio.threshold_db` in dBFS, `audio.window_s` in s).
+   - Optional per Checkbox `audio.check_dynamics` („Dynamik & Höhen prüfen“, mit `audio.min_dynamics_db` in dB): ergänzt im selben Durchlauf `audible`, `dynamic_active_percent`, `median_dynamics_db` und `high_band_share_db` (ab 2,8 kHz).
+   - Optional per Checkbox `audio.check_loudness` („Lautheit & True Peak (EBU R128)“): ergänzt `integrated_lufs` je Spur und `true_peak_dbtp` je Kanal.
+   - Stichproben: `audio.sample_mode` (`Gesamte Datei` | `Verteilte Abschnitte` mit `audio.samples_per_min` und `audio.sample_duration_s`).
+3. **Kanalvergleich** (`tool = "channel_compare"`, Label „Kanalvergleich“):
+   - Parameter: `compare.threshold_db` (dBFS), `compare.max_offset_ms` (ms) sowie Stichproben (`Verteilte Abschnitte` | `Gesamte Datei` mit `compare.samples_per_min` und `compare.sample_duration_s`).
+   - Befund unter `audio.tracks[i].channel_pairs`: `{left_channel_index, right_channel_index, correlation, level_diff_db, offset_ms, phase_inverted}`; im Messbericht am Asset sichtbar als Kanalpaar `1–2`.
+4. **Schwarzränder** (`tool = "black_bars"`, Label „Schwarzränder“):
+   - Parameter: `bars.edges` („Prüfbereich“: `Alle Seiten`, `Nur oben und unten`, `Nur links und rechts`), `bars.black_threshold` („Schwarz-Schwelle“: `0–64` auf 8-Bit-Luma `0–255`, Standard `18`), unter „Erweitert“ `bars.line_coverage_percent` (`50–100 %`, Standard `95`).
+   - Stichproben: `bars.sample_mode` (`Feste Rate (Bilder/s)` | `Verteilte Messpunkte`), `bars.samples_per_s`, optional `bars.max_samples`.
+   - Befund unter `video.tracks[i].black_bars`: `top_px`/`bottom_px` und/oder `left_px`/`right_px` passend zum Prüfbereich sowie `samples`.
+5. **Halbbild-Erkennung (Interlace)** (`tool = "field_scan"`, Label „Halbbild-Erkennung (Interlace)“):
+   - Stichproben: `scan.sample_mode` (`Stichproben pro Sekunde` | `Alle Bilder prüfen`), `scan.samples_per_s` (`1–25`, Standard `10`), optional `scan.max_samples`.
+   - Befund unter `video.tracks[i].field_scan`: `{interlaced_frames, progressive_frames, undetermined_frames, samples}`.
+6. **Referenzbild** (`tool = "reference_frame"`, Label „Referenzbild“):
+   - Ein einziges Dateipfad-Feld `ref.path` (`type = "file"`, nutzt `FileBrowserDialog` im Modus `file` samt Pfadübersetzung für Worker; darf beim Zwischenspeichern leer bleiben, Pflicht vor Job-Ausführung).
+   - Suchbereich `ref.search_mode`: `Am Anfang`, `Am Ende`, `Nach Zeitversatz (Offset)` (`ref.offset_s`), `In Intervallen (gesamter Clip)` (`ref.interval_s`), jeweils mit `ref.duration_s` („Prüfdauer“ in s) und `ref.samples_per_s` („Samples pro Sekunde“).
+   - Befund unter `reference_frame`: `{stream_index, similarity, time_s, samples}` mit realem Clip-Zeitpunkt `time_s`.
+
+### 2.3 Parallele Ausführung
+
+- `ffprobe` läuft einmal je Analyse-Job.
+- `MediaAccess` kapselt aktive FFmpeg-Subprozesse thread-sicher je Lesevorgang und beendet bei `job.stop` oder Fehler alle laufenden Prozesse sofort.
+- Unabhängige Messungen im Messplan laufen begrenzt parallel (bis zu 3 Worker-Threads je Analyse-Job), gleichartige Voll-PCM-Auswertungen derselben Spur nutzen einen gemeinsamen Dekodierlauf; das Gesamtergebnis wird deterministisch in Messplan-Reihenfolge zusammengeführt.
