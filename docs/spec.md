@@ -40,7 +40,7 @@ Jede Messart zeigt eine Kurzbeschreibung, und jedes Profilfeld besitzt einen erk
 1. **Bitrate** (`Art = "Bitrate"`):
    - Misst ausschließlich die Bitrate (`bitrate_bps`), keine sonstigen Stream-Eigenschaften.
    - Felder: `bitrate.stream` („Spurart“: `Video und Audio`, `Nur Video`, `Nur Audio`), `bitrate.source` („Bitrate ermitteln“: `Aus Datei-Header lesen`, `Aus Datenstrom messen`).
-   - Befund: `video.tracks` bzw. `audio.tracks` mit `{track_index, stream_index, bitrate_bps}`.
+   - Befund: `video.tracks` bzw. `audio.tracks` mit `{track_index, stream_index, bitrate_bps}` (`stream_index` und `bitrate_bps` entfallen, falls nicht ermittelbar).
 2. **Tonpegel** (`Art = "Tonpegel"` – vereinheitlicht Digitale Stille, Hörbarer Ton und Tonqualität):
    - Misst in einem gemeinsamen PCM-Durchlauf je Kanal `digital_silence`, `peak_dbfs` und `active_percent` (`audio.threshold_db` in dBFS, `audio.window_s` in s).
    - Optional per Checkbox `audio.check_dynamics` („Dynamik & Höhen prüfen“, mit `audio.min_dynamics_db` in dB): ergänzt im selben Durchlauf `audible`, `dynamic_active_percent`, `median_dynamics_db` und `high_band_share_db` (ab 2,8 kHz).
@@ -63,6 +63,6 @@ Jede Messart zeigt eine Kurzbeschreibung, und jedes Profilfeld besitzt einen erk
 
 ### 2.3 Parallele Ausführung
 
-- `ffprobe` läuft einmal je Analyse-Job.
-- `MediaAccess` kapselt aktive FFmpeg-Subprozesse thread-sicher je Lesevorgang und beendet bei `job.stop` oder Fehler alle laufenden Prozesse sofort.
-- Unabhängige Messungen im Messplan laufen begrenzt parallel (bis zu 3 Worker-Threads je Analyse-Job), gleichartige Voll-PCM-Auswertungen derselben Spur nutzen einen gemeinsamen Dekodierlauf; das Gesamtergebnis wird deterministisch in Messplan-Reihenfolge zusammengeführt.
+- Die Basis-Streamprobe (`ffprobe -show_format -show_streams`) läuft einmal je Analyse-Job; ein zusätzlicher Paketgrößen-Scan läuft höchstens einmal je Analyse-Job und nur, wenn „Aus Datenstrom messen“ gewählt ist.
+- `MediaAccess` kapselt aktive FFmpeg-Subprozesse thread-sicher je Lesevorgang und beendet bei `job.stop` oder Fehler alle laufenden Prozesse vollständig (auch wenn eine einzelne Pipe beim Aufräumen einen Fehler meldet).
+- `Tonpegel` bündelt Nullpegel, Spitzenpegel, Aktivität, Spektraldynamik und Höhenanteil in einem einzigen PCM-Dekodierlauf je Spur; unabhängige Messplan-Einträge laufen begrenzt parallel (bis zu 3 Worker-Threads je Analyse-Job) und werden deterministisch in Messplan-Reihenfolge zusammengeführt.
