@@ -78,4 +78,4 @@ def test_owner_sharing_migration_upgrade_downgrade_round_trip(db_engine: Engine)
         command.downgrade(config, "0013")
         assert "granted_by" in {column["name"] for column in inspect(connection).get_columns("object_shares")}
         command.upgrade(config, "head")
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0015"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0017"

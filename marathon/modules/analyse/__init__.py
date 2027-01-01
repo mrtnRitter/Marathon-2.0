@@ -1,30 +1,52 @@
-"""Analysis module for checking media assets against a plan."""
+"""Analysis module that measures media assets and stores structured findings."""
 
 # IMPORTS
 from collections.abc import Callable, Mapping
 from importlib import import_module
 import math
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
-import time
 from typing import Any
 
-from marathon.modules._job import JobStopped, ModuleJob, ModuleResult, RetryableError, check_stop
-from marathon.modules.analyse.media import MediaAccess, MediaDecodeError, ProbeFailure
-from marathon.modules.analyse.plan import CheckResult, _parse_fps, check_profile, check_record, failure_log_lines, truncate_log
+from marathon.modules._job import ModuleJob, ModuleResult
+from marathon.modules.analyse.measurement_run import run_measurements
 
 
 # CONFIG
 _tool_modules = {
     "stream_specs": "marathon.modules.analyse.stream_specs",
     "digital_silence": "marathon.modules.analyse.digital_silence",
-    "audible_sound": "marathon.modules.analyse.audible_sound",
-    "sound_quality": "marathon.modules.analyse.sound_quality",
+    "audible_sound": "marathon.modules.analyse.advanced_audio",
+    "sound_quality": "marathon.modules.analyse.advanced_audio",
+    "channel_compare": "marathon.modules.analyse.advanced_audio",
+    "black_bars": "marathon.modules.analyse.picture_measurements",
+    "field_scan": "marathon.modules.analyse.field_scan",
+    "reference_frame": "marathon.modules.analyse.picture_measurements",
 }
-default_plan = [{"id": "r_video", "tool": "stream_specs", "profile": None, "must_fail": "Nein"}]
-defaults = {"plan": default_plan}
-_TOOL_NAMES = ("stream_specs", "digital_silence", "audible_sound", "sound_quality")
+_measurement_functions = {
+    "stream_specs": "measure",
+    "digital_silence": "measure",
+    "audible_sound": "measure_audible_sound",
+    "sound_quality": "measure_sound_quality",
+    "channel_compare": "measure_channel_compare",
+    "black_bars": "measure_black_bars",
+    "field_scan": "measure",
+    "reference_frame": "measure_reference_frame",
+}
+_measurement_sections = {
+    "digital_silence": "audio",
+    "audible_sound": "audio",
+    "sound_quality": "audio",
+    "channel_compare": "audio",
+    "black_bars": "video",
+    "field_scan": "video",
+    "reference_frame": "reference_frame",
+}
+_TOOL_NAMES = tuple(_tool_modules)
 _PLAN_ID = re.compile(r"[a-z0-9_]{1,40}\Z")
+_INTEGER_PROFILE_FIELDS = {"max_frames", "scan_seconds"}
+default_plan = [{"id": "r_video", "tool": "stream_specs", "profile": None}]
+defaults = {"plan": default_plan}
 
 
 MODULE = {
@@ -33,22 +55,20 @@ MODULE = {
     "name": "Analyse",
     "category": "Medien",
     "icon": "shield-check",
-    "description": "Prüft die Datei des Assets nach dem Prüfplan des Presets.",
+    "description": "Misst die Datei des Assets nach dem Messplan des Presets.",
     "has_input": True,
     "outputs": [
-        {"id": "passed", "label": "Bestanden", "description": "Alle Prüfungen bestanden"},
-        {"id": "failed", "label": "Nicht bestanden", "description": "Mindestens eine Prüfung nicht bestanden", "fail_unconnected": True},
-        {"id": "error", "label": "Fehler", "description": "Prüfung nach allen Versuchen nicht möglich"},
+        {"id": "measured", "label": "Gemessen", "description": "Strukturierte Messungen abgeschlossen"},
+        {"id": "error", "label": "Fehler", "description": "Messung nach allen Versuchen nicht möglich"},
     ],
     "settings": [
         {
-            "key": "plan", "label": "Prüfplan", "type": "rows", "row_id": True,
-            "add_label": "Prüfung hinzufügen", "default": default_plan,
-            "help": "Alle Prüfungen laufen nacheinander; das Asset besteht, wenn jede Prüfung besteht",
+            "key": "plan", "label": "Messplan", "type": "rows", "row_id": True,
+            "add_label": "Messung hinzufügen", "default": default_plan,
+            "help": "Alle Messungen laufen nacheinander und liefern strukturierte Messwerte.",
             "columns": [
-                {"key": "tool", "label": "Prüftool", "type": "select", "options": list(_TOOL_NAMES)},
+                {"key": "tool", "label": "Messart", "type": "select", "options": list(_TOOL_NAMES)},
                 {"key": "profile", "label": "Profil", "type": "profile", "profile_kind_from": "tool"},
-                {"key": "must_fail", "label": "Muss scheitern", "type": "select", "options": ["Nein", "Ja"]},
             ],
         },
     ],
@@ -57,39 +77,32 @@ MODULE = {
         {"kind": "stream_specs", "label": "Stream-Eigenschaften", "fields": [
             {"key": "stream", "label": "Stream", "type": "select", "options": ["video", "audio"], "required": True},
             {"key": "bitrate_source", "label": "Bitrate-Quelle", "type": "select", "options": ["file", "measured"], "default": "file"},
-            {"key": "codec", "label": "Codec", "type": "text"},
-            {"key": "codec_name", "label": "Codec-Name", "type": "text"},
-            {"key": "width", "label": "Breite", "type": "number"},
-            {"key": "height", "label": "Höhe", "type": "number"},
-            {"key": "scan", "label": "Abtastung", "type": "select", "options": ["progressive", "interlaced"]},
-            {"key": "field_order", "label": "Halbbildfolge", "type": "text"},
-            {"key": "fps", "label": "Bildrate", "type": "text"},
-            {"key": "avg_frame_rate", "label": "Mittlere Bildrate", "type": "text"},
-            {"key": "r_frame_rate", "label": "Bildrate", "type": "text"},
-            {"key": "bitrate.min", "label": "Mindest-Bitrate", "type": "text"},
-            {"key": "bitrate.max", "label": "Maximal-Bitrate", "type": "text"},
-            {"key": "sample_rate", "label": "Abtastrate", "type": "number"},
-            {"key": "channels", "label": "Kanäle", "type": "number"},
-            {"key": "channel_layout", "label": "Kanalanordnung", "type": "text"},
         ]},
         {"kind": "digital_silence", "label": "Digitale Stille", "fields": [
             {"key": "threshold", "label": "Schwelle", "type": "text", "default": "-60dB", "required": True},
-            {"key": "min_active", "label": "Mindestanteil aktiv", "type": "text", "default": "1%", "required": True},
             {"key": "window", "label": "Fenster", "type": "text", "default": "1s"},
         ]},
         {"kind": "audible_sound", "label": "Hörbarer Ton", "fields": [
             {"key": "threshold", "label": "Schwelle", "type": "text", "default": "-60dB", "required": True},
             {"key": "min_dynamics", "label": "Mindestdynamik", "type": "text", "default": "6dB", "required": True},
-            {"key": "min_active", "label": "Mindestanteil aktiv", "type": "text", "default": "10%", "required": True},
             {"key": "window", "label": "Fenster", "type": "text", "default": "2s", "required": True},
         ]},
         {"kind": "sound_quality", "label": "Tonqualität", "fields": [
             {"key": "threshold", "label": "Schwelle", "type": "text", "default": "-60dB", "required": True},
             {"key": "min_dynamics", "label": "Mindestdynamik", "type": "text", "default": "6dB", "required": True},
             {"key": "window", "label": "Fenster", "type": "text", "default": "2s", "required": True},
-            {"key": "min_high", "label": "Mindesthöhe", "type": "text", "default": "-20dB", "required": True},
-            {"key": "max_loudness", "label": "Maximale Lautheit", "type": "text", "default": "-22.5LUFS", "required": True},
-            {"key": "max_true_peak", "label": "Maximaler True Peak", "type": "text", "default": "-1dBTP", "required": True},
+        ]},
+        {"kind": "channel_compare", "label": "Kanalvergleich", "fields": []},
+        {"kind": "black_bars", "label": "Schwarzränder", "fields": []},
+        {"kind": "field_scan", "label": "Feldabtastung", "fields": [
+            {"key": "max_frames", "label": "Maximale Bilder", "type": "number", "default": 250,
+             "required": True, "min": 1, "max": 250},
+        ]},
+        {"kind": "reference_frame", "label": "Referenzbild", "fields": [
+            {"key": "reference_dir", "label": "Referenzordner", "type": "text", "required": True},
+            {"key": "reference_name", "label": "Referenzdatei", "type": "text", "required": True},
+            {"key": "scan_seconds", "label": "Suchdauer", "type": "number", "default": 20,
+             "required": True, "min": 1, "max": 120},
         ]},
     ],
 }
@@ -106,29 +119,27 @@ def _valid_profile_ref(value: Any) -> bool:
 
 
 def validate_settings(settings: Mapping[str, Any]) -> dict[str, str]:
-    """Validate the analysis plan and return field-specific error messages."""
+    """Validate the measurement plan and return field-specific error messages."""
     plan = settings.get("plan", default_plan)
     if not isinstance(plan, list) or not 1 <= len(plan) <= 20:
-        return {"plan": "1 bis 20 Prüfungen"}
+        return {"plan": "1 bis 20 Messungen"}
     seen: set[str] = set()
     for index, row in enumerate(plan, 1):
         if not isinstance(row, Mapping):
-            return {"plan": f"Prüfung {index}: Kennung ungültig"}
+            return {"plan": f"Messung {index}: Kennung ungültig"}
         row_id = row.get("id")
         if not isinstance(row_id, str) or _PLAN_ID.fullmatch(row_id) is None or row_id in seen:
-            return {"plan": f"Prüfung {index}: Kennung ungültig"}
+            return {"plan": f"Messung {index}: Kennung ungültig"}
         seen.add(row_id)
         tool = row.get("tool")
         if not isinstance(tool, str) or tool not in _TOOL_NAMES:
-            return {"plan": f"Prüfung {index}: Prüftool unbekannt: {tool}"}
+            return {"plan": f"Messung {index}: Messart unbekannt: {tool}"}
+        unknown = set(row) - {"id", "tool", "profile"}
+        if unknown:
+            return {"plan": f"Messung {index}: Eintrag unbekannt: {sorted(unknown)[0]}"}
         if not _valid_profile_ref(row.get("profile")):
-            return {"plan": f"Prüfung {index}: Profil fehlt"}
-        if row.get("must_fail") not in ("Nein", "Ja"):
-            return {"plan": f"Prüfung {index}: Ungültige Auswahl"}
+            return {"plan": f"Messung {index}: Profil fehlt"}
     return {}
-
-
-_profile_bitrate_pattern = re.compile(r"^[0-9]+(\.[0-9]+)?[kM]?$")
 
 
 def _profile_value(values: Mapping[str, Any], key: str) -> tuple[bool, Any]:
@@ -141,44 +152,49 @@ def _profile_value(values: Mapping[str, Any], key: str) -> tuple[bool, Any]:
 
 
 def _profile_value_error(kind: str, key: str, value: Any) -> str | None:
-    if key in {"bitrate.min", "bitrate.max"}:
-        if not isinstance(value, str) or _profile_bitrate_pattern.fullmatch(value) is None:
-            return "Ungültige Bitrate"
-    if key == "fps":
-        try:
-            _parse_fps(value)
-        except ValueError:
-            return "Ungültiger Wert"
-    parser_keys = {
-        "threshold", "min_dynamics", "min_high", "max_loudness", "max_true_peak", "min_active", "window",
-    }
-    if key not in parser_keys:
-        return None
-    from marathon.modules.analyse.digital_silence import (
-        _db_pattern, _parse, _percent_pattern, _seconds_pattern,
-    )
+    if key in {"threshold", "min_dynamics", "window"}:
+        from marathon.modules.analyse.digital_silence import _db_pattern, _parse, _seconds_pattern
 
-    patterns = {"threshold": _db_pattern, "min_dynamics": _db_pattern, "min_high": _db_pattern,
-                "min_active": _percent_pattern, "window": _seconds_pattern}
-    pattern = patterns.get(key)
-    if key in {"max_loudness", "max_true_peak"}:
-        from marathon.modules.analyse.sound_quality import dbtp_pattern, lufs_pattern
-        pattern = lufs_pattern if key == "max_loudness" else dbtp_pattern
-    try:
-        _parse({"profile": kind}, key, value, pattern)
-    except ValueError:
-        return "Ungültiger Wert"
+        pattern = _seconds_pattern if key == "window" else _db_pattern
+        try:
+            number = _parse({"profile": kind}, key, value, pattern)
+        except (TypeError, ValueError, OverflowError):
+            return "Ungültiger Wert"
+        if key == "threshold" and number >= 0:
+            return "Ungültiger Wert"
+        if key == "min_dynamics" and number <= 0:
+            return "Ungültiger Wert"
+        if key == "window":
+            minimum, maximum = (0.0, 60.0) if kind == "digital_silence" else (0.2, 10.0)
+            if not minimum < number <= maximum:
+                return "Ungültiger Wert"
+    if key in _INTEGER_PROFILE_FIELDS:
+        field = next(field for profile in MODULE["profiles"] if profile["kind"] == kind
+                     for field in profile["fields"] if field["key"] == key)
+        if type(value) is not int or not field["min"] <= value <= field["max"]:
+            return "Zahl außerhalb des zulässigen Bereichs"
+    if key == "reference_name":
+        if (not isinstance(value, str) or value in {".", ".."} or ".." in value
+                or "/" in value or "\\" in value or Path(value).is_absolute()
+                or PureWindowsPath(value).is_absolute()):
+            return "Ungültiger Dateiname"
+    if key == "reference_dir" and (not isinstance(value, str) or not value.strip()):
+        return "Ungültiger Ordner"
     return None
 
 
 def validate_profile(kind: str, values: Mapping[str, Any]) -> dict[str, str]:
-    """Validate one analysis profile and return field-specific messages."""
+    """Validate one measurement profile and return field-specific messages."""
     if kind not in _TOOL_NAMES:
         return {"": f"Unbekannte Profilart: {kind}"}
     if not isinstance(values, Mapping) or values.get("tool") != kind:
-        return {"tool": "Prüftool passt nicht zur Profilart"}
-    fields = next(profile["fields"] for profile in MODULE["profiles"] if profile["kind"] == kind)
-    for field in fields:
+        return {"tool": "Messart passt nicht zur Profilart"}
+    profile_fields = next(profile["fields"] for profile in MODULE["profiles"] if profile["kind"] == kind)
+    allowed = {"tool", *(field["key"] for field in profile_fields)}
+    unknown = set(values) - allowed
+    if unknown:
+        return {sorted(unknown)[0]: "Eintrag unbekannt"}
+    for field in profile_fields:
         key = field["key"]
         present, value = _profile_value(values, key)
         if field.get("required") and (not present or value is None or value == ""):
@@ -191,147 +207,89 @@ def validate_profile(kind: str, values: Mapping[str, Any]) -> dict[str, str]:
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 return {key: "Zahl erwartet"}
             try:
-                if not math.isfinite(float(value)) or value <= 0:
-                    return {key: "Zahl erwartet"}
+                number = float(value)
+                if not math.isfinite(number) or not field.get("min", -math.inf) <= number <= field.get("max", math.inf):
+                    return {key: "Zahl außerhalb des zulässigen Bereichs"}
             except (OverflowError, ValueError):
                 return {key: "Zahl erwartet"}
-        if field["type"] == "bool" and not isinstance(value, bool):
-            return {key: "Ungültige Auswahl"}
+        if field["type"] == "text" and not isinstance(value, str):
+            return {key: "Text erwartet"}
         error = _profile_value_error(kind, key, value)
         if error is not None:
             return {key: error}
-    try:
-        check_profile(values, kind)
-    except ValueError as error:
-        message = str(error).removeprefix(f"Profil {kind}: ")
-        if message.startswith("Prüftool unbekannt:"):
-            return {"tool": message}
-        if message.startswith(("Eintrag unbekannt:", "Pflichtwert fehlt:")):
-            key = message.split(": ", 1)[1]
-            return {key: message if message.startswith("Eintrag unbekannt:") else "Pflichtwert fehlt"}
-        if message.startswith("fps:"):
-            return {"fps": "Ungültiger Wert"}
-        return {"": message}
     return {}
+
 
 def validate_profile_refs(
     settings: Mapping[str, Any], lookup: Callable[[str], Mapping[str, Any] | None],
 ) -> dict[str, str]:
-    """Validate profile revisions and ensure each profile matches its check tool."""
-    plan = settings.get("plan", default_plan)
-    for index, row in enumerate(plan, 1):
-        ref = row.get("profile")
-        if not _valid_profile_ref(ref):
-            return {"plan": f"Prüfung {index}: Profil unbekannt"}
+    """Validate profile revisions and ensure each profile matches its measurement kind."""
+    errors = validate_settings(settings)
+    if errors:
+        return errors
+    for index, row in enumerate(settings.get("plan", default_plan), 1):
+        ref = row["profile"]
         profile = lookup(ref["id"])
         if profile is None or ref["revision"] not in profile.get("revisions", set()):
-            return {"plan": f"Prüfung {index}: Profil unbekannt"}
+            return {"plan": f"Messung {index}: Profil unbekannt"}
         if profile.get("kind") != row.get("tool"):
-            return {"plan": f"Prüfung {index}: Profil passt nicht zum Prüftool"}
+            return {"plan": f"Messung {index}: Profil passt nicht zur Messart"}
     return {}
 
 
 def prepare_job_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
-    """Validate settings and copy them after checking the server-supplied profile snapshot."""
+    """Validate the plan and server-resolved profile snapshots before dispatch."""
     errors = validate_settings(settings)
     if errors:
-        raise ValueError(f"Prüfplan: {next(iter(errors.values()))}")
+        raise ValueError(f"Messplan: {next(iter(errors.values()))}")
     profiles = settings.get("_profiles")
     for row in settings.get("plan", default_plan):
         ref = row["profile"]
-        if not isinstance(profiles, Mapping) or ref["id"] not in profiles:
-            raise ValueError(f"Profil fehlt: {ref['id']}")
+        profile_id = ref["id"]
+        snapshot = profiles.get(profile_id) if isinstance(profiles, Mapping) else None
+        if not isinstance(snapshot, Mapping):
+            raise ValueError(f"Profil fehlt: {profile_id}")
+        if type(snapshot.get("revision")) is not int or snapshot["revision"] != ref["revision"]:
+            raise ValueError(f"Profilstand fehlt: {profile_id} Revision {ref['revision']}")
+        profile_errors = validate_profile(row["tool"], snapshot.get("values"))
+        if profile_errors:
+            key, message = next(iter(profile_errors.items()))
+            field = f"{key}: " if key else ""
+            raise ValueError(f"Profil {snapshot.get('name', profile_id)}: {field}{message}")
     return dict(settings)
 
-def _error_report(source: Path, actual: str) -> dict[str, Any]:
-    failure = {"criterion": "lesbar", "expected": "ja", "actual": actual}
-    return {
-        "file": str(source), "duration": None, "passed": False,
-        "checks": [{
-            "tool": "ffprobe", "profile": "", "must_fail": False, "status": "nicht bestanden",
-            "failures": [failure], "info": [],
-        }],
-    }
+
+def _error(message: str) -> ModuleResult:
+    return ModuleResult(output="error", log=(message,))
 
 
 def run(job: ModuleJob) -> ModuleResult:
-    """Run the configured analysis checks for one asset and return a report."""
-    check_stop(job.stop)
-    source = Path(job.asset_path)
-    if not source.is_file():
-        raise RuntimeError(f"Datei nicht gefunden: {source}")
+    """Run the configured media measurements for one asset."""
     plan = job.settings.get("plan", default_plan)
     profiles = job.settings.get("_profiles")
-    resolved: list[tuple[Mapping[str, Any], str, Mapping[str, Any], Any]] = []
+    resolved: list[tuple[str, str, Mapping[str, Any], Callable]] = []
     for row in plan:
-        profile_id = row["profile"]["id"]
-        if not isinstance(profiles, Mapping) or profile_id not in profiles:
-            return ModuleResult(output="error", log=(f"Profil fehlt im Job: {profile_id}",))
-        profile_entry = profiles[profile_id]
-        profile_name = profile_entry["name"]
-        profile = check_profile(profile_entry["values"], row["tool"])
-        module_path = _tool_modules[row["tool"]]
+        tool = row["tool"]
+        ref = row["profile"]
+        profile_id = ref["id"]
+        snapshot = profiles.get(profile_id) if isinstance(profiles, Mapping) else None
+        if not isinstance(snapshot, Mapping):
+            return _error(f"Profil fehlt im Job: {profile_id}")
+        if type(snapshot.get("revision")) is not int or snapshot["revision"] != ref["revision"]:
+            return _error(f"Profilstand fehlt im Job: {profile_id}")
+        profile = snapshot.get("values")
+        if not isinstance(profile, Mapping) or profile.get("tool") != tool:
+            return _error(f"Profil passt nicht zur Messart: {profile_id}")
+        module_path = _tool_modules[tool]
         try:
-            tool_module = import_module(module_path)
+            measurement_module = import_module(module_path)
         except ModuleNotFoundError as error:
             if error.name == module_path:
-                return ModuleResult(output="error", log=(f"Prüftool fehlt: {row['tool']}",))
+                return _error(f"Messart fehlt: {tool}")
             raise
-        resolved.append((row, profile_name, profile, tool_module))
-    check_stop(job.stop)
-    ffmpeg_dir = job.tool("ffmpeg")
-    current_index = 0
-    count = len(resolved)
-    started = time.monotonic()
-    last_progress_at = float("-inf")
-
-    def report_progress(done: float, rate: float | None = None, eta_s: float | None = None) -> None:
-        nonlocal last_progress_at
-        now = time.monotonic()
-        if now - last_progress_at < 1:
-            return
-        last_progress_at = now
-        job.report_progress(done, rate=rate, unit="x", eta_s=eta_s)
-
-    def report_check_progress(fraction: float) -> None:
-        done = (current_index + fraction) / count
-        elapsed = time.monotonic() - started
-        rate = done / elapsed if elapsed > 0 else None
-        eta_s = (1 - done) / rate if rate and rate > 0 else None
-        report_progress(done, rate, eta_s)
-
-    media: MediaAccess | None = None
-    try:
-        try:
-            media = MediaAccess(job, Path(ffmpeg_dir), source, report_check_progress)
-        except ProbeFailure as error:
-            report = _error_report(source, str(error))
-            check = report["checks"][0]
-            log = (f"Analyse nicht bestanden: ffprobe: lesbar Soll ja Ist {error}",)
-            return ModuleResult(output="failed", log=log, report=report)
-        records: list[dict[str, Any]] = []
-        for current_index, (row, profile_name, profile, tool_module) in enumerate(resolved):
-            check_stop(job.stop)
-            try:
-                result = tool_module.check(media.probe, profile, media)
-            except MediaDecodeError as error:
-                raise RetryableError(
-                    f"Analyse fehlgeschlagen: {row['tool']}({profile_name}): {error}"
-                ) from error
-            check_stop(job.stop)
-            if not isinstance(result, CheckResult):
-                raise TypeError(f"Prüftool {row['tool']} lieferte kein CheckResult")
-            record = check_record(row["tool"], profile_name, row["must_fail"] == "Ja", result)
-            records.append(record)
-            report_progress((current_index + 1) / count)
-        passed = all(record["status"] == "bestanden" for record in records)
-        logs = failure_log_lines(records)
-        if passed:
-            logs = [f"Analyse bestanden: {len(records)} Prüfungen"]
-        report = {
-            "file": str(source), "duration": media.duration, "passed": passed, "checks": records,
-        }
-        return ModuleResult(output="passed" if passed else "failed", log=truncate_log(logs), report=report)
-    finally:
-        if media is not None:
-            media.close()
+        measure = getattr(measurement_module, _measurement_functions[tool], None)
+        if not callable(measure):
+            return _error(f"Messfunktion fehlt: {tool}")
+        section = profile.get("stream") if tool == "stream_specs" else _measurement_sections[tool]
+        resolved.append((tool, section, profile, measure))
+    return run_measurements(job, resolved)

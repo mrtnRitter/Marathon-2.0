@@ -2,10 +2,10 @@
 
 # IMPORTS
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, Field, StrictBool, StrictInt, model_validator
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
@@ -23,6 +23,7 @@ from marathon.server.db.workflow_writes import (
     resolve_graph,
     WorkflowConflict,
     WorkflowNotStartable,
+    WorkflowRetentionShorteningError,
     WorkflowValidationError,
     create_workflow,
     duplicate_workflow,
@@ -41,12 +42,38 @@ class ScheduleInput(BaseModel):
     start: datetime
 
 
+class AssetRetentionInput(BaseModel):
+    """Asset-retention mode and its optional day count."""
+
+    mode: Literal["default", "days", "unlimited"]
+    days: StrictInt | None = None
+
+    @model_validator(mode="after")
+    def validate_days(self) -> "AssetRetentionInput":
+        """Require bounded positive whole days only in custom mode."""
+        if self.mode == "days":
+            if self.days is None or not 1 <= self.days <= 36500:
+                raise ValueError("Tage müssen zwischen 1 und 36500 liegen")
+        elif self.days is not None:
+            raise ValueError("Tage sind nur für die benutzerdefinierte Frist zulässig")
+        return self
+
+
 class WorkflowInput(BaseModel):
     """Metadata supplied when creating or updating a workflow."""
 
     name: str
     description: str = ""
     schedule: ScheduleInput | None = None
+    asset_retention: AssetRetentionInput | None = None
+    confirm_asset_retention_shortening: StrictBool = False
+
+    @model_validator(mode="after")
+    def reject_null_asset_retention(self) -> "WorkflowInput":
+        """Treat omission as unchanged but reject an explicit null setting."""
+        if "asset_retention" in self.model_fields_set and self.asset_retention is None:
+            raise ValueError("Asset-Aufbewahrung muss ein Objekt sein")
+        return self
 
 
 class ActiveInput(BaseModel):
@@ -124,6 +151,7 @@ def post_workflow(
                 payload.schedule.model_dump() if payload.schedule else None,
                 datetime.now(timezone.utc),
                 owner_user_id=None if user.is_admin else user.id,
+                asset_retention=payload.asset_retention.model_dump() if payload.asset_retention else None,
             )
             workflow = get_workflow(connection, workflow_id, user)
     except WorkflowValidationError as exc:
@@ -180,11 +208,15 @@ def put_workflow(
                 payload.description,
                 payload.schedule.model_dump() if payload.schedule else None,
                 datetime.now(timezone.utc),
+                asset_retention=payload.asset_retention.model_dump() if payload.asset_retention else None,
+                confirm_asset_retention_shortening=payload.confirm_asset_retention_shortening,
             )
             if not updated:
                 raise HTTPException(status_code=404, detail="Workflow nicht gefunden")
             log_intervention(connection, user, "workflow", workflow_id, "Bearbeitet")
             workflow = get_workflow(connection, workflow_id, user)
+    except WorkflowRetentionShorteningError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except WorkflowValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return workflow

@@ -13,6 +13,7 @@ from sqlalchemy.engine import Connection, Engine
 from marathon.common.worker_paths import share_key
 from marathon.modules import catalog_module, module_path_refs
 from marathon.server.config import EngineConfig
+from marathon.server.db.asset_retention_writes import cleanup_expired_assets
 from marathon.server.db.share_checks import expire_share_checks
 from marathon.server.db.worker_fs_requests import purge_fs_requests
 from marathon.server.engine.flow import asset_file_path, enter_asset, fail_asset, load_graph, route_asset
@@ -580,6 +581,11 @@ def run_engine_tick(
         if name not in {"collect", "share_checks"}:
             results[name] = result
     _run_step(engine, "fs_requests", lambda connection: purge_fs_requests(connection, now))
+    _run_step(
+        engine,
+        "asset_retention",
+        lambda connection: cleanup_expired_assets(connection, now, limit=100),
+    )
     return results
 
 

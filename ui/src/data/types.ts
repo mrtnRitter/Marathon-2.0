@@ -411,6 +411,11 @@ export interface WorkflowSchedule extends ScheduleInput {
   next_run_at: string
 }
 
+export interface AssetRetention {
+  mode: 'default' | 'days' | 'unlimited'
+  days: number | null
+}
+
 export interface Workflow {
   id: string
   owner: WorkflowOwner | null
@@ -425,6 +430,7 @@ export interface Workflow {
   notices?: WorkflowNotice[]
   version: number
   schedule?: WorkflowSchedule | null
+  asset_retention: AssetRetention
   asset_counts: Record<AssetStatus, number>
 }
 
@@ -683,6 +689,8 @@ export interface WorkflowInput {
   name: string
   description: string
   schedule: ScheduleInput | null
+  asset_retention: AssetRetention
+  confirm_asset_retention_shortening?: boolean
 }
 
 export interface ReprocessResult {

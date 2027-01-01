@@ -311,6 +311,196 @@ def test_update_workflow_sets_timeout_before_row_lock(api_client, db_engine, mon
 
     assert elapsed < 3
 
+
+def _asset_retention_values(db_engine, workflow_id):
+    with db_engine.connect() as connection:
+        return connection.execute(
+            text("SELECT asset_retention_mode, asset_retention_days FROM workflows WHERE id = :id"),
+            {"id": workflow_id},
+        ).one()
+
+
+@pytest.mark.parametrize(
+    "retention, expected",
+    [
+        (None, ("default", None)),
+        ({"mode": "default"}, ("default", None)),
+        ({"mode": "days", "days": 1}, ("days", 1)),
+        ({"mode": "days", "days": 36500}, ("days", 36500)),
+        ({"mode": "unlimited"}, ("unlimited", None)),
+        ({"mode": "default", "days": None}, ("default", None)),
+    ],
+)
+def test_create_workflow_persists_asset_retention(api_client, db_engine, retention, expected):
+    body = {"name": "Aufbewahrung"}
+    if retention is not None:
+        body["asset_retention"] = retention
+
+    response = api_client.post("/api/v1/workflows", json=body)
+
+    assert response.status_code == 201, response.text
+    assert tuple(_asset_retention_values(db_engine, response.json()["id"])) == expected
+
+
+@pytest.mark.parametrize(
+    "retention",
+    [
+        {"mode": "custom"},
+        {"mode": "days"},
+        {"mode": "days", "days": 0},
+        {"mode": "days", "days": -1},
+        {"mode": "days", "days": 36501},
+        {"mode": "days", "days": True},
+        {"mode": "days", "days": "7"},
+        None,
+        {"mode": "default", "days": 1},
+        {"mode": "unlimited", "days": 1},
+    ],
+)
+def test_create_workflow_rejects_invalid_asset_retention(api_client, retention):
+    response = api_client.post(
+        "/api/v1/workflows",
+        json={"name": "Ungültige Aufbewahrung", "asset_retention": retention},
+    )
+
+    assert response.status_code == 422
+
+
+def test_create_workflow_requires_strict_retention_confirmation_boolean(api_client):
+    response = api_client.post(
+        "/api/v1/workflows",
+        json={"name": "Ungültige Bestätigung", "confirm_asset_retention_shortening": "false"},
+    )
+
+    assert response.status_code == 422
+
+
+def test_update_without_asset_retention_keeps_existing_setting(api_client, db_engine, locked_workflow):
+    created = api_client.post(
+        "/api/v1/workflows",
+        json={"name": "Frist bleibt", "asset_retention": {"mode": "days", "days": 30}},
+    )
+    _, workflow, headers = locked_workflow(workflow=created.json())
+
+    response = api_client.put(
+        f"/api/v1/workflows/{workflow['id']}",
+        json={"name": "Frist bleibt", "description": "aktualisiert"},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert tuple(_asset_retention_values(db_engine, workflow["id"])) == ("days", 30)
+
+
+def test_unconfirmed_retention_shortening_rolls_back_and_confirmation_saves(api_client, db_engine, locked_workflow):
+    created = api_client.post("/api/v1/workflows", json={"name": "Standardfrist"})
+    _, workflow, headers = locked_workflow(workflow=created.json())
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO assets (id, workflow_id, name, status) VALUES ('retention-asset', :id, 'Asset', 'done')"),
+            {"id": workflow["id"]},
+        )
+
+    body = {
+        "name": "Darf nicht teilweise speichern",
+        "asset_retention": {"mode": "days", "days": 91},
+    }
+    rejected = api_client.put(f"/api/v1/workflows/{workflow['id']}", json=body, headers=headers)
+
+    assert rejected.status_code == 409
+    assert rejected.json()["detail"] == (
+        "Die kürzere Asset-Aufbewahrung kann bereits abgeschlossene Einträge endgültig entfernen."
+    )
+    assert api_client.get(f"/api/v1/workflows/{workflow['id']}").json()["name"] == "Standardfrist"
+    assert tuple(_asset_retention_values(db_engine, workflow["id"])) == ("default", None)
+
+    body["confirm_asset_retention_shortening"] = True
+    confirmed = api_client.put(f"/api/v1/workflows/{workflow['id']}", json=body, headers=headers)
+
+    assert confirmed.status_code == 200
+    assert tuple(_asset_retention_values(db_engine, workflow["id"])) == ("days", 91)
+    with db_engine.connect() as connection:
+        assert connection.execute(text("SELECT COUNT(*) FROM assets WHERE id = 'retention-asset'")).scalar_one() == 1
+
+
+@pytest.mark.parametrize(
+    "old, new, needs_confirmation",
+    [
+        ({"mode": "default"}, {"mode": "days", "days": 92}, False),
+        ({"mode": "days", "days": 89}, {"mode": "default"}, False),
+        ({"mode": "days", "days": 90}, {"mode": "default"}, True),
+        ({"mode": "days", "days": 20}, {"mode": "unlimited"}, False),
+        ({"mode": "unlimited"}, {"mode": "days", "days": 36500}, True),
+        ({"mode": "days", "days": 20}, {"mode": "days", "days": 20}, False),
+        ({"mode": "days", "days": 20}, {"mode": "days", "days": 19}, True),
+    ],
+)
+def test_update_retention_shortening_thresholds(api_client, db_engine, locked_workflow, old, new, needs_confirmation):
+    created = api_client.post(
+        "/api/v1/workflows",
+        json={"name": "Schwellenwert", "asset_retention": old},
+    )
+    _, workflow, headers = locked_workflow(workflow=created.json())
+    response = api_client.put(
+        f"/api/v1/workflows/{workflow['id']}",
+        json={"name": "Schwellenwert", "asset_retention": new},
+        headers=headers,
+    )
+
+    assert response.status_code == (409 if needs_confirmation else 200)
+    if not needs_confirmation:
+        expected_days = new.get("days")
+        assert tuple(_asset_retention_values(db_engine, workflow["id"])) == (new["mode"], expected_days)
+
+
+def test_retention_confirmation_does_not_bypass_edit_permission_or_lock(api_client, db_engine):
+    workflow = api_client.post("/api/v1/workflows", json={"name": "Rechte"}).json()
+    body = {
+        "name": "Unberechtigt",
+        "asset_retention": {"mode": "days", "days": 10},
+        "confirm_asset_retention_shortening": True,
+    }
+    no_lock = api_client.put(f"/api/v1/workflows/{workflow['id']}", json=body)
+    assert no_lock.status_code == 409
+    assert tuple(_asset_retention_values(db_engine, workflow["id"])) == ("default", None)
+
+    with db_engine.begin() as connection:
+        member = create_test_user(connection, "retention-view@test.local")
+        connection.execute(
+            text(
+                "INSERT INTO object_shares (object_type, object_id, user_id, access) "
+                "VALUES ('workflow', :id, :user_id, 'view')"
+            ),
+            {"id": workflow["id"], "user_id": member.id},
+        )
+    sign_in(api_client.app, member)
+    forbidden = api_client.put(f"/api/v1/workflows/{workflow['id']}", json=body)
+
+    assert forbidden.status_code == 403
+    assert tuple(_asset_retention_values(db_engine, workflow["id"])) == ("default", None)
+
+
+def test_duplicate_workflow_copies_retention_without_assets(api_client, db_engine):
+    source = api_client.post(
+        "/api/v1/workflows",
+        json={"name": "Fristkopie", "asset_retention": {"mode": "days", "days": 14}},
+    ).json()
+    with db_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO assets (id, workflow_id, name, status) VALUES ('source-retained-asset', :id, 'Asset', 'done')"),
+            {"id": source["id"]},
+        )
+
+    copied = api_client.post(f"/api/v1/workflows/{source['id']}/duplicate")
+
+    assert copied.status_code == 201
+    assert tuple(_asset_retention_values(db_engine, copied.json()["id"])) == ("days", 14)
+    with db_engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT COUNT(*) FROM assets WHERE workflow_id = :id"), {"id": copied.json()["id"]}
+        ).scalar_one() == 0
+        assert connection.execute(text("SELECT COUNT(*) FROM assets WHERE id = 'source-retained-asset'")).scalar_one() == 1
+
 def test_duplicate_workflow_copies_metadata_and_graph(api_client, db_engine, locked_workflow):
     _insert_module_types(db_engine)
     start = datetime.now(timezone.utc) + timedelta(days=2)

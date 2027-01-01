@@ -46,6 +46,12 @@ def _workflow_record(row: Any) -> dict[str, Any]:
     owner_id = workflow.pop("owner_user_id")
     owner_email = workflow.pop("owner_email")
     owner_display_name = workflow.pop("owner_display_name")
+    retention_mode = workflow.pop("asset_retention_mode")
+    retention_days = workflow.pop("asset_retention_days")
+    workflow["asset_retention"] = {
+        "mode": retention_mode,
+        "days": retention_days if retention_mode == "days" else None,
+    }
     workflow["schedule"] = None if every is None else {
         "every": every,
         "unit": unit,
@@ -67,6 +73,7 @@ def _workflow_select(user: AuthUser | None) -> tuple[str, dict[str, Any]]:
         "SELECT workflow.id, workflow.name, workflow.description, workflow.active, workflow.pausing, workflow.paused, "
         "workflow.current_version AS version, workflow.schedule_every, workflow.schedule_unit, "
         "workflow.schedule_start, workflow.next_run_at, workflow.owner_user_id, "
+        "workflow.asset_retention_mode, workflow.asset_retention_days, "
         "owner.email AS owner_email, owner.display_name AS owner_display_name, "
         f"{access_sql} AS access, "
         "EXISTS (SELECT 1 FROM object_shares AS share "

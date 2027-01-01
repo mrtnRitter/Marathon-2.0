@@ -31,7 +31,7 @@ def batch_api(db_engine, db_config):
         sign_in(app, users["owner"])
         profile = client.post("/api/v1/profiles", json={
             "name": "Batch Profile", "module_type_id": "analyse", "kind": "digital_silence",
-            "values": {"threshold": "-60dB", "min_active": "1%", "window": "1s"},
+            "values": {"tool": "digital_silence", "threshold": "-60dB", "window": "1s"},
         })
         assert profile.status_code == 201, profile.text
         with db_engine.begin() as connection:

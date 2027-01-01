@@ -33,6 +33,7 @@ class KnownFile:
     stable_since: datetime
     asset_id: str | None
     missing_since: datetime | None
+    retention_purged: bool = False
 
 
 @dataclass(frozen=True)
@@ -71,6 +72,18 @@ def plan_scan(
         previous = known.get(path)
         if previous is None:
             upserts[path] = KnownFile(stat.size, stat.mtime_ns, now, None, None)
+        elif previous.retention_purged:
+            if (previous.size, previous.mtime_ns) != (stat.size, stat.mtime_ns):
+                upserts[path] = KnownFile(stat.size, stat.mtime_ns, now, None, None)
+            elif previous.missing_since is not None:
+                upserts[path] = KnownFile(
+                    previous.size,
+                    previous.mtime_ns,
+                    previous.stable_since,
+                    previous.asset_id,
+                    None,
+                    True,
+                )
         elif previous.asset_id is None:
             if (previous.size, previous.mtime_ns) != (stat.size, stat.mtime_ns):
                 upserts[path] = KnownFile(stat.size, stat.mtime_ns, now, None, None)
@@ -92,7 +105,17 @@ def plan_scan(
     for path, previous in known.items():
         if path in listing:
             continue
-        if previous.asset_id is None:
+        if previous.retention_purged:
+            if previous.missing_since is None:
+                upserts[path] = KnownFile(
+                    previous.size,
+                    previous.mtime_ns,
+                    previous.stable_since,
+                    previous.asset_id,
+                    now,
+                    True,
+                )
+        elif previous.asset_id is None:
             deletes.append(path)
         elif previous.missing_since is None:
             upserts[path] = KnownFile(

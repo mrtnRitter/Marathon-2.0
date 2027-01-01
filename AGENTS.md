@@ -1,6 +1,6 @@
 # AGENTS.md – Marathon 2.0
 
-Leitfaden für Co-Agenten. Vertrag: Einstieg `docs/spec/index.md`. Fahrplan: `docs/mission_log.md`. Prüfpläne für Martin: `docs/approval.md`. Nutzung: `README.md`. Alle vier Dokumente pflegt der Hauptagent; ändere sie nur, wenn Dein Briefing es verlangt.
+Leitfaden für Co-Agenten. Vertrag: Einstieg `docs/spec/index.md`. Fahrplan: `docs/mission_log.md`. Prüfpläne für Martin: `docs/approval.md`. Nutzung: `README.md`. Alle vier Dokumente pflegt der Hauptagent; ändere sie nur, wenn Dein Briefing es verlangt. Laufender Release: Vertrag `docs/spec.md`, Fahrplan `docs/mission.md`, Pakete und Entscheidungen `.agent/tasks.md`. `docs/spec/index.md` bleibt der Einstieg in den bestehenden Vertrag; `docs/mission_log.md` ist der weitere Produktfahrplan und Backlog.
 
 ## Zweck
 
@@ -181,7 +181,7 @@ ui/src/lib/file_servers.ts         Dateiserverstatus und -änderungen
 ui/src/lib/module_filters.ts       Filter für Presets und Profile
 ui/src/lib/trash.ts Papierkorb-Logik
                             lib/ (reine Logik; Tests unter ui/tests), pages/, features/, theme/
-ui/src/features/workflow-editor/SavePresetPanel.tsx Preset im Workflow-Modul speichern
+ui/src/features/workflow-editor/ModuleSettingsPanel.tsx Preset im Workflow-Modul speichern
 ui/src/features/workflow-editor/edge_bridges.ts Bögen an Linienkreuzungen (Geometrie, Registry)
 ui/src/features/workflow-editor/graph_changes.ts Änderungsvergleich für B5 im Workflow-Graphen
 ui/src/features/workflow-editor/BridgedEdge.tsx Verbindungslinie mit Bögen

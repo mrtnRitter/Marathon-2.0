@@ -28,7 +28,7 @@ class ProbeFailure(Exception):
 
 
 class MediaDecodeError(Exception):
-    """ffmpeg failed while decoding PCM."""
+    """ffmpeg failed while decoding media."""
 
 
 # FUNC
@@ -293,7 +293,7 @@ class MediaAccess:
                 yield payload
 
     def _wait_for_pipe(self, process: subprocess.Popen[bytes], stderr_file: BinaryIO,
-                       last_data: list[float], stream_index: int) -> None:
+                       last_data: list[float], stream_index: int | None) -> None:
         """Wait for ffmpeg, enforcing the same stop, stall, exit, and progress rules."""
         while process.poll() is None:
             if self.job.stop.is_set():
@@ -309,7 +309,7 @@ class MediaAccess:
         if process.returncode != 0:
             stderr_file.seek(0)
             raise MediaDecodeError(_last_line(stderr_file.read()))
-        if self.duration is not None:
+        if self.duration is not None and stream_index is not None:
             self._update_decoded_progress(stream_index, self.duration)
 
     def read_pcm(
@@ -373,16 +373,96 @@ class MediaAccess:
         finally:
             self._finish_active(process, reader, stop_reader, stderr_file, graceful=not complete)
 
-    def read_filter_lines(self, stream_index: int, audio_filter: str) -> Iterator[str]:
-        """Yield filter metadata lines while enforcing the PCM pipe's stop and stall rules."""
+    def read_gray_frames(
+        self,
+        stream_index: int | None,
+        *,
+        width: int,
+        height: int,
+        rate: int,
+        max_frames: int,
+        input_path: Path | None = None,
+    ) -> Iterator[bytes]:
+        """Yield bounded, packed 8-bit grayscale frames from a selected video source."""
         check_stop(self.job.stop)
-        if not isinstance(audio_filter, str) or not audio_filter.strip():
-            raise ValueError("Audiofilter darf nicht leer sein.")
-        self._audio_slot(stream_index)
+        for name, value, maximum in (
+            ("Breite", width, 320), ("Höhe", height, 320), ("Rate", rate, 25),
+            ("Gesamtbilder", max_frames, 600),
+        ):
+            if type(value) is not int or not 1 <= value <= maximum:
+                raise ValueError(f"{name} muss zwischen 1 und {maximum} liegen.")
+        if stream_index is not None and (type(stream_index) is not int or stream_index < 0):
+            raise ValueError("Videostreamindex muss eine nichtnegative ganze Zahl sein.")
+
+        source = Path(input_path) if input_path is not None else self.file
+        stream_map = f"0:{stream_index}" if stream_index is not None else "0:v:0"
+        frame_bytes = width * height
+        video_filter = f"scale={width}:{height},format=gray"
+        if input_path is None:
+            video_filter = f"fps={rate},{video_filter}"
         command = [
-            str(self.ffmpeg), "-v", "error", "-i", str(self.file), "-map", f"0:{stream_index}",
-            "-af", audio_filter, "-f", "null", "-",
+            str(self.ffmpeg), "-v", "error", "-i", str(source), "-map", stream_map,
+            "-vf", video_filter, "-frames:v", str(max_frames),
+            "-f", "rawvideo", "-pix_fmt", "gray", "-",
         ]
+        process, stderr_file, reader, stop_reader, messages, last_data = self._start_pipe(
+            command, read_size=frame_bytes * 16, split_lines=False,
+        )
+        pending = bytearray()
+        frame_count = 0
+        complete = False
+        try:
+            for payload in self._pipe_data(messages, last_data):
+                pending.extend(payload)
+                while len(pending) >= frame_bytes:
+                    if frame_count >= max_frames:
+                        raise MediaDecodeError("ffmpeg lieferte mehr Graubild-Frames als angefordert")
+                    frame = bytes(pending[:frame_bytes])
+                    del pending[:frame_bytes]
+                    frame_count += 1
+                    yield frame
+            if pending:
+                raise MediaDecodeError("ffmpeg lieferte unvollständige Graubild-Frames")
+            self._wait_for_pipe(process, stderr_file, last_data, None)
+            complete = True
+        finally:
+            self._finish_active(process, reader, stop_reader, stderr_file, graceful=not complete)
+
+    def read_filter_lines(
+        self,
+        stream_index: int,
+        audio_filter: str | None = None,
+        *,
+        video_filter: str | None = None,
+        max_frames: int | None = None,
+    ) -> Iterator[str]:
+        """Yield audio or video filter metadata through the bounded decoder pipe."""
+        check_stop(self.job.stop)
+        if (audio_filter is None) == (video_filter is None):
+            raise ValueError("Genau ein Audio- oder Videofilter muss angegeben sein.")
+        if video_filter is not None:
+            if type(stream_index) is not int or stream_index < 0:
+                raise ValueError("Videostreamindex muss eine nichtnegative ganze Zahl sein.")
+            if not isinstance(video_filter, str) or not video_filter.strip():
+                raise ValueError("Videofilter darf nicht leer sein.")
+            if type(max_frames) is not int or not 1 <= max_frames <= 250:
+                raise ValueError("max_frames muss eine ganze Zahl von 1 bis 250 sein.")
+            command = [
+                str(self.ffmpeg), "-v", "error", "-i", str(self.file), "-map", f"0:{stream_index}",
+                "-vf", video_filter, "-frames:v", str(max_frames), "-f", "null", "-",
+            ]
+            progress_stream = None
+        else:
+            if not isinstance(audio_filter, str) or not audio_filter.strip():
+                raise ValueError("Audiofilter darf nicht leer sein.")
+            if max_frames is not None:
+                raise ValueError("max_frames ist nur für Videofilter zulässig.")
+            self._audio_slot(stream_index)
+            command = [
+                str(self.ffmpeg), "-v", "error", "-i", str(self.file), "-map", f"0:{stream_index}",
+                "-af", audio_filter, "-f", "null", "-",
+            ]
+            progress_stream = stream_index
         process, stderr_file, reader, stop_reader, messages, last_data = self._start_pipe(
             command, read_size=4096, split_lines=True,
         )
@@ -391,13 +471,21 @@ class MediaAccess:
         try:
             for payload in self._pipe_data(messages, last_data):
                 line = payload.decode("utf-8", errors="replace")
-                if match := pts_pattern.search(line):
-                    self._update_decoded_progress(stream_index, float(match.group(1)))
+                if progress_stream is not None and (match := pts_pattern.search(line)):
+                    self._update_decoded_progress(progress_stream, float(match.group(1)))
                 yield line
-            self._wait_for_pipe(process, stderr_file, last_data, stream_index)
+            self._wait_for_pipe(process, stderr_file, last_data, progress_stream)
             complete = True
         finally:
             self._finish_active(process, reader, stop_reader, stderr_file, graceful=not complete)
+
+    def read_idet_lines(self, stream_index: int, *, max_frames: int = 250) -> Iterator[str]:
+        """Yield a bounded FFmpeg idet sample for one video stream."""
+        yield from self.read_filter_lines(
+            stream_index,
+            video_filter="idet,metadata=mode=print:file=-",
+            max_frames=max_frames,
+        )
 
     def _stop_active(self, graceful: bool) -> None:
         process = self._active_process

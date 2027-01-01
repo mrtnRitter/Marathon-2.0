@@ -17,7 +17,7 @@ import { ScheduleFields } from '../features/workflows/ScheduleFields'
 import { notify } from '../components/Toast'
 import { ApiError, create_workflow, delete_workflow, duplicate_workflow, get_workflows, update_workflow, workflow_name_taken_detail } from '../data/api'
 import { use_edit_lock } from '../data/use_edit_lock'
-import type { FieldSpec, Workflow, WorkflowInput } from '../data/types'
+import type { AssetRetention, FieldSpec, Workflow, WorkflowInput } from '../data/types'
 import { access_label, has_access, owner_label } from '../lib/access'
 import type { EditLockState } from '../lib/edit_lock'
 import { schedule_error, schedule_label } from '../lib/schedule'
@@ -37,7 +37,10 @@ const can_edit_workflow = (workflow: Workflow) => has_access(workflow.access, 'e
 const can_manage_workflow = (workflow: Workflow) => has_access(workflow.access, 'owner')
 
 const name_field: FieldSpec = { key: 'name', label: 'Name', type: 'text' }
-const empty_form: WorkflowInput = { name: '', description: '', schedule: null }
+const default_asset_retention: AssetRetention = { mode: 'default', days: null }
+const retention_shortening_detail = 'Die kürzere Asset-Aufbewahrung kann bereits abgeschlossene Einträge endgültig entfernen.'
+const valid_asset_retention = (value: AssetRetention) => value.mode !== 'days' || Number.isInteger(value.days) && value.days !== null && value.days >= 1 && value.days <= 36500
+const empty_form: WorkflowInput = { name: '', description: '', schedule: null, asset_retention: default_asset_retention }
 
 export function WorkflowsPage() {
   const navigate = useNavigate()
@@ -51,6 +54,7 @@ export function WorkflowsPage() {
   const [saving, set_saving] = useState(false)
   const [server_name_error, set_server_name_error] = useState<string | null>(null)
   const [save_lock_lost, set_save_lock_lost] = useState<EditLockState | null>(null)
+  const [retention_confirmation, set_retention_confirmation] = useState<WorkflowInput | null>(null)
   const { state: edit_lock_state, token: edit_lock_token, retry } = use_edit_lock('workflow', editing?.id ?? null, panel_open && editing !== null)
   const lock_state = save_lock_lost ?? edit_lock_state
   const form_enabled = !editing || lock_state.status === 'held'
@@ -63,6 +67,7 @@ export function WorkflowsPage() {
   const [duplicating, set_duplicating] = useState(false)
   const [sharing_workflow, set_sharing_workflow] = useState<Workflow | null>(null)
   const selection_initialized = useRef(false)
+  const save_in_flight = useRef(false)
 
   useEffect(() => {
     if (!data || selection_initialized.current) return
@@ -77,10 +82,11 @@ export function WorkflowsPage() {
   const activate = selected_workflows.length === 0 || selected_workflows.some(can_start_workflow)
   const name_error = data && name_taken(data, form.name, editing?.id ?? null) ? workflow_name_taken_detail : server_name_error
   const edited_workflow = editing ? data?.find(workflow => workflow.id === editing.id) ?? null : null
-  const editing_has_changes = Boolean(edited_workflow && typeof workflow_form_changed === 'function' && workflow_form_changed(form, edited_workflow))
+  const retention_changed = Boolean(edited_workflow && (form.asset_retention.mode !== (edited_workflow.asset_retention ?? default_asset_retention).mode || form.asset_retention.days !== (edited_workflow.asset_retention ?? default_asset_retention).days))
+  const editing_has_changes = Boolean(edited_workflow && (retention_changed || typeof workflow_form_changed === 'function' && workflow_form_changed(form, edited_workflow)))
 
   const open = () => selected[0] && navigate(`/workflows/${selected[0]}/modules`)
-  const close_panel = () => { set_panel_open(false); set_save_lock_lost(null) }
+  const close_panel = () => { set_panel_open(false); set_save_lock_lost(null); set_retention_confirmation(null) }
   useEffect(() => {
     if (!panel_open || !editing || !data) return
     const current = data.find(workflow => workflow.id === editing.id)
@@ -92,6 +98,7 @@ export function WorkflowsPage() {
   const open_new = () => {
     set_save_lock_lost(null)
     set_server_name_error(null)
+    set_retention_confirmation(null)
     set_editing(null)
     set_form({ ...empty_form })
     set_panel_open(true)
@@ -100,33 +107,50 @@ export function WorkflowsPage() {
     if (!can_edit_workflow(workflow)) return
     set_save_lock_lost(null)
     set_server_name_error(null)
+    set_retention_confirmation(null)
     set_editing(workflow)
-    set_form({ name: workflow.name, description: workflow.description, schedule: workflow.schedule ? { every: workflow.schedule.every, unit: workflow.schedule.unit, start: workflow.schedule.start } : null })
+    set_form({ name: workflow.name, description: workflow.description, schedule: workflow.schedule ? { every: workflow.schedule.every, unit: workflow.schedule.unit, start: workflow.schedule.start } : null, asset_retention: { ...(workflow.asset_retention ?? default_asset_retention) } })
     set_panel_open(true)
   }
 
-  const save = async () => {
+  const save_draft = async (draft: WorkflowInput, confirm_shortening = false) => {
     const current_editing = editing && data?.find(workflow => workflow.id === editing.id)
-    if (!form.name.trim() || saving || name_error !== null || schedule_error(form.schedule) || (editing && (!current_editing || !can_edit_workflow(current_editing) || !form_enabled || !edit_lock_token))) return
+    if (save_in_flight.current || !draft.name.trim() || !valid_asset_retention(draft.asset_retention) || schedule_error(draft.schedule)
+      || (!confirm_shortening && name_error !== null)
+      || (editing && (!current_editing || !can_edit_workflow(current_editing) || !form_enabled || !edit_lock_token))) return
+    save_in_flight.current = true
     set_saving(true)
     try {
       if (editing) {
-        await update_workflow(editing.id, form, { quiet: true }, edit_lock_token!)
+        const input = confirm_shortening ? { ...draft, confirm_asset_retention_shortening: true } : draft
+        await update_workflow(editing.id, input, { quiet: true }, edit_lock_token!)
         close_panel()
         notify('Gespeichert')
         reload()
       } else {
-        const created = await create_workflow(form, { quiet: true })
+        const created = await create_workflow(draft, { quiet: true })
         navigate(`/workflows/${created.id}/modules`, { state: { mode: 'edit' } })
       }
     } catch (error) {
-      if (error instanceof ApiError && error.detail === workflow_name_taken_detail) set_server_name_error(error.detail)
+      if (editing && !confirm_shortening && error instanceof ApiError && error.status === 409 && error.detail === retention_shortening_detail) {
+        set_retention_confirmation({ ...draft, asset_retention: { ...draft.asset_retention }, schedule: draft.schedule ? { ...draft.schedule } : null })
+      } else if (error instanceof ApiError && error.detail === workflow_name_taken_detail) set_server_name_error(error.detail)
       else if (editing && error instanceof ApiError && error.status === 409 && error.detail === 'Bearbeitungssperre fehlt oder wurde aufgehoben. Bitte neu laden.') {
         set_save_lock_lost({ status: 'lost', token: null, expires_at: null, message: error.detail, conflict: false })
       } else if (error instanceof ApiError && error.status !== 401) notify(error.message)
     } finally {
+      save_in_flight.current = false
       set_saving(false)
     }
+  }
+
+  const save = () => save_draft({ ...form, asset_retention: { ...form.asset_retention }, schedule: form.schedule ? { ...form.schedule } : null })
+
+  const confirm_retention_shortening = () => {
+    const draft = retention_confirmation
+    if (!draft || save_in_flight.current) return
+    set_retention_confirmation(null)
+    void save_draft(draft, true)
   }
 
   const toggle_active = async (row: Workflow) => {
@@ -300,13 +324,36 @@ export function WorkflowsPage() {
       <SlidePanel open={panel_open} title={editing ? 'Workflow-Eigenschaften' : 'Neuer Workflow'} icon="workflow"
         on_close={close_panel} actions={[
           { label: 'Abbrechen', icon: 'close', on_click: close_panel },
-          { label: 'Speichern', icon: 'save', primary: true, on_click: save, disabled: !form.name.trim() || saving || name_error !== null || schedule_error(form.schedule) !== null || (editing !== null && (!edited_workflow || !editing_has_changes || !form_enabled || !edit_lock_token)) },
+          { label: 'Speichern', icon: 'save', primary: true, on_click: save, disabled: !form.name.trim() || saving || retention_confirmation !== null || name_error !== null || !valid_asset_retention(form.asset_retention) || schedule_error(form.schedule) !== null || (editing !== null && (!edited_workflow || !editing_has_changes || !form_enabled || !edit_lock_token)) },
         ]}>
         {editing && <EditLockNotice object_type="workflow" object_id={editing.id} state={lock_state} on_retry={retry} />}
         <FormField spec={name_field} value={form.name} disabled={saving || !form_enabled} error={name_error} on_change={value => { set_server_name_error(null); set_form(current => ({ ...current, name: String(value) })) }} />
         <div className="form-field"><label htmlFor="field-description" className="form-field-label">Beschreibung</label><div className="form-field-control"><AutoTextarea id="field-description" value={form.description} disabled={saving || !form_enabled} on_change={value => set_form(current => ({ ...current, description: value }))} /></div></div>
         <ScheduleFields value={form.schedule} on_change={schedule => set_form(current => ({ ...current, schedule }))} disabled={saving || !form_enabled} next_run_at={editing?.schedule?.next_run_at ?? null} />
+        <div className="form-field">
+          <div className="form-field-label">Asset-Aufbewahrung</div>
+          <div className="form-field-control">
+            <label><input type="radio" name="asset-retention-mode" value="default" checked={form.asset_retention.mode === 'default'} disabled={saving || !form_enabled} onChange={() => set_form(current => ({ ...current, asset_retention: { mode: 'default', days: null } }))} /> 3 Monate (Standard)</label>
+            <label><input type="radio" name="asset-retention-mode" value="days" checked={form.asset_retention.mode === 'days'} disabled={saving || !form_enabled} onChange={() => set_form(current => ({ ...current, asset_retention: { mode: 'days', days: current.asset_retention.mode === 'days' ? current.asset_retention.days : null } }))} /> Benutzerdefiniert</label>
+            <label><input type="radio" name="asset-retention-mode" value="unlimited" checked={form.asset_retention.mode === 'unlimited'} disabled={saving || !form_enabled} onChange={() => set_form(current => ({ ...current, asset_retention: { mode: 'unlimited', days: null } }))} /> Unbegrenzt</label>
+            {form.asset_retention.mode === 'days' && <div className="form-field">
+              <label htmlFor="field-asset-retention-days" className="form-field-label">Tage</label>
+              <input id="field-asset-retention-days" className="input" type="number" min={1} max={36500} step={1} value={form.asset_retention.days ?? ''} disabled={saving || !form_enabled} onChange={event => set_form(current => ({ ...current, asset_retention: { mode: 'days', days: event.target.value === '' ? null : Number(event.target.value) } }))} />
+              {!valid_asset_retention(form.asset_retention) && <div className="form-field-error">Tage müssen zwischen 1 und 36500 liegen</div>}
+            </div>}
+          </div>
+        </div>
       </SlidePanel>
+      {retention_confirmation && <ConfirmDialog
+        open
+        title="Asset-Aufbewahrung verkürzen?"
+        text={retention_shortening_detail}
+        confirm_label="Verkürzen und speichern"
+        danger
+        busy={saving}
+        on_confirm={confirm_retention_shortening}
+        on_cancel={() => set_retention_confirmation(null)}
+      />}
       {delete_confirmation && <ConfirmDialog
         open
         title={delete_confirmation.workflows.length === 1 ? 'Workflow in den Papierkorb verschieben?' : 'Workflows in den Papierkorb verschieben?'}

@@ -34,6 +34,10 @@ class WorkflowConflict(Exception):
     """Raised when a graph was edited from a stale workflow version."""
 
 
+class WorkflowRetentionShorteningError(Exception):
+    """Raised when a shorter asset-retention period lacks explicit confirmation."""
+
+
 class WorkflowNotStartable(Exception):
     """Raised when settings issues prevent workflow activation."""
 
@@ -512,6 +516,44 @@ def _schedule_values(
 
 
 # WORKFLOW WRITES
+def _asset_retention_values(asset_retention: dict[str, Any] | None) -> tuple[str, int | None]:
+    """Validate and normalize a retention setting, defaulting omitted create values."""
+    if asset_retention is None:
+        return "default", None
+    if not isinstance(asset_retention, dict):
+        raise WorkflowValidationError("Asset-Aufbewahrung ist ungültig")
+
+    mode = asset_retention.get("mode")
+    days = asset_retention.get("days")
+    if mode not in ("default", "days", "unlimited"):
+        raise WorkflowValidationError("Asset-Aufbewahrungsmodus ist ungültig")
+    if mode == "days":
+        if type(days) is not int or not 1 <= days <= 36500:
+            raise WorkflowValidationError("Tage müssen zwischen 1 und 36500 liegen")
+        return mode, days
+    if days is not None:
+        raise WorkflowValidationError("Tage sind nur für die benutzerdefinierte Frist zulässig")
+    return mode, None
+
+
+def _retention_may_shorten(
+    old_mode: str,
+    old_days: int | None,
+    new_mode: str,
+    new_days: int | None,
+) -> bool:
+    """Conservatively detect transitions that may expire completed assets sooner."""
+    if old_mode == "unlimited":
+        return new_mode != "unlimited"
+    if old_mode == "days" and new_mode == "days":
+        return new_days < old_days
+    if old_mode == "default" and new_mode == "days":
+        return new_days < 92
+    if old_mode == "days" and new_mode == "default":
+        return old_days > 89
+    return False
+
+
 def create_workflow(
     connection: Connection,
     name: str,
@@ -519,8 +561,10 @@ def create_workflow(
     schedule: dict[str, Any] | None = None,
     now: datetime | None = None,
     owner_user_id: str | None = None,
+    asset_retention: dict[str, Any] | None = None,
 ) -> str:
     """Create a workflow and its initial empty version, returning its ID."""
+    retention_mode, retention_days = _asset_retention_values(asset_retention)
     workflow_id = f"wf-{uuid4().hex[:12]}"
     normalized_name = _validate_workflow_name(connection, name, workflow_id)
     schedule_fields = _schedule_values(schedule, now)
@@ -528,15 +572,17 @@ def create_workflow(
         text(
             "INSERT INTO workflows "
             "(id, name, description, active, current_version, schedule_every, schedule_unit, "
-            "schedule_start, next_run_at, owner_user_id) "
+            "schedule_start, next_run_at, owner_user_id, asset_retention_mode, asset_retention_days) "
             "VALUES (:id, :name, :description, false, 1, :schedule_every, :schedule_unit, "
-            ":schedule_start, :next_run_at, :owner_user_id)"
+            ":schedule_start, :next_run_at, :owner_user_id, :asset_retention_mode, :asset_retention_days)"
         ),
         {
             "id": workflow_id,
             "name": normalized_name,
             "description": description.strip(),
             "owner_user_id": owner_user_id,
+            "asset_retention_mode": retention_mode,
+            "asset_retention_days": retention_days,
             **schedule_fields,
         },
     )
@@ -557,7 +603,8 @@ def duplicate_workflow(
     connection.execute(text("SET LOCAL lock_timeout = '10s'"))
     source = connection.execute(
         text(
-            "SELECT name, description, current_version, schedule_every, schedule_unit, schedule_start "
+            "SELECT name, description, current_version, schedule_every, schedule_unit, schedule_start, "
+            "asset_retention_mode, asset_retention_days "
             "FROM workflows WHERE id = :id FOR SHARE"
         ),
         {"id": workflow_id},
@@ -601,15 +648,17 @@ def duplicate_workflow(
         text(
             "INSERT INTO workflows "
             "(id, name, description, active, current_version, schedule_every, schedule_unit, "
-            "schedule_start, next_run_at, owner_user_id) "
+            "schedule_start, next_run_at, owner_user_id, asset_retention_mode, asset_retention_days) "
             "VALUES (:id, :name, :description, false, 1, :schedule_every, :schedule_unit, "
-            ":schedule_start, :next_run_at, :owner_user_id)"
+            ":schedule_start, :next_run_at, :owner_user_id, :asset_retention_mode, :asset_retention_days)"
         ),
         {
             "id": duplicate_id,
             "name": candidate,
             "description": source["description"],
             "owner_user_id": owner_user_id,
+            "asset_retention_mode": source["asset_retention_mode"],
+            "asset_retention_days": source["asset_retention_days"],
             **schedule_fields,
         },
     )
@@ -646,12 +695,18 @@ def update_workflow(
     description: str,
     schedule: dict[str, Any] | None = None,
     now: datetime | None = None,
+    asset_retention: dict[str, Any] | None = None,
+    confirm_asset_retention_shortening: bool = False,
 ) -> bool:
     """Update workflow metadata and schedule, returning False if it is missing."""
+    new_retention = _asset_retention_values(asset_retention) if asset_retention is not None else None
+    if type(confirm_asset_retention_shortening) is not bool:
+        raise WorkflowValidationError("Bestätigung muss ein boolescher Wert sein")
     connection.execute(text("SET LOCAL lock_timeout = '10s'"))
     current_row = connection.execute(
         text(
-            "SELECT schedule_every, schedule_unit, schedule_start, next_run_at, schedule_waiting, run_started_at "
+            "SELECT schedule_every, schedule_unit, schedule_start, next_run_at, schedule_waiting, run_started_at, "
+            "asset_retention_mode, asset_retention_days "
             "FROM workflows WHERE id = :id FOR UPDATE"
         ),
         {"id": workflow_id},
@@ -661,6 +716,22 @@ def update_workflow(
 
     normalized_name = _validate_workflow_name(connection, name, workflow_id)
     current = dict(current_row)
+    retention_mode, retention_days = new_retention or (
+        current["asset_retention_mode"], current["asset_retention_days"]
+    )
+    if (
+        new_retention is not None
+        and not confirm_asset_retention_shortening
+        and _retention_may_shorten(
+            current["asset_retention_mode"],
+            current["asset_retention_days"],
+            retention_mode,
+            retention_days,
+        )
+    ):
+        raise WorkflowRetentionShorteningError(
+            "Die kürzere Asset-Aufbewahrung kann bereits abgeschlossene Einträge endgültig entfernen."
+        )
     schedule_fields = _schedule_values(schedule, now, current)
     schedule_waiting = current["schedule_waiting"] if schedule is not None else False
     run_started_at = current["run_started_at"] if schedule is not None else None
@@ -670,6 +741,7 @@ def update_workflow(
             "schedule_every = :schedule_every, schedule_unit = :schedule_unit, "
             "schedule_start = :schedule_start, next_run_at = :next_run_at, "
             "schedule_waiting = :schedule_waiting, run_started_at = :run_started_at, "
+            "asset_retention_mode = :asset_retention_mode, asset_retention_days = :asset_retention_days, "
             "updated_at = now() WHERE id = :id RETURNING id"
         ),
         {
@@ -679,6 +751,8 @@ def update_workflow(
             **schedule_fields,
             "schedule_waiting": schedule_waiting,
             "run_started_at": run_started_at,
+            "asset_retention_mode": retention_mode,
+            "asset_retention_days": retention_days,
         },
     ).scalar_one_or_none()
     return updated is not None

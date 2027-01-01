@@ -29,7 +29,7 @@ def derive_api(db_engine):
         sign_in(app, users["owner"])
         profile_response = client.post("/api/v1/profiles", json={
             "name": "Derivation profile", "module_type_id": "analyse", "kind": "digital_silence",
-            "values": {"threshold": "-60dB", "min_active": "1%", "window": "1s"},
+            "values": {"tool": "digital_silence", "threshold": "-60dB", "window": "1s"},
         })
         assert profile_response.status_code == 201, profile_response.text
         yield app, client, users, preset_response.json(), profile_response.json()

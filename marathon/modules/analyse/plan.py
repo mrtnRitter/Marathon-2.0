@@ -1,4 +1,4 @@
-"""Profiles, check planning, and report helpers for analysis."""
+"""Legacy check helpers for isolated analysis check functions and tests."""
 
 # IMPORTS
 from collections.abc import Mapping
@@ -13,7 +13,7 @@ profile_tools = {"stream_specs", "digital_silence", "audible_sound", "sound_qual
 # TYPES
 @dataclass(frozen=True)
 class CheckResult:
-    """Raw check outcome returned by an analysis tool."""
+    """Raw outcome retained for isolated analysis check functions."""
 
     failures: tuple[Mapping[str, Any], ...] = ()
     info: tuple[str, ...] = ()

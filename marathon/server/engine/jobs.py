@@ -15,6 +15,7 @@ from sqlalchemy.engine import Connection
 
 from marathon.modules import catalog_module, prepare_job_settings, profile_refs
 from marathon.modules._job import ModuleJob, ModuleResult
+from marathon.common.analysis_metadata import validate_analysis_metadata
 
 from marathon.common.path_ref import path_location
 from marathon.server.db.profile_writes import resolve_job_profiles
@@ -252,8 +253,41 @@ def _metadata_error(metadata: Any) -> str | None:
     return None
 
 
-def _result_metadata_error(result: Mapping[str, Any]) -> str | None:
-    error = _metadata_error(result.get("metadata"))
+def _analysis_metadata_error(result: Mapping[str, Any], job: Mapping[str, Any]) -> str | None:
+    metadata = result.get("metadata")
+    analysis_present = isinstance(metadata, Mapping) and "analysis" in metadata
+    allowed = (
+        job.get("type_id") == "analyse"
+        and result.get("outcome") == "result"
+        and result.get("output") == "measured"
+    )
+    if allowed:
+        if not analysis_present:
+            return "Ungültiger Analysebefund"
+        if set(metadata) != {"analysis"} or result.get("asset_path") is not None or result.get("spawned"):
+            return "Ungültiger Analysebefund"
+        try:
+            validate_analysis_metadata(metadata["analysis"])
+        except ValueError as error:
+            return str(error)
+    elif analysis_present:
+        return "Metadatum nicht erlaubt: analysis"
+
+    for spawned in result.get("spawned", []):
+        spawned_metadata = spawned.get("metadata")
+        if isinstance(spawned_metadata, Mapping) and "analysis" in spawned_metadata:
+            return "Metadatum nicht erlaubt: analysis"
+    return None
+
+
+def _result_metadata_error(result: Mapping[str, Any], job: Mapping[str, Any]) -> str | None:
+    error = _analysis_metadata_error(result, job)
+    if error is not None:
+        return error
+    metadata = result.get("metadata")
+    if isinstance(metadata, Mapping) and "analysis" in metadata:
+        metadata = {key: value for key, value in metadata.items() if key != "analysis"}
+    error = _metadata_error(metadata)
     if error is not None:
         return error
     for spawned in result.get("spawned", []):
@@ -297,6 +331,22 @@ def _apply_metadata(
         _history(connection, asset["id"], "info", message, job["module_id"])
 
 
+def _apply_analysis_metadata(
+    connection: Connection,
+    job: dict[str, Any],
+    asset: dict[str, Any],
+    analysis: Mapping[str, Any],
+) -> None:
+    updated = {**(asset["metadata"] or {}), "analysis": dict(analysis)}
+    connection.execute(
+        text("UPDATE assets SET metadata = :metadata WHERE id = :id")
+        .bindparams(bindparam("metadata", type_=JSONB)),
+        {"id": asset["id"], "metadata": updated},
+    )
+    asset["metadata"] = updated
+    _history(connection, asset["id"], "info", "Analysebefund aktualisiert", job["module_id"])
+
+
 def _set_asset_path(
     connection: Connection,
     asset: dict[str, Any],
@@ -313,15 +363,20 @@ def _set_asset_path(
         )
         asset["metadata"] = metadata
         return
+    metadata_expression = "metadata || jsonb_build_object('path', :path)"
+    updated_metadata = {**metadata, "path": path}
+    if current_path != path:
+        metadata_expression = f"({metadata_expression}) - 'analysis'"
+        updated_metadata.pop("analysis", None)
     statement = text(
-        "UPDATE assets SET metadata = metadata || jsonb_build_object('path', :path), "
+        f"UPDATE assets SET metadata = {metadata_expression}, "
         "locality_worker_id = :worker_id WHERE id = :id"
     )
     connection.execute(
         statement.bindparams(bindparam("path", type_=Text)),
         {"id": asset["id"], "path": path, "worker_id": locality_worker_id},
     )
-    asset["metadata"] = {**metadata, "path": path}
+    asset["metadata"] = updated_metadata
 
 
 def _spawn_asset(
@@ -341,7 +396,7 @@ def _spawn_asset(
     asset_id = f"as-{uuid4().hex[:12]}"
     metadata = {
         key: value for key, value in (source_asset["metadata"] or {}).items()
-        if key not in {"path", "source_path"}
+        if key not in {"path", "source_path", "analysis"}
     }
     for key, value in (spawned.get("metadata") or {}).items():
         if value is None:
@@ -401,14 +456,18 @@ def _apply_result_to_asset(
         _log(connection, job["workflow_id"], job["module_id"], job["id"], level, message, asset["id"])
         _history(connection, asset["id"], level, message, job["module_id"])
 
-    path = result.get("asset_path")
-    if path is not None:
-        _set_asset_path(connection, asset, str(path), job["worker_id"])
+    is_analysis_measurement = job["type_id"] == "analyse" and output == "measured"
+    if is_analysis_measurement:
+        _apply_analysis_metadata(connection, job, asset, result["metadata"]["analysis"])
+    else:
+        path = result.get("asset_path")
+        if path is not None:
+            _set_asset_path(connection, asset, str(path), job["worker_id"])
 
-    _apply_metadata(connection, job, asset, result.get("metadata"))
+        _apply_metadata(connection, job, asset, result.get("metadata"))
 
-    for spawned in result.get("spawned", []):
-        _spawn_asset(connection, job, graph, asset, spawned, now)
+        for spawned in result.get("spawned", []):
+            _spawn_asset(connection, job, graph, asset, spawned, now)
 
     if output is None:
         connection.execute(
@@ -959,7 +1018,7 @@ def run_instant_module(connection: Connection, asset_id: str, graph: Graph, now:
     elif result.output is not None and result.output not in module.outputs:
         error_text = f"Ungültiger Ausgang: {result.output}"
     else:
-        error_text = _result_metadata_error(result_data)
+        error_text = _result_metadata_error(result_data, job)
 
     if error_text is not None:
         _apply_error(connection, job, graph, asset_id, error_text)
@@ -1074,10 +1133,19 @@ def _apply_asset_result_locked(
         _finish_job(connection, job, now, force_cancel=job["status"] == "cancelling")
         return True
 
+    if job["status"] == "cancelling" and job["type_id"] == "analyse":
+        return_asset(connection, asset_id, graph)
+        _record_asset_result(connection, job, asset_id, "cancelled", now, display_outcome="cancelled")
+        _finish_job(connection, job, now, force_cancel=True)
+        return True
+
     raw_outcome = result.get("outcome")
     output = result.get("output")
     error: str | None = None
-    if raw_outcome == "error":
+    analysis_error = _analysis_metadata_error(result, job) if raw_outcome != "result" else None
+    if analysis_error is not None:
+        outcome, error = "error", analysis_error
+    elif raw_outcome == "error":
         outcome = "error"
         error = str(result.get("error") or "Unbekannter Fehler")
     elif raw_outcome == "cancelled":
@@ -1091,12 +1159,12 @@ def _apply_asset_result_locked(
             outcome, error = "error", f"Ungültiger Ausgang: {output}"
         else:
             outcome = "result"
-            error = _result_metadata_error(result)
+            error = _result_metadata_error(result, job)
             if error is not None:
                 outcome = "error"
 
     if outcome == "error":
-        if raw_outcome == "error" and result.get("retry") is True:
+        if raw_outcome == "error" and result.get("retry") is True and analysis_error is None:
             attempt = asset["attempts"] + 1
             error = str(result.get("error") or "Unbekannter Fehler")
             if attempt < max_attempts:
@@ -1291,7 +1359,7 @@ def stop_workflow(connection: Connection, workflow_id: str, now: datetime) -> bo
     connection.execute(
         text(
             "DELETE FROM watch_files WHERE workflow_id = :id "
-            "AND (asset_id IS NULL OR asset_id = ANY(:asset_ids))"
+            "AND ((asset_id IS NULL AND NOT retention_purged) OR asset_id = ANY(:asset_ids))"
         ).bindparams(bindparam("asset_ids", type_=ARRAY(Text))),
         {"id": workflow_id, "asset_ids": cancelled_asset_ids},
     )

@@ -14,6 +14,7 @@ from marathon.modules._job import JobStopped, ModuleJob, RetryableError
 from marathon.modules.analyse.media import MediaAccess
 from marathon.modules.analyse import run as analyse_run
 from marathon.modules.analyse.plan import CheckResult
+from marathon.modules.analyse import stream_specs
 from marathon.modules.analyse.stream_specs import check
 from analyse_media_fakes import FakeFFmpeg, FakeFFprobe
 
@@ -202,9 +203,15 @@ def test_hanging_measured_ffprobe_keeps_retryable_when_kill_and_wait_fail(tmp_pa
             calls.append(("kill", None))
             raise OSError("simulated kill failure")
 
+        def terminate(self):
+            calls.append(("terminate", None))
+            return self.process.terminate()
+
         def wait(self, timeout=None):
             calls.append(("wait", timeout))
-            raise subprocess.TimeoutExpired("ffprobe", timeout)
+            if sum(name == "wait" for name, _ in calls) == 1:
+                raise subprocess.TimeoutExpired("ffprobe", timeout)
+            return self.process.wait(timeout=timeout)
 
     process_holder = []
 
@@ -219,7 +226,8 @@ def test_hanging_measured_ffprobe_keeps_retryable_when_kill_and_wait_fail(tmp_pa
         with pytest.raises(RetryableError, match="ffprobe antwortet nicht"):
             check(media.probe, _measured_profile(), media)
         assert time.monotonic() - started < 3
-        assert calls[0][0] == "kill" and calls[1] == ("wait", 5)
+        assert calls[0][0] == "kill" and ("terminate", None) in calls
+        assert process_holder[0].poll() is not None
     finally:
         process = process_holder[0]
         try:
@@ -256,13 +264,109 @@ def test_stream_specs_runs_through_fake_ffprobe_and_reports_result(tmp_path, mon
          "field_order": "progressive", "r_frame_rate": "25/1", "duration": "1"},
     ]}
     probe.configure(monkeypatch, data=data)
-    settings = {"plan": [{"id": "r_one", "tool": "stream_specs", "profile": {"id": "p_video", "revision": 1}, "must_fail": "Nein"}],
+    settings = {"plan": [{"id": "r_one", "tool": "stream_specs", "profile": {"id": "p_video", "revision": 1}}],
                 "_profiles": {"p_video": {"name": "Video 1080p", "revision": 1,
-                "values": {"tool": "stream_specs", "stream": "video", "codec": "h264",
-                "width": 1920, "height": 1080, "scan": "progressive", "fps": [24, 25],
-                "bitrate": {"min": "9M", "max": "11M"}, "bitrate_source": "file"}}}}
+                "values": {"tool": "stream_specs", "stream": "video", "bitrate_source": "file"}}}}
     job = ModuleJob(str(source), settings, threading.Event(), tool_path=lambda _: tools_dir)
     result = analyse_run(job)
-    assert result.output == "passed"
-    assert result.report["checks"][0]["failures"] == []
-    assert result.report["checks"][0]["info"] == ["1 video-Stream(s) geprüft, Bitrate aus Datei"]
+    assert result.output == "measured"
+    assert result.report is None
+    track = result.metadata["analysis"]["video"]["tracks"][0]
+    assert track["codec"] == "h264"
+    assert type(track["width"]) is int and track["width"] == 1920
+
+
+def test_measure_projects_audio_tracks_in_type_order():
+    probe = {"streams": [
+        {"index": 4, "codec_type": "audio", "codec_name": "aac", "bit_rate": "128000",
+         "duration": "2.5", "channels": 2, "sample_rate": "48000", "channel_layout": "stereo"},
+        {"index": 2, "codec_type": "video", "codec_name": "h264"},
+        {"index": 7, "codec_type": "audio", "codec_name": "flac", "channels": 6,
+         "sample_rate": "96000", "channel_layout": "5.1"},
+    ]}
+    result = stream_specs.measure(probe, {"stream": "audio"}, FakeMedia(probe))
+    assert result == {"tracks": [
+        {"track_index": 0, "stream_index": 4, "codec": "aac", "bitrate_bps": 128000,
+         "duration_s": 2.5, "channels": 2, "sample_rate_hz": 48000, "channel_layout": "stereo"},
+        {"track_index": 1, "stream_index": 7, "codec": "flac", "channels": 6,
+         "sample_rate_hz": 96000, "channel_layout": "5.1"},
+    ]}
+
+
+def test_measure_projects_video_rates_and_scan_without_format_fallback():
+    probe = {"format": {"bit_rate": "9000000", "duration": "90"}, "streams": [{
+        "index": 3, "codec_type": "video", "codec_name": "h264", "bit_rate": "4000000",
+        "duration": "12", "width": 1920, "height": 1080, "avg_frame_rate": "25/1",
+        "r_frame_rate": "50/2", "field_order": "tt", "pix_fmt": "yuv420p",
+    }]}
+    result = stream_specs.measure(probe, {"stream": "video"}, FakeMedia(probe))
+    assert result == {"tracks": [{
+        "track_index": 0, "stream_index": 3, "codec": "h264", "bitrate_bps": 4000000,
+        "duration_s": 12.0, "width": 1920, "height": 1080, "avg_frame_rate_fps": 25.0,
+        "r_frame_rate_fps": 25.0, "field_order": "tt", "scan": "interlaced", "pixel_format": "yuv420p",
+    }]}
+
+
+def test_measure_omits_missing_uninterpretable_and_nonfinite_values():
+    probe = {"format": {"bit_rate": "123456"}, "streams": [{
+        "index": "not-an-index", "codec_type": "video", "codec_name": " ", "bit_rate": "nan",
+        "duration": "inf", "width": "1920px", "height": float("inf"), "avg_frame_rate": "0/0",
+        "r_frame_rate": None, "field_order": "unknown-value", "pix_fmt": [],
+    }]}
+    result = stream_specs.measure(probe, {"stream": "video"}, FakeMedia(probe))
+    assert result == {"tracks": [{"track_index": 0, "field_order": "unknown-value"}]}
+
+
+def test_measure_with_no_matching_tracks_does_not_measure_bitrate(monkeypatch):
+    calls = []
+    monkeypatch.setattr(stream_specs, "_measure_bitrates", lambda *args: calls.append(args) or {})
+    probe = {"format": {"bit_rate": "123456"}, "streams": [{"codec_type": "video"}]}
+    assert stream_specs.measure(probe, {"stream": "audio", "bitrate_source": "measured"}, FakeMedia(probe)) == {"tracks": []}
+    assert calls == []
+
+
+def test_measured_bitrate_calls_existing_measurement_once(monkeypatch):
+    calls = []
+
+    def measure_bitrates(streams, media, stream_type):
+        calls.append((streams, media, stream_type))
+        return {4: 64000, 7: float("nan")}
+
+    monkeypatch.setattr(stream_specs, "_measure_bitrates", measure_bitrates)
+    probe = {"streams": [
+        {"index": 4, "codec_type": "audio", "bit_rate": "128000"},
+        {"index": 7, "codec_type": "audio"},
+    ]}
+    media = FakeMedia(probe)
+    assert stream_specs.measure(probe, {"stream": "audio", "bitrate_source": "measured"}, media) == {
+        "tracks": [{"track_index": 0, "stream_index": 4, "bitrate_bps": 64000},
+                   {"track_index": 1, "stream_index": 7}]
+    }
+    assert calls == [(probe["streams"], media, "audio")]
+
+
+def test_measure_omits_bitrate_without_positive_packet_sizes(monkeypatch, tmp_path):
+    class Completed:
+        returncode = 0
+        stdout = None
+        stderr = None
+
+        def communicate(self, timeout):
+            return b"stream_index=0|size=0\nstream_index=0|size=-12\nstream_index=0|size=invalid\n", b""
+
+        def poll(self):
+            return self.returncode
+
+    monkeypatch.setattr(stream_specs.subprocess, "Popen", lambda *args, **kwargs: Completed())
+    probe = {
+        "format": {"bit_rate": "192000"},
+        "streams": [{"index": 0, "codec_type": "video", "bit_rate": "64000", "duration": "2"}],
+    }
+    media = FakeMedia(probe, 2.0)
+    media.ffmpeg_dir = tmp_path
+    media.file = tmp_path / "asset.mp4"
+    (tmp_path / "ffprobe").write_text("", encoding="utf-8")
+
+    result = stream_specs.measure(probe, {"stream": "video", "bitrate_source": "measured"}, media)
+
+    assert result == {"tracks": [{"track_index": 0, "stream_index": 0, "duration_s": 2.0}]}

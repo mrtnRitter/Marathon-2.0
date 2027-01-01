@@ -16,24 +16,32 @@ Jedes Modul ist ein eigener Release. Eine erste Runde wird gebaut, Martin sieht 
 
 ---
 
+## Zuletzt umgesetzt
+
+### Release Analyse
+
+Stand: Umgesetzt; fachliche Abnahme und Produktivsetzung stehen aus.
+
+- Analyse misst als Modul den Ist-Zustand statt Sollwerte zu prüfen. Die Ausgänge sind „Gemessen“ und „Fehler“; eine spätere Entscheidung und das Routing bleiben außerhalb der Analyse. `silence_expected` unterdrückt keine Messung.
+- `reference_frame` ist ein generisches Referenzbild-Profil im Messplan, ohne besondere Asset-Kennzeichnung. Der Befund `metadata.analysis.reference_frame` enthält Ähnlichkeit, Zeitpunkt und Stichprobenzahl, aber kein Trefferurteil.
+- Messwerte stehen strukturiert in `assets.metadata.analysis` und gehören zur gemessenen Datei. Der neueste erfolgreiche Befund ersetzt den vorherigen vollständig; alte und neue Werte werden nicht gemischt. Neu erzeugte Assets übernehmen Analysebefunde nicht automatisch.
+- Die Asset-Aufbewahrung gilt je Workflow: Standard drei Kalendermonate ab Abschluss in UTC (nicht 90 Tage), außerdem positive ganze Tage oder „Unbegrenzt“. Mediendateien bleiben unberührt.
+- Das sichtbare Fragezeichen bleibt vorerst; die Lupe bleibt für Suche vorgesehen.
+
+---
+
 ## Geplant
 
 Reihenfolge = Umsetzungsreihenfolge. `Offen:` klären wir je Release Punkt für Punkt, bevor der Punkt umgesetzt wird; `Vorschlag:` ist eine Empfehlung, keine Entscheidung. Wo die Spec (`docs/spec/`) und ein offener Punkt sich widersprechen, gilt bis zur Klärung der offene Punkt. Entscheidungen: F = Martin, E = CodeZilla.
 
 Die gemeinsamen Regeln stehen in [Leitplanken](spec/index.md#11-ziel-rahmen-und-leitplanken), [Presets](spec/presets.md), [Profilen](spec/profiles.md) und im [UI-Regelwerk](spec/ui-rules.md). Der Fahrplan wiederholt sie nicht.
 
-### Release Analyse
+### Offene Entscheidungen nach Release Analyse
 
-Nächster Release – geplant. Analyse misst den Ist-Zustand. Ein separates Modul entscheidet später über Sollwerte und Routing; ob das QC oder Wenn übernimmt, bleibt offen. Vorlagen: bestehende [Analyse](spec/analyse.md), `PROGRESS-MAM/AQC` und `PROGRESS-MAM/Transcoder`. Das sichtbare Fragezeichen bleibt vorerst; die Lupe bleibt für Suche vorgesehen.
-
-- [ ] Messplan und Profildialog auf Basis der vorhandenen Preset- und Profilverwaltung überarbeiten. **Vorschlag:** Tabelle „Messart | Profil“. Das Profil legt Messumfang und Verfahren fest, keine Sollwerte und kein „Muss scheitern“.
-- [ ] Bestehende Stream- und Tonverfahren als Messungen ausgeben; aus dem Transcoder Bildabtastung, Schwarzränder und Kanalvergleich ableiten. Bei `ffe_tafel` die AQC-Referenzmessung ergänzen: Referenzbild aus dem Preset-Ordner, Ähnlichkeit und Fundzeit statt Bestanden/Nicht bestanden. `silence_expected` ist Kontext für ein späteres Urteil; es unterdrückt keine Messung.
-- [ ] Strukturierte Messwerte für Folgemodule und als sichtbaren Messbericht im Asset-Detail bereitstellen. Werte an die gemessene Datei binden (z. B. Master ≠ Rendition); Einheit, Spur/Kanal und Zeitbezug ausgeben, wo sie für das Verständnis nötig sind. Fehlende Spur bzw. fehlender Messwert sind keine Nullwerte und nicht automatisch technische Fehler.
-- [ ] **Vorschlag:** feste Ausgänge „Gemessen“ und „Fehler“; keine Profil- oder Sammelausgänge und keine Bild-/Ton-Priorität in Analyse. Die unveränderte Eingabedatei wird mit ihren Befunden weitergegeben. Spätere Routing-Regeln können Bild und Ton kombinieren und mehrere Regeln auf dasselbe Ziel führen.
-- [ ] Kompatibilität klären: bestehende Prüf-Workflows bis zur bewussten Umstellung unverändert ausführen und alte Berichte lesbar halten. „Bestanden“/„Nicht bestanden“ nicht automatisch auf „Gemessen“ legen. Übergang vor FTP oder Löschen ausdrücklich absichern.
-- [ ] Abnahme: Eine Testdatei mit Bild- und Tonbefunden liefert einen verständlichen Bericht auch ohne Folgemodul. Fehlende Tonspur und nicht lesbare Datei sind unterscheidbar. Eine nachfolgende Rendition erbt keine Master-Messwerte. Bestehende Freigabepfade ändern sich nicht stillschweigend.
-
-Außerhalb dieses Releases: automatische Transcode-Auswahl, QC/Wenn und Reparaturen. Für die spätere FTP-Freigabe bleibt der Tonplan offen: beide Kanäle, keine Stille, kein Rauschen; „Stille erwartet“ ist dabei keine Ausnahme (bisher E18).
+- [ ] Sollwerte und Routing: später entscheiden, ob ein separates QC- oder Wenn-Modul anhand der Messwerte fachlich bewertet und weiterleitet.
+- [ ] Transcode-Auswahl: später entscheiden, ob und wie Messwerte eine automatische Auswahl des Transcode-Profils steuern.
+- [ ] Übergänge vor FTP oder Löschen: später festlegen, welche Entscheidungen und Übergangsregeln vor diesen Folgeschritten gelten; keine automatische Zuordnung „Bestanden“/„Nicht bestanden“ zu „Gemessen“ voraussetzen.
+- [ ] FTP-Freigabe: den offenen Tonplan klären (beide Kanäle, keine Stille, kein Rauschen; „Stille erwartet“ ist keine Ausnahme, bisher E18).
 
 ### Release Modul „Wenn“ (Weiche)
 
@@ -155,9 +163,9 @@ Niedrige Priorität, ganz hinten (F1).
 - [ ] Assets hinzufügen: manuell und einfacher Listenimport
   - Über ein Modul oder die Workflow-Ansicht, nicht über die Asset-Liste des Workflows (Martin)
 - [ ] Asset-Aktionen im Workflow und in der Asset-Ansicht: Nach oben, Abbrechen, Anhalten/Freigeben, Entfernen
-- [ ] Aufbewahrung und Aufräumregel der Daten (blockweises Entfernen alter Historien/Logs)
-  - Offen: Daten pro Workflow oder global aufheben?
-  - Offen: Größenordnung (Assets je Workflow, Anzahl Worker), Aufbewahrungsdauer und konkrete Aufräumregel (was wird wann entfernt?)
+- [ ] Allgemeine Aufbewahrung und Aufräumregeln für Historien und Logs außerhalb der Asset-Aufbewahrung (blockweise; Asset-Aufbewahrung je Workflow ist für Release Analyse festgelegt)
+  - Offen: allgemeine Historien und Logs pro Workflow oder global aufheben?
+  - Offen: Größenordnung (Datenvolumen je Workflow, Anzahl Worker), Aufbewahrungsdauer und konkrete Aufräumregel für die übrigen Historien und Logs (was wird wann entfernt?)
 
 
 ### Reports

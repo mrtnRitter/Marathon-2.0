@@ -80,7 +80,7 @@ def _update_watch_preset(client, preset: dict, hidden_keys: list[str] | None = N
 def _create_profile(client, name: str = "Quiet") -> dict:
     response = client.post("/api/v1/profiles", json={
         "module_type_id": "analyse", "kind": "digital_silence", "name": name,
-        "values": {"threshold": "-60dB", "min_active": "1%", "window": "1s"},
+        "values": {"tool": "digital_silence", "threshold": "-60dB", "window": "1s"},
     })
     assert response.status_code == 201, response.text
     return response.json()
@@ -89,7 +89,7 @@ def _create_profile(client, name: str = "Quiet") -> dict:
 def _profile_settings(profile_id: str) -> dict:
     return {"plan": [{
         "id": "check_1", "tool": "digital_silence",
-        "profile": {"id": profile_id, "revision": 1}, "must_fail": "Nein",
+        "profile": {"id": profile_id, "revision": 1},
     }]}
 
 
@@ -203,7 +203,7 @@ def test_unavailable_preset_and_profile_notices_follow_user_shares(notices_api):
     _update_watch_preset(client, preset)
     updated_profile = client.put(f"/api/v1/profiles/{profile['id']}", json={
         "name": profile["name"],
-        "values": {"threshold": "-50dB", "min_active": "1%", "window": "1s"},
+        "values": {"tool": "digital_silence", "threshold": "-50dB", "window": "1s"},
     })
     assert updated_profile.status_code == 200, updated_profile.text
 
@@ -392,7 +392,7 @@ def test_changed_profile_is_a_notice(notices_api):
 
     updated = client.put(f"/api/v1/profiles/{profile['id']}", json={
         "name": profile["name"],
-        "values": {"threshold": "-50dB", "min_active": "1%", "window": "1s"},
+        "values": {"tool": "digital_silence", "threshold": "-50dB", "window": "1s"},
     })
     assert updated.status_code == 200, updated.text
 
@@ -444,7 +444,7 @@ def test_hidden_profile_notice_is_filtered_only_for_non_admin(notices_api):
         ), {"preset_id": preset["id"], "user_id": users["guest"].id})
     updated = client.put(f"/api/v1/profiles/{profile['id']}", json={
         "name": profile["name"],
-        "values": {"threshold": "-50dB", "min_active": "1%", "window": "1s"},
+        "values": {"tool": "digital_silence", "threshold": "-50dB", "window": "1s"},
     })
     assert updated.status_code == 200, updated.text
 
@@ -493,7 +493,7 @@ def test_changed_preset_and_profile_have_ordered_named_notices(notices_api):
         "settings": {
             "plan": [{
                 "id": "check_1", "tool": "digital_silence",
-                "profile": {"id": profile["id"], "revision": 1}, "must_fail": "Ja",
+                "profile": {"id": profile["id"], "revision": 1},
             }],
         },
         "locked_keys": [], "hidden_keys": [],
@@ -501,7 +501,7 @@ def test_changed_preset_and_profile_have_ordered_named_notices(notices_api):
     assert preset_update.status_code == 200, preset_update.text
     profile_update = client.put(f"/api/v1/profiles/{profile['id']}", json={
         "name": profile["name"],
-        "values": {"threshold": "-50dB", "min_active": "1%", "window": "1s"},
+        "values": {"tool": "digital_silence", "threshold": "-50dB", "window": "1s"},
     })
     assert profile_update.status_code == 200, profile_update.text
 
@@ -534,14 +534,14 @@ def test_module_notices_route_reports_ordered_stale_refs_and_unknown_modules(not
         "name": preset["name"], "description": "",
         "settings": {"plan": [{
             "id": "check_1", "tool": "digital_silence",
-            "profile": {"id": profile["id"], "revision": 1}, "must_fail": "Ja",
+            "profile": {"id": profile["id"], "revision": 1},
         }]},
         "locked_keys": [], "hidden_keys": [],
     })
     assert preset_update.status_code == 200, preset_update.text
     profile_update = client.put(f"/api/v1/profiles/{profile['id']}", json={
         "name": profile["name"],
-        "values": {"threshold": "-50dB", "min_active": "1%", "window": "1s"},
+        "values": {"tool": "digital_silence", "threshold": "-50dB", "window": "1s"},
     })
     assert profile_update.status_code == 200, profile_update.text
 
@@ -656,7 +656,7 @@ def test_workflow_notices_are_the_module_notice_projection(notices_api):
     })
     profile_update = client.put(f"/api/v1/profiles/{profile['id']}", json={
         "name": profile["name"],
-        "values": {"threshold": "-50dB", "min_active": "1%", "window": "1s"},
+        "values": {"tool": "digital_silence", "threshold": "-50dB", "window": "1s"},
     })
     assert preset_update.status_code == profile_update.status_code == 200
 
@@ -686,7 +686,7 @@ def test_profile_notices_keep_schema_order_and_deduplicate_ids(notices_api):
     for profile in (first, second):
         updated = client.put(f"/api/v1/profiles/{profile['id']}", json={
             "name": profile["name"],
-            "values": {"threshold": "-50dB", "min_active": "1%", "window": "1s"},
+            "values": {"tool": "digital_silence", "threshold": "-50dB", "window": "1s"},
         })
         assert updated.status_code == 200, updated.text
     settings = {"plan": [
@@ -708,7 +708,7 @@ def test_profile_notice_remains_when_another_reference_is_current(notices_api):
     profile = _create_profile(client, name="Mixed revision profile")
     updated = client.put(f"/api/v1/profiles/{profile['id']}", json={
         "name": profile["name"],
-        "values": {"threshold": "-50dB", "min_active": "1%", "window": "1s"},
+        "values": {"tool": "digital_silence", "threshold": "-50dB", "window": "1s"},
     })
     assert updated.status_code == 200, updated.text
     settings = {"plan": [

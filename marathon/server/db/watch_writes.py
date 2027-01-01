@@ -227,6 +227,7 @@ def _apply_scan_file(
             previous_row["stable_since"],
             previous_row["asset_id"],
             previous_row["missing_since"],
+            previous_row["retention_purged"],
         )
     plan = plan_scan(known, {path: file}, scanned_at, settings.wait_s)
     for deleted_path in plan.deletes:
@@ -261,11 +262,12 @@ def _apply_scan_file(
 
     upsert = text(
         "INSERT INTO watch_files "
-        "(workflow_id, module_id, path, size, mtime_ns, stable_since, asset_id, missing_since, last_scan_no) "
-        "VALUES (:workflow_id, :module_id, :path, :size, :mtime_ns, :stable_since, :asset_id, :missing_since, :scan_no) "
+        "(workflow_id, module_id, path, size, mtime_ns, stable_since, asset_id, missing_since, retention_purged, last_scan_no) "
+        "VALUES (:workflow_id, :module_id, :path, :size, :mtime_ns, :stable_since, :asset_id, :missing_since, :retention_purged, :scan_no) "
         "ON CONFLICT (workflow_id, module_id, path) DO UPDATE SET "
         "size = EXCLUDED.size, mtime_ns = EXCLUDED.mtime_ns, stable_since = EXCLUDED.stable_since, "
-        "asset_id = EXCLUDED.asset_id, missing_since = EXCLUDED.missing_since, last_scan_no = EXCLUDED.last_scan_no"
+        "asset_id = EXCLUDED.asset_id, missing_since = EXCLUDED.missing_since, "
+        "retention_purged = EXCLUDED.retention_purged, last_scan_no = EXCLUDED.last_scan_no"
     )
     for upsert_path, known_file in plan.upserts.items():
         connection.execute(
@@ -279,6 +281,7 @@ def _apply_scan_file(
                 "stable_since": known_file.stable_since,
                 "asset_id": known_file.asset_id,
                 "missing_since": known_file.missing_since,
+                "retention_purged": known_file.retention_purged,
                 "scan_no": scan_no,
             },
         )
@@ -341,7 +344,7 @@ def _apply_scan_file(
         text(
             "UPDATE watch_files SET asset_id = :asset_id, last_scan_no = :scan_no "
             "WHERE workflow_id = :workflow_id AND module_id = :module_id AND path = :path "
-            "AND asset_id IS NULL RETURNING path"
+            "AND asset_id IS NULL AND retention_purged = false RETURNING path"
         ),
         {
             "asset_id": asset_id,
@@ -368,7 +371,7 @@ def _apply_scan_page_locked(
     for path, file in listing.items():
         previous_row = connection.execute(
             text(
-                "SELECT path, size, mtime_ns, stable_since, asset_id, missing_since, last_scan_no "
+                "SELECT path, size, mtime_ns, stable_since, asset_id, missing_since, retention_purged, last_scan_no "
                 "FROM watch_files WHERE workflow_id = :workflow_id AND module_id = :module_id AND path = :path"
             ),
             {"workflow_id": claim.workflow_id, "module_id": claim.module_id, "path": path},
@@ -414,14 +417,14 @@ def finish_scan(
     watched, settings = context
     unseen_rows = connection.execute(
         text(
-            "SELECT path, asset_id, missing_since FROM watch_files "
+            "SELECT path, asset_id, missing_since, retention_purged FROM watch_files "
             "WHERE workflow_id = :workflow_id AND module_id = :module_id "
             "AND last_scan_no IS DISTINCT FROM :scan_no"
         ),
         {"workflow_id": claim.workflow_id, "module_id": claim.module_id, "scan_no": scan_no},
     ).mappings().all()
     for row in unseen_rows:
-        if row["asset_id"] is None:
+        if row["asset_id"] is None and not row["retention_purged"]:
             connection.execute(
                 text(
                     "DELETE FROM watch_files WHERE workflow_id = :workflow_id "

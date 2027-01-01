@@ -11,9 +11,18 @@ import { useState } from 'react'
 import { AssetTimeline } from '../features/assets/AssetTimeline'
 import { format_datetime, format_metadata } from '../lib/format'
 import { prepare_asset_report, type AssetReportRow } from '../lib/asset_reports'
+import { prepare_analysis_measurements, type AnalysisMeasurementRow } from '../lib/analysis_measurements'
 import { has_access } from '../lib/access'
 import { asset_status_meta, step_status_meta } from '../theme/status'
 import './AssetDetailPage.css'
+
+const analysis_columns: Column<AnalysisMeasurementRow>[] = [
+  { key: 'area', label: 'Messbereich' },
+  { key: 'track', label: 'Spur' },
+  { key: 'channel', label: 'Kanal' },
+  { key: 'measurement', label: 'Messgröße' },
+  { key: 'value', label: 'Wert' },
+]
 
 const report_columns: Column<AssetReportRow>[] = [
   { key: 'check', label: 'Prüfung' },
@@ -45,6 +54,8 @@ export function AssetDetailPage() {
       </>
     )
   }
+  const analysis_rows = asset.metadata ? prepare_analysis_measurements(asset.metadata.analysis) : []
+  const visible_metadata = Object.fromEntries(Object.entries(asset.metadata ?? {}).filter(([key]) => key !== 'analysis'))
   return (
     <>
       <PageHeader
@@ -83,8 +94,16 @@ export function AssetDetailPage() {
         </section>
         <section className="panel asset-detail-meta">
           <h2 className="panel-title">Metadaten</h2>
-          <div className="panel-body"><KeyValue entries={format_metadata(asset.metadata)} /></div>
+          <div className="panel-body"><KeyValue entries={format_metadata(visible_metadata)} /></div>
         </section>
+        {analysis_rows.length > 0 && (
+          <section className="panel asset-detail-reports">
+            <h2 className="panel-title">Messbericht</h2>
+            <div className="panel-body">
+              <DataTable columns={analysis_columns} rows={analysis_rows} row_key={row => row.id} empty_text="Keine Messwerte" />
+            </div>
+          </section>
+        )}
         <section className="panel asset-detail-timeline">
           <h2 className="panel-title">Zeitstrahl</h2>
           <div className="panel-body"><AssetTimeline entries={asset.timeline} /></div>

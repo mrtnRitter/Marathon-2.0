@@ -3,6 +3,7 @@
 # IMPORTS
 from collections.abc import Mapping
 from fractions import Fraction
+from math import isfinite
 from pathlib import Path
 import re
 import subprocess
@@ -160,7 +161,14 @@ def _kill_probe_process(process: subprocess.Popen[bytes]) -> None:
     try:
         process.wait(timeout=5)
     except Exception:
-        pass
+        try:
+            process.terminate()
+        except Exception:
+            pass
+        try:
+            process.wait(timeout=5)
+        except Exception:
+            pass
 
 
 def _stop_probe_process(process: subprocess.Popen[bytes]) -> None:
@@ -231,7 +239,8 @@ def _measure_bitrates(streams: list[Mapping[str, Any]], media: MediaAccess, stre
             index, size = int(entry["stream_index"]), int(entry["size"])
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
-        sizes[index] = sizes.get(index, 0) + max(0, size)
+        if size > 0:
+            sizes[index] = sizes.get(index, 0) + size
     duration = media.duration
     result: dict[int, float] = {}
     for stream in streams:
@@ -243,10 +252,94 @@ def _measure_bitrates(streams: list[Mapping[str, Any]], media: MediaAccess, stre
             stream_duration = float(stream.get("duration"))
         except (TypeError, ValueError, OverflowError):
             stream_duration = duration
-        seconds = stream_duration if stream_duration and stream_duration > 0 else duration
-        if seconds is not None and seconds > 0:
-            result[index] = sizes.get(index, 0) * 8 / seconds
+        seconds = stream_duration if stream_duration is not None and isfinite(stream_duration) and stream_duration > 0 else duration
+        byte_count = sizes.get(index, 0)
+        if byte_count > 0 and seconds is not None and isfinite(seconds) and seconds > 0:
+            result[index] = byte_count * 8 / seconds
     return result
+
+
+def _measurement_number(value: Any) -> float | None:
+    try:
+        return _number(value)
+    except OverflowError:
+        return None
+
+
+def _measurement_integer(value: Any) -> int | None:
+    number = _measurement_number(value)
+    if number is None or not number.is_integer():
+        return None
+    return int(number)
+
+
+def _measurement_text(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    return text or None
+
+
+def measure(probe: Mapping[str, Any], profile: Mapping[str, Any], media: MediaAccess) -> dict[str, Any]:
+    """Project reported properties for each stream of the configured type."""
+    stream_type = profile.get("stream")
+    if not isinstance(stream_type, str) or stream_type not in _stream_types:
+        raise _profile_error(profile, "stream", stream_type, "video oder audio")
+    source = profile.get("bitrate_source", "file")
+    if not isinstance(source, str) or source not in {"file", "measured"}:
+        raise _profile_error(profile, "bitrate_source", source, "file oder measured")
+    probe_streams = probe.get("streams", ())
+    streams = [stream for stream in probe_streams if isinstance(stream, Mapping)
+               and stream.get("codec_type") == stream_type] if isinstance(probe_streams, (list, tuple)) else []
+    if not streams:
+        return {"tracks": []}
+    measured = _measure_bitrates(streams, media, stream_type) if source == "measured" else None
+    tracks: list[dict[str, Any]] = []
+    for track_index, stream in enumerate(streams):
+        track: dict[str, Any] = {"track_index": track_index}
+        stream_index = _measurement_integer(stream.get("index"))
+        if stream_index is not None:
+            track["stream_index"] = stream_index
+        if source == "measured":
+            bitrate = _measurement_number(measured.get(stream_index)) if stream_index is not None else None
+        else:
+            bitrate = _measurement_number(stream.get("bit_rate"))
+        if bitrate is not None:
+            track["bitrate_bps"] = int(bitrate) if bitrate.is_integer() else bitrate
+        for output_key, source_key in (("codec", "codec_name"), ("channel_layout", "channel_layout"),
+                                       ("field_order", "field_order"), ("pixel_format", "pix_fmt")):
+            value = _measurement_text(stream.get(source_key))
+            if value is not None and (output_key != "channel_layout" or stream_type == "audio") \
+                    and (output_key not in {"field_order", "pixel_format"} or stream_type == "video"):
+                track[output_key] = value
+        duration = _measurement_number(stream.get("duration"))
+        if duration is not None:
+            track["duration_s"] = duration
+        numeric_fields = {"width": "width", "height": "height", "channels": "channels",
+                          "sample_rate_hz": "sample_rate"}
+        for output_key, source_key in numeric_fields.items():
+            if output_key in {"width", "height"} and stream_type != "video":
+                continue
+            if output_key in {"channels", "sample_rate_hz"} and stream_type != "audio":
+                continue
+            value = _measurement_integer(stream.get(source_key))
+            if value is not None:
+                track[output_key] = value
+        if stream_type == "video":
+            for output_key, source_key in (("avg_frame_rate_fps", "avg_frame_rate"),
+                                           ("r_frame_rate_fps", "r_frame_rate")):
+                value = _measurement_number(stream.get(source_key))
+                if value is not None:
+                    track[output_key] = value
+            field_order = track.get("field_order")
+            if isinstance(field_order, str):
+                normalized_order = field_order.casefold()
+                if normalized_order == "progressive":
+                    track["scan"] = "progressive"
+                elif normalized_order in _interlaced_orders:
+                    track["scan"] = "interlaced"
+        tracks.append(track)
+    return {"tracks": tracks}
 
 
 def check(probe: Mapping[str, Any], profile: Mapping[str, Any], media: MediaAccess) -> CheckResult:

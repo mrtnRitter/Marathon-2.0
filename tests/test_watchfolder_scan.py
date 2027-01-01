@@ -36,14 +36,11 @@ def make_settings(path, *, include=(), exclude=(), recursive=False, wait_s=10):
     return WatchSettings(str(path), tuple(include), tuple(exclude), wait_s, recursive)
 
 
-def make_known(size=10, mtime_ns=100, *, stable_since=None, asset_id=None, missing_since=None):
-    return KnownFile(
-        size,
-        mtime_ns,
-        stable_since or datetime(2025, 1, 1),
-        asset_id,
-        missing_since,
-    )
+def make_known(
+    size=10, mtime_ns=100, *, stable_since=None, asset_id=None, missing_since=None, retention_purged=False
+):
+    fields = (size, mtime_ns, stable_since or datetime(2025, 1, 1), asset_id, missing_since)
+    return KnownFile(*fields, True) if retention_purged else KnownFile(*fields)
 
 
 # TESTS
@@ -122,6 +119,47 @@ def test_changed_owned_file_is_replaced(missing_since):
 
     assert plan.upserts == {"a.mxf": KnownFile(20, 200, now, None, None)}
     assert plan.replaced == ("a.mxf",)
+    assert plan.ready == ()
+
+
+def test_unchanged_purged_file_is_not_ready_again():
+    now = datetime(2025, 1, 2)
+    known = make_known(stable_since=now - timedelta(days=1), retention_purged=True)
+
+    plan = plan_scan({"a.mxf": known}, {"a.mxf": FileStat(known.size, known.mtime_ns)}, now, 10)
+
+    assert plan.upserts == {}
+    assert plan.ready == ()
+    assert plan.deletes == ()
+
+
+def test_missing_and_returning_purged_file_keeps_marker():
+    now = datetime(2025, 1, 2)
+    known = make_known(retention_purged=True)
+
+    missing = plan_scan({"a.mxf": known}, {}, now, 10)
+
+    assert missing.deletes == ()
+    assert missing.upserts == {
+        "a.mxf": KnownFile(known.size, known.mtime_ns, known.stable_since, None, now, True)
+    }
+    returned = plan_scan(missing.upserts, {"a.mxf": FileStat(known.size, known.mtime_ns)}, now + timedelta(days=1), 10)
+
+    assert returned.upserts == {
+        "a.mxf": KnownFile(known.size, known.mtime_ns, known.stable_since, None, None, True)
+    }
+    assert returned.ready == ()
+
+
+def test_changed_purged_file_restarts_without_replacing_removed_asset():
+    now = datetime(2025, 1, 2)
+    known = make_known(asset_id=None, retention_purged=True)
+    changed = FileStat(known.size + 1, known.mtime_ns + 1)
+
+    plan = plan_scan({"a.mxf": known}, {"a.mxf": changed}, now, 10)
+
+    assert plan.upserts == {"a.mxf": KnownFile(changed.size, changed.mtime_ns, now, None, None)}
+    assert plan.replaced == ()
     assert plan.ready == ()
 
 

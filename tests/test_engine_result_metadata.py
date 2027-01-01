@@ -14,7 +14,7 @@ from marathon.modules import load_catalog
 from marathon.server.db.catalog_writes import sync_module_types
 from marathon.server.db.workflow_writes import create_workflow, save_graph
 from marathon.server.engine.flow import load_graph, route_asset
-from marathon.server.engine.jobs import apply_job_result
+from marathon.server.engine.jobs import apply_job_result, run_instant_module
 
 
 # FUNC
@@ -22,6 +22,16 @@ from marathon.server.engine.jobs import apply_job_result
 def _workflow(db_engine, *, module_id="copy", type_id="copy", connections=None, modules=None):
     with db_engine.begin() as connection:
         sync_module_types(connection, load_catalog())
+        if type_id == "analyse":
+            outputs = connection.execute(text(
+                "SELECT outputs FROM module_types WHERE id = 'analyse'"
+            )).scalar_one()
+            if not any(output.get("id") == "measured" for output in outputs):
+                outputs.append({"id": "measured", "label": "Gemessen"})
+                connection.execute(
+                    text("UPDATE module_types SET outputs = :outputs WHERE id = 'analyse'")
+                    .bindparams(bindparam("outputs", type_=JSONB)), {"outputs": outputs}
+                )
         workflow_id = create_workflow(connection, f"Result metadata {uuid4().hex[:8]}", "")
         save_graph(
             connection,
@@ -59,14 +69,14 @@ def _worker(db_engine):
         ))
 
 
-def _job(db_engine, workflow_id, asset_id="asset-source", job_id="job-result"):
+def _job(db_engine, workflow_id, asset_id="asset-source", job_id="job-result", type_id="copy"):
     _worker(db_engine)
     with db_engine.begin() as connection:
         connection.execute(text(
             "INSERT INTO jobs (id, workflow_id, module_id, status, worker_id, attempt, type_id, version, "
             "settings, created_at) VALUES (:id, :workflow_id, 'copy', 'running', 'worker-1', 1, "
-            "'copy', 1, '{}'::jsonb, :now)"
-        ), {"id": job_id, "workflow_id": workflow_id, "now": NOW})
+            ":type_id, 1, '{}'::jsonb, :now)"
+        ), {"id": job_id, "workflow_id": workflow_id, "type_id": type_id, "now": NOW})
         connection.execute(text(
             "INSERT INTO job_assets (job_id, asset_id) VALUES (:job_id, :asset_id)"
         ), {"job_id": job_id, "asset_id": asset_id})
@@ -355,3 +365,271 @@ def test_result_api_accepts_metadata_spawned_metadata_and_retry(api_client, db_e
     assert (retry_asset["status"], retry_asset["step_status"], retry_asset["attempts"]) == (
         "in_progress", "waiting", 1
     )
+
+
+def _analysis_result(value, *, output="measured", **fields):
+    return {
+        "outcome": "result",
+        "output": output,
+        "metadata": {"analysis": value},
+        **fields,
+    }
+
+
+def _analysis_workflow(db_engine):
+    return _workflow(db_engine, type_id="analyse")
+
+
+def test_analysis_metadata_replaces_whole_result_and_preserves_other_metadata(db_engine):
+    workflow_id = _analysis_workflow(db_engine)
+    original = {"path": "/source.mov", "camera": "A", "analysis": {"old": True}}
+    _asset(db_engine, workflow_id, metadata=original)
+    _job(db_engine, workflow_id, type_id="analyse")
+
+    first = {"audio": {"tracks": [{"track_index": 0, "audible": True}]}}
+    _apply(db_engine, "job-result", "asset-source", _analysis_result(first))
+    asset = _row_by_id(db_engine, "assets", "id", "asset-source")
+    assert asset["metadata"] == {**original, "analysis": first}
+    assert asset["status"] == "done"
+    with db_engine.connect() as connection:
+        assert connection.execute(text(
+            "SELECT count(*) FROM assets WHERE workflow_id = :workflow_id"
+        ), {"workflow_id": workflow_id}).scalar_one() == 1
+    assert {"kind": "info", "text": "Analysebefund aktualisiert"} in _histories(db_engine, "asset-source")
+
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "UPDATE assets SET status = 'in_progress', current_module_id = 'copy', "
+            "step_status = 'running' WHERE id = 'asset-source'"
+        ))
+    _job(db_engine, workflow_id, job_id="job-result-second", type_id="analyse")
+    second = {"video": {"width": 1920, "height": 1080}}
+    _apply(db_engine, "job-result-second", "asset-source", _analysis_result(second))
+
+    asset = _row_by_id(db_engine, "assets", "id", "asset-source")
+    assert asset["metadata"] == {**original, "analysis": second}
+    history = [item["text"] for item in _histories(db_engine, "asset-source")]
+    assert history.count("Analysebefund aktualisiert") == 2
+    assert not any("tracks" in message or "width" in message for message in history)
+
+
+def test_repeated_analysis_result_cannot_replace_current_finding(db_engine):
+    workflow_id = _analysis_workflow(db_engine)
+    current = {"video": {"codec": "prores"}}
+    _asset(db_engine, workflow_id, metadata={"path": "/source.mov", "analysis": current})
+    _job(db_engine, workflow_id, type_id="analyse")
+
+    result = _analysis_result({"audio": {"tracks": []}})
+    _apply(db_engine, "job-result", "asset-source", result)
+    assert _row_by_id(db_engine, "assets", "id", "asset-source")["metadata"]["analysis"] == {
+        "audio": {"tracks": []}
+    }
+
+    history_before = _histories(db_engine, "asset-source")
+    with db_engine.begin() as connection:
+        connection.execute(text(
+            "UPDATE assets SET status = 'in_progress', current_module_id = 'copy', "
+            "step_status = 'running' WHERE id = 'asset-source'"
+        ))
+    _job(db_engine, workflow_id, job_id="job-current", type_id="analyse")
+    repeated = _analysis_result({"video": {"codec": "wrong"}}, asset_path="/stale.mov")
+    _apply(db_engine, "job-result", "asset-source", repeated)
+    asset = _row_by_id(db_engine, "assets", "id", "asset-source")
+    assert asset["metadata"] == {"path": "/source.mov", "analysis": {"audio": {"tracks": []}}}
+    assert _histories(db_engine, "asset-source") == history_before
+
+
+def test_failed_analysis_keeps_existing_finding(db_engine):
+    workflow_id = _analysis_workflow(db_engine)
+    current = {"video": {"codec": "prores"}}
+    _asset(db_engine, workflow_id, metadata={"path": "/source.mov", "analysis": current})
+    _job(db_engine, workflow_id, type_id="analyse")
+
+    _apply(db_engine, "job-result", "asset-source", {
+        "outcome": "error", "error": "Unlesbare Datei",
+    })
+
+    assert _row_by_id(db_engine, "assets", "id", "asset-source")["metadata"] == {
+        "path": "/source.mov", "analysis": current,
+    }
+
+
+@pytest.mark.parametrize(("target", "error"), [
+    ("result", "Metadatum nicht erlaubt: analysis"),
+    ("spawned", "Metadatum nicht erlaubt: analysis"),
+])
+def test_analysis_metadata_is_restricted_to_measured_analysis_result(db_engine, target, error):
+    workflow_id = _workflow(db_engine)
+    _asset(db_engine, workflow_id, metadata={"path": "/source.mov"})
+    _job(db_engine, workflow_id)
+    result = {"outcome": "result", "output": "success", "metadata": {}, "spawned": []}
+    if target == "result":
+        result["metadata"] = {"analysis": {"video": {"width": 1920}}}
+    else:
+        result["spawned"] = [{
+            "path": "/child.mov", "output": "success",
+            "metadata": {"analysis": {"video": {"width": 1920}}},
+        }]
+
+    _apply(db_engine, "job-result", "asset-source", result)
+
+    asset = _row_by_id(db_engine, "assets", "id", "asset-source")
+    assert asset["status"] == "failed"
+    assert asset["metadata"] == {"path": "/source.mov"}
+    assert {"kind": "error", "text": error} in _histories(db_engine, "asset-source")
+
+
+def test_spawned_assets_never_inherit_analysis_metadata(db_engine):
+    workflow_id = _workflow(db_engine)
+    _asset(db_engine, workflow_id, metadata={
+        "path": "/source.mov", "analysis": {"video": {"width": 1920}}, "camera": "A",
+    })
+    _job(db_engine, workflow_id)
+
+    _apply(db_engine, "job-result", "asset-source", {
+        "outcome": "result", "output": None,
+        "spawned": [{"path": "/child.mov", "output": "success"}],
+    })
+
+    with db_engine.connect() as connection:
+        children = connection.execute(text(
+            "SELECT metadata FROM assets WHERE workflow_id = :workflow_id AND id <> 'asset-source'"
+        ), {"workflow_id": workflow_id}).scalars().all()
+    assert children == [{"camera": "A", "path": "/child.mov"}]
+
+
+@pytest.mark.parametrize(("new_path", "expected_analysis"), [
+    ("/changed.mov", None),
+    ("/source.mov", {"video": {"width": 1920}}),
+])
+def test_path_update_invalidates_analysis_only_when_effective_path_changes(
+    db_engine, new_path, expected_analysis,
+):
+    workflow_id = _workflow(db_engine)
+    metadata = {
+        "path": "/source.mov", "analysis": {"video": {"width": 1920}}, "camera": "A",
+    }
+    _asset(db_engine, workflow_id, metadata=metadata)
+    _job(db_engine, workflow_id)
+
+    _apply(db_engine, "job-result", "asset-source", {
+        "outcome": "result", "output": None, "asset_path": new_path,
+    })
+
+    actual = _row_by_id(db_engine, "assets", "id", "asset-source")["metadata"]
+    expected = {"path": new_path, "camera": "A"}
+    if expected_analysis is not None:
+        expected["analysis"] = expected_analysis
+    assert actual == expected
+
+@pytest.mark.parametrize("metadata", [
+    {},
+    {"analysis": None},
+    {"analysis": {"audio": [{"track_index": 0, "peak_dbfs": float("nan")}]}},
+])
+def test_measured_analysis_requires_valid_analysis_metadata(db_engine, metadata):
+    workflow_id = _analysis_workflow(db_engine)
+    existing = {"video": {"codec": "prores"}}
+    _asset(db_engine, workflow_id, metadata={"path": "/source.mov", "analysis": existing})
+    _job(db_engine, workflow_id, type_id="analyse")
+    result = {"outcome": "result", "output": "measured", "metadata": metadata}
+
+    _apply(db_engine, "job-result", "asset-source", result)
+
+    asset = _row_by_id(db_engine, "assets", "id", "asset-source")
+    assert asset["metadata"] == {"path": "/source.mov", "analysis": existing}
+    assert {"kind": "error", "text": "Ungültiger Analysebefund"} in _histories(db_engine, "asset-source")
+
+
+@pytest.mark.parametrize(("outcome", "output"), [
+    ("result", "passed"),
+    ("error", None),
+])
+def test_analysis_metadata_is_forbidden_outside_measured_success(db_engine, outcome, output):
+    workflow_id = _analysis_workflow(db_engine)
+    existing = {"video": {"codec": "prores"}}
+    _asset(db_engine, workflow_id, metadata={"path": "/source.mov", "analysis": existing})
+    _job(db_engine, workflow_id, type_id="analyse")
+    result = {
+        "outcome": outcome, "output": output,
+        "metadata": {"analysis": {"video": {"width": 1920}}},
+    }
+
+    _apply(db_engine, "job-result", "asset-source", result)
+
+    asset = _row_by_id(db_engine, "assets", "id", "asset-source")
+    assert asset["metadata"] == {"path": "/source.mov", "analysis": existing}
+    expected_error = f"Ungültiger Ausgang: {output}" if outcome == "result" else "Metadatum nicht erlaubt: analysis"
+    assert {"kind": "error", "text": expected_error} in _histories(db_engine, "asset-source")
+
+
+def test_cancelling_analysis_result_does_not_change_finding_or_path(db_engine):
+    workflow_id = _analysis_workflow(db_engine)
+    existing = {"video": {"codec": "prores"}}
+    _asset(db_engine, workflow_id, metadata={"path": "/source.mov", "analysis": existing})
+    _job(db_engine, workflow_id, type_id="analyse")
+    with db_engine.begin() as connection:
+        connection.execute(text("UPDATE jobs SET status = 'cancelling' WHERE id = 'job-result'"))
+    history_before = _histories(db_engine, "asset-source")
+
+    _apply(db_engine, "job-result", "asset-source", _analysis_result(
+        {"video": {"codec": "different"}}, asset_path="/changed.mov",
+    ))
+
+    asset = _row_by_id(db_engine, "assets", "id", "asset-source")
+    assert asset["metadata"] == {"path": "/source.mov", "analysis": existing}
+    assert _histories(db_engine, "asset-source") == history_before
+
+
+def test_confirming_effective_source_path_keeps_analysis(db_engine):
+    workflow_id = _workflow(db_engine)
+    analysis = {"video": {"width": 1920}}
+    _asset(db_engine, workflow_id, metadata={
+        "source_path": "/source.mov", "analysis": analysis, "camera": "A",
+    })
+    _job(db_engine, workflow_id)
+
+    _apply(db_engine, "job-result", "asset-source", {
+        "outcome": "result", "output": None, "asset_path": "/source.mov",
+    })
+
+    assert _row_by_id(db_engine, "assets", "id", "asset-source")["metadata"] == {
+        "source_path": "/source.mov", "path": "/source.mov", "analysis": analysis, "camera": "A",
+    }
+
+@pytest.mark.parametrize("extra_fields", [
+    {"metadata": {"analysis": {"video": {"width": 1920}}, "camera": "B"}},
+    {"asset_path": "/changed.mov"},
+    {"spawned": [{"path": "/child.mov", "output": "measured"}]},
+])
+def test_measured_analysis_rejects_conflicting_result_fields(db_engine, extra_fields):
+    workflow_id = _analysis_workflow(db_engine)
+    existing = {"video": {"codec": "prores"}}
+    _asset(db_engine, workflow_id, metadata={"path": "/source.mov", "analysis": existing})
+    _job(db_engine, workflow_id, type_id="analyse")
+    result = _analysis_result({"audio": {"tracks": []}})
+    result.update(extra_fields)
+
+    _apply(db_engine, "job-result", "asset-source", result)
+
+    asset = _row_by_id(db_engine, "assets", "id", "asset-source")
+    assert asset["metadata"] == {"path": "/source.mov", "analysis": existing}
+    assert {"kind": "error", "text": "Ungültiger Analysebefund"} in _histories(db_engine, "asset-source")
+
+
+def test_instant_engine_result_keeps_existing_metadata_contract(db_engine):
+    instant_module = _module("copy", "set_metadata", "Metadaten setzen")
+    instant_module["settings"] = {"entries": [{"key": "quality", "value": "ready"}]}
+    workflow_id = _workflow(db_engine, modules=[instant_module])
+    _asset(db_engine, workflow_id, metadata={"path": "/source.mov"})
+    with db_engine.begin() as connection:
+        connection.execute(text("UPDATE assets SET step_status = 'waiting' WHERE id = 'asset-source'"))
+        graph = load_graph(connection, workflow_id)
+        job_id = run_instant_module(connection, "asset-source", graph, NOW)
+
+    asset = _row_by_id(db_engine, "assets", "id", "asset-source")
+    job = _row_by_id(db_engine, "jobs", "id", job_id)
+    assert asset["status"] == "done"
+    assert asset["metadata"] == {"path": "/source.mov", "quality": "ready"}
+    assert job["status"] == "succeeded"
+

@@ -45,7 +45,7 @@ def _create_profile(client, app, user, name="Profile"):
         "module_type_id": "analyse",
         "kind": "digital_silence",
         "name": name,
-        "values": {"threshold": "-60dB", "min_active": "1%", "window": "1s"},
+        "values": {"tool": "digital_silence", "threshold": "-60dB", "window": "1s"},
     })
     assert response.status_code == 201, response.text
     return response.json()
@@ -69,7 +69,7 @@ def _create_workflow(client, app, owner, name, entry_type, entry_id, creator=Non
             "position": {"x": 0, "y": 0},
             "settings": {"plan": [{
                 "id": "check_1", "tool": "digital_silence",
-                "profile": {"id": entry_id, "revision": 1}, "must_fail": "Nein",
+                "profile": {"id": entry_id, "revision": 1},
             }]},
         }
     graph = client.put(f"/api/v1/workflows/{workflow['id']}/graph", headers=headers, json={

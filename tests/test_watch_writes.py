@@ -499,6 +499,114 @@ def test_aborted_scan_keeps_unseen_files_and_publishes_run_count(db_engine):
             {"id": workflow_id, "path": second_path},
         ).scalar_one() is None
 
+def test_purged_source_stays_retained_until_file_changes(db_engine):
+    now = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    workflow_id = "wf-purged-source"
+    path = "/mnt/in/retained.mxf"
+    original = FileStat(10, 100)
+    changed = FileStat(11, 101)
+    add_watch_module(db_engine, workflow_id)
+
+    with db_engine.begin() as connection:
+        sync_watch_modules(connection, now)
+        connection.execute(
+            text(
+                "INSERT INTO watch_files "
+                "(workflow_id, module_id, path, size, mtime_ns, stable_since, asset_id, missing_since, retention_purged) "
+                "VALUES (:workflow_id, 'watch-1', :path, :size, :mtime_ns, :stable_since, NULL, NULL, true)"
+            ),
+            {
+                "workflow_id": workflow_id,
+                "path": path,
+                "size": original.size,
+                "mtime_ns": original.mtime_ns,
+                "stable_since": now - timedelta(days=1),
+            },
+        )
+        claim = claim_due_modules(connection, now)[0]
+        assert watch_writes.apply_scan_page(connection, claim, 9101, {path: original}, now) == 0
+        assert watch_writes.apply_scan_page(connection, claim, 9101, {path: original}, now) == 0
+        assert watch_writes.finish_scan(connection, claim, 9101, now) is None
+        row = connection.execute(
+            text(
+                "SELECT size, mtime_ns, asset_id, missing_since, retention_purged "
+                "FROM watch_files WHERE workflow_id = :workflow_id AND path = :path"
+            ),
+            {"workflow_id": workflow_id, "path": path},
+        ).mappings().one()
+        assert (row["size"], row["mtime_ns"], row["asset_id"], row["missing_since"], row["retention_purged"]) == (
+            original.size, original.mtime_ns, None, None, True
+        )
+        assert connection.execute(
+            text("SELECT COUNT(*) FROM assets WHERE workflow_id = :workflow_id"), {"workflow_id": workflow_id}
+        ).scalar_one() == 0
+
+        repeated_at = now + timedelta(seconds=5)
+        repeated_claim = claim_due_modules(connection, repeated_at)[0]
+        assert watch_writes.apply_scan_page(
+            connection, repeated_claim, 9102, {path: original}, repeated_at
+        ) == 0
+        assert watch_writes.finish_scan(connection, repeated_claim, 9102, repeated_at) is None
+        assert connection.execute(
+            text("SELECT asset_id, retention_purged FROM watch_files WHERE workflow_id = :workflow_id AND path = :path"),
+            {"workflow_id": workflow_id, "path": path},
+        ).one() == (None, True)
+        assert connection.execute(
+            text("SELECT COUNT(*) FROM assets WHERE workflow_id = :workflow_id"), {"workflow_id": workflow_id}
+        ).scalar_one() == 0
+
+        missing_at = now + timedelta(seconds=10)
+        missing_claim = claim_due_modules(connection, missing_at)[0]
+        assert watch_writes.finish_scan(connection, missing_claim, 9103, missing_at) is None
+        missing_since = connection.execute(
+            text("SELECT missing_since FROM watch_files WHERE workflow_id = :workflow_id AND path = :path"),
+            {"workflow_id": workflow_id, "path": path},
+        ).scalar_one()
+        assert missing_since == missing_at
+        assert connection.execute(
+            text("SELECT retention_purged FROM watch_files WHERE workflow_id = :workflow_id AND path = :path"),
+            {"workflow_id": workflow_id, "path": path},
+        ).scalar_one() is True
+
+        returned_at = now + timedelta(seconds=15)
+        returned_claim = claim_due_modules(connection, returned_at)[0]
+        assert watch_writes.apply_scan_page(connection, returned_claim, 9104, {path: original}, returned_at) == 0
+        assert connection.execute(
+            text("SELECT missing_since, retention_purged FROM watch_files WHERE workflow_id = :workflow_id AND path = :path"),
+            {"workflow_id": workflow_id, "path": path},
+        ).one() == (None, True)
+
+        changed_at = now + timedelta(seconds=20)
+        changed_claim = claim_due_modules(connection, changed_at)[0]
+        assert watch_writes.apply_scan_page(connection, changed_claim, 9105, {path: changed}, changed_at) == 0
+        assert connection.execute(
+            text(
+                "SELECT size, mtime_ns, stable_since, asset_id, retention_purged "
+                "FROM watch_files WHERE workflow_id = :workflow_id AND path = :path"
+            ),
+            {"workflow_id": workflow_id, "path": path},
+        ).one() == (changed.size, changed.mtime_ns, changed_at, None, False)
+        assert connection.execute(
+            text("SELECT COUNT(*) FROM assets WHERE workflow_id = :workflow_id"), {"workflow_id": workflow_id}
+        ).scalar_one() == 0
+
+        stable_at = now + timedelta(seconds=25)
+        stable_claim = claim_due_modules(connection, stable_at)[0]
+        assert watch_writes.apply_scan_page(connection, stable_claim, 9106, {path: changed}, stable_at) == 1
+        assert connection.execute(
+            text("SELECT asset_id, retention_purged FROM watch_files WHERE workflow_id = :workflow_id AND path = :path"),
+            {"workflow_id": workflow_id, "path": path},
+        ).one() == (
+            connection.execute(
+                text("SELECT id FROM assets WHERE workflow_id = :workflow_id"), {"workflow_id": workflow_id}
+            ).scalar_one(),
+            False,
+        )
+        assert connection.execute(
+            text("SELECT COUNT(*) FROM assets WHERE workflow_id = :workflow_id"), {"workflow_id": workflow_id}
+        ).scalar_one() == 1
+
+
 def test_watch_error_is_deduplicated_and_cleared_after_success(db_engine):
     now = datetime(2025, 1, 1, tzinfo=timezone.utc)
     add_watch_module(db_engine)
@@ -526,6 +634,23 @@ def test_watch_error_is_deduplicated_and_cleared_after_success(db_engine):
 @pytest.mark.parametrize(("old_status", "expected_status"), [("pending", "failed"), ("done", "done")])
 def test_replaced_file_resets_watch_state_and_reingests_after_stability(db_engine, old_status, expected_status):
     workflow_id, path, old_asset_id, now, _original = make_watch_asset(db_engine, status=old_status)
+    analysis_metadata = {
+        "video": {"width": 1920, "height": 1080},
+        "audio": {"tracks": [{"track_index": 0, "peak_dbfs": -12.5, "audible": True}]},
+    }
+    with db_engine.begin() as connection:
+        metadata = connection.execute(
+            text("SELECT metadata FROM assets WHERE id = :id"), {"id": old_asset_id}
+        ).scalar_one()
+        connection.execute(
+            text("UPDATE assets SET metadata = :metadata WHERE id = :id")
+            .bindparams(bindparam("metadata", type_=JSONB())),
+            {"id": old_asset_id, "metadata": {**metadata, "analysis": analysis_metadata}},
+        )
+        analysis_payload = connection.execute(
+            text("SELECT (metadata -> 'analysis')::text FROM assets WHERE id = :id"),
+            {"id": old_asset_id},
+        ).scalar_one().encode("utf-8")
     replaced_at = now + timedelta(seconds=10)
     replacement = FileStat(20, 200)
 
@@ -542,6 +667,11 @@ def test_replaced_file_resets_watch_state_and_reingests_after_stability(db_engin
             text("SELECT status FROM assets WHERE id = :id"), {"id": old_asset_id}
         ).scalar_one()
         assert old_asset == expected_status
+        historical_analysis = connection.execute(
+            text("SELECT (metadata -> 'analysis')::text FROM assets WHERE id = :id"),
+            {"id": old_asset_id},
+        ).scalar_one().encode("utf-8")
+        assert historical_analysis == analysis_payload
         history = connection.execute(
             text("SELECT kind, text FROM asset_history WHERE asset_id = :id ORDER BY id"),
             {"id": old_asset_id},
@@ -563,6 +693,10 @@ def test_replaced_file_resets_watch_state_and_reingests_after_stability(db_engin
         assert connection.execute(
             text("SELECT status FROM assets WHERE id = :id"), {"id": old_asset_id}
         ).scalar_one() == expected_status
+        new_metadata = connection.execute(
+            text("SELECT metadata FROM assets WHERE id = :id"), {"id": new_ids[0]}
+        ).scalar_one()
+        assert "analysis" not in new_metadata
 
 
 @pytest.mark.parametrize(("job_status", "expected_job_status"), [("running", "cancelling"), ("assigned", "cancelled")])

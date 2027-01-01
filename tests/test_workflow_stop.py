@@ -264,7 +264,7 @@ def test_stop_immediately_cancels_assigned_and_engine_wait_jobs(db_engine):
     assert _row(db_engine, "SELECT count(*) AS count FROM jobs WHERE workflow_id = :id AND status IN ('assigned', 'running', 'cancelling')", id=workflow_id)["count"] == 1
 
 
-def test_stop_removes_unowned_and_cancelled_asset_watch_files_only(db_engine):
+def test_stop_removes_unowned_and_cancelled_markers_but_keeps_purged_sources(db_engine):
     workflow_id = _workflow(db_engine)
     _asset(db_engine, workflow_id, "watch-open", attempts=1)
     _asset(db_engine, workflow_id, "watch-done", status="done", step_status=None, attempts=1)
@@ -273,18 +273,34 @@ def test_stop_removes_unowned_and_cancelled_asset_watch_files_only(db_engine):
             text("INSERT INTO watch_modules (workflow_id, module_id, next_scan_at) VALUES (:id, 'watch', :now)"),
             {"id": workflow_id, "now": _NOW},
         )
-        for path, asset_id in (("/drop/no-asset", None), ("/drop/cancelled", "watch-open"), ("/keep/done", "watch-done")):
+        for path, asset_id, retention_purged in (
+            ("/drop/no-asset", None, False),
+            ("/drop/cancelled", "watch-open", False),
+            ("/keep/done", "watch-done", False),
+            ("/keep/purged", None, True),
+        ):
             connection.execute(
                 text(
-                    "INSERT INTO watch_files (workflow_id, module_id, path, size, mtime_ns, stable_since, asset_id) "
-                    "VALUES (:workflow_id, 'watch', :path, 1, 1, :now, :asset_id)"
+                    "INSERT INTO watch_files "
+                    "(workflow_id, module_id, path, size, mtime_ns, stable_since, asset_id, retention_purged) "
+                    "VALUES (:workflow_id, 'watch', :path, 1, 1, :now, :asset_id, :retention_purged)"
                 ),
-                {"workflow_id": workflow_id, "path": path, "now": _NOW, "asset_id": asset_id},
+                {
+                    "workflow_id": workflow_id,
+                    "path": path,
+                    "now": _NOW,
+                    "asset_id": asset_id,
+                    "retention_purged": retention_purged,
+                },
             )
         assert stop_workflow(connection, workflow_id, _NOW)
 
-    assert _row(db_engine, "SELECT count(*) AS count FROM watch_files WHERE workflow_id = :id", id=workflow_id)["count"] == 1
-    assert _row(db_engine, "SELECT path FROM watch_files WHERE workflow_id = :id", id=workflow_id) == {"path": "/keep/done"}
+    markers = _row(
+        db_engine,
+        "SELECT array_agg(path ORDER BY path) AS paths FROM watch_files WHERE workflow_id = :id",
+        id=workflow_id,
+    )["paths"]
+    assert markers == ["/keep/done", "/keep/purged"]
 
 
 @pytest.mark.parametrize("state", ["pausing", "paused"])

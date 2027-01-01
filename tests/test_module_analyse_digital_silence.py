@@ -6,10 +6,12 @@ from pathlib import Path
 import threading
 
 import numpy as np
+import pytest
 
-from marathon.modules._job import ModuleJob
+from marathon.modules._job import JobStopped, ModuleJob
 from marathon.modules.analyse import run as analyse_run
-from marathon.modules.analyse.digital_silence import check
+from marathon.modules.analyse.media import MediaDecodeError
+from marathon.modules.analyse.digital_silence import check, measure
 from analyse_media_fakes import FakeFFmpeg, FakeFFprobe
 
 
@@ -85,7 +87,7 @@ def test_profile_units_are_parsed_and_invalid_values_name_the_entry():
         raise AssertionError("invalid threshold must raise ValueError")
 
 
-def test_digital_silence_runs_through_fake_media_tools_and_reports_failure(tmp_path, monkeypatch):
+def test_digital_silence_runs_through_fake_media_tools_and_reports_typed_measurement(tmp_path, monkeypatch):
     tools_dir = tmp_path / "tools"
     tools_dir.mkdir()
     probe = FakeFFprobe(tools_dir)
@@ -97,12 +99,129 @@ def test_digital_silence_runs_through_fake_media_tools_and_reports_failure(tmp_p
     ]}
     probe.configure(monkeypatch, data=probe_data)
     ffmpeg.configure(monkeypatch, pcm=pcm(np.zeros(48000)))
-    settings = {"plan": [{"id": "r_silence", "tool": "digital_silence", "profile": {"id": "p_silence", "revision": 1}, "must_fail": "Nein"}],
-                "_profiles": {"p_silence": {"name": "Keine Stille", "revision": 1,
-                "values": {"tool": "digital_silence", "threshold": "-60dB", "min_active": "1%", "window": "1s"}}}}
+    settings = {"plan": [{"id": "r_silence", "tool": "digital_silence", "profile": {"id": "p_silence", "revision": 1}}],
+                "_profiles": {"p_silence": {"name": "Digitale Stille", "revision": 1,
+                "values": {"tool": "digital_silence", "threshold": "-60dB", "window": "1s"}}}}
     job = ModuleJob(str(source), settings, threading.Event(), tool_path=lambda _: tools_dir)
     result = analyse_run(job)
-    assert result.output == "failed"
-    assert result.report["checks"][0]["failures"] == [{
-        "criterion": "min_active", "expected": "≥ 1%", "actual": "0.00%", "stream": 1, "channel": 1,
-    }]
+    assert result.output == "measured"
+    assert result.report is None
+    channel = result.metadata["analysis"]["audio"]["tracks"][0]["channel_measurements"][0]
+    assert type(channel["active_percent"]) is float and channel["active_percent"] == 0.0
+    assert channel["digital_silence"] is True
+
+
+class RecordingMedia(FakeMedia):
+    def __init__(self, probe, pcm_by_stream=None, error=None):
+        super().__init__(probe, pcm_by_stream or {})
+        self.error = error
+        self.reads = []
+
+    def read_pcm(self, stream_index, sample_rate=48000, chunk_s=1.0):
+        self.reads.append(stream_index)
+        if self.error is not None:
+            raise self.error
+        yield from super().read_pcm(stream_index, sample_rate, chunk_s)
+
+
+def test_measure_returns_typed_channel_activity_peak_and_digital_silence():
+    probe = {"streams": [{"index": 5, "codec_type": "audio", "channels": 2}]}
+    media = RecordingMedia(probe, {5: pcm(np.full(4, 0.5), np.zeros(4))})
+
+    result = measure(probe, {}, media)
+
+    track = result["tracks"][0]
+    loud, silent = track["channel_measurements"]
+    assert track["track_index"] == 0
+    assert track["stream_index"] == 5
+    assert loud["channel_index"] == 0
+    assert loud["active_percent"] == 100.0
+    assert loud["peak_dbfs"] == pytest.approx(-6.0206, abs=0.0001)
+    assert loud["digital_silence"] is False
+    assert silent == {
+        "channel_index": 1, "active_percent": 0.0, "digital_silence": True,
+    }
+    assert track["peak_dbfs"] == pytest.approx(loud["peak_dbfs"])
+
+
+def test_measure_preserves_audio_track_order_and_stream_indices():
+    probe = {"streams": [
+        {"index": 0, "codec_type": "video"},
+        {"index": 3, "codec_type": "audio", "channels": 1},
+        {"index": 8, "codec_type": "audio", "channels": 1},
+    ]}
+    media = RecordingMedia(probe, {3: pcm(np.full(2, 0.25)), 8: pcm(np.zeros(2))})
+
+    result = measure(probe, {"threshold": "-60dB", "window": "1s"}, media)
+
+    assert [(track["track_index"], track["stream_index"]) for track in result["tracks"]] == [
+        (0, 3), (1, 8),
+    ]
+    assert media.reads == [3, 8]
+    assert "peak_dbfs" in result["tracks"][0]
+    assert "peak_dbfs" not in result["tracks"][1]
+
+
+def test_measure_without_audio_does_not_decode():
+    probe = {"streams": [{"index": 4, "codec_type": "video", "width": 10}]}
+    media = RecordingMedia(probe)
+
+    assert measure(probe, {}, media) == {"tracks": []}
+    assert media.reads == []
+
+
+def test_measure_propagates_stop_and_decode_errors_unchanged():
+    probe = {"streams": [{"index": 2, "codec_type": "audio", "channels": 1}]}
+    for error in (JobStopped("stopped"), MediaDecodeError("decode failed")):
+        media = RecordingMedia(probe, error=error)
+        with pytest.raises(type(error)) as raised:
+            measure(probe, {}, media)
+        assert raised.value is error
+
+
+def test_measure_rejects_empty_or_incomplete_pcm():
+    probe = {"streams": [{"index": 2, "codec_type": "audio", "channels": 1}]}
+    for samples, expected in ((b"", "keine Samples"), (b"\x00", "unvollständige PCM-Frames")):
+        media = RecordingMedia(probe, {2: samples})
+        with pytest.raises(ValueError, match=expected):
+            measure(probe, {}, media)
+
+
+@pytest.mark.parametrize(("channels", "window"), ((1, "61s"), (2, "60s")))
+def test_measure_rejects_oversized_windows_before_decoding(channels, window):
+    probe = {"streams": [{"index": 6, "codec_type": "audio", "channels": channels}]}
+    media = RecordingMedia(probe, {6: pcm(*(np.zeros(1) for _ in range(channels)))})
+
+    with pytest.raises(ValueError, match=r"^Messfenster zu groß oder ungültig\.$"):
+        measure(probe, {"window": window}, media)
+    assert media.reads == []
+
+
+@pytest.mark.parametrize("window", (0, -1, math.inf, "NaN", ""))
+def test_measure_rejects_nonpositive_or_nonfinite_windows(window):
+    probe = {"streams": [{"index": 6, "codec_type": "audio", "channels": 1}]}
+    media = RecordingMedia(probe, {6: pcm(np.zeros(1))})
+
+    with pytest.raises(ValueError, match=r"^Messfenster zu groß oder ungültig\.$"):
+        measure(probe, {"window": window}, media)
+    assert media.reads == []
+
+
+@pytest.mark.parametrize("threshold", (0, math.inf, -math.inf, "NaN"))
+def test_measure_rejects_nonnegative_or_nonfinite_thresholds(threshold):
+    probe = {"streams": [{"index": 6, "codec_type": "audio", "channels": 1}]}
+    media = RecordingMedia(probe, {6: pcm(np.zeros(1))})
+
+    with pytest.raises(ValueError):
+        measure(probe, {"threshold": threshold}, media)
+    assert media.reads == []
+
+
+def test_measure_allows_sixty_second_window_when_memory_bound_is_met():
+    probe = {"streams": [{"index": 6, "codec_type": "audio", "channels": 1}]}
+    media = RecordingMedia(probe, {6: pcm(np.full(1, 0.5))})
+
+    result = measure(probe, {"window": "60s"}, media)
+
+    assert result["tracks"][0]["channel_measurements"][0]["active_percent"] == 100.0
+    assert media.reads == [6]
